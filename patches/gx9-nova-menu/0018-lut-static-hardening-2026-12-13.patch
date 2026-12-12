@@ -1,28 +1,400 @@
 diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
-index b7e4c67..8f3dd3b 100644
+index b7e4c67..2bafc4e 100644
 --- a/port/gx9/navv4/build_navv4_local.sh
 +++ b/port/gx9/navv4/build_navv4_local.sh
-@@ -167,6 +167,12 @@ llvm-size "$OUT/navv4.elf" > "$OUT/navanav.size.txt"
+@@ -109,6 +109,7 @@ clang $CF -DPAYLOAD_VERIFY_NO_SELFTEST -fstack-usage -c payload_verify.c -o "$OU
+ clang $CF -fstack-usage -c nav_pages_v4.c -o "$OUT/nav_pages_v4.o"
+ clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
+ clang $CF -fstack-usage -c nav_lut.c -o "$OUT/nav_lut.o"
++clang $CF -fstack-usage -c nav_lut_cube.c -o "$OUT/nav_lut_cube.o"
+ clang $CF -fstack-usage -c nav_lut_img.c -o "$OUT/nav_lut_img.o"
+ clang $CF -fstack-usage -c lut3d_exp/lut3d_lite.c -o "$OUT/lut3d_lite.o"
+ clang $CF -fstack-usage -c lut3d_exp/lut_hook.c -o "$OUT/lut_hook.o"
+@@ -127,7 +128,7 @@ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
+ 
+ echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+ llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
+ "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
+ import struct, sys
+@@ -143,7 +144,7 @@ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
+ EOF
+ echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
+ echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+ llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
+ "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
+ import struct, sys
+@@ -167,6 +168,18 @@ llvm-size "$OUT/navv4.elf" > "$OUT/navanav.size.txt"
  echo "build_navv4.sh: static checks (card ABI, provenance, defects, stack budget, CJK keys)"
  "$PY" -B check_navv4.py --elf "$OUT/navv4.elf" --bin "$OUT/navv4.bin" --disasm "$OUT/navanav.disasm.txt" --su "$OUT/navanav.su" --su-pages "$OUT/nav_pages_v4.su" --su-gfx "$OUT/gfx.su" --su-ui "$OUT/ui.su" --su-plat "$OUT/plat_gx9.su" --su-osd "$OUT/osd_off.su"
  
 +echo "build_navv4.sh: LUT pack host test (parser / record mapping / cache / selection / strength)"
 +LUT_TEST="$OUT/test_nav_lut_pack"
 +case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) LUT_TEST="$LUT_TEST.exe" ;; esac
-+clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c -o "$LUT_TEST"
++clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c nav_lut_cube.c -o "$LUT_TEST"
 +"$LUT_TEST"
++
++echo "build_navv4.sh: .cube parser host test (identity N^3, constant, error codes)"
++CUBE_TEST="$OUT/test_nav_lut_cube"
++case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CUBE_TEST="$CUBE_TEST.exe" ;; esac
++clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_cube.c nav_lut_cube.c -o "$CUBE_TEST"
++"$CUBE_TEST"
 +
  echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
  ( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
  echo "build_navv4.sh: pack $(wc -c < "$OUT/NOVALANG.BIN" | tr -d ' ') B sha256=$(sha256sum "$OUT/NOVALANG.BIN" | cut -d' ' -f1)"
 diff --git a/port/gx9/navv4/nav_lut.c b/port/gx9/navv4/nav_lut.c
-index 9ed769c..7e09004 100644
+index 9ed769c..4ad71ae 100644
 --- a/port/gx9/navv4/nav_lut.c
 +++ b/port/gx9/navv4/nav_lut.c
-@@ -33,6 +33,28 @@
- #define NAV_STORE_LUT 4u          /* mirrors navlib/nav_store.h; the host probe links no store */
- typedef unsigned u32;     /* plat.h defines it for the payload; the host probe does not include plat.h */
- typedef unsigned short u16;   /* same reason: lut_rec[] is u16 on the payload (2026-12-12) */
+@@ -1,306 +1,444 @@
+-/* nav_lut.c -- the LUT page's data model (menu side only; see nav_lut.h for the split of work).
+- *
+- * WHAT THIS FILE OWNS
+- *   - reading a:\NOVALUTS.BIN once for the header + the 15 names (the tables are NOT kept: 15*2187
+- *     B would be 32 KiB of .bss for a page that shows one table at a time);
+- *   - nav_lut_table(i): re-open the file, seek to the record's table and read 2187 B into ONE
+- *     static buffer.  The image side calls this when it needs the table; the menu side never does.
+- *   - the selection (0 = off, 1..count) and its persistence through nav_store's LUT_IDX key.
+- *
+- * WHY p_fopen/p_fseek/p_fread AND NOT p_file_read
+- *   p_file_read() reads from the START of the file into a buffer the caller owns, so using it for
+- *   record i would mean reading 8 + i*2212 bytes every time (32 KiB at the last record) -- and the
+- *   payload has no 32 KiB of stack.  The stream API (fw.c:129-133, plat_gx9.h:47-48) can seek,
+- *   which is exactly what "表按需 seek 读" in the task asks for.
+- *
+- * PAYLOAD-RULES COMPLIANCE
+- *   - no libc (no memcpy/memset/strlen): loops are bounded and index-driven.
+- *   - no heap; the only .bss is 32 names + one 2187 B table buffer (~2.5 KiB).
+- *   - fail-closed: a missing/short/malformed file yields count 0, and every accessor then returns
+- *     0 / "" -- the page shows "No NOVALUTS.BIN" instead of a half-loaded list.
+- *   - the stream is closed on EVERY path, including the error ones (one stream at a time, fw.c:129).
+- */
+-#include "nav_lut.h"
+-#if !defined(NAV_LUT_HOST)
+-#include "../navlib/nav_store.h"   /* NAV_STORE_LUT: the selection survives a power cycle */
+-#endif
+-
+-#if defined(NAV_LUT_HOST)
+-/* Host build (the page-model probe in test_navv5_pages.py / test_navv4_pages.py): there is no card,
+- * so the reader reports "no pack" and the page shows its single "No NOVALUTS.BIN" value.  The menu
+- * side's real behaviour is exercised by the payload build and on the camera; what the host probe
+- * checks is the page model, not the file format. */
+-#define NAV_STORE_LUT 4u          /* mirrors navlib/nav_store.h; the host probe links no store */
+-typedef unsigned u32;     /* plat.h defines it for the payload; the host probe does not include plat.h */
+-typedef unsigned short u16;   /* same reason: lut_rec[] is u16 on the payload (2026-12-12) */
+-static int h_fopen(const char *p) { (void)p; return -1; }
+-static int h_fread(void *d, unsigned n) { (void)d; (void)n; return -1; }
+-static void h_fclose(void) { }
+-static int h_fseek(unsigned off) { (void)off; return -1; }
+-static int h_file_read(const char *p, void *d, unsigned n) { (void)p; (void)d; (void)n; return -1; }
+-static int h_file_write(const char *p, const void *s, unsigned n) { (void)p; (void)s; (void)n; return -1; }
+-static unsigned h_store_get(unsigned i) { (void)i; return 0u; }
+-static void h_store_set(unsigned i, unsigned v) { (void)i; (void)v; }
+-#define p_fopen  h_fopen
+-#define p_fread  h_fread
+-#define p_fclose h_fclose
+-#define p_fseek  h_fseek
+-#define p_file_read h_file_read
+-#define p_file_write h_file_write
+-#define nav_store_get h_store_get
+-#define nav_store_set h_store_set
+-#elif defined(NAV_LUT_PLAT_GX9)
+-#include "plat_gx9.h"
+-#else
+-#include "plat.h"
+-#endif
+-
+-#define LUT_PATH      "a:\\NOVALUTS.BIN"
+-#define LUT_HDR       8u
+-#define LUT_NAME_OFF  0u
+-#define LUT_GRP_OFF   20u
+-#define LUT_TAB_OFF   24u
+-#define LUT_GROUP_CARD 11u          /* feat.c: LUT_GROUP_CARD */
+-
+-/* one static table buffer: nav_lut_table() is not reentrant by design (documented in the header's
+- * "no heap" rule) and the image side calls it from one place. */
+-static unsigned char lut_tab[NAV_LUT_TABLE];
+-static char  lut_name[NAV_LUT_MAX][NAV_LUT_NAME + 1u];   /* +1 for the NUL we add ourselves */
+-/* 2026-12-12: the FILE record index each visible name came from.  lut_load() skips records that
+- * are not NAV_LUT_GROUP_CARD or carry an empty name, so the name list is COMPACTED while
+- * nav_lut_table(i) used to seek `i` -- one skipped record and "the 2nd row" wrote the 1st
+- * table.  That is a wrong look baked into the photo, so the mapping is kept explicitly. */
+-static u16   lut_rec[NAV_LUT_MAX];
+-static int   lut_n;                                       /* records found, 0 = none             */
+-static int   lut_loaded;                                  /* 1 = the header + names were read    */
+-static int   lut_sel;                                     /* 0 = off, 1..lut_n                   */
+-int (*nav_lut_select_hook)(void);                        /* set by the image side when armed     */
+-static int   lut_sel_done;                                /* 1 = the store was consulted once    */
+-/* 2026-12-12: -1 = "nothing was requested explicitly", i.e. ask the store.  It MUST have an
+- * initialiser: init_mem() copies .data but ZEROES .bss, so a bare static would start at 0 =
+- * "the operator asked for Off" and the store would never be consulted. */
+-static int   lut_want = -1;                               /* 2026-12-12: explicit request, -1 none */
+-
+-static int rd_le16(const unsigned char *p) { return (int)p[0] | ((int)p[1] << 8); }
+-
+-/* 2026-12-12: why lut_load() ended with lut_n == 0 (0 = ok, 1 open, 2 short header, 3 magic,
+- * 4 header inconsistent, 5 record seek, 6 record read).  Log-only.  The first card read after the
+- * mount is the one that reported apst=-5 with luterr=0: the table read was never reached because
+- * the COUNT was already 0, and the log could not say which half of nav_lut_sel() failed. */
+-static u32 lut_ld_err;
+-
+-/* read the header + every name; leaves lut_n == 0 on any problem (fail-closed) */
+-static void lut_load(void)
+-{
+-    unsigned char hdr[LUT_HDR];
+-    int n, rec, i, got;
+-
+-    lut_ld_err = 0u;
+-    lut_loaded = 1;
+-    lut_n = 0;
+-    if (p_fopen(LUT_PATH)) { lut_ld_err = 1u; return; }
+-    got = p_fread(hdr, LUT_HDR);
+-    if (got != (int)LUT_HDR) { p_fclose(); lut_ld_err = 2u; return; }
+-    if (hdr[0] != 'N' || hdr[1] != 'L' || hdr[2] != 'U' || hdr[3] != 'T') { p_fclose(); lut_ld_err = 3u; return; }
+-    n = rd_le16(hdr + 4);
+-    rec = rd_le16(hdr + 6);
+-    if (n <= 0 || rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE)) { p_fclose(); lut_ld_err = 4u; return; }
+-    if (n > NAV_LUT_MAX) n = NAV_LUT_MAX;                 /* never index past our table */
+-
+-    for (i = 0; i < n; i++) {
+-        unsigned char one[LUT_TAB_OFF];                   /* only the name + group are kept */
+-        int k;
+-        if (p_fseek(LUT_HDR + (u32)i * (u32)rec)) { lut_ld_err = 5u; break; }   /* short file */
+-        if (p_fread(one, LUT_TAB_OFF) != (int)LUT_TAB_OFF) { lut_ld_err = 6u; break; }
+-        if (one[LUT_GRP_OFF] != (unsigned char)LUT_GROUP_CARD) continue;   /* not a card LUT */
+-        for (k = 0; k < NAV_LUT_NAME; k++) {
+-            unsigned char c = one[LUT_NAME_OFF + k];
+-            if (!c) break;
+-            lut_name[lut_n][k] = (char)c;
+-        }
+-        lut_name[lut_n][k] = 0;
+-        if (k == 0) continue;                              /* an empty name is not a row */
+-        lut_rec[lut_n] = (u16)i;                           /* remember WHERE it came from */
+-        lut_n++;
+-    }
+-    p_fclose();
+-}
+-
+-unsigned nav_lut_load_err(void) { return lut_ld_err; }
+-
+-/* 2026-12-12: re-read the pack from scratch.  The first card read after the mount can fail (that
+- * is what apst=-5 with luterr=0 was), and caching "no records" for the whole flight turned one
+- * transient error into "the LUT does nothing until you re-insert the card".  The install path
+- * retries once through here. */
+-void nav_lut_reload(void)
+-{
+-    lut_loaded = 0;
+-    lut_sel_done = 0;
+-    lut_load();
+-}
+-
+-int nav_lut_count(void)
+-{
+-    if (!lut_loaded) lut_load();
+-    return lut_n;
+-}
+-
+-const char *nav_lut_name(int i)
+-{
+-    if (!lut_loaded) lut_load();
+-    if (i < 0 || i >= lut_n) return "";
+-    return lut_name[i];
+-}
+-
+-/* One open+seek+read of record `irec`.  0 = the 2187 B table is in lut_tab.
+- *
+- * 2026-12-12: split out of nav_lut_table() so a failure can be RETRIED.  Hardware log from the
+- * first flight of that build: apst=-5 / apsel=0 at install, yet nav_lut_active()==1 (the same read)
+- * sixty-five frames later -- i.e. this read is intermittent right after the mount, and one failure
+- * used to disable the LUT for the whole flight.  The card fs has no fsync (fuse.c says the same),
+- * so a repeated attempt a few ms later is the cheap fix. */
+-static u32 lut_last_err;                       /* log luterr=: why the last table read failed  */
+-
+-static int lut_read_record(u32 irec)
+-{
+-    unsigned char hdr[LUT_HDR];
+-    int rec, got;
+-
+-    lut_last_err = 0u;
+-    if (p_fopen(LUT_PATH)) { lut_last_err = 1u; return -1; }          /* open failed        */
+-    if (p_fread(hdr, LUT_HDR) != (int)LUT_HDR) {                      /* header short       */
+-        p_fclose(); lut_last_err = 2u; return -2;
+-    }
+-    rec = rd_le16(hdr + 6);
+-    if (rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE)) {                   /* header inconsistent */
+-        p_fclose(); lut_last_err = 3u; return -3;
+-    }
+-    if (p_fseek(LUT_HDR + irec * (u32)rec + LUT_TAB_OFF)) {            /* seek failed        */
+-        p_fclose(); lut_last_err = 4u; return -4;
+-    }
+-    got = p_fread(lut_tab, NAV_LUT_TABLE);
+-    p_fclose();
+-    if (got != (int)NAV_LUT_TABLE) { lut_last_err = 5u; return -5; }   /* short read         */
+-    return 0;
+-}
+-
+-const unsigned char *nav_lut_table(int i)
+-{
+-    u32 irec;
+-    int tries;
+-
+-    if (!lut_loaded) lut_load();
+-    if (i < 0 || i >= lut_n) { lut_last_err = 6u; return 0; }
+-    /* seek the record this NAME came from, not record i: lut_load() compacts the list (skips a
+-     * foreign group or an empty name), so the two indices differ on any mixed pack. */
+-    irec = (u32)lut_rec[i];
+-    for (tries = 0; tries < 3; tries++) {
+-        if (!lut_read_record(irec)) return lut_tab;
+-#if !defined(NAV_LUT_HOST)
+-        /* 2 ms busy-wait on the firmware tick (plat.h's p_ticks; there is no sleep entry in this
+-         * file's include chain, and this runs in the entry/menu context, never in the swap hook).
+-         * The card fs has no fsync, so the same read a moment later is the cheap retry. */
+-        {
+-            u32 t0 = p_ticks();
+-            while ((p_ticks() - t0) < 2u) { }
+-        }
+-#endif
+-    }
+-    return 0;
+-}
+-
+-unsigned nav_lut_table_err(void) { return lut_last_err; }
+-
+-int nav_lut_sel(void)
+-{
+-    if (!lut_sel_done) {
+-        int want;
+-        unsigned n;
+-        /* 2026-12-12: the selection has TWO inputs and BOTH are card reads that can fail in the
+-         * first milliseconds after the mount: the store's LUT_IDX and the pack's record count.
+-         * The hardware log of the first flight of this build showed lutsel=1 / luton=1 at
+-         * release but apst=-5 (sel<=0) at install: whichever half came out 0 was then cached for
+-         * the whole flight.  lut_want remembers an EXPLICIT request (CFG LUTSEL or a menu
+-         * selection) so a re-clamp can never lose it, and a failed pack read is retried here. */
+-        want = (lut_want >= 0) ? lut_want : (int)nav_store_get(NAV_STORE_LUT);
+-        n = (unsigned)nav_lut_count();
+-        if (n == 0u && lut_ld_err != 0u) {                 /* the pack read failed: retry once */
+-            nav_lut_reload();
+-            n = (unsigned)nav_lut_count();
+-        }
+-        lut_sel = (want >= 0 && (unsigned)want <= n) ? want : 0;   /* stale value -> off */
+-        lut_sel_done = 1;
+-    }
+-    return lut_sel;
+-}
+-
+-void nav_lut_set(int i)
+-{
+-    if (i < 0) i = 0;
+-    lut_want = i;                       /* remembered even when the clamp below drops it */
+-    if (i > nav_lut_count()) i = nav_lut_count();
+-    lut_sel = i;
+-    /* 2026-12-12: resolve again on the next nav_lut_sel() instead of freezing this value -- with
+-     * the pack unreadable at this instant the clamp yields 0, and lut_want must still win once
+-     * the pack reads. */
+-    lut_sel_done = 0;
+-    /* Persist ONLY a value that was actually honourable.  With the pack unreadable the clamp
+-     * above turns a request for table 1 into 0, and writing that 0 to the store used to make a
+-     * transient card error permanent ("Off" after one bad boot). */
+-    if (i == lut_want) nav_store_set(NAV_STORE_LUT, (unsigned)i);
+-    /* navv15: a menu selection must re-pack and change the signature, or the firmware
+-     * skips the table as "already applied".  Null when the apply hook is not armed. */
+-    if (nav_lut_select_hook) (void)nav_lut_select_hook();
+-}
+-
+-/* 2026-12-12 LUT strength persistence.  navlib/nav_store.c is a read-only input with a fixed
+- * five-key table (LANG_IDX/MENU_STYLE/S9_GUIDE/ACCENT/LUT_IDX), so the rung gets its own tiny
+- * 8.3-safe file instead of forking the store.  Fail-open: no file / short / bad value leaves the
+- * 100 % default.  Written only from nav_persist() (release time), never from the display hook. */
+-#define LUTSTR_PATH "a:\\NOVAUI.LUT"
+-
+-void nav_lut_strength_load(void)
+-{
+-    char b[32];
+-    int n, i;
+-    unsigned v = 4u;
+-    int found = 0;
+-
+-    n = p_file_read(LUTSTR_PATH, b, (unsigned)sizeof(b) - 1u);
+-    if (n <= 0) return;
+-    b[n] = 0;
+-    for (i = 0; i + 7 <= n && !found; i++) {
+-        if (b[i] == 'L' && b[i + 1] == 'U' && b[i + 2] == 'T' && b[i + 3] == 'S'
+-            && b[i + 4] == 'T' && b[i + 5] == 'R' && b[i + 6] == '=') {
+-            int j = i + 7;
+-            v = 0u;
+-            while (j < n && b[j] >= '0' && b[j] <= '9' && v <= 4u) {
+-                v = v * 10u + (unsigned)(b[j] - '0');
+-                j++;
+-            }
+-            /* 2026-12-12: only a key that actually carried a digit is applied.  The old code
+-             * fell through with v == 0 for "LUTSTR=" (or "LUTSTR=x"), so a damaged file silently
+-             * turned the look into 0 % instead of keeping the documented 100 % default. */
+-            found = (j > i + 7);
+-        }
+-    }
+-    if (found && v <= 4u) nav_lut_set_strength_raw(v);
+-}
+-
+-int nav_lut_strength_save(unsigned rung)
+-{
+-    char b[16];
+-    char rb[16];
+-    int i = 0, n;
+-
+-    if (rung > 4u) rung = 4u;
+-    b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'S'; b[i++] = 'T';
+-    b[i++] = 'R'; b[i++] = '='; b[i++] = (char)('0' + rung); b[i++] = '\n';
+-    n = p_file_write(LUTSTR_PATH, b, (u32)i);
+-    if (n != i) return -1;
+-    /* 2026-12-12: verify like nav_store_save() does.  This card filesystem has no fsync, so a
+-     * short write can still report success; the rung is the only state that would then be lost. */
+-    if (p_file_read(LUTSTR_PATH, rb, (unsigned)sizeof rb) != i) return -1;
+-    for (n = 0; n < i; n++) if (rb[n] != b[n]) return -1;
+-    return 0;
+-}
++/* nav_lut.c -- the LUT page's data model (menu side only; see nav_lut.h for the split of work).
++ *
++ * WHAT THIS FILE OWNS
++ *   - reading a:\NOVALUTS.BIN once for the header + the 15 names (the tables are NOT kept: 15*2187
++ *     B would be 32 KiB of .bss for a page that shows one table at a time);
++ *   - nav_lut_table(i): re-open the file, seek to the record's table and read 2187 B into ONE
++ *     static buffer.  The image side calls this when it needs the table; the menu side never does.
++ *   - the selection (0 = off, 1..count) and its persistence through nav_store's LUT_IDX key.
++ *
++ * WHY p_fopen/p_fseek/p_fread AND NOT p_file_read
++ *   p_file_read() reads from the START of the file into a buffer the caller owns, so using it for
++ *   record i would mean reading 8 + i*2212 bytes every time (32 KiB at the last record) -- and the
++ *   payload has no 32 KiB of stack.  The stream API (fw.c:129-133, plat_gx9.h:47-48) can seek,
++ *   which is exactly what "表按需 seek 读" in the task asks for.
++ *
++ * PAYLOAD-RULES COMPLIANCE
++ *   - no libc (no memcpy/memset/strlen): loops are bounded and index-driven.
++ *   - no heap; the only .bss is 32 names + one 2187 B table buffer (~2.5 KiB).
++ *   - fail-closed: a missing/short/malformed file yields count 0, and every accessor then returns
++ *     0 / "" -- the page shows "No NOVALUTS.BIN" instead of a half-loaded list.
++ *   - the stream is closed on EVERY path, including the error ones (one stream at a time, fw.c:129).
++ */
++#include "nav_lut.h"
++#include "nav_lut_cube.h"
++#if !defined(NAV_LUT_HOST)
++#include "../navlib/nav_store.h"   /* NAV_STORE_LUT: the selection survives a power cycle */
++#endif
++
++#if defined(NAV_LUT_HOST)
++/* Host build (the page-model probe in test_navv5_pages.py / test_navv4_pages.py): there is no card,
++ * so the reader reports "no pack" and the page shows its single "No NOVALUTS.BIN" value.  The menu
++ * side's real behaviour is exercised by the payload build and on the camera; what the host probe
++ * checks is the page model, not the file format. */
++#define NAV_STORE_LUT 4u          /* mirrors navlib/nav_store.h; the host probe links no store */
++typedef unsigned u32;     /* plat.h defines it for the payload; the host probe does not include plat.h */
++typedef unsigned short u16;   /* same reason: lut_rec[] is u16 on the payload (2026-12-12) */
++typedef unsigned char u8;     /* 2026-12-13: lut_src[] is u8 on the payload */
 +#if defined(NAV_LUT_HOST_FS)
 +/* 2026-12-13: the parser test (test_nav_lut_pack.c) supplies a fake card + store, so the pack
 + * reader, the table cache and the selection can be exercised without a camera.  The default
@@ -45,21 +417,56 @@ index 9ed769c..7e09004 100644
 +#define nav_store_get host_store_get
 +#define nav_store_set host_store_set
 +#else
- static int h_fopen(const char *p) { (void)p; return -1; }
- static int h_fread(void *d, unsigned n) { (void)d; (void)n; return -1; }
- static void h_fclose(void) { }
-@@ -49,6 +71,7 @@ static void h_store_set(unsigned i, unsigned v) { (void)i; (void)v; }
- #define p_file_write h_file_write
- #define nav_store_get h_store_get
- #define nav_store_set h_store_set
++static int h_fopen(const char *p) { (void)p; return -1; }
++static int h_fread(void *d, unsigned n) { (void)d; (void)n; return -1; }
++static void h_fclose(void) { }
++static int h_fseek(unsigned off) { (void)off; return -1; }
++static int h_file_read(const char *p, void *d, unsigned n) { (void)p; (void)d; (void)n; return -1; }
++static int h_file_write(const char *p, const void *s, unsigned n) { (void)p; (void)s; (void)n; return -1; }
++static unsigned h_store_get(unsigned i) { (void)i; return 0u; }
++static void h_store_set(unsigned i, unsigned v) { (void)i; (void)v; }
++#define p_fopen  h_fopen
++#define p_fread  h_fread
++#define p_fclose h_fclose
++#define p_fseek  h_fseek
++#define p_file_read h_file_read
++#define p_file_write h_file_write
++#define nav_store_get h_store_get
++#define nav_store_set h_store_set
 +#endif
- #elif defined(NAV_LUT_PLAT_GX9)
- #include "plat_gx9.h"
- #else
-@@ -76,6 +99,14 @@ static int   lut_loaded;                                  /* 1 = the header + na
- static int   lut_sel;                                     /* 0 = off, 1..lut_n                   */
- int (*nav_lut_select_hook)(void);                        /* set by the image side when armed     */
- static int   lut_sel_done;                                /* 1 = the store was consulted once    */
++#elif defined(NAV_LUT_PLAT_GX9)
++#include "plat_gx9.h"
++#else
++#include "plat.h"
++#endif
++
++#define LUT_PATH      "a:\\NOVALUTS.BIN"
++#define LUT_HDR       8u
++#define LUT_NAME_OFF  0u
++#define LUT_GRP_OFF   20u
++#define LUT_TAB_OFF   24u
++#define LUT_GROUP_CARD 11u          /* feat.c: LUT_GROUP_CARD */
++/* 2026-12-13: S5-alignment step 1 -- up to four runtime .cube files on the card, converted to the
++ * same 9^3 table by nav_lut_cube.c.  15 pack records + 4 cubes + "Off" = the page's 20-value limit. */
++#define NAV_LUT_CUBES  4
++#define LUT_CUBE_MAGIC 0x80000000u  /* lut_tab_rec tag for a cube slot (pack records are < 4096) */
++
++/* one static table buffer: nav_lut_table() is not reentrant by design (documented in the header's
++ * "no heap" rule) and the image side calls it from one place. */
++static unsigned char lut_tab[NAV_LUT_TABLE];
++static char  lut_name[NAV_LUT_MAX][NAV_LUT_NAME + 1u];   /* +1 for the NUL we add ourselves */
++/* 2026-12-12: the FILE record index each visible name came from.  lut_load() skips records that
++ * are not NAV_LUT_GROUP_CARD or carry an empty name, so the name list is COMPACTED while
++ * nav_lut_table(i) used to seek `i` -- one skipped record and "the 2nd row" wrote the 1st
++ * table.  That is a wrong look baked into the photo, so the mapping is kept explicitly. */
++static u16   lut_rec[NAV_LUT_MAX];
++/* 0 = pack record (lut_rec = record index), 1..NAV_LUT_CUBES = cube slot (lut_rec = slot). */
++static u8    lut_src[NAV_LUT_MAX];
++static int   lut_n;                                       /* records found, 0 = none             */
++static int   lut_loaded;                                  /* 1 = the header + names were read    */
++static int   lut_sel;                                     /* 0 = off, 1..lut_n                   */
++int (*nav_lut_select_hook)(void);                        /* set by the image side when armed     */
++static int   lut_sel_done;                                /* 1 = the store was consulted once    */
 +/* 2026-12-13: the 2187-byte table buffer is a cache, not just scratch.  The builder-side caller
 + * (nav_lut_apply) used to re-open the card for every push; with this cache a repeated request for
 + * the same record is a pointer return, so the image path does no card I/O after the first read.
@@ -68,63 +475,117 @@ index 9ed769c..7e09004 100644
 +static int   lut_tab_valid;                               /* 1 = lut_tab holds lut_tab_rec       */
 +static int   lut_retry_done;                              /* one pack-load retry per failure     */
 +static int   lut_sel_retries;                             /* bounded retries for a pending pick  */
- /* 2026-12-12: -1 = "nothing was requested explicitly", i.e. ask the store.  It MUST have an
-  * initialiser: init_mem() copies .data but ZEROES .bss, so a bare static would start at 0 =
-  * "the operator asked for Off" and the store would never be consulted. */
-@@ -88,6 +119,9 @@ static int rd_le16(const unsigned char *p) { return (int)p[0] | ((int)p[1] << 8)
-  * mount is the one that reported apst=-5 with luterr=0: the table read was never reached because
-  * the COUNT was already 0, and the log could not say which half of nav_lut_sel() failed. */
- static u32 lut_ld_err;
++/* 2026-12-12: -1 = "nothing was requested explicitly", i.e. ask the store.  It MUST have an
++ * initialiser: init_mem() copies .data but ZEROES .bss, so a bare static would start at 0 =
++ * "the operator asked for Off" and the store would never be consulted. */
++static int   lut_want = -1;                               /* 2026-12-12: explicit request, -1 none */
++
++static int rd_le16(const unsigned char *p) { return (int)p[0] | ((int)p[1] << 8); }
++
++/* 2026-12-12: why lut_load() ended with lut_n == 0 (0 = ok, 1 open, 2 short header, 3 magic,
++ * 4 header inconsistent, 5 record seek, 6 record read).  Log-only.  The first card read after the
++ * mount is the one that reported apst=-5 with luterr=0: the table read was never reached because
++ * the COUNT was already 0, and the log could not say which half of nav_lut_sel() failed. */
++static u32 lut_ld_err;
 +/* 2026-12-13: pack generation for nav_pages_v4.c's value-list cache.  A same-count pack swap used
 + * to keep the old names on the LUT page; every load attempt bumps this so the page rebuilds. */
 +static u32 lut_gen;
- 
- /* read the header + every name; leaves lut_n == 0 on any problem (fail-closed) */
- static void lut_load(void)
-@@ -95,16 +129,18 @@ static void lut_load(void)
-     unsigned char hdr[LUT_HDR];
-     int n, rec, i, got;
- 
-+    lut_gen++;
-     lut_ld_err = 0u;
-     lut_loaded = 1;
-     lut_n = 0;
-+    lut_tab_valid = 0;                 /* the card may have been replaced: never serve a stale table */
-     if (p_fopen(LUT_PATH)) { lut_ld_err = 1u; return; }
-     got = p_fread(hdr, LUT_HDR);
-     if (got != (int)LUT_HDR) { p_fclose(); lut_ld_err = 2u; return; }
-     if (hdr[0] != 'N' || hdr[1] != 'L' || hdr[2] != 'U' || hdr[3] != 'T') { p_fclose(); lut_ld_err = 3u; return; }
-     n = rd_le16(hdr + 4);
-     rec = rd_le16(hdr + 6);
--    if (n <= 0 || rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE)) { p_fclose(); lut_ld_err = 4u; return; }
++
++/* read the pack's header + names; the caller resets lut_n/lut_ld_err and scans cubes after it */
++static void lut_load_pack(void)
++{
++    unsigned char hdr[LUT_HDR];
++    int n, rec, i, got;
++
++    if (p_fopen(LUT_PATH)) { lut_ld_err = 1u; return; }
++    got = p_fread(hdr, LUT_HDR);
++    if (got != (int)LUT_HDR) { p_fclose(); lut_ld_err = 2u; return; }
++    if (hdr[0] != 'N' || hdr[1] != 'L' || hdr[2] != 'U' || hdr[3] != 'T') { p_fclose(); lut_ld_err = 3u; return; }
++    n = rd_le16(hdr + 4);
++    rec = rd_le16(hdr + 6);
 +    if (n <= 0 || rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE) || rec > 4096) { p_fclose(); lut_ld_err = 4u; return; }
-     if (n > NAV_LUT_MAX) n = NAV_LUT_MAX;                 /* never index past our table */
- 
-     for (i = 0; i < n; i++) {
-@@ -124,6 +160,10 @@ static void lut_load(void)
-         lut_n++;
-     }
-     p_fclose();
-+    /* 2026-12-13: fail-closed for real.  A short seek/read in the middle of the pack used to
-+     * leave the names read so far visible, while the file was clearly damaged -- a partial list
-+     * with an unknowable tail.  The header promises count 0 on any problem, so do that. */
-+    if (lut_ld_err != 0u) lut_n = 0;
- }
- 
- unsigned nav_lut_load_err(void) { return lut_ld_err; }
-@@ -136,15 +176,32 @@ void nav_lut_reload(void)
- {
-     lut_loaded = 0;
-     lut_sel_done = 0;
++    if (n > NAV_LUT_MAX) n = NAV_LUT_MAX;                 /* never index past our table */
++
++    for (i = 0; i < n; i++) {
++        unsigned char one[LUT_TAB_OFF];                   /* only the name + group are kept */
++        int k;
++        if (p_fseek(LUT_HDR + (u32)i * (u32)rec)) { lut_ld_err = 5u; break; }   /* short file */
++        if (p_fread(one, LUT_TAB_OFF) != (int)LUT_TAB_OFF) { lut_ld_err = 6u; break; }
++        if (one[LUT_GRP_OFF] != (unsigned char)LUT_GROUP_CARD) continue;   /* not a card LUT */
++        for (k = 0; k < NAV_LUT_NAME; k++) {
++            unsigned char c = one[LUT_NAME_OFF + k];
++            if (!c) break;
++            lut_name[lut_n][k] = (char)c;
++        }
++        lut_name[lut_n][k] = 0;
++        if (k == 0) continue;                              /* an empty name is not a row */
++        lut_rec[lut_n] = (u16)i;                           /* remember WHERE it came from */
++        lut_n++;
++    }
++    p_fclose();
++}
++
++/* 2026-12-13: up to four runtime .cube files, a:\LUT00.cub .. a:\LUT03.CUB.  Only the presence is
++ * checked here; the table is parsed on first use (nav_lut_table -> nav_cube_to_9x9x9) and cached in
++ * lut_tab.  A missing cube is simply not a row; the pack records stay first. */
++static void lut_scan_cubes(void)
++{
++    char path[] = "a:\\LUT00.cub";
++    int slot;
++
++    for (slot = 0; slot < NAV_LUT_CUBES && lut_n < NAV_LUT_MAX; slot++) {
++        path[6] = (char)('0' + slot / 10);
++        path[7] = (char)('0' + slot % 10);
++        if (p_fopen(path)) continue;
++        p_fclose();
++        lut_name[lut_n][0] = 'L';
++        lut_name[lut_n][1] = 'U';
++        lut_name[lut_n][2] = 'T';
++        lut_name[lut_n][3] = (char)('0' + slot / 10);
++        lut_name[lut_n][4] = (char)('0' + slot % 10);
++        lut_name[lut_n][5] = 0;
++        lut_src[lut_n] = (u8)(slot + 1);
++        lut_rec[lut_n] = (u16)slot;
++        lut_n++;
++    }
++}
++
++/* read the pack, then the cube slots.  A pack error is fail-closed for the pack's own rows, but the
++ * cubes are independent and still load. */
++static void lut_load(void)
++{
++    int i;
++
++    lut_gen++;
++    lut_ld_err = 0u;
++    lut_loaded = 1;
++    lut_n = 0;
++    lut_tab_valid = 0;                 /* the card may have been replaced: never serve a stale table */
++    for (i = 0; i < NAV_LUT_MAX; i++) lut_src[i] = 0;
++    lut_load_pack();
++    if (lut_ld_err != 0u) lut_n = 0;   /* pack fail-closed; the cube scan below is independent */
++    lut_scan_cubes();
++}
++
++unsigned nav_lut_load_err(void) { return lut_ld_err; }
++
++/* 2026-12-12: re-read the pack from scratch.  The first card read after the mount can fail (that
++ * is what apst=-5 with luterr=0 was), and caching "no records" for the whole flight turned one
++ * transient error into "the LUT does nothing until you re-insert the card".  The install path
++ * retries once through here. */
++void nav_lut_reload(void)
++{
++    lut_loaded = 0;
++    lut_sel_done = 0;
 +    lut_tab_valid = 0;
 +    lut_retry_done = 0;
 +    lut_sel_retries = 0;
-     lut_load();
- }
- 
- int nav_lut_count(void)
- {
-     if (!lut_loaded) lut_load();
++    lut_load();
++}
++
++int nav_lut_count(void)
++{
++    if (!lut_loaded) lut_load();
 +    /* 2026-12-13: one retry after a failed load.  The first card read after the mount is the
 +     * one that fails intermittently (apst=-5 with luterr=0 in the 2026-12-12 log); without this
 +     * the menu shows "No NOVALUTS.BIN" for the whole flight even though a later read works.
@@ -133,56 +594,126 @@ index 9ed769c..7e09004 100644
 +        lut_retry_done = 1;
 +        lut_load();
 +    }
-     return lut_n;
- }
- 
++    return lut_n;
++}
++
 +unsigned nav_lut_gen(void)
 +{
 +    if (!lut_loaded) lut_load();
 +    return lut_gen;
 +}
 +
- const char *nav_lut_name(int i)
- {
-     if (!lut_loaded) lut_load();
-@@ -172,7 +229,7 @@ static int lut_read_record(u32 irec)
-         p_fclose(); lut_last_err = 2u; return -2;
-     }
-     rec = rd_le16(hdr + 6);
--    if (rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE)) {                   /* header inconsistent */
++const char *nav_lut_name(int i)
++{
++    if (!lut_loaded) lut_load();
++    if (i < 0 || i >= lut_n) return "";
++    return lut_name[i];
++}
++
++/* One open+seek+read of record `irec`.  0 = the 2187 B table is in lut_tab.
++ *
++ * 2026-12-12: split out of nav_lut_table() so a failure can be RETRIED.  Hardware log from the
++ * first flight of that build: apst=-5 / apsel=0 at install, yet nav_lut_active()==1 (the same read)
++ * sixty-five frames later -- i.e. this read is intermittent right after the mount, and one failure
++ * used to disable the LUT for the whole flight.  The card fs has no fsync (fuse.c says the same),
++ * so a repeated attempt a few ms later is the cheap fix. */
++static u32 lut_last_err;                       /* log luterr=: why the last table read failed  */
++
++static int lut_read_record(u32 irec)
++{
++    unsigned char hdr[LUT_HDR];
++    int rec, got;
++
++    lut_last_err = 0u;
++    if (p_fopen(LUT_PATH)) { lut_last_err = 1u; return -1; }          /* open failed        */
++    if (p_fread(hdr, LUT_HDR) != (int)LUT_HDR) {                      /* header short       */
++        p_fclose(); lut_last_err = 2u; return -2;
++    }
++    rec = rd_le16(hdr + 6);
 +    if (rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE) || rec > 4096) {     /* header inconsistent */
-         p_fclose(); lut_last_err = 3u; return -3;
-     }
-     if (p_fseek(LUT_HDR + irec * (u32)rec + LUT_TAB_OFF)) {            /* seek failed        */
-@@ -194,8 +251,15 @@ const unsigned char *nav_lut_table(int i)
-     /* seek the record this NAME came from, not record i: lut_load() compacts the list (skips a
-      * foreign group or an empty name), so the two indices differ on any mixed pack. */
-     irec = (u32)lut_rec[i];
++        p_fclose(); lut_last_err = 3u; return -3;
++    }
++    if (p_fseek(LUT_HDR + irec * (u32)rec + LUT_TAB_OFF)) {            /* seek failed        */
++        p_fclose(); lut_last_err = 4u; return -4;
++    }
++    got = p_fread(lut_tab, NAV_LUT_TABLE);
++    p_fclose();
++    if (got != (int)NAV_LUT_TABLE) { lut_last_err = 5u; return -5; }   /* short read         */
++    return 0;
++}
++
++const unsigned char *nav_lut_table(int i)
++{
++    u32 irec;
++    int tries;
++
++    if (!lut_loaded) lut_load();
++    if (i < 0 || i >= lut_n) { lut_last_err = 6u; return 0; }
++    /* 2026-12-13: a runtime .cube row: parse it into lut_tab on first use, then serve the cache. */
++    if (lut_src[i]) {
++        u32 tag = LUT_CUBE_MAGIC | (u32)lut_rec[i];
++        char path[] = "a:\\LUT00.cub";
++        int slot = (int)lut_rec[i];
++        int rc;
++        if (lut_tab_valid && lut_tab_rec == tag) return lut_tab;
++        path[6] = (char)('0' + slot / 10);
++        path[7] = (char)('0' + slot % 10);
++        rc = nav_cube_to_9x9x9(path, lut_tab);
++        if (rc == NAV_CUBE_OK) {
++            lut_tab_rec = tag;
++            lut_tab_valid = 1;
++            lut_last_err = 0u;
++            return lut_tab;
++        }
++        lut_tab_valid = 0;
++        lut_last_err = 7u;                 /* .cube parse failed */
++        return 0;
++    }
++    /* seek the record this NAME came from, not record i: lut_load() compacts the list (skips a
++     * foreign group or an empty name), so the two indices differ on any mixed pack. */
++    irec = (u32)lut_rec[i];
 +    /* 2026-12-13: serve the cached record.  nav_lut_apply() runs on builder pushes; re-opening
 +     * the card on every push was both slow and a needless failure point in the image path. */
 +    if (lut_tab_valid && lut_tab_rec == irec) return lut_tab;
-     for (tries = 0; tries < 3; tries++) {
--        if (!lut_read_record(irec)) return lut_tab;
++    for (tries = 0; tries < 3; tries++) {
 +        if (!lut_read_record(irec)) {
 +            lut_tab_rec = irec;
 +            lut_tab_valid = 1;
 +            return lut_tab;
 +        }
- #if !defined(NAV_LUT_HOST)
-         /* 2 ms busy-wait on the firmware tick (plat.h's p_ticks; there is no sleep entry in this
-          * file's include chain, and this runs in the entry/menu context, never in the swap hook).
-@@ -206,6 +270,7 @@ const unsigned char *nav_lut_table(int i)
-         }
- #endif
-     }
++#if !defined(NAV_LUT_HOST)
++        /* 2 ms busy-wait on the firmware tick (plat.h's p_ticks; there is no sleep entry in this
++         * file's include chain, and this runs in the entry/menu context, never in the swap hook).
++         * The card fs has no fsync, so the same read a moment later is the cheap retry. */
++        {
++            u32 t0 = p_ticks();
++            while ((p_ticks() - t0) < 2u) { }
++        }
++#endif
++    }
 +    lut_tab_valid = 0;                 /* a failed read may have half-filled the buffer */
-     return 0;
- }
- 
-@@ -228,6 +293,16 @@ int nav_lut_sel(void)
-             nav_lut_reload();
-             n = (unsigned)nav_lut_count();
-         }
++    return 0;
++}
++
++unsigned nav_lut_table_err(void) { return lut_last_err; }
++
++int nav_lut_sel(void)
++{
++    if (!lut_sel_done) {
++        int want;
++        unsigned n;
++        /* 2026-12-12: the selection has TWO inputs and BOTH are card reads that can fail in the
++         * first milliseconds after the mount: the store's LUT_IDX and the pack's record count.
++         * The hardware log of the first flight of this build showed lutsel=1 / luton=1 at
++         * release but apst=-5 (sel<=0) at install: whichever half came out 0 was then cached for
++         * the whole flight.  lut_want remembers an EXPLICIT request (CFG LUTSEL or a menu
++         * selection) so a re-clamp can never lose it, and a failed pack read is retried here. */
++        want = (lut_want >= 0) ? lut_want : (int)nav_store_get(NAV_STORE_LUT);
++        n = (unsigned)nav_lut_count();
++        if (n == 0u && lut_ld_err != 0u) {                 /* the pack read failed: retry once */
++            nav_lut_reload();
++            n = (unsigned)nav_lut_count();
++        }
 +        /* 2026-12-13: an explicit/store selection with an unreadable pack is PENDING, not Off.
 +         * Keep lut_sel_done == 0 for a bounded number of calls so a later successful read can
 +         * still honour it; after the bound, fall through to 0 exactly as before.  This is the
@@ -193,22 +724,99 @@ index 9ed769c..7e09004 100644
 +            lut_sel_done = 0;
 +            return 0;
 +        }
-         lut_sel = (want >= 0 && (unsigned)want <= n) ? want : 0;   /* stale value -> off */
-         lut_sel_done = 1;
-     }
-@@ -238,6 +313,8 @@ void nav_lut_set(int i)
- {
-     if (i < 0) i = 0;
-     lut_want = i;                       /* remembered even when the clamp below drops it */
++        lut_sel = (want >= 0 && (unsigned)want <= n) ? want : 0;   /* stale value -> off */
++        lut_sel_done = 1;
++    }
++    return lut_sel;
++}
++
++void nav_lut_set(int i)
++{
++    if (i < 0) i = 0;
++    lut_want = i;                       /* remembered even when the clamp below drops it */
 +    lut_sel_retries = 0;                /* an explicit request starts a fresh retry budget */
 +    lut_retry_done = 0;
-     if (i > nav_lut_count()) i = nav_lut_count();
-     lut_sel = i;
-     /* 2026-12-12: resolve again on the next nav_lut_sel() instead of freezing this value -- with
++    if (i > nav_lut_count()) i = nav_lut_count();
++    lut_sel = i;
++    /* 2026-12-12: resolve again on the next nav_lut_sel() instead of freezing this value -- with
++     * the pack unreadable at this instant the clamp yields 0, and lut_want must still win once
++     * the pack reads. */
++    lut_sel_done = 0;
++    /* Persist ONLY a value that was actually honourable.  With the pack unreadable the clamp
++     * above turns a request for table 1 into 0, and writing that 0 to the store used to make a
++     * transient card error permanent ("Off" after one bad boot). */
++    if (i == lut_want) nav_store_set(NAV_STORE_LUT, (unsigned)i);
++    /* navv15: a menu selection must re-pack and change the signature, or the firmware
++     * skips the table as "already applied".  Null when the apply hook is not armed. */
++    if (nav_lut_select_hook) (void)nav_lut_select_hook();
++}
++
++/* 2026-12-12 LUT strength persistence.  navlib/nav_store.c is a read-only input with a fixed
++ * five-key table (LANG_IDX/MENU_STYLE/S9_GUIDE/ACCENT/LUT_IDX), so the rung gets its own tiny
++ * 8.3-safe file instead of forking the store.  Fail-open: no file / short / bad value leaves the
++ * 100 % default.  Written only from nav_persist() (release time), never from the display hook. */
++#define LUTSTR_PATH "a:\\NOVAUI.LUT"
++
++void nav_lut_strength_load(void)
++{
++    char b[32];
++    int n, i;
++    unsigned v = 4u;
++    int found = 0;
++
++    n = p_file_read(LUTSTR_PATH, b, (unsigned)sizeof(b) - 1u);
++    if (n <= 0) return;
++    b[n] = 0;
++    for (i = 0; i + 7 <= n && !found; i++) {
++        if (b[i] == 'L' && b[i + 1] == 'U' && b[i + 2] == 'T' && b[i + 3] == 'S'
++            && b[i + 4] == 'T' && b[i + 5] == 'R' && b[i + 6] == '=') {
++            int j = i + 7;
++            v = 0u;
++            while (j < n && b[j] >= '0' && b[j] <= '9' && v <= 4u) {
++                v = v * 10u + (unsigned)(b[j] - '0');
++                j++;
++            }
++            /* 2026-12-12: only a key that actually carried a digit is applied.  The old code
++             * fell through with v == 0 for "LUTSTR=" (or "LUTSTR=x"), so a damaged file silently
++             * turned the look into 0 % instead of keeping the documented 100 % default. */
++            found = (j > i + 7);
++        }
++    }
++    if (found && v <= 4u) nav_lut_set_strength_raw(v);
++}
++
++int nav_lut_strength_save(unsigned rung)
++{
++    char b[16];
++    char rb[16];
++    int i = 0, n;
++
++    if (rung > 4u) rung = 4u;
++    b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'S'; b[i++] = 'T';
++    b[i++] = 'R'; b[i++] = '='; b[i++] = (char)('0' + rung); b[i++] = '\n';
++    n = p_file_write(LUTSTR_PATH, b, (u32)i);
++    if (n != i) return -1;
++    /* 2026-12-12: verify like nav_store_save() does.  This card filesystem has no fsync, so a
++     * short write can still report success; the rung is the only state that would then be lost. */
++    if (p_file_read(LUTSTR_PATH, rb, (unsigned)sizeof rb) != i) return -1;
++    for (n = 0; n < i; n++) if (rb[n] != b[n]) return -1;
++    return 0;
++}
 diff --git a/port/gx9/navv4/nav_lut.h b/port/gx9/navv4/nav_lut.h
-index 1dd3370..c9a3f50 100644
+index 1dd3370..df0c92b 100644
 --- a/port/gx9/navv4/nav_lut.h
 +++ b/port/gx9/navv4/nav_lut.h
+@@ -31,8 +31,8 @@ const char *nav_lut_name(int i);
+ /* 729*3-byte table of record i, 0 when out of range or not loaded. */
+ const unsigned char *nav_lut_table(int i);
+ /* 2026-12-12: why the LAST nav_lut_table() call failed (0 = ok, 1..6 = open/header/seek/short
+- * read/no such record).  Log-only: one transient failure used to disable the LUT for a whole
+- * flight and the card log could not say why. */
++ * read/no such record, 7 = a runtime .cube parse failed).  Log-only: one transient failure used to
++ * disable the LUT for a whole flight and the card log could not say why. */
+ unsigned nav_lut_table_err(void);
+ /* 2026-12-12: why the last pack LOAD ended with zero records (0 ok, 1 open, 2 short header,
+  * 3 magic, 4 header inconsistent, 5 record seek, 6 record read).  Log-only. */
 @@ -40,6 +40,10 @@ unsigned nav_lut_load_err(void);
  /* 2026-12-12: forget the cached pack and read it again.  The install path calls this once when
   * the selection came out 0, so one transient card error cannot disable the LUT for a flight. */
@@ -220,6 +828,388 @@ index 1dd3370..c9a3f50 100644
  
  /* ---- selection (menu side; persisted through nav_store as LUT_IDX) ----------- */
  int nav_lut_sel(void);              /* 0 = off, 1..nav_lut_count() = record sel-1 */
+diff --git a/port/gx9/navv4/nav_lut_cube.c b/port/gx9/navv4/nav_lut_cube.c
+new file mode 100644
+index 0000000..75bfb4b
+--- /dev/null
++++ b/port/gx9/navv4/nav_lut_cube.c
+@@ -0,0 +1,332 @@
++/* nav_lut_cube.c -- streaming Adobe/Resolve .cube -> 9x9x9 YCbCr table.
++ *
++ * Derived from upstream NOVA's developer/src/cube.c (MIT + Commons Clause; see NOTICE).
++ * The node geometry, the trilinear evaluation and the 6-bit quantisation are the upstream ones;
++ * this port removes the V-Log lift, the directory listing and the title plumbing, caps the grid at
++ * 33^3 (the GX9 payload's static work budget) and uses the payload's p_fopen/p_fread stream.
++ *
++ * WHY 33^3 AND NOT 65^3: the work buffer is two B-planes of N*N*3 i16 values.  N=33 needs
++ * 13,068 B + 3,036 B = 16,104 B, which fits the payload's 608 KiB hole with room to spare;
++ * N=65 would need 53,736 B and buys nothing on a 9^3 hardware section.
++ *
++ * NOT REENTRANT: one static work buffer and the platform's single stream.  Call it from the
++ * menu/install task, never from a display hook.
++ */
++#include "nav_lut_cube.h"
++#ifdef NAV_CUBE_DEBUG
++#include <stdio.h>
++#endif
++
++#if defined(NAV_LUT_HOST)
++typedef unsigned char u8;
++typedef unsigned short u16;
++typedef unsigned int u32;
++typedef short i16;
++typedef long long s64;
++typedef unsigned long long u64;
++#if defined(NAV_LUT_HOST_FS)
++extern int host_fopen(const char *p);
++extern int host_fread(void *d, unsigned n);
++extern void host_fclose(void);
++extern int host_fseek(unsigned off);
++#define p_fopen  host_fopen
++#define p_fread  host_fread
++#define p_fclose host_fclose
++#define p_fseek  host_fseek
++#else
++static int h_fopen(const char *p) { (void)p; return -1; }
++static int h_fread(void *d, unsigned n) { (void)d; (void)n; return -1; }
++static void h_fclose(void) { }
++static int h_fseek(unsigned off) { (void)off; return -1; }
++#define p_fopen  h_fopen
++#define p_fread  h_fread
++#define p_fclose h_fclose
++#define p_fseek  h_fseek
++#endif
++#elif defined(NAV_LUT_PLAT_GX9)
++#include "plat_gx9.h"
++typedef long long s64;
++typedef unsigned long long u64;
++#else
++#include "plat.h"
++typedef long long s64;
++typedef unsigned long long u64;
++#endif
++
++#define CUBE_LINE_MAX 256
++#define CUBE_CHUNK    2048
++#define CUBE_MAX_N    33
++#define CUBE_NODES    729
++#define CUBE_WORK_SIZE (CUBE_LINE_MAX + CUBE_CHUNK + 732 + 2 * CUBE_MAX_N * CUBE_MAX_N * 3 * 2)
++
++/* 16,104 B, 4-byte aligned: the planes must be i16-aligned (the layout sums to 3,036 B before them). */
++static u32 s_cube_work[(CUBE_WORK_SIZE + 3u) / 4u];
++
++/* ---------------- small helpers (no libc) ---------------- */
++static u32 udiv64_32(u64 n, u32 d)               /* floor(n/d), quotient must fit 32 bits */
++{
++    u64 r = 0;
++    u32 q = 0;
++    for (int i = 63; i >= 0; i--) {
++        r = (r << 1) | ((n >> i) & 1);
++        if (r >= d) { r -= d; if (i < 32) q |= 1u << i; }
++    }
++    return q;
++}
++static int upc(int c) { return (c >= 'a' && c <= 'z') ? c - 32 : c; }
++static int is_sp(int c) { return c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v'; }
++static int kw_is(const char *s, const char *kw)  /* case-insensitive keyword + space/end */
++{
++    while (*kw) { if (upc((u8)*s) != *kw) return 0; s++; kw++; }
++    return *s == 0 || is_sp((u8)*s);
++}
++
++/* decimal number -> value * 2^q, saturated to +-2^31 (upstream cube.c: parse_num) */
++static int parse_num(const char **pp, int q, int *ok)
++{
++    static const u32 p10[10] = { 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000 };
++    const char *p = *pp;
++    int neg = 0, exp10 = 0, nd = 0, sig = 0;
++    u32 mant = 0;
++    while (is_sp((u8)*p)) p++;
++    if (*p == '+' || *p == '-') neg = *p++ == '-';
++    while (*p >= '0' && *p <= '9') {
++        nd++;
++        if (sig < 9) { if (mant || *p != '0') { mant = mant * 10 + (u32)(*p - '0'); sig++; } }
++        else exp10++;
++        p++;
++    }
++    if (*p == '.') {
++        p++;
++        while (*p >= '0' && *p <= '9') {
++            nd++;
++            if (sig < 9) { if (mant || *p != '0') { mant = mant * 10 + (u32)(*p - '0'); sig++; } exp10--; }
++            p++;
++        }
++    }
++    *ok = nd > 0;
++    if (nd && (*p == 'e' || *p == 'E')) {
++        const char *s = p + 1;
++        int en = 0, e = 0, ed = 0;
++        if (*s == '+' || *s == '-') en = *s++ == '-';
++        while (*s >= '0' && *s <= '9') { if (e < 1000) e = e * 10 + (*s - '0'); ed++; s++; }
++        if (ed) { exp10 += en ? -e : e; p = s; }
++    }
++    while (*p && !is_sp((u8)*p)) p++;              /* rest of a malformed token */
++    *pp = p;
++    {
++        u32 lim = 0x7fffffffu >> q, ip, v;
++        if (!mant) return 0;
++        if (exp10 >= 0) {
++            while (exp10-- > 0) { if (mant > lim / 10) { mant = lim + 1; break; } mant *= 10; }
++            v = mant > lim ? 0x7fffffffu : mant << q;
++        } else {
++            int k = -exp10;
++            while (k > 9 && mant) { mant /= 10; k--; }
++            if (!mant) return 0;
++            {
++                u32 d = p10[k], r, f = 0;
++                /* No __aeabi_uidiv in the freestanding payload: the same shift-subtract divider
++                 * node_pos() uses.  d is a power of ten from p10[], never 0. */
++                ip = udiv64_32((u64)mant, d);
++                r = mant - ip * d;
++                if (ip > lim) v = 0x7fffffffu;
++                else {
++                    for (int i = 0; i <= q; i++) { r <<= 1; f <<= 1; if (r >= d) { r -= d; f |= 1; } }
++                    f = (f + 1) >> 1;
++                    v = (ip << q) + f;
++                    if (v > 0x7fffffffu) v = 0x7fffffffu;
++                }
++            }
++        }
++        return neg ? -(int)v : (int)v;
++    }
++}
++
++/* ---------------- node geometry (upstream cube.c) ---------------- */
++typedef struct {
++    int n;                                         /* LUT_3D_SIZE */
++    int dmin[3], dmax[3];                          /* domain, Q16 */
++    u32 den[3];                                    /* 255*(dmax-dmin) in Q16 */
++} geo;
++
++static void node_rgb(int i, int rgb[3])
++{
++    int icr = i % 9, icb = (i / 9) % 9, iy = i / 81;
++    int y = iy * 32 > 255 ? 255 : iy * 32;
++    int cb = (icb * 32 > 255 ? 255 : icb * 32) - 128;
++    int cr = (icr * 32 > 255 ? 255 : icr * 32) - 128;
++    int yq = y << 16, cbq = cb << 16, crq = cr << 16;
++    rgb[0] = yq + (int)(((s64)crq * 91881) >> 16);                                  /* 1.402 */
++    rgb[1] = yq - (int)(((s64)cbq * 22553) >> 16) - (int)(((s64)crq * 46802) >> 16); /* 0.344136, 0.714136 */
++    rgb[2] = yq + (int)(((s64)cbq * 116130) >> 16);                                 /* 1.772 */
++}
++static u32 node_pos(const geo *g, int c, int ch)
++{
++    s64 num = (s64)c - (s64)g->dmin[ch] * 255;     /* (c/255 - dmin) scaled by 255 (Q16) */
++    if (num <= 0) return 0;
++    if ((u64)num >= g->den[ch]) return (u32)(g->n - 1) << 16;
++    return udiv64_32(((u64)num * (u32)(g->n - 1)) << 16, g->den[ch]);
++}
++static int clip255(int v) { return v < 0 ? 0 : v > (255 << 16) ? 255 << 16 : v; }
++static void node_cell(const geo *g, const int rgbc[3], int i0[3], u32 f[3])
++{
++    for (int c = 0; c < 3; c++) {
++        u32 p = node_pos(g, rgbc[c], c);
++        int k = (int)(p >> 16);
++        if (k > g->n - 2) k = g->n - 2;
++        i0[c] = k;
++        f[c] = p - ((u32)k << 16);                 /* 0..65536 */
++    }
++}
++static int lerp(int a, int b, u32 f) { return a + (int)(((s64)(b - a) * (s64)f) >> 16); }
++
++static void node_eval(const geo *g, int i, const i16 *lo, const i16 *hi, int clip, u8 *out)
++{
++    int rgb[3], rgbc[3], i0[3], o[3];
++    u32 f[3];
++    int n = g->n;
++    node_rgb(i, rgb);
++    for (int c = 0; c < 3; c++) rgbc[c] = clip255(rgb[c]);
++    node_cell(g, rgbc, i0, f);
++#ifdef NAV_CUBE_DEBUG
++    if (i == 121) printf("node121: n=%d rgb=%d,%d,%d rgbc=%d,%d,%d i0=%d,%d,%d f=%u,%u,%u\\n", n, rgb[0], rgb[1], rgb[2], rgbc[0], rgbc[1], rgbc[2], i0[0], i0[1], i0[2], f[0], f[1], f[2]);
++#endif
++    {
++        int e00 = (i0[1] * n + i0[0]) * 3, e01 = e00 + 3, e10 = e00 + n * 3, e11 = e10 + 3;  /* (g,r) corners */
++        for (int c = 0; c < 3; c++) {
++            int c00 = lerp(lo[e00 + c], lo[e01 + c], f[0]);
++            int c01 = lerp(lo[e10 + c], lo[e11 + c], f[0]);
++            int c10 = lerp(hi[e00 + c], hi[e01 + c], f[0]);
++            int c11 = lerp(hi[e10 + c], hi[e11 + c], f[0]);
++            int v = lerp(lerp(c00, c01, f[1]), lerp(c10, c11, f[1]), f[2]);   /* Q14, 0..1 nominal */
++            int v8 = v * 1020;                                                 /* *255, Q14 -> Q16 */
++            /* clip=0 is the upstream default ("delta"): an identity cube must return the input
++             * even at out-of-gamut nodes, where rgb was clipped to rgbc before the sample. */
++            o[c] = clip ? v8 : rgb[c] + (v8 - rgbc[c]);
++        }
++#ifdef NAV_CUBE_DEBUG
++        if (i == 121) printf("node121 o=%d,%d,%d\\n", o[0], o[1], o[2]);
++#endif
++    }
++    {
++        int y  = (int)(((s64)o[0] * 19595 + (s64)o[1] * 38470 + (s64)o[2] * 7471) >> 16);
++        int cb = (128 << 16) + (int)(((s64)(o[2] - y) * 36984) >> 16);         /* 1/1.772 */
++        int cr = (128 << 16) + (int)(((s64)(o[0] - y) * 46745) >> 16);         /* 1/1.402 */
++        int t[3] = { y, cb, cr };
++        for (int c = 0; c < 3; c++) {
++            int v = (t[c] + (2 << 16)) >> 18;
++            out[c] = (u8)(v < 0 ? 0 : v > 63 ? 63 : v);
++        }
++    }
++}
++
++/* ---------------- streaming parser (upstream cube.c, no lift/list) ---------------- */
++int nav_cube_to_9x9x9(const char *path, unsigned char *table)
++{
++    u8 *w = (u8 *)s_cube_work;
++    char *line = (char *)w;
++    u8 *chunk = w + CUBE_LINE_MAX;
++    u8 *b0 = chunk + CUBE_CHUNK;
++    i16 *planes = (i16 *)(void *)(b0 + 732);
++    geo g;
++    int ll = 0, rc = NAV_CUBE_OK, ri = 0, gi = 0, bi = 0, started = 0, ok;
++    u32 count = 0, total = 0, plane_vals = 0;
++
++    if (!table) return NAV_CUBE_E_ARG;
++    g.n = 0;
++    for (int c = 0; c < 3; c++) { g.dmin[c] = 0; g.dmax[c] = 1 << 16; }
++    if (p_fopen(path)) return NAV_CUBE_E_OPEN;
++
++    for (int eof = 0; !eof && rc == NAV_CUBE_OK; ) {
++        int got = p_fread(chunk, CUBE_CHUNK);
++        if (got < 0) {                                   /* error / overrun at EOF */
++            if (count > 0u) { eof = 1; chunk[0] = '\n'; got = 1; }
++            else { p_fclose(); return NAV_CUBE_E_READ; }
++        }
++        if (got == 0) { eof = 1; chunk[0] = '\n'; got = 1; }   /* flush a last line without newline */
++        for (int k = 0; k < got && rc == NAV_CUBE_OK; k++) {
++            int ch = chunk[k];
++            if (ch != '\n' && ch != '\r') { if (ll < CUBE_LINE_MAX - 1) line[ll++] = (char)ch; continue; }
++            line[ll] = 0;
++            ll = 0;
++            {
++                const char *s = line;
++                while (is_sp((u8)*s)) s++;
++                if (!*s || *s == '#') continue;
++                if ((*s >= '0' && *s <= '9') || *s == '-' || *s == '+' || *s == '.') {
++                    int v[3];
++                    for (int c = 0; c < 3; c++) { v[c] = parse_num(&s, 14, &ok); if (!ok) break; }
++                    if (!ok) continue;                         /* cube2gx3.py skips unparsable lines */
++                    if (!started) {
++                        if (!g.n) { rc = NAV_CUBE_E_NOSIZE; break; }
++                        for (int c = 0; c < 3; c++) {
++                            if (g.dmax[c] <= g.dmin[c]) rc = NAV_CUBE_E_DOMAIN;
++                            g.den[c] = (u32)(g.dmax[c] - g.dmin[c]) * 255u;
++                        }
++                        if (rc) break;
++                        for (int i = 0; i < CUBE_NODES; i++) {
++                            int rgb[3], rgbc[3], i0[3];
++                            u32 f[3];
++                            node_rgb(i, rgb);
++                            for (int c = 0; c < 3; c++) rgbc[c] = clip255(rgb[c]);
++                            node_cell(&g, rgbc, i0, f);
++                            b0[i] = (u8)i0[2];
++                        }
++                        plane_vals = (u32)g.n * (u32)g.n * 3u;
++                        total = (u32)g.n * (u32)g.n * (u32)g.n;
++                        started = 1;
++                    }
++                    if (count >= total) { rc = NAV_CUBE_E_COUNT; break; }
++                    {
++                        i16 *pl = planes + (bi & 1) * plane_vals + ((u32)gi * (u32)g.n + (u32)ri) * 3u;
++                        for (int c = 0; c < 3; c++)
++                            pl[c] = (i16)(v[c] > 32767 ? 32767 : v[c] < -32768 ? -32768 : v[c]);
++                    }
++                    count++;
++                    if (++ri == g.n) {
++                        ri = 0;
++                        if (++gi == g.n) {
++                            gi = 0;
++                            if (bi >= 1) {                 /* planes bi-1 and bi complete */
++                                const i16 *lo = planes + ((bi - 1) & 1) * plane_vals;
++                                const i16 *hi = planes + (bi & 1) * plane_vals;
++                                for (int i = 0; i < CUBE_NODES; i++)
++                                    if (b0[i] == bi - 1) node_eval(&g, i, lo, hi, 0, table + i * 3);
++                            }
++                            bi++;
++                        }
++                    }
++                    continue;
++                }
++                if (started) continue;                     /* keywords after the data: ignore */
++                if (kw_is(s, "LUT_3D_SIZE")) {
++                    s += 11;
++                    {
++                        int n = parse_num(&s, 0, &ok);
++                        if (!ok || n < 2 || n > CUBE_MAX_N) rc = NAV_CUBE_E_SIZE;
++                        else g.n = n;
++                    }
++                } else if (kw_is(s, "LUT_1D_SIZE")) {
++                    rc = NAV_CUBE_E_1D;
++                } else if (kw_is(s, "DOMAIN_MIN") || kw_is(s, "DOMAIN_MAX")) {
++                    int *d = (s[8] == 'I' || s[8] == 'i') ? g.dmin : g.dmax;
++                    int t[3];
++                    s += 10;
++                    for (int c = 0; c < 3; c++) { t[c] = parse_num(&s, 16, &ok); if (!ok) break; }
++                    if (ok) for (int c = 0; c < 3; c++) d[c] = t[c];
++                } else if (kw_is(s, "LUT_3D_INPUT_RANGE")) {
++                    int lo, hi;
++                    s += 18;
++                    lo = parse_num(&s, 16, &ok);
++                    hi = ok ? parse_num(&s, 16, &ok) : 0;
++                    if (ok) for (int c = 0; c < 3; c++) { g.dmin[c] = lo; g.dmax[c] = hi; }
++                }
++                /* TITLE and anything else: ignored */
++            }
++        }
++    }
++    p_fclose();
++    if (rc == NAV_CUBE_OK && (!started || count != total)) rc = started ? NAV_CUBE_E_COUNT : NAV_CUBE_E_NOSIZE;
++    return rc;
++}
+diff --git a/port/gx9/navv4/nav_lut_cube.h b/port/gx9/navv4/nav_lut_cube.h
+new file mode 100644
+index 0000000..ac26826
+--- /dev/null
++++ b/port/gx9/navv4/nav_lut_cube.h
+@@ -0,0 +1,38 @@
++/* nav_lut_cube.h -- streaming Adobe/Resolve .cube -> the GX9's 9x9x9 YCbCr table.
++ *
++ * The output is the exact 2187-byte layout nav_lut_table() returns: 729 nodes x {Y, Cb, Cr},
++ * 6 bit per component (63 = full scale, chroma neutral = 32), index (iy*9 + icb)*9 + icr.
++ * The conversion is the one upstream NOVA uses (developer/src/cube.c: node geometry in 8-bit
++ * YCbCr, trilinear sample of the cube, back to YCbCr, floor(v/4+0.5)).
++ *
++ * This is the first S5-alignment step: the GX9 can read a card .cube directly instead of
++ * requiring an offline cube2novaluts.py bake.  The 9x9x9 hardware section is unchanged; a 33^3
++ * source is downsampled to the 9^3 table the camera's IP stage actually holds.
++ *
++ * Freestanding: no libc, no floating point, no heap.  The streaming work buffer is one static
++ * 16,104-byte array (2 B-planes of 33x33 RGB + a 2 KiB read chunk); the caller owns the 2187-byte
++ * output table.
++ */
++#ifndef NAV_LUT_CUBE_H
++#define NAV_LUT_CUBE_H
++
++#define NAV_CUBE_TABLE 2187u
++
++enum {
++    NAV_CUBE_OK       = 0,
++    NAV_CUBE_E_OPEN   = -1,   /* p_fopen failed                                    */
++    NAV_CUBE_E_READ   = -2,   /* the first read failed before any data             */
++    NAV_CUBE_E_NOSIZE = -3,   /* data before / without LUT_3D_SIZE                 */
++    NAV_CUBE_E_SIZE   = -4,   /* LUT_3D_SIZE outside 2..33                         */
++    NAV_CUBE_E_1D     = -5,   /* LUT_1D_SIZE present (1D / shaper LUTs unsupported) */
++    NAV_CUBE_E_COUNT  = -6,   /* number of data lines != N^3                       */
++    NAV_CUBE_E_DOMAIN = -7,   /* DOMAIN_MAX <= DOMAIN_MIN on some channel          */
++    NAV_CUBE_E_ARG    = -8    /* null output                                       */
++};
++
++/* Convert the .cube at `path` into `out` (NAV_CUBE_TABLE bytes).  Returns NAV_CUBE_OK or a
++ * NAV_CUBE_E_* code; `out` is only valid on NAV_CUBE_OK.  Not reentrant (one static work buffer,
++ * one open stream) -- call it from the menu/install task, never from a display hook. */
++int nav_cube_to_9x9x9(const char *path, unsigned char *out);
++
++#endif /* NAV_LUT_CUBE_H */
 diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
 index 1e81c83..8cc8a12 100644
 --- a/port/gx9/navv4/nav_pages_v4.c
@@ -254,12 +1244,203 @@ index 1e81c83..8cc8a12 100644
      }
      *n = (cnt == 0) ? 1 : (cnt + 1);
      return lut_v;
+diff --git a/port/gx9/navv4/test_nav_lut_cube.c b/port/gx9/navv4/test_nav_lut_cube.c
+new file mode 100644
+index 0000000..cb31976
+--- /dev/null
++++ b/port/gx9/navv4/test_nav_lut_cube.c
+@@ -0,0 +1,185 @@
++/* test_nav_lut_cube.c -- host-side unit test for the .cube -> 9x9x9 converter.
++ *
++ * Build/run:
++ *   clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_cube.c nav_lut_cube.c -o test_nav_lut_cube
++ *   ./test_nav_lut_cube
++ *
++ * WHAT IS ASSERTED (and what is deliberately not):
++ *   - an identity 2^3 cube converts to the exact 9^3 identity table (all 729 nodes, tol 2);
++ *   - a constant 0.5 cube returns the neutral (32,32,32) at the in-gamut central nodes;
++ *   - the neutral axis of an identity N^3 cube is exact for every N in 2..33 (Y = iy*8 clipped,
++ *     Cb = Cr = 32).  This is the streaming-ring test: every B plane must be paired with its
++ *     neighbour before it is overwritten.
++ *   - the error codes: no size, 1D, size 1/34, short data, bad domain, missing file.
++ *
++ * The out-of-gamut 9^3 edge nodes are NOT asserted against the identity: the converter clips the
++ * input RGB before the cube sample (upstream cube.c behaviour), so an identity cube is not an exact
++ * identity there.  That is a property of the upstream algorithm, not of this port.
++ */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "nav_lut_cube.h"
++
++static char *g_file;
++static int g_len, g_pos, g_open;
++
++int host_fopen(const char *p)
++{
++    if (strcmp(p, "a:\\LUT00.CUB") != 0) return -1;
++    g_open = 1;
++    g_pos = 0;
++    return 0;
++}
++int host_fread(void *d, unsigned n)
++{
++    int avail = g_len - g_pos;
++    unsigned k;
++    if (avail < 0) avail = 0;
++    k = (n < (unsigned)avail) ? n : (unsigned)avail;
++    memcpy(d, g_file + g_pos, k);
++    g_pos += (int)k;
++    return (int)k;
++}
++void host_fclose(void) { g_open = 0; }
++int host_fseek(unsigned off) { g_pos = (int)off; return 0; }
++
++static int g_fail;
++#define CHECK(cond, what) do { \
++    if (cond) printf("  [PASS] %s\n", what); \
++    else { printf("  [FAIL] %s (line %d)\n", what, __LINE__); g_fail = 1; } \
++} while (0)
++
++static int near(int a, int b, int tol) { int d = a - b; return d >= -tol && d <= tol; }
++
++/* write a cube text file into g_file; identity = r,g,b = r/(n-1),...; constant = 0.5 */
++static int make_cube(int n, int identity, int constant)
++{
++    unsigned total = (unsigned)n * (unsigned)n * (unsigned)n;
++    unsigned cap = 128u + total * 40u;
++    unsigned pos = 0;
++    g_file = (char *)malloc(cap);
++    if (!g_file) return -1;
++    pos += (unsigned)sprintf(g_file + pos, "LUT_3D_SIZE %d\n", n);
++    pos += (unsigned)sprintf(g_file + pos, "DOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
++    for (unsigned b = 0; b < (unsigned)n; b++)
++        for (unsigned g = 0; g < (unsigned)n; g++)
++            for (unsigned r = 0; r < (unsigned)n; r++) {
++                double rr, gg, bb;
++                if (constant) { rr = gg = bb = 0.5; }
++                else if (identity) {
++                    rr = (double)r / (double)(n - 1);
++                    gg = (double)g / (double)(n - 1);
++                    bb = (double)b / (double)(n - 1);
++                } else { rr = gg = bb = 0.0; }
++                pos += (unsigned)sprintf(g_file + pos, "%.6f %.6f %.6f\n", rr, gg, bb);
++            }
++    g_len = (int)pos;
++    g_pos = 0;
++    return 0;
++}
++
++static int check_identity_2(const unsigned char *t)
++{
++    for (int i = 0; i < 729; i++) {
++        int iy = i / 81, ib = (i / 9) % 9, ir = i % 9;
++        int e0 = iy * 8 > 63 ? 63 : iy * 8;
++        int e1 = ib * 8 > 63 ? 63 : ib * 8;
++        int e2 = ir * 8 > 63 ? 63 : ir * 8;
++        if (!near(t[i * 3 + 0], e0, 2) || !near(t[i * 3 + 1], e1, 2) || !near(t[i * 3 + 2], e2, 2)) {
++            printf("    identity 2^3 mismatch at %d: got %d,%d,%d want %d,%d,%d\n",
++                   i, t[i * 3], t[i * 3 + 1], t[i * 3 + 2], e0, e1, e2);
++            return 0;
++        }
++    }
++    return 1;
++}
++
++/* neutral axis: ib = ir = 4 (chroma 0); Y = iy*8 clipped; Cb = Cr = 32 */
++static int check_neutral_axis(const unsigned char *t, int n, int tol)
++{
++    for (int iy = 0; iy < 9; iy++) {
++        int i = (iy * 9 + 4) * 9 + 4;
++        int e0 = iy * 8 > 63 ? 63 : iy * 8;
++        if (!near(t[i * 3 + 0], e0, tol) || !near(t[i * 3 + 1], 32, tol) || !near(t[i * 3 + 2], 32, tol)) {
++            printf("    neutral axis N=%d iy=%d: got %d,%d,%d want %d,32,32\n",
++                   n, iy, t[i * 3], t[i * 3 + 1], t[i * 3 + 2], e0);
++            return 0;
++        }
++    }
++    return 1;
++}
++
++int main(void)
++{
++    unsigned char t[NAV_CUBE_TABLE];
++    int rc;
++
++    /* 1. identity 2^3: exact 9^3 identity */
++    CHECK(make_cube(2, 1, 0) == 0, "built an identity 2^3 cube");
++    rc = nav_cube_to_9x9x9("a:\\LUT00.CUB", t);
++    CHECK(rc == NAV_CUBE_OK, "identity 2^3 converts");
++    CHECK(check_identity_2(t), "identity 2^3 -> exact identity 9^3 (tol 2)");
++    free(g_file);
++
++    /* 2. constant 0.5: the in-gamut central 3x3x3 nodes are neutral */
++    CHECK(make_cube(12, 0, 1) == 0, "built a constant 12^3 cube");
++    rc = nav_cube_to_9x9x9("a:\\LUT00.CUB", t);
++    CHECK(rc == NAV_CUBE_OK, "constant 12^3 converts");
++    {
++        int ok = 1;
++        for (int iy = 3; iy <= 5; iy++)
++            for (int ib = 3; ib <= 5; ib++)
++                for (int ir = 3; ir <= 5; ir++) {
++                    int i = (iy * 9 + ib) * 9 + ir;
++                    if (!near(t[i * 3 + 0], 32, 1) || !near(t[i * 3 + 1], 32, 1) || !near(t[i * 3 + 2], 32, 1)) ok = 0;
++                }
++        CHECK(ok, "constant 0.5 -> neutral 32,32,32 at the central 3x3x3 nodes (tol 1)");
++    }
++    free(g_file);
++
++    /* 3. neutral axis for every N in 2..33: the streaming ring pairs B planes correctly */
++    {
++        int loop_fail = 0;
++        for (int n = 2; n <= 33; n++) {
++            if (make_cube(n, 1, 0) != 0) { printf("    N=%d alloc failed\n", n); loop_fail = 1; break; }
++            rc = nav_cube_to_9x9x9("a:\\LUT00.CUB", t);
++            if (rc != NAV_CUBE_OK) { printf("    N=%d convert rc=%d\n", n, rc); loop_fail = 1; }
++            else if (!check_neutral_axis(t, n, 2)) { printf("    N=%d neutral-axis mismatch\n", n); loop_fail = 1; }
++            free(g_file);
++            if (loop_fail) break;
++        }
++        CHECK(!loop_fail, "identity N^3 neutral axis exact for every N in 2..33 (tol 2)");
++    }
++
++    /* 4. error codes */
++    g_file = (char *)"LUT_3D_SIZE 2\n0 0 0\n";
++    g_len = (int)strlen(g_file); g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\LUT00.CUB", t) == NAV_CUBE_E_COUNT, "too few data lines -> E_COUNT");
++
++    g_file = (char *)"LUT_1D_SIZE 16\nLUT_3D_SIZE 2\n";
++    g_len = (int)strlen(g_file); g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\LUT00.CUB", t) == NAV_CUBE_E_1D, "LUT_1D_SIZE -> E_1D");
++
++    g_file = (char *)"LUT_3D_SIZE 1\n";
++    g_len = (int)strlen(g_file); g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\LUT00.CUB", t) == NAV_CUBE_E_SIZE, "LUT_3D_SIZE 1 -> E_SIZE");
++
++    g_file = (char *)"LUT_3D_SIZE 34\n";
++    g_len = (int)strlen(g_file); g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\LUT00.CUB", t) == NAV_CUBE_E_SIZE, "LUT_3D_SIZE 34 -> E_SIZE");
++
++    g_file = (char *)"0 0 0\n";
++    g_len = (int)strlen(g_file); g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\LUT00.CUB", t) == NAV_CUBE_E_NOSIZE, "data before LUT_3D_SIZE -> E_NOSIZE");
++
++    g_file = (char *)"LUT_3D_SIZE 2\nDOMAIN_MIN 1 0 0\nDOMAIN_MAX 1 1 1\n0 0 0\n";
++    g_len = (int)strlen(g_file); g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\LUT00.CUB", t) == NAV_CUBE_E_DOMAIN, "DOMAIN_MAX <= DOMAIN_MIN -> E_DOMAIN");
++
++    g_len = 0; g_pos = 0;
++    CHECK(nav_cube_to_9x9x9("a:\\NOPE.CUB", t) == NAV_CUBE_E_OPEN, "missing file -> E_OPEN");
++
++    printf("%s\n", g_fail ? "FAILED" : "ALL PASS");
++    return g_fail ? 1 : 0;
++}
 diff --git a/port/gx9/navv4/test_nav_lut_pack.c b/port/gx9/navv4/test_nav_lut_pack.c
 new file mode 100644
-index 0000000..c35b562
+index 0000000..359a64e
 --- /dev/null
 +++ b/port/gx9/navv4/test_nav_lut_pack.c
-@@ -0,0 +1,209 @@
+@@ -0,0 +1,257 @@
 +/* test_nav_lut_pack.c -- host-side unit test for the LUT pack reader (nav_lut.c).
 + *
 + * WHAT THIS COVERS (no camera, no Unicorn):
@@ -286,7 +1467,10 @@ index 0000000..c35b562
 +#define TAB_OFF 24u
 +
 +static unsigned char g_pack[PACK_MAX];
-+static int g_pack_len, g_pack_pos, g_pack_open;
++static int g_pack_len, g_pack_pos;
++static unsigned char g_cube[1024];
++static int g_cube_len, g_cube_pos;
++static int g_cur;                    /* 0 = NOVALUTS.BIN, 1 = LUT00.cub */
 +static unsigned g_opens, g_reads, g_seeks;
 +static char g_str[64];
 +static int g_str_len;
@@ -304,27 +1488,37 @@ index 0000000..c35b562
 +/* ---- fake card ---------------------------------------------------------- */
 +int host_fopen(const char *p)
 +{
-+    if (strcmp(p, "a:\\NOVALUTS.BIN") != 0) return -1;
-+    g_pack_open = 1;
-+    g_pack_pos = 0;
-+    g_opens++;
-+    return 0;
++    if (strcmp(p, "a:\\NOVALUTS.BIN") == 0) {
++        g_cur = 0;
++        g_pack_pos = 0;
++        g_opens++;
++        return 0;
++    }
++    if (strcmp(p, "a:\\LUT00.cub") == 0 && g_cube_len > 0) {
++        g_cur = 1;
++        g_cube_pos = 0;
++        return 0;
++    }
++    return -1;
 +}
 +int host_fread(void *d, unsigned n)
 +{
-+    int avail = g_pack_len - g_pack_pos;
++    const unsigned char *buf = g_cur ? g_cube : g_pack;
++    int len = g_cur ? g_cube_len : g_pack_len;
++    int *pos = g_cur ? &g_cube_pos : &g_pack_pos;
++    int avail = len - *pos;
 +    unsigned k;
 +    if (avail < 0) avail = 0;
 +    k = (n < (unsigned)avail) ? n : (unsigned)avail;
-+    memcpy(d, g_pack + g_pack_pos, k);
-+    g_pack_pos += (int)k;
++    memcpy(d, buf + *pos, k);
++    *pos += (int)k;
 +    g_reads++;
 +    return (int)k;
 +}
-+void host_fclose(void) { g_pack_open = 0; }
++void host_fclose(void) { }
 +int host_fseek(unsigned off)
 +{
-+    g_pack_pos = (int)off;
++    if (g_cur) g_cube_pos = (int)off; else g_pack_pos = (int)off;
 +    g_seeks++;
 +    return 0;                       /* the fake always seeks; a short file shows up in fread */
 +}
@@ -466,9 +1660,57 @@ index 0000000..c35b562
 +    CHECK(g_rung == 4u, "LUTSTR=9 keeps the 100% default");
 +    CHECK(nav_lut_strength_save(7) == 0 && g_str[7] == '4', "save(7) clamps to 4");
 +
++    /* 8. runtime .cube slot: pack rows first, then LUT00..LUT03 (15 + 4 + Off = page budget) */
++    {
++        static const char CUBE2[] =
++            "LUT_3D_SIZE 2\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n"
++            "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n";
++        unsigned reads;
++        build_pack();
++        memcpy(g_cube, CUBE2, sizeof CUBE2 - 1u);
++        g_cube_len = (int)(sizeof CUBE2 - 1u);
++        g_cube_pos = 0;
++        nav_lut_reload();
++        CHECK(nav_lut_count() == 3, "pack (2) + one .cube = 3 visible rows");
++        CHECK(strcmp(nav_lut_name(2), "LUT00") == 0, "the cube row is named LUT00");
++        t = nav_lut_table(2);
++        CHECK(t && t[0] == 0 && t[1] == 0 && t[2] == 0, "LUT00 parses to the identity 9^3 table (node 0)");
++        {
++            int i = (4 * 9 + 4) * 9 + 4;
++            CHECK(t && t[i * 3 + 0] == 32 && t[i * 3 + 1] == 32 && t[i * 3 + 2] == 32,
++                  "LUT00 neutral node is 32,32,32");
++        }
++        reads = g_reads;
++        t = nav_lut_table(2);
++        CHECK(g_reads == reads, "the parsed cube is cached (no second read)");
++        nav_lut_set(3);
++        CHECK(nav_lut_sel() == 3, "the cube row can be selected");
++        /* pack absent, cube present: the cube is an independent source */
++        g_pack_len = 0;
++        nav_lut_reload();
++        CHECK(nav_lut_count() == 1 && strcmp(nav_lut_name(0), "LUT00") == 0,
++              "with no pack the cube still loads (independent source)");
++        g_cube_len = 0;
++        build_pack();
++        nav_lut_reload();
++    }
++
 +    printf("%s\n", g_fail ? "FAILED" : "ALL PASS");
 +    return g_fail ? 1 : 0;
 +}
+diff --git a/port/gx9/navv4/test_navv5_pages.py b/port/gx9/navv4/test_navv5_pages.py
+index 309676d..870f367 100644
+--- a/port/gx9/navv4/test_navv5_pages.py
++++ b/port/gx9/navv4/test_navv5_pages.py
+@@ -228,7 +228,7 @@ def dump_model() -> dict:
+     src.write_text(PROBE, encoding="utf-8")
+     exe = tmp / ("probe.exe" if os.name == "nt" else "probe")
+     cmd = [cc, "-O1", "-DNAV_LUT_HOST", "-I", str(HERE), str(src), str(MODEL_C),
+-           str(HERE / "nav_lut.c"), "-o", str(exe)]
++           str(HERE / "nav_lut.c"), str(HERE / "nav_lut_cube.c"), "-o", str(exe)]
+     res = subprocess.run(cmd, capture_output=True, text=True)
+     if res.returncode != 0:
+         raise SystemExit("V1: the page model does not compile/ link on the host:\n" +
 diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
 index 1e09e7d..e4a5000 100644
 --- a/port/gx9/navv4/v4-edits.patch
