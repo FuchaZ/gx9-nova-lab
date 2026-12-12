@@ -1,14 +1,16 @@
 # gx9-nova-menu · 本地改动补丁集（2026-12-09）
 
-> ⚠️ **状态（2026-12-13 01:55，已核对）**：本目录到 **`0017`**。
+> ⚠️ **状态（2026-12-13 03:10，已核对）**：本目录到 **`0018`**。
+> `0018` = `e9b861f..3d5bc31`（LUT 静态加固：失败关闭 + 表缓存 + 重试 + 页面 generation + rec 上限 +
+> host 测试；全量离线 PASS，产物 `ad8f6bcd…`，**未写卡**；见 `docs/analysis/LUT-静态加固-2026-12-13.md`）；
 > `0017` = `882e638..e9b861f`（新开机守卫：菜单开着关机后不再白屏；已闭环，flight 18 捕到守卫触发）；
 > `0016` = `4c6b9c1..882e638`（rbad 误报 + CFG 超长守卫）；
 > `0015` = `6ef711e..4c6b9c1` 的**一次提交**（23 文件 / +796 −211）：真机三次飞行驱动的修复集
 > （遗留钩子恢复、LUT 选择、keyfilter 组 B、fuse/闸门加固，见下节）。
-> 源码工作树 @ **`e9b861f`**，**工作树干净**；51 个提交仍未 push（远端 `angelevil-code` 无写权限，
+> 源码工作树 @ **`3d5bc31`**，**工作树干净**；54 个提交仍未 push（远端 `angelevil-code` 无写权限，
 > 本目录记录我们相对该参考树的差异，用于重建与重放；**不是交付给对方**）。
 > 当前卡 **`f741f9e0…`**（237,096 B，全量门禁全绿）+ `NOVALANG ff9575e7…`（62,256 B）+ GR-HI
-> `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。
+> `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。离线新产物 **`ad8f6bcd…`（237,440 B）尚未写卡**。
 > 真机：`a5a1f433`、`119daf95` 均已上机（`rbad=0 cfgover=0`）；`f741f9e0` 上机三趟未复现白屏，
 > 守卫触发的日志（`prevopen=1`、`stale=1` 或 `3`）待补。串键有了具体嫌疑并已修（组 B 拨盘位 `0x8`），待复核。
 > **上游 `origin/main` 已到 `521a8b5`（navv41）**：CFG 超长守卫已按他们的教训补上（`0016`）。
@@ -229,3 +231,27 @@ NOVA_CJK_FONT="<...>/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" sh build_navv4_local.
 
 **上机**：2026-12-13 01:50–02:07 八趟不白屏；flight 18（关机时菜单开着）日志
 `stale=1 prevopen=1 left=0 fail=0` 且取景正常 —— 守卫确认被触发并让位。**未刷固件、EEPROM 未写。**
+
+## 0018（2026-12-13 凌晨）：LUT 静态加固
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0018-lut-static-hardening-2026-12-13.patch` | **普通 diff**（`git apply`）：`e9b861f..3d5bc31`，3 个提交，6 文件 / +326 −22 | `f2b-lut-apply-hook` @ `e9b861f` |
+
+- **读包失败关闭**：`lut_load()` 在记录循环中途遇到短读/短 seek 时把 `lut_n` 置 0，不再保留
+  “半个目录”；与头文件 “missing/short/malformed → count 0” 的承诺一致。
+- **表缓存**：`nav_lut_table(i)` 的 2187 B 缓冲区按记录号缓存；builder 侧的 `nav_lut_apply()` 反复
+  请求同一记录时直接返回指针，不再在图像路径里反复 open/seek/read 卡。
+- **有界重试 + pending 选择**：包读失败后 `nav_lut_count()` 重试一次；`want>0` 但包暂时不可读时，
+  `nav_lut_sel()` 在最多 3 次调用内保持 pending，包恢复后仍落到原选择，不会把 0 写死。
+- **`rec` 上限**：头里的记录长度 `> 4096` 直接判为不一致（error 4 / -3），不再先 seek 到巨大偏移。
+- **LUT 页同数量换包刷新**：新增 `nav_lut_gen()`；`lut_values()` 缓存 `(count, generation)`，
+  记录数相同但名字不同的 `NOVALUTS.BIN` 也会重建；`v4-edits.patch` 重新生成（8 hunks）。
+- **host 测试**：新增 `test_nav_lut_pack.c`（fake card + fake store，27 checks），覆盖头/记录、
+  group/空名过滤、记录映射、缓存、短包/`rec=65535` 失败关闭、选择/pending/hook、LUTSTR 持久化、
+  generation。`build_navv4_local.sh` 在静态检查之后编译并运行它。
+- **门禁**：全量离线构建 **PASS**（未设 `FAST`）；静态 **477 / 0 failed**；LUT host **27 / 0 failed**；
+  产物 **`237,440 B / ad8f6bcd…`**（CRC32 `0x18A06D5F`，loader 余量 811,136 B）。
+- **未上机**：未写卡、未刷机、未碰相机。`.cube` 运行时解析器做了一版（S5 方向第一步），
+  但 identity N=12 的中性轴断言失败，**未集成**，实验停在 `<项目区>/_tmp/lut-cube-experiment/`；
+  详见 `docs/analysis/LUT-静态加固-2026-12-13.md` §4。

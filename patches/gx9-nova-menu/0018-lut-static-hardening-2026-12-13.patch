@@ -1,0 +1,590 @@
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+index b7e4c67..8f3dd3b 100644
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -167,6 +167,12 @@ llvm-size "$OUT/navv4.elf" > "$OUT/navanav.size.txt"
+ echo "build_navv4.sh: static checks (card ABI, provenance, defects, stack budget, CJK keys)"
+ "$PY" -B check_navv4.py --elf "$OUT/navv4.elf" --bin "$OUT/navv4.bin" --disasm "$OUT/navanav.disasm.txt" --su "$OUT/navanav.su" --su-pages "$OUT/nav_pages_v4.su" --su-gfx "$OUT/gfx.su" --su-ui "$OUT/ui.su" --su-plat "$OUT/plat_gx9.su" --su-osd "$OUT/osd_off.su"
+ 
++echo "build_navv4.sh: LUT pack host test (parser / record mapping / cache / selection / strength)"
++LUT_TEST="$OUT/test_nav_lut_pack"
++case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) LUT_TEST="$LUT_TEST.exe" ;; esac
++clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c -o "$LUT_TEST"
++"$LUT_TEST"
++
+ echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
+ ( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
+ echo "build_navv4.sh: pack $(wc -c < "$OUT/NOVALANG.BIN" | tr -d ' ') B sha256=$(sha256sum "$OUT/NOVALANG.BIN" | cut -d' ' -f1)"
+diff --git a/port/gx9/navv4/nav_lut.c b/port/gx9/navv4/nav_lut.c
+index 9ed769c..7e09004 100644
+--- a/port/gx9/navv4/nav_lut.c
++++ b/port/gx9/navv4/nav_lut.c
+@@ -33,6 +33,28 @@
+ #define NAV_STORE_LUT 4u          /* mirrors navlib/nav_store.h; the host probe links no store */
+ typedef unsigned u32;     /* plat.h defines it for the payload; the host probe does not include plat.h */
+ typedef unsigned short u16;   /* same reason: lut_rec[] is u16 on the payload (2026-12-12) */
++#if defined(NAV_LUT_HOST_FS)
++/* 2026-12-13: the parser test (test_nav_lut_pack.c) supplies a fake card + store, so the pack
++ * reader, the table cache and the selection can be exercised without a camera.  The default
++ * NAV_LUT_HOST build keeps the old "no card" stubs below, so test_navv4_pages.py and
++ * test_navv5_pages.py are unaffected. */
++extern int host_fopen(const char *p);
++extern int host_fread(void *d, unsigned n);
++extern void host_fclose(void);
++extern int host_fseek(unsigned off);
++extern int host_file_read(const char *p, void *d, unsigned n);
++extern int host_file_write(const char *p, const void *s, unsigned n);
++extern unsigned host_store_get(unsigned i);
++extern void host_store_set(unsigned i, unsigned v);
++#define p_fopen  host_fopen
++#define p_fread  host_fread
++#define p_fclose host_fclose
++#define p_fseek  host_fseek
++#define p_file_read host_file_read
++#define p_file_write host_file_write
++#define nav_store_get host_store_get
++#define nav_store_set host_store_set
++#else
+ static int h_fopen(const char *p) { (void)p; return -1; }
+ static int h_fread(void *d, unsigned n) { (void)d; (void)n; return -1; }
+ static void h_fclose(void) { }
+@@ -49,6 +71,7 @@ static void h_store_set(unsigned i, unsigned v) { (void)i; (void)v; }
+ #define p_file_write h_file_write
+ #define nav_store_get h_store_get
+ #define nav_store_set h_store_set
++#endif
+ #elif defined(NAV_LUT_PLAT_GX9)
+ #include "plat_gx9.h"
+ #else
+@@ -76,6 +99,14 @@ static int   lut_loaded;                                  /* 1 = the header + na
+ static int   lut_sel;                                     /* 0 = off, 1..lut_n                   */
+ int (*nav_lut_select_hook)(void);                        /* set by the image side when armed     */
+ static int   lut_sel_done;                                /* 1 = the store was consulted once    */
++/* 2026-12-13: the 2187-byte table buffer is a cache, not just scratch.  The builder-side caller
++ * (nav_lut_apply) used to re-open the card for every push; with this cache a repeated request for
++ * the same record is a pointer return, so the image path does no card I/O after the first read.
++ * nav_lut_reload() drops it because the card file may have been replaced. */
++static u32   lut_tab_rec = 0xFFFFFFFFu;                   /* record currently in lut_tab         */
++static int   lut_tab_valid;                               /* 1 = lut_tab holds lut_tab_rec       */
++static int   lut_retry_done;                              /* one pack-load retry per failure     */
++static int   lut_sel_retries;                             /* bounded retries for a pending pick  */
+ /* 2026-12-12: -1 = "nothing was requested explicitly", i.e. ask the store.  It MUST have an
+  * initialiser: init_mem() copies .data but ZEROES .bss, so a bare static would start at 0 =
+  * "the operator asked for Off" and the store would never be consulted. */
+@@ -88,6 +119,9 @@ static int rd_le16(const unsigned char *p) { return (int)p[0] | ((int)p[1] << 8)
+  * mount is the one that reported apst=-5 with luterr=0: the table read was never reached because
+  * the COUNT was already 0, and the log could not say which half of nav_lut_sel() failed. */
+ static u32 lut_ld_err;
++/* 2026-12-13: pack generation for nav_pages_v4.c's value-list cache.  A same-count pack swap used
++ * to keep the old names on the LUT page; every load attempt bumps this so the page rebuilds. */
++static u32 lut_gen;
+ 
+ /* read the header + every name; leaves lut_n == 0 on any problem (fail-closed) */
+ static void lut_load(void)
+@@ -95,16 +129,18 @@ static void lut_load(void)
+     unsigned char hdr[LUT_HDR];
+     int n, rec, i, got;
+ 
++    lut_gen++;
+     lut_ld_err = 0u;
+     lut_loaded = 1;
+     lut_n = 0;
++    lut_tab_valid = 0;                 /* the card may have been replaced: never serve a stale table */
+     if (p_fopen(LUT_PATH)) { lut_ld_err = 1u; return; }
+     got = p_fread(hdr, LUT_HDR);
+     if (got != (int)LUT_HDR) { p_fclose(); lut_ld_err = 2u; return; }
+     if (hdr[0] != 'N' || hdr[1] != 'L' || hdr[2] != 'U' || hdr[3] != 'T') { p_fclose(); lut_ld_err = 3u; return; }
+     n = rd_le16(hdr + 4);
+     rec = rd_le16(hdr + 6);
+-    if (n <= 0 || rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE)) { p_fclose(); lut_ld_err = 4u; return; }
++    if (n <= 0 || rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE) || rec > 4096) { p_fclose(); lut_ld_err = 4u; return; }
+     if (n > NAV_LUT_MAX) n = NAV_LUT_MAX;                 /* never index past our table */
+ 
+     for (i = 0; i < n; i++) {
+@@ -124,6 +160,10 @@ static void lut_load(void)
+         lut_n++;
+     }
+     p_fclose();
++    /* 2026-12-13: fail-closed for real.  A short seek/read in the middle of the pack used to
++     * leave the names read so far visible, while the file was clearly damaged -- a partial list
++     * with an unknowable tail.  The header promises count 0 on any problem, so do that. */
++    if (lut_ld_err != 0u) lut_n = 0;
+ }
+ 
+ unsigned nav_lut_load_err(void) { return lut_ld_err; }
+@@ -136,15 +176,32 @@ void nav_lut_reload(void)
+ {
+     lut_loaded = 0;
+     lut_sel_done = 0;
++    lut_tab_valid = 0;
++    lut_retry_done = 0;
++    lut_sel_retries = 0;
+     lut_load();
+ }
+ 
+ int nav_lut_count(void)
+ {
+     if (!lut_loaded) lut_load();
++    /* 2026-12-13: one retry after a failed load.  The first card read after the mount is the
++     * one that fails intermittently (apst=-5 with luterr=0 in the 2026-12-12 log); without this
++     * the menu shows "No NOVALUTS.BIN" for the whole flight even though a later read works.
++     * Bounded by lut_retry_done so a genuinely absent card is not hammered. */
++    if (lut_n == 0 && lut_ld_err != 0u && !lut_retry_done) {
++        lut_retry_done = 1;
++        lut_load();
++    }
+     return lut_n;
+ }
+ 
++unsigned nav_lut_gen(void)
++{
++    if (!lut_loaded) lut_load();
++    return lut_gen;
++}
++
+ const char *nav_lut_name(int i)
+ {
+     if (!lut_loaded) lut_load();
+@@ -172,7 +229,7 @@ static int lut_read_record(u32 irec)
+         p_fclose(); lut_last_err = 2u; return -2;
+     }
+     rec = rd_le16(hdr + 6);
+-    if (rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE)) {                   /* header inconsistent */
++    if (rec < (int)(LUT_TAB_OFF + NAV_LUT_TABLE) || rec > 4096) {     /* header inconsistent */
+         p_fclose(); lut_last_err = 3u; return -3;
+     }
+     if (p_fseek(LUT_HDR + irec * (u32)rec + LUT_TAB_OFF)) {            /* seek failed        */
+@@ -194,8 +251,15 @@ const unsigned char *nav_lut_table(int i)
+     /* seek the record this NAME came from, not record i: lut_load() compacts the list (skips a
+      * foreign group or an empty name), so the two indices differ on any mixed pack. */
+     irec = (u32)lut_rec[i];
++    /* 2026-12-13: serve the cached record.  nav_lut_apply() runs on builder pushes; re-opening
++     * the card on every push was both slow and a needless failure point in the image path. */
++    if (lut_tab_valid && lut_tab_rec == irec) return lut_tab;
+     for (tries = 0; tries < 3; tries++) {
+-        if (!lut_read_record(irec)) return lut_tab;
++        if (!lut_read_record(irec)) {
++            lut_tab_rec = irec;
++            lut_tab_valid = 1;
++            return lut_tab;
++        }
+ #if !defined(NAV_LUT_HOST)
+         /* 2 ms busy-wait on the firmware tick (plat.h's p_ticks; there is no sleep entry in this
+          * file's include chain, and this runs in the entry/menu context, never in the swap hook).
+@@ -206,6 +270,7 @@ const unsigned char *nav_lut_table(int i)
+         }
+ #endif
+     }
++    lut_tab_valid = 0;                 /* a failed read may have half-filled the buffer */
+     return 0;
+ }
+ 
+@@ -228,6 +293,16 @@ int nav_lut_sel(void)
+             nav_lut_reload();
+             n = (unsigned)nav_lut_count();
+         }
++        /* 2026-12-13: an explicit/store selection with an unreadable pack is PENDING, not Off.
++         * Keep lut_sel_done == 0 for a bounded number of calls so a later successful read can
++         * still honour it; after the bound, fall through to 0 exactly as before.  This is the
++         * difference between "the LUT is off because the card was not ready at boot" and "the
++         * operator chose Off". */
++        if (want > 0 && n == 0u && lut_sel_retries < 3) {
++            lut_sel_retries++;
++            lut_sel_done = 0;
++            return 0;
++        }
+         lut_sel = (want >= 0 && (unsigned)want <= n) ? want : 0;   /* stale value -> off */
+         lut_sel_done = 1;
+     }
+@@ -238,6 +313,8 @@ void nav_lut_set(int i)
+ {
+     if (i < 0) i = 0;
+     lut_want = i;                       /* remembered even when the clamp below drops it */
++    lut_sel_retries = 0;                /* an explicit request starts a fresh retry budget */
++    lut_retry_done = 0;
+     if (i > nav_lut_count()) i = nav_lut_count();
+     lut_sel = i;
+     /* 2026-12-12: resolve again on the next nav_lut_sel() instead of freezing this value -- with
+diff --git a/port/gx9/navv4/nav_lut.h b/port/gx9/navv4/nav_lut.h
+index 1dd3370..c9a3f50 100644
+--- a/port/gx9/navv4/nav_lut.h
++++ b/port/gx9/navv4/nav_lut.h
+@@ -40,6 +40,10 @@ unsigned nav_lut_load_err(void);
+ /* 2026-12-12: forget the cached pack and read it again.  The install path calls this once when
+  * the selection came out 0, so one transient card error cannot disable the LUT for a flight. */
+ void nav_lut_reload(void);
++/* 2026-12-13: monotonically increasing pack generation.  nav_pages_v4.c's LUT value list used to
++ * rebuild only when the record COUNT changed, so swapping a card whose pack has the same number of
++ * records but different names left the old names on the page.  Every nav_lut_load() bumps this. */
++unsigned nav_lut_gen(void);
+ 
+ /* ---- selection (menu side; persisted through nav_store as LUT_IDX) ----------- */
+ int nav_lut_sel(void);              /* 0 = off, 1..nav_lut_count() = record sel-1 */
+diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
+index 1e81c83..8cc8a12 100644
+--- a/port/gx9/navv4/nav_pages_v4.c
++++ b/port/gx9/navv4/nav_pages_v4.c
+@@ -399,23 +399,28 @@ static const nav_row R_ABOUT[] = {
+ 
+ static const char *lut_v[LUT_CHOICES_MAX];
+ static int lut_v_n = -1;                     /* -1 = not built yet, else the count it was built for */
++static unsigned lut_v_gen = 0xFFFFFFFFu;     /* 2026-12-13: pack generation the list was built for */
+ 
+ static const char *const *lut_values(int *n)
+ {
+     int cnt = nav_lut_count();
++    unsigned gen = nav_lut_gen();
+     int i;
+-    if (lut_v_n != cnt) {
++    /* Rebuild on a same-count pack swap too: the names, not just the count, come from the card. */
++    if (lut_v_n != cnt || lut_v_gen != gen) {
+         if (cnt == 0) {
+             /* No pack: keep the row selectable with one explicit value so the page explains itself
+              * instead of showing an empty list. */
+             lut_v[0] = "No NOVALUTS.BIN";
+             lut_v_n = 0;
++            lut_v_gen = gen;
+             *n = 1;
+             return lut_v;
+         }
+         lut_v[0] = "Off";
+         for (i = 0; i < cnt && i < NAV_LUT_MAX; i++) lut_v[1 + i] = nav_lut_name(i);
+         lut_v_n = cnt;
++        lut_v_gen = gen;
+     }
+     *n = (cnt == 0) ? 1 : (cnt + 1);
+     return lut_v;
+diff --git a/port/gx9/navv4/test_nav_lut_pack.c b/port/gx9/navv4/test_nav_lut_pack.c
+new file mode 100644
+index 0000000..c35b562
+--- /dev/null
++++ b/port/gx9/navv4/test_nav_lut_pack.c
+@@ -0,0 +1,209 @@
++/* test_nav_lut_pack.c -- host-side unit test for the LUT pack reader (nav_lut.c).
++ *
++ * WHAT THIS COVERS (no camera, no Unicorn):
++ *   - the NLUT pack header and record layout (8-byte header, 2212-byte records, name + group + table);
++ *   - the compacted name list: a non-card group and an empty name are skipped, and nav_lut_table(i)
++ *     seeks the RECORD the i-th visible name came from (not record i);
++ *   - the 2026-12-13 table cache: a repeated request for the same record does not touch the card,
++ *     and nav_lut_reload() drops the cache so a replaced file is re-read;
++ *   - fail-closed: a short pack in the middle of the record list yields count 0, not a partial list;
++ *   - selection: store value, clamp, explicit set, the pending-retry path, and the select hook;
++ *   - LUT strength persistence: LUTSTR=0..4, malformed values keep the 100 % default, save clamps.
++ *
++ * BUILD/RUN (host):
++ *   clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c -o test_nav_lut_pack
++ *   ./test_nav_lut_pack
++ * exit 0 = every check passed.
++ */
++#include <stdio.h>
++#include <string.h>
++#include "nav_lut.h"
++
++#define PACK_MAX (8 + 4 * 2212)
++#define REC 2212u
++#define TAB_OFF 24u
++
++static unsigned char g_pack[PACK_MAX];
++static int g_pack_len, g_pack_pos, g_pack_open;
++static unsigned g_opens, g_reads, g_seeks;
++static char g_str[64];
++static int g_str_len;
++static unsigned g_store[8];
++static unsigned g_rung = 4u;
++static int g_hook_calls;
++
++static int g_fail;
++
++#define CHECK(cond, what) do { \
++    if (cond) printf("  [PASS] %s\n", what); \
++    else { printf("  [FAIL] %s (line %d)\n", what, __LINE__); g_fail = 1; } \
++} while (0)
++
++/* ---- fake card ---------------------------------------------------------- */
++int host_fopen(const char *p)
++{
++    if (strcmp(p, "a:\\NOVALUTS.BIN") != 0) return -1;
++    g_pack_open = 1;
++    g_pack_pos = 0;
++    g_opens++;
++    return 0;
++}
++int host_fread(void *d, unsigned n)
++{
++    int avail = g_pack_len - g_pack_pos;
++    unsigned k;
++    if (avail < 0) avail = 0;
++    k = (n < (unsigned)avail) ? n : (unsigned)avail;
++    memcpy(d, g_pack + g_pack_pos, k);
++    g_pack_pos += (int)k;
++    g_reads++;
++    return (int)k;
++}
++void host_fclose(void) { g_pack_open = 0; }
++int host_fseek(unsigned off)
++{
++    g_pack_pos = (int)off;
++    g_seeks++;
++    return 0;                       /* the fake always seeks; a short file shows up in fread */
++}
++int host_file_read(const char *p, void *d, unsigned n)
++{
++    unsigned k;
++    if (strcmp(p, "a:\\NOVAUI.LUT") != 0) return -1;
++    k = (n < (unsigned)g_str_len) ? n : (unsigned)g_str_len;
++    memcpy(d, g_str, k);
++    return (int)k;
++}
++int host_file_write(const char *p, const void *s, unsigned n)
++{
++    if (strcmp(p, "a:\\NOVAUI.LUT") != 0) return -1;
++    if (n > sizeof g_str) n = (unsigned)sizeof g_str;
++    memcpy(g_str, s, n);
++    g_str_len = (int)n;
++    return (int)n;
++}
++unsigned host_store_get(unsigned i) { return (i < 8u) ? g_store[i] : 0u; }
++void host_store_set(unsigned i, unsigned v) { if (i < 8u) g_store[i] = v; }
++
++/* nav_lut.c's strength setter lives in nav_lut_img.c on the payload; the host test owns it. */
++void nav_lut_set_strength_raw(unsigned rung) { g_rung = (rung > 4u) ? 4u : rung; }
++unsigned nav_lut_strength(void) { return g_rung; }
++
++static int hook(void) { g_hook_calls++; return 0; }
++
++/* ---- pack builder ------------------------------------------------------- */
++static void put16(unsigned char *p, unsigned v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
++
++static void rec(int i, const char *name, unsigned char group, unsigned char fill)
++{
++    unsigned char *r = g_pack + 8 + (unsigned)i * REC;
++    memset(r, 0, REC);
++    strncpy((char *)r, name, 18);
++    r[20] = group;
++    memset(r + TAB_OFF, fill, 2187);
++}
++
++static void build_pack(void)
++{
++    memset(g_pack, 0, sizeof g_pack);
++    g_pack[0] = 'N'; g_pack[1] = 'L'; g_pack[2] = 'U'; g_pack[3] = 'T';
++    put16(g_pack + 4, 3);
++    put16(g_pack + 6, REC);
++    rec(0, "ONE", 11, 0x11);
++    rec(1, "SKIP", 0, 0x99);        /* foreign group: not a card LUT */
++    rec(2, "TWO", 11, 0x22);
++    g_pack_len = 8 + 3 * (int)REC;
++}
++
++int main(void)
++{
++    const unsigned char *t;
++    unsigned reads;
++
++    nav_lut_select_hook = hook;
++
++    /* 1. parse + compaction */
++    build_pack();
++    nav_lut_reload();
++    CHECK(nav_lut_count() == 2, "count is 2 (the group-0 record is skipped)");
++    CHECK(strcmp(nav_lut_name(0), "ONE") == 0, "name 0 is ONE");
++    CHECK(strcmp(nav_lut_name(1), "TWO") == 0, "name 1 is TWO");
++    CHECK(nav_lut_name(-1)[0] == 0 && nav_lut_name(99)[0] == 0, "name bounds are empty");
++
++    /* 2. table -> record mapping (name 1 must read record 2, not record 1) */
++    t = nav_lut_table(0);
++    CHECK(t && t[0] == 0x11 && t[2186] == 0x11, "table 0 is record 0's table");
++    t = nav_lut_table(1);
++    CHECK(t && t[0] == 0x22 && t[2186] == 0x22, "table 1 is record 2's table (compacted index)");
++    CHECK(nav_lut_table(-1) == 0 && nav_lut_table(99) == 0, "table bounds return 0");
++
++    /* 3. cache: same record does not re-read the card; reload drops it */
++    t = nav_lut_table(0);
++    reads = g_reads;
++    g_pack[8 + 0 * REC + TAB_OFF] = 0x33;   /* the card changed underneath us */
++    CHECK(nav_lut_table(0) == t && t[0] == 0x11, "cached table is returned without a card read");
++    CHECK(g_reads == reads, "no read happened for the cached record");
++    nav_lut_reload();
++    t = nav_lut_table(0);
++    CHECK(t && t[0] == 0x33, "reload drops the cache and re-reads the changed record");
++
++    /* 4. fail-closed: a short pack in the middle of the list yields count 0 */
++    build_pack();
++    g_pack_len = 8 + (int)REC + (int)TAB_OFF;   /* record 1's name fits, record 2's read is short */
++    nav_lut_reload();
++    CHECK(nav_lut_count() == 0, "a short pack yields count 0 (no partial list)");
++
++    /* 4b. an absurd record size is rejected by the header check, not by a huge seek */
++    build_pack();
++    g_pack[6] = 0xFF; g_pack[7] = 0xFF;          /* rec = 65535 */
++    nav_lut_reload();
++    CHECK(nav_lut_count() == 0, "rec=65535 is rejected as an inconsistent header");
++
++    /* 5. selection: store, explicit set, clamp, hook */
++    build_pack();
++    g_store[4] = 2u;
++    nav_lut_reload();
++    CHECK(nav_lut_sel() == 2, "store LUT_IDX=2 is honoured");
++    g_hook_calls = 0;
++    nav_lut_set(1);
++    CHECK(nav_lut_sel() == 1, "explicit set(1) wins");
++    CHECK(g_store[4] == 1u, "explicit set(1) persists");
++    CHECK(g_hook_calls == 1, "the select hook ran once");
++    nav_lut_set(0);
++    CHECK(nav_lut_sel() == 0, "explicit set(0) = off");
++    CHECK(g_store[4] == 0u, "off is persisted");
++
++    /* 5b. generation: stable across a cached count, bumped by a reload (same-count pack swap) */
++    {
++        unsigned g0 = nav_lut_gen();
++        (void)nav_lut_count();
++        CHECK(nav_lut_gen() == g0, "generation is stable across a cached count");
++        nav_lut_reload();
++        CHECK(nav_lut_gen() != g0, "reload bumps the generation");
++    }
++
++    /* 6. pending selection: an unreadable pack must not turn a request into a permanent Off */
++    g_pack_len = 0;
++    nav_lut_reload();                   /* the card is gone: drop the cached names too */
++    nav_lut_set(1);                     /* explicit request while the card read fails */
++    CHECK(nav_lut_sel() == 0, "pending request reports 0 while the pack is unreadable");
++    build_pack();                       /* the card comes back */
++    CHECK(nav_lut_sel() == 1, "the pending request is honoured after the pack reads");
++
++    /* 7. strength persistence */
++    g_rung = 4u;
++    CHECK(nav_lut_strength_save(3) == 0, "save(3) succeeds");
++    g_rung = 4u;
++    nav_lut_strength_load();
++    CHECK(g_rung == 3u, "load() restores rung 3");
++    memcpy(g_str, "LUTSTR=\n", 8); g_str_len = 8; g_rung = 4u;
++    nav_lut_strength_load();
++    CHECK(g_rung == 4u, "LUTSTR= (no digit) keeps the 100% default");
++    memcpy(g_str, "LUTSTR=9\n", 9); g_str_len = 9; g_rung = 4u;
++    nav_lut_strength_load();
++    CHECK(g_rung == 4u, "LUTSTR=9 keeps the 100% default");
++    CHECK(nav_lut_strength_save(7) == 0 && g_str[7] == '4', "save(7) clamps to 4");
++
++    printf("%s\n", g_fail ? "FAILED" : "ALL PASS");
++    return g_fail ? 1 : 0;
++}
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index 1e09e7d..e4a5000 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -2345,11 +2345,10 @@
+  
+  static const char *const V_MSTYLE[] = { "NOVA", "Lumix S9" };                        /* pages.c:219 */
+  static const char *const V_ONOFF2[] = { "OFF", "ON" };                               /* pages.c:221 */
+-@@ -88,6 +94,114 @@
+- 
++@@ -89,6 +95,114 @@
+  /* natmenu_table.inc:363-365, item "Pinpoint AF Time" (M:0x107, :539) */
+  static const char *const V_PINPOINT[] = { "LONG", "MID", "SHORT" };
+-+
++ 
+ +/* ================================================================== navv4 pages 4-5 */
+ +/* Both pages are NOVA's own upstream tabs, not camera natmenu rows: the `page` table at
+ + * pages.c:269-277 defines them, and their item arrays are plain string literals, so every label and
+@@ -2457,9 +2456,10 @@
+ +    "-24", "-21", "-18", "-15", "-12", "-9", "-6", "-3", "0",
+ +    "+3", "+6", "+9", "+12", "+15", "+18", "+21", "+24"
+ +};
+- 
+++
+  /* ================================================================== rows */
+  /* label = nm_s9_rows[] English label (or the pages.c item label); help = the pages.c help field,
++  * 0 where upstream has none -- the camera rows carry only a firmware string id (help_sid in
+ @@ -106,7 +220,7 @@
+  static const nav_row R_IFACE[] = {
+      /* pages.c:227 */
+@@ -2469,7 +2469,7 @@
+      /* pages.c:229 */
+      { "Menu style", "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu",
+        NA(V_MSTYLE), 0, V_MSTYLE },
+-@@ -117,32 +231,206 @@
++@@ -117,32 +231,211 @@
+      { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
+  };
+  
+@@ -2496,14 +2496,6 @@
+ -    { "Metering Mode", 0, NA(V_METERING), 0, V_METERING },   /* natmenu_table.inc:579 */
+ -    { "Shutter Type", 0, NA(V_SHUTTER), 0, V_SHUTTER },      /* natmenu_table.inc:602 */
+ -    { "Bracketing", 0, NA(V_BRACKET), 0, V_BRACKET },        /* natmenu_table.inc:600 */
+--};
+--
+--/* page 3 */
+--static const nav_row R_FOCUS[] = {
+--    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
+--    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
+--    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
+--    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+ +/* page 2 (was Exposure; GX9 trim 2026-12-09): Exposure Mode, Metering Mode, Shutter Type and
+ + * Bracketing are all native GX9 camera-menu items; the NOVA copies changed display only, so the
+ + * whole page is dropped on a GX9.  The row table is in git history / patches/gx9-nova-menu/. */
+@@ -2603,8 +2595,14 @@
+ +    { "Blues", "Skies", NA(V_MIX_100), 0, V_MIX_100 },
+ +    { "Violets", 0, NA(V_MIX_100), 0, V_MIX_100 },
+ +    { "Magentas", 0, NA(V_MIX_100), 0, V_MIX_100 },
+-+};
+-+
++ };
++ 
++-/* page 3 */
++-static const nav_row R_FOCUS[] = {
++-    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
++-    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
++-    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
++-    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+ +/* page 9: NOVA's "Hue per colour" sub-page (pages.c:134 pg_mixh), rows it_mixh[] pages.c:133, in
+ + * upstream order.  All eight rows are the same HUE() row shape (pages.c:132): the same help string,
+ + * the same range, so they share one value table -- the row index, not the table, names the band. */
+@@ -2661,23 +2659,28 @@
+ +
+ +static const char *lut_v[LUT_CHOICES_MAX];
+ +static int lut_v_n = -1;                     /* -1 = not built yet, else the count it was built for */
+++static unsigned lut_v_gen = 0xFFFFFFFFu;     /* 2026-12-13: pack generation the list was built for */
+ +
+ +static const char *const *lut_values(int *n)
+ +{
+ +    int cnt = nav_lut_count();
+++    unsigned gen = nav_lut_gen();
+ +    int i;
+-+    if (lut_v_n != cnt) {
+++    /* Rebuild on a same-count pack swap too: the names, not just the count, come from the card. */
+++    if (lut_v_n != cnt || lut_v_gen != gen) {
+ +        if (cnt == 0) {
+ +            /* No pack: keep the row selectable with one explicit value so the page explains itself
+ +             * instead of showing an empty list. */
+ +            lut_v[0] = "No NOVALUTS.BIN";
+ +            lut_v_n = 0;
+++            lut_v_gen = gen;
+ +            *n = 1;
+ +            return lut_v;
+ +        }
+ +        lut_v[0] = "Off";
+ +        for (i = 0; i < cnt && i < NAV_LUT_MAX; i++) lut_v[1 + i] = nav_lut_name(i);
+ +        lut_v_n = cnt;
+++        lut_v_gen = gen;
+ +    }
+ +    *n = (cnt == 0) ? 1 : (cnt + 1);
+ +    return lut_v;
+@@ -2696,7 +2699,7 @@
+  };
+  
+  /* ================================================================== pages */
+-@@ -153,15 +441,32 @@
++@@ -153,15 +446,32 @@
+      { "Interface", NA(R_IFACE), R_IFACE },
+      /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+      { "Image Quality", NA(R_IQ), R_IQ },
+@@ -2734,7 +2737,7 @@
+  };
+  
+  #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+-@@ -197,12 +502,18 @@
++@@ -197,12 +507,18 @@
+  int nav_page_row_choices(int page, int row)
+  {
+      const nav_row *rw = row_at(page, row);
