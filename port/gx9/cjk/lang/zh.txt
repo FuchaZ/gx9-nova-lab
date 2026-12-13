@@ -1,0 +1,264 @@
+# Simplified Chinese (zh-CN) for NOVA on the GX9 port -- ledger T141.
+#
+# 每个字符串只在它**实际被绘制的字号**里打包字形（mklang.py 的 @font）。
+# 改前是"每个字进所有启用字号"，一个字 869 B（5 套）；现在按用途分：
+#
+#   @font F_ROW F_XS   行标签：列表里用 F_ROW 画，预览卡片底部的小标题(caption)用同一个串、F_XS 画
+#   @font F_MD F_LG    值：列表里用 F_MDB(借 F_MD)，预览卡片中间的大值用 F_LG
+#   @font F_LG         页标题
+#   @font F_SM         帮助文字（两行 16 px 的框）
+#
+# 没有 @font 的条目会进所有启用字号（兼容老文件）。F_MDB/F_XL 永不打包（i18n.c 借用 F_MD/F_LG），
+# F_S9L 是这个页面从不绘制的 S9 菜单字体。
+@code zh
+@name 简体中文
+@status partial
+
+# English source: lang/en.txt, copied byte-for-byte from repo/developer/lang/en.txt (2026-12-06).
+# Interface page: repo/developer/src/pages.c:227-235
+@font F_ROW F_XS
+Language
+= 语言
+Menu style
+= 菜单样式
+S9 menu guide line
+= S9 菜单辅助线
+S9 selection colour
+= S9 选中颜色
+Accent colour
+= 强调色
+Status chip in live view
+= 实时取景状态标签
+Start-up indicator
+= 启动指示
+Touch control
+= 触摸控制
+# Image Quality page (natmenu_table.inc ; nav_pages.c 页 1)
+Aspect Ratio
+= 画幅比例
+Picture Quality
+= 图像品质
+i.Dynamic Range
+= 智能动态
+Texture (video / live)
+= 质感（视频/实时）
+Long Shtr NR
+= 长曝光降噪
+# Exposure page (nav_pages.c 页 2)
+Exposure Mode
+= 曝光模式
+Metering Mode
+= 测光模式
+Bracketing
+= 包围曝光
+Shutter Type
+= 快门类型
+# Focus page (nav_pages.c 页 3)
+Focus Mode
+= 对焦模式
+AF/AE Lock
+= AF/AE 锁定
+Focus/Shutter Priority
+= 对焦/快门优先
+Pinpoint AF Setting
+= 定点对焦设置
+
+# values drawn by value_of() in F_MDB (falls back to the F_MD pack); the preview draws the same
+# string in F_LG, so the set needs both.
+# the preview card renders the same value string in its 5-item F_SM list too
+@font F_MD F_LG F_SM
+ON
+= 开
+OFF
+= 关
+Lumix yellow
+= Lumix 黄色
+Amber
+= 琥珀色
+
+# page titles (F_LG)
+@font F_LG
+Interface
+= 界面
+Image Quality
+= 图像质量
+Exposure
+= 曝光
+Focus
+= 对焦
+
+# Help lines (F_SM). ITEMS[] has 4 rows but "Accent colour" carries no help text upstream
+# (ui.c it_iface: help = 0), so this page has 3 help strings, not 4.
+# ui_wrap() only breaks on an ASCII space, so each line break below is one space.
+@font F_SM
+Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English
+= 语言跟随相机 无语言包时用英文
+Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu
+= 短按 MENU 打开 S9 菜单 长按仍打开 NOVA 菜单
+Soft keys at the bottom of the S9 menu (off = exact S9 row pitch)
+= S9 菜单软键 关闭用原版行距
+
+# ---------------------------------------------------------------------------------------------
+# navv4 pages 4 Video / 5 Overlays (repo/developer/src/pages.c:185-204,270,273).  APPENDED ONLY:
+# every line above this divider is untouched.  The English keys are exact en.txt lines
+# (en.txt:354,360,366,372,378,384,390,405,420,426,432 labels; :618 Video, :627 Overlays titles).
+# ---------------------------------------------------------------------------------------------
+@font F_ROW F_XS
+Remove 29:59 limit
+= 解除29:59限制
+Hidden quality
+= 隐藏画质
+4K bitrate (experimental)
+= 4K 码率(实验)
+Open gate
+= 片门全开
+4K 24p
+= 4K 24p 录制
+Ultraviolet
+= 紫外
+Synchro Scan
+= 同步扫描
+Auto level control off
+= 自动电平关闭
+Frame guide
+= 构图参考线
+Outside the frame
+= 画幅外
+Safe area
+= 安全区域
+
+# page titles: the L1 rail draws F_LG, the L2 rail (navv7 group children) draws F_ROW
+@font F_LG F_ROW
+Video
+= 视频
+Overlays
+= 叠加
+
+# ---------------------------------------------------------------------------------------------
+# navv5 pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About
+# (repo/developer/src/pages.c:110-118,131-137,152-172,250-268,269-277).  APPENDED ONLY: every line
+# above this divider is untouched.  The English keys are exact en.txt lines (checked by
+# check_navv4.py CJK_KEYS_V5); a key that is not an en.txt line would be dropped by mklang.py.
+# Help texts are NOT translated here -- pages 1..5 do not translate them either (they stay English,
+# which is also what upstream does for a language pack with no help entry).
+# ---------------------------------------------------------------------------------------------
+@font F_ROW F_XS
+Cinelike D / V in Photo Style
+= Cinelike D/V 加入风格
+L.Monochrome D in Photo Style
+= L.Mono D 加入风格
+Strength
+= 强度
+Film WB
+= 胶片白平衡
+WB warmth
+= 白平衡偏暖
+WB tint
+= 白平衡偏绿
+Look colour
+= 风格色彩
+Apply instantly
+= 立即应用
+Contrast
+= 对比度
+Shadows
+= 阴影
+Highlights
+= 高光
+Midtones
+= 中间调
+Black level
+= 黑场
+White level
+= 白场
+Reds
+= 红色
+Oranges / skin
+= 橙色/肤色
+Yellows
+= 黄色
+Greens
+= 绿色
+Cyans
+= 青色
+Blues
+= 蓝色
+Violets
+= 紫色
+Magentas
+= 品红
+USB webcam
+= USB 摄像头
+Webcam: camera HUD (experimental)
+= 摄像头 HUD（实验）
+Firmware
+= 固件
+
+# page titles: navv7 draws a group's children in L2 (F_ROW); "Colour" is the group title
+@font F_LG F_ROW
+Looks
+= 风格
+Tone tuner
+= 色调调节
+Colour mixer
+= 色彩混合
+Hue per colour
+= 分色色相
+Tools
+= 工具
+About
+= 关于
+Colour
+= 色彩调节
+LUT
+= LUT
+# LUT page row label: drawn with F_ROW in the list and F_XS in the preview caption.
+@font F_ROW F_XS
+Live LUT
+= 实时 LUT
+
+# LUT page help line: ui.c renders help text with F_SM (ui.c:372/469).
+@font F_SM
+3D LUT in the camera's own colour stage; SET applies it live
+= 相机自身色彩级中的 3D LUT；SET 即时应用
+@font F_MD F_LG F_SM
+Chinese
+= 中文
+@font F_ROW F_XS
+LUT strength
+= LUT 强度
+@font F_SM
+Blend the card LUT toward neutral: 0% = no look, 100% = the card table
+= 把卡上的 LUT 向中性混合：0% = 不加效果，100% = 卡表原样
+
+# navv8: L2 row-group titles (drawn with F_ROW on the group rail) and the hint row (F_SM).
+@font F_ROW
+General
+= 常规
+Language & menu
+= 语言与菜单
+Display
+= 显示
+Recording
+= 录制
+Quality
+= 画质
+Sensor
+= 传感器
+Effects
+= 特效
+Webcam
+= 摄像头
+Info
+= 信息
+@font F_SM
+Select
+= 选择
+Move
+= 移动
+Enter
+= 进入
+Change
+= 改值
+Back
+= 返回

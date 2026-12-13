@@ -1,0 +1,197 @@
+# navv4 — NOVA-GX9 载荷（v3 + 两个缺陷修复 + 两页新菜单 + OSDOFF）
+
+本目录是**纯新增**产物：`port/gx9/navv3/` 的完整副本作为起点，只改本目录内的文件。
+`navv2/`、`navv3/`、`novahold/`、`novanav/`、`hookdraw/`、`repo/` 全部是只读输入；
+`build_navv4.sh` 在构建前后各校验一次受保护目录清单（`out/protected-before.txt`，642 个文件的
+路径/大小/mtime）和已发布 BIN 的 sha256，任一变化即拒绝出包。
+
+- 产物：`out/GX9LDR_NAVV4.BIN`（GXLD + 40 B `GX9S` 尾，入口 `0x00A13009`，Thumb）
+  **229,776 B / sha256 `1cda2a307f86042b05016edfbb05ef48e62e96a4fc1f4b11dd910f93f86a3d42`**
+  （裸包 229,736 B / `ee55392f…`；封尾 fmt=1、abi=1、fw_ver=0x0151、flags=0；2026-12-10 12:06 重建）
+- 构建：`sh port/gx9/navv4/build_navv4_local.sh`（本机；`NOVA_CJK_FONT` 指到 Noto Sans SC）
+- 证据：`port/gx9/navv4/out/build-info.txt`、`navanav.disasm.txt`、`navanav.readelf.txt`
+
+## navv15 安全闸门移植（2026-12-10）
+
+以 `gx9-nova-menu` 的 `navv15` 为来源，把三道**装前闸门**和载荷自校验移植到本分支。
+默认全开；`FUSE=0 SAFE=0 IDGATE=0` 时回到旧行为（载荷仍保留 `GX9S` 自校验）。
+
+| CFG | 默认 | 作用 | 拒绝码 |
+|---|---|---|---|
+| `FUSE=1` | 1 | 卡根 `a:\GX9BOOT.RUN`（64 B）记录 boot/fail/stage；连续 3 次“ARMED 但未到 READY”后不再装钩；写后整份回读 | `why=0x31 refuse=fuse` |
+| `SAFE=1` | 1 | 卡根存在 `a:\GX9SAFE.TXT`（内容不读）→ 零钩子 | `why=0x32 refuse=safefile` |
+| `IDGATE=1` | 1 | 版本字 `0x03F60002 ∈ {0x0151,0x0152,0x0153,0x0154}`、机型串 `DC-GX9` @`0x03F1C020`、loader 钩字 `0x0407D030`、本飞要装站点的原值（swap `0x0480A442`；`SWALLOW!=0` 时 `0x041B4EE4`；`UIHOOK=1` 时 `0x03F6D5B4`） | `0x33` 版本 / `0x34` 机型 / `0x36` loader / `0x35` 站点，`refuse=idgate` |
+
+- **`GX9S` 自校验**：`payload_seal.py` 在裸包后追加 40 B（fmt/abi/fw_ver/len/crc32/flags）。
+  `entry()` 第一件事校验；`rc==0` 运行，`rc==1` 且文件恰好在 GXLD size word 结束（旧格式）也运行，
+  CRC/长度/魔数/尾部任一不符 → `return 0` 到 stub 的 `.Ldone`，即原厂路径，**不写卡、不补丁**。
+- 日志新增 `seal= fuse= boot= fail= stage= refuse=`；拒绝时 `stub=0` 且没有任何固件写。
+- 已验证（离线，本机 unicorn）：novahold 回归 124/0、store 38/0、edit 406/0、pages 423/0、
+  navv5 pages 167/0；闸门探针确认 SAFE/FUSE/IDGATE 六种拒绝码与正常飞行写 READY；
+  GX9S 探针确认 sealed→`seal=0`、旧格式→`seal=1`、坏 CRC/坏长度/多余字节/截尾→无日志无卡写。
+- **2026-12-10 上机通过**（`1cda2a30`）：`seal=0 stage=2 fail=0 refuse=-`、`GX9BOOT.RUN` 64 B。首版 `bac6338b` 曾因本机版本字 `0x0153` 不在白名单被 `why=0x33` 拒，已补 `0x0152/0x0153`。FUSE 是卡上持久状态（同一张卡才有连续计数）。
+
+## 新开机守卫（2026-12-13）
+
+修"在 NOVA 菜单打开时关机，再开机取景白屏"。报告：本体仓库
+`out/analysis-white-screen-osd-leftover-2026-12-13.md`。
+
+- **事实**：GX9 软关机不清 RAM。菜单开着关机后，上一趟的钩子原样留到下一次开机，并在载荷
+  重新进入**之前**动作：armed 的 `osd_vis_filter` 从开机起就在改固件的可见性记录；旧 `hook_swap`
+  在第一次有效交换走进上一趟的释放分支（`osd_off_disarm(1)` 重放旧的 11 字记录，然后从显示
+  任务写卡）。真机单变量对照：只把 `OSDOFF` 改成 0，4/4 次不白屏；原版 1/1 白屏。白屏时拍的
+  照片正常，只坏显示输出。
+- **`hook_swap` 第一条语句**：`st.t0` 非零且 `p_ticks()` 小于它，说明 tick 重新开始，这是后来的
+  开机。此时只调 `leftover_recover()` 恢复站点并 `unhook()`，放行这一次交换。不重放、不写卡、
+  不 compose。必须保持在 AWAY、LOGPERIOD、LUT push 和记录读取之前。
+- **`osd_vis_filter`**：直接读 tick 字 `0x05ED1BF4`（`sys_ticks` 读的就是它），发现倒退就
+  disarm，之后逐条放行。过滤器在关 IRQ、持锁 0x13 的上下文里运行，所以不调固件函数。
+- **日志**：`stale=`（bit0 交换钩子、bit1 OSD 过滤器遇到过新开机）、`prevopen=`（上一趟关机时
+  菜单还开着）。两者在 `init_mem()` 之前读取，且带 magic 判断。
+- **门禁**：静态检查 466 → 477。新增的钉住：守卫是 `hook_swap` 的第一条语句；这条路径里不得
+  出现 `log_final` / `osd_off_disarm` / `nav_persist` / `nav_release_all` / `compose`；tick 字进
+  地址白名单；让位链的栈预算（168 B）。`test_navv4_edit.py` 新增 E14（16 项）与 E15（11 项）。
+- **上机**：`f741f9e0…`（237,096 B）。2026-12-13 01:50–02:07 八趟都没有再白屏，其中 flight 18
+  （关机时菜单开着）的日志是 `when=install verdict=HOOKED stale=1 prevopen=1 left=0 fail=0`，同一趟
+  取景正常 —— 守卫确实被触发并让位。`stale=1` 只有 bit0：交换钩子先认出了新开机，过滤器在收到
+  第一条记录之前就被 `leftover_recover` 恢复了站点。
+
+## LUT 静态收口（2026-12-10）
+
+在原有 LUT 路径上补了四件事，默认不改变已验证的行为：
+
+- **`LUTFLAGS=0x05/0x07`**：默认 **0x07**（F2B2 真机用过 0x07；navv13 的 bit1 = Y-from-LUT）；
+  `0x05` 保留给旧卡行为与上机 A/B。日志 `lutflags=` / `apwflags=`。
+- **`LUTPROBE=1`**：只读读 kind0/kind1 的 slot 0/1 的 `unit/flags/value/mode/sig0/sig1`，零写。
+- **多表重打包**：`nav_lut_set()` 通过 `nav_lut_select_hook` 触发 `nav_lut_apply_repack()`；
+  serial 混入签名，选择 0 有显式 disable 路径。`NOVALUTS_2lut.bin`（2 条）结构已验。
+- **`LUT3D_HOOK=1`**（默认 0）：`lut3d_exp/` 的调用点钩 `0x0403F31E` → 跳板 `0x03E9F0EC` →
+  relay；与现有 `LUTAPPLY` 互斥，默认 0 时完全走原路径。`lut3d_exp/` 含 91 条 hook 测试与
+  39 条 pack 测试（源自 navv13，MIT + Commons Clause）。
+
+验证：`check_navv4` **468/0**；novahold 124/0、store 38/0、edit 348/0、pages 405/0、
+navv5 pages 168/0；`lut3d_exp` pack 39/0、hook 95/0；`tools/test_lut_pack_order.py` 47/47；
+LUTPROBE 对 LUT 区 **0 写**。**LUTFLAGS=0x07 路径已于 2026-12-10 上机通过**（`lutflags=7`、`apwrite=295`、`apwflags=7`）；`0x05` A/B、LUTPROBE、多表 UI、LUT3D_HOOK 仍未上机。
+
+## 与 v3 的差异
+
+| # | 差异 | 代码 | 测试 |
+|---|---|---|---|
+| A | `KEY_PREV`/`KEY_NEXT` 只在 NAV 生效；EDIT 下忽略并计数 `pageblocked=` | `navanav.c: nav_page_step()` | `test_navv4_edit.py` E13 |
+| B | 空卡首次加载把页面当前值 adopt 成 store 基线；SET 确认 commit；空卡不改值不写盘、SET→SET 写出页面值 | `navanav.c` 入口/`nav_confirm_edit()`、`nav_store_v4.c/h` | `test_navv4_store.py` S1–S8 |
+| C | 菜单 4 页 → 6 页、17 行 → 28 行、76 值 → 121 值（navv4 基线；navv5/navv6 追加后当前 **11 页 / 48 行 / 402 值**；LUT 页第 0 行的值表按卡上 `NOVALUTS.BIN` 在运行时生成） | `nav_pages_v4.c/h`、`ui.c`、`ui.h` | `test_navv4_pages.py` P1–P6 |
+| D | 新增 CFG `OSDOFF=0/1`（默认 0）：关掉相机 OSD 平面（AF 网格/四箭头），保留我们的画面 | `osd_off.c/h`、`stubv.S`、`osd_stub.ld`、`blobv.S`、`navanav.c` | `test_navv4_osdoff.py` O0–O4 |
+
+键位、hook、卡片契约、日志文件名、帧缓冲策略与 v3 完全一致；`KEY_PREV/KEY_NEXT` 默认仍为 0
+（GX9 左右键位未实测），`OSDOFF` 默认 0（不安装任何东西）。
+
+## C. 新增的两页（全部有上游出处）
+
+当前页面顺序（navv6）：0 Interface / 1 Image Quality / 2 Video / 3 Overlays / 4 Looks / 5 Tone tuner / 6 Colour mixer / 7 Hue per colour / 8 Tools / 9 About / 10 LUT；下面保留 navv4 最初两页的说明。
+
+### 页 4 `Video`（8 行）
+
+上游 `repo/developer/src/pages.c:270  static const page pg_video = {"Video", ...};`，
+行表 `pages.c:185-197 it_video[]`。
+
+| 行 | 上游行 | 值列表 | 上游值列表 |
+|---|---|---|---|
+| Remove 29:59 limit | pages.c:186 | OFF / ON | pages.c:221 (ONOFF2) |
+| Hidden quality | pages.c:187 | Camera menu, FHD 60p 200M ALL-I, …, FHD 30p 50M（9） | pages.c:178 (VQN) |
+| 4K bitrate (experimental) | pages.c:188 | Camera (100), 125 Mbps, 150 Mbps, 200 Mbps | pages.c:174 (BR4K) |
+| Open gate | pages.c:189 | Off, 4:3 24p | pages.c:175 (GATE) |
+| 4K 24p | pages.c:190 | Off, 24.00p (crop), 23.98p full width, 24.00p full width | pages.c:179 (C24) |
+| Ultraviolet | pages.c:191 | OFF / ON | pages.c:221 |
+| Synchro Scan | pages.c:193 | OFF / ON | pages.c:221 |
+| Auto level control off | pages.c:196 | OFF / ON | pages.c:221 |
+
+### 页 5 `Overlays`（3 行）
+
+上游 `pages.c:273  static const page pg_over = {"Overlays", ...};`，行表 `pages.c:201-204 it_over[]`。
+
+| 行 | 上游行 | 值列表（上游行） |
+|---|---|---|
+| Frame guide | pages.c:202 | Off, 2.39:1, 2:1, 1.85:1, 16:9, 4:3, 1:1, 4:5, 9:16（pages.c:198） |
+| Outside the frame | pages.c:203 | Off, 20%, 40%, 60%, 80%, Black（pages.c:199） |
+| Safe area | pages.c:204 | Off, 90% (action), 80% (title)（pages.c:200） |
+
+所有英文串必须与上游**逐字节相同**：语言包按 FNV-1a 哈希查表（`i18n.c:30`），改词即掉回英文。
+中文词条追加在 `port/gx9/cjk/lang/zh.txt` 末尾（新增 13 条，未改动任何已有行）；
+页面标题/行标签分别打包进 `F_LG` / `F_ROW F_XS`，`test_navv4_pages.py` P5 会验证
+“每个标题/标签都有译文且每个码点在绘制字号里有字形”，P6 验证两页可达、可翻、越界被钳制。
+
+## D. OSDOFF（相机 OSD 平面开关）
+
+**结论来源**：`reports/osd-deep-2026-12-08.md`、`out/osd-deep/verify_osd_plane.py`（7/7 PASS）。
+
+- 相机对焦点网格/四箭头画在**第 4 块平面（OSD 平面）**，由可见性 applier `0x0407F9AA` 的
+  `v[8]` 控制：`v[8]=0` → 清 `0x05EE5DE4+0x1CC` 的 bit0；UI 平面 `+0x190` 和 UI 源 `+0x120`
+  （我们的帧）不受影响。`v[7]` 是 UI 平面，**永不修改**。
+- `OSDOFF=0`（默认）：不安装可见性 hook、不写 trampoline、不读影子块，显示路径与 v3 逐字节一致
+  （O0 用同一份 A1 dump 对比 navv3/navv4 的 0x400 影子块 + applier 原始字节）。
+- `OSDOFF=1`：在 `0x03E9F0C8`（交换 stub 之后的 28 B loader-slot padding）安装
+  `stubv.S`，把 `0x0407F9AA` 前 4 字节改成 B.W；filter 只在 `v[0]==0`（LCD）时写 `v[8]=0`，
+  其余 v[1..7]/v[9] 一律不动。
+- **arm 时重放**：applier 只在固件缓存 mask 变化时执行。`osd_off_install()` 先以未 armed 状态
+  调一次真实 builder `0x0406C2B2(out=0, force=1)` 捕获固件自己的 11 字记录（保存在
+  `last_v[2][11]`），再 armed 后通过**已打补丁的入口**重放该记录，并回读 `+0x1CC` 验证 bit0=0、
+  回读 `+0x190`/`+0x120` 验证未变。
+- **退出/失败 disarm**：release/失败路径 `osd_off_disarm(1)` 先 replay 最后一次固件记录恢复 OSD 平面，
+  再恢复 applier 原始 4 字节，最后把 28 B trampoline 擦回 0xFF。任何安装/回读失败一律不写/回滚，
+  返回 `OSD_WHY_*` 码；失败不会影响菜单本身，只记录 `osdoff=0 osdst=<code>`。
+- **日志**：`osdreq=`（CFG 请求）、`osdoff=`（本次安装成功过）、`osdarm=`（当前是否 armed）、
+  `osdst=`（0=OK，其余为失败码）、`osd0=0x%08X`（日志时刻 `0x05EE5DE4+0x1CC` 的值；disarm 后
+  就是恢复后的值）。
+
+卡片开关：
+
+```
+OSDOFF=1
+```
+
+测试（`test_navv4_osdoff.py`，真实固件 builder/applier + A1-liveview 影子块）：
+O0 OSDOFF=0 与 navv3 影子块逐字节相同；O1 LCD 下 `+0x1CC` bit0=0 且 `+0x190/+0x120` 不变；
+O2 EVF/out!=0 时 filter 不改 `v[8]`，且与 stock applier 结果一致；O3 BACK 退出后 `+0x1CC`
+恢复原值、applier/槽位还原；O4 槽位被污染时 install 一个字节都不写。
+
+## 构建链与自洽性
+
+`v4-edits.patch`（34 个 hunk / 5 个文件）是唯一的“差异来源”，`check_navv4.py` 用严格上下文
+（无 fuzz）把每个文件重建后与 navv4 源码逐字节比较，并断言每个文件的 hunk 数：
+
+```
+navv3/navanav.c    --(18)--> navv4/navanav.c
+navv3/ui.c         --( 6)--> navv4/ui.c
+navv3/ui.h         --( 2)--> navv4/ui.h
+navlib/nav_pages.c --( 5)--> navv4/nav_pages_v4.c
+navlib/nav_pages.h --( 3)--> navv4/nav_pages_v4.h
+```
+
+`nav_store_v4.c` 不是复制：它 `#include "../navlib/nav_store.c"`，checker 固定该文件 sha256 并禁止
+第二个 `nav_store_save()`/`build()` 实现。`stubv.S` 的 B.W 尾字节按最终地址 `0x03E9F0C8+0x12 →
+0x0407F9AE` 写死（汇编器不知道链接地址），checker 用独立编码器复核 `e0 f1 68 bc`。
+
+## 构建步骤（`build_navv4.sh`）
+
+1. 受保护 BIN sha256 + 642 文件清单校验（前后各一次）
+2. 汇编 swap stub（48 B）和 visibility trampoline（28 B，链接在 0x03E9F0C8）
+3. 编译上游 `gfx.c/assets.c`（哈希不变）、平台层、i18n、`ui.c`、`navanav.c`、
+   `nav_pages_v4.c`、`nav_store_v4.c`、`osd_off.c`、两个 blob
+4. 链接 0x00A13000，GXLD 尺寸校验，第二次独立链接要求逐字节相同
+5. `check_navv4.py`：468 条静态检查（ABI、可加载性、page/EDIT/OSDOFF 接口、地址政策、
+   Thumb 位、red line、栈预算、卡片契约、CJK、provenance）
+6. 重新生成 `NOVALANG.BIN`（`port/gx9/cjk/mklang.py`，49,584 B，16 KB 余量）
+7. `test_navv4_edit.py` 406 条 + `test_navv4_store.py` 38 条 + `test_navv4_pages.py` 263 条 +
+   `test_navv4_osdoff.py` 38 条
+8. novahold 三个验收套件（KEYADDR=0）124 条回归
+9. 复制到 `out/GX9LDR_NAVV4.BIN`，写 `out/build-info.txt`
+
+合计 **1,541 条断言**（468 静态 + 348 edit + 38 store + 405 pages + 168 navv5 + 124 novahold）。
+
+## 真机前注意
+
+- OSDOFF 的 `+0x1CC` bit0 硬件语义仍有报告 §5.4 的 B+ 级不确定性：真机先开 30 秒观察网格消失
+  且我们的画面在；若画面变黑立即关机（说明假设错），上报后回退 `OSDOFF=0`。
+- navv4 尚未真机验证；建议先以 `OSDOFF=0` 跑一遍 v3 的已验证动线（翻页/改值/强调色/退出），
+  再单独开 `OSDOFF=1` 验证网格。
+- 语言包必须使用本次生成的 `navv4/out/NOVALANG.BIN`（49,584 B）；旧包没有新增页面的译文。

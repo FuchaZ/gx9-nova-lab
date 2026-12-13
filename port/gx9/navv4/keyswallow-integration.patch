@@ -1,0 +1,236 @@
+keyswallow integration -- navv4 wires the two muted sites into the menu lifecycle.
+
+Apply from the repository root:
+
+    git apply -v port/gx9/navv4/keyswallow-integration.patch
+
+What it changes (and nothing else):
+  navanav.c      + #include "keyswallow.h"
+                 + CFG key SWALLOW=0..3 (default 0: not one byte of firmware is touched)
+                 + keyswallow_install(cfg.kswallow) right after the OSDOFF install block
+                 + keyswallow_release() in all FOUR release paths (budget/HOLD, BACK in NAV,
+                   and the two fail-closed returns after the hook is armed)
+                 + six log fields (kswreq kswinst kswst kswq kswm kswl)
+  build_navv4.sh + compile keyswallow.c, link keyswallow.o into both link passes
+
+Order matters: keyswallow_release() runs BEFORE osd_off_disarm(1) in every release path, so
+the camera gets its keys back before the OSD plane comes back (keyswallow.h, "RELEASE ORDER").
+navanav.c, ui.c and nav_pages_v4.c are otherwise untouched; keyswallow.c/h are new files.
+---
+diff --git a/port/gx9/navv4/build_navv4.sh b/port/gx9/navv4/build_navv4.sh
+--- a/port/gx9/navv4/build_navv4.sh
++++ b/port/gx9/navv4/build_navv4.sh
+@@ -93,17 +93,18 @@ clang $CF -fstack-usage -c plat_gx9.c -o "$OUT/plat_gx9.o"
+ clang $CF -fstack-usage -c ../nova_ui/i18n_pack.c -o "$OUT/i18n_pack.o"
+ clang $CF -fstack-usage -c ui.c -o "$OUT/ui.o"
+ clang $CF -fstack-usage -c navanav.c -o "$OUT/navanav.o"
+ clang $CF -fstack-usage -c nav_pages_v4.c -o "$OUT/nav_pages_v4.o"
+ clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
+ clang $CF -fstack-usage -c osd_off.c -o "$OUT/osd_off.o"
++clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
+ 
+ echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+ llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
+ "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
+ import struct, sys
+ raw = open(sys.argv[1], "rb").read()
+ if raw[:4] != b"GXLD":
+     sys.exit("raw image does not start with GXLD -- linker layout drifted")
+@@ -113,13 +114,13 @@ if not 0 <= gap <= 3:
+     sys.exit("size word %d vs raw %d: .text/.data alignment changed" % (want, len(raw)))
+ open(sys.argv[2], "wb").write(raw + b"\0" * gap)
+ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
+ EOF
+ echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
+ echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+ llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
+ "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
+ import struct, sys
+ raw = open(sys.argv[1], "rb").read()
+ if raw[:4] != b"GXLD":
+     sys.exit("raw image does not start with GXLD -- linker layout drifted")
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -132,12 +132,13 @@
+ #include "plat_gx9.h"
+ #include "gfx.h"                 /* upstream renderer API (repo/developer/src/gfx.h)  */
+ #include "sites.h"               /* every firmware address + its evidence, copied      */
+ #include "ui.h"
+ #include "nav_store_v4.h"       /* navv4: navlib/nav_store.c + adopt/commit (a:\NOVAUI.CFG)          */
+ #include "osd_off.h"            /* navv4: camera OSD plane switch (CFG OSDOFF=0/1)                    */
++#include "keyswallow.h"          /* navv4: mute the camera's own key/touch consumers (CFG SWALLOW=)   */
+ 
+ /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
+  * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+ static void (* const dc_clean_inv)(void *, u32) = (void (*)(void *, u32))FW_DCACHE_CLEAN_INV;
+ 
+ /* ---------------------------------------------------------------------------
+@@ -300,12 +301,16 @@ typedef struct {
+      * "armed" bit is sticky for the log so osdoff=1 still names what the flight asked for after
+      * the release path has already disarmed it; osdarm= is the live state. */
+     u32 osdreq;                  /* CFG OSDOFF (0/1)                                            */
+     u32 osdoff;                  /* 1 = osd_off_install() succeeded                            */
+     u32 osdarm;                  /* 1 = the filter is armed right now                          */
+     u32 osdst;                   /* last OSD_* status code (0 = ok)                            */
++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits actually patched and
++     * read back, kswst= the install/restore code (0 = ok), kswq= 1 when the release wait saw a
++     * quiet firmware before restoring (keyswallow.h, "RELEASE ORDER"). */
++    u32 kswreq, kswinst, kswst;
+     u32 t0, done, logged_entry, logged_final;
+     u32 patched, orig, stub_len;
+     u32 rec, surf, idx, stride, w, h, front, back;
+     u32 h_exp, composed, h_band;
+     u32 why, verdict;
+ } hstate;
+@@ -319,12 +324,16 @@ typedef struct {
+     /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
+      * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
+     u32 key_prev, key_next, page0;
+     /* navv4: OSDOFF=1 clears the camera OSD plane (AF grid/arrows) on the LCD output while our
+      * frame stays up; 0 is the default and installs nothing, so the v3 display path is untouched. */
+     u32 osdoff;
++    /* navv4 SWALLOW=0 (default) installs nothing; 1 = mute the key-record publisher, 2 = mute
++     * the touch event constructor, 3 = both.  keyswallow.h names the two sites and the
++     * evidence, and lists exactly what this does NOT touch (the key mask, the record). */
++    u32 kswallow;
+ } cfg_t;
+ 
+ static hstate st;
+ static cfg_t cfg;
+ static u32 band_buf[SCR_W * BAND_H];     /* 138,240 B: NOVA's ONE band buffer (fw.c:353) */
+ static char cfgbuf[512];
+@@ -868,12 +877,13 @@ u32 hook_swap(u32 surface, u32 *idxp)
+     if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+     st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+ 
+     /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
+      * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
+     if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
++        keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+         osd_off_disarm(1);
+         nav_persist();
+         unhook();
+         log_final();
+         return 0u;
+     }
+@@ -887,12 +897,13 @@ u32 hook_swap(u32 surface, u32 *idxp)
+         st.keyreads++;
+         if (kw != st.keyword) {
+             u32 press = kw & ~st.keyword;
+             st.keyword = kw;
+             if (press) {
+                 if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
++                    keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+                     osd_off_disarm(1);
+                     nav_persist();
+                     unhook();
+                     log_final();
+                     return 0u;                               /* this exchange runs for real */
+                 }
+@@ -1168,12 +1179,24 @@ static void log_emit(u32 final)
+     sb_s(&s, " osdoff="); sb_d(&s, st.osdoff);
+     sb_s(&s, " osdarm="); sb_d(&s, osd_off_armed());
+     sb_s(&s, " osdst="); sb_d(&s, st.osdst);
+     sb_s(&s, " osd0=0x");
+     if (st.osdoff) sb_x8(&s, osd_off_shadow());
+     else sb_s(&s, "00000000");
++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits that were patched and
++     * read back, kswst= the code (0 = ok), kswq= 1 when the release wait saw a quiet firmware,
++     * kswm= the key mask (0x062191A8) at release, kswl= the key task's busy latch
++     * (0x05ECAC8C) at release.  With the publisher muted the firmware's own success arm clears
++     * that latch, so 0 is the expected value; a non-zero one is the pending event release()
++     * waits for before it restores the sites. */
++    sb_s(&s, " kswreq="); sb_d(&s, cfg.kswallow);
++    sb_s(&s, " kswinst="); sb_d(&s, st.kswinst);
++    sb_s(&s, " kswst="); sb_d(&s, st.kswst);
++    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
++    sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
++    sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
+     sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+     sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+     sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+     /* navanav EDIT: the live mode, the value index of the selected row, and what editing cost.
+      * edits= counts value steps that were applied (a cancel puts the value back but is history, like
+      * keys=/redraws=); editbands= is how much of the page those steps recomposed. */
+@@ -1275,12 +1298,15 @@ static void cfg_default(void)
+      * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+     cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+     /* navv4: the camera OSD plane is only switched off when the operator asks for it.  OSDOFF=0
+      * installs no visibility hook and writes not one byte of the OSD path -- v3's picture, bit for
+      * bit.  OSDOFF=1 is the AF grid/arrow killer (reports/osd-deep-2026-12-08.md). */
+     cfg.osdoff = 0u;
++    /* navv4: muting the camera's own key/touch consumers is opt-in.  SWALLOW=0 patches not one
++     * byte of the firmware, so v4 with an untouched card is v4, bit for bit. */
++    cfg.kswallow = 0u;
+ }
+ 
+ static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+ {
+     u32 j = i + k;
+     int ok = 0;
+@@ -1350,12 +1376,14 @@ static int cfg_parse(int n)
+         } else if ((k = key_match(cfgbuf, i, "KEY_NEXT")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "OSDOFF")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.osdoff)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "SWALLOW")) != 0) {
++            if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.kswallow)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 19u, &cfg.val0)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "VAL1")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val1)) { cfg.keys++; got = 1; }
+@@ -1492,17 +1520,29 @@ int entry(u32 status)
+     if (cfg.osdoff) {
+         st.osdst = osd_off_install();
+         st.osdoff = (st.osdst == OSD_OK) ? 1u : 0u;
+         st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
+     }
+ 
++    /* navv4 SWALLOW: mute the camera's own consumers of the keys and of the touch panel for
++     * exactly as long as this hold lasts.  Same contract as OSDOFF: a failure here is logged
++     * (kswreq=<n> kswinst=<bits> kswst=<code>) and never refuses the flight -- a dead menu is
++     * worse than a camera that still hears the arrow keys.  keyswallow_install() leaves both
++     * sites untouched on any byte mismatch, so a firmware we do not know costs nothing. */
++    st.kswreq = cfg.kswallow;
++    if (cfg.kswallow) {
++        st.kswst = keyswallow_install(cfg.kswallow);
++        st.kswinst = keyswallow_bits();
++    }
++
+     /* 4) the record may have changed while we settled/probed/armed: re-read it now that the
+      *    exchange is frozen, so the buffer we paint is the buffer being scanned. */
+     if (!st.done) {
+         why = rec_load(RO_SCR_LCD, &r);
+         if (why) {
++            keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+             osd_off_disarm(1);                                /* restore the OSD plane first */
+             unhook();                                         /* fail closed: give the site back */
+             wipe_stub();
+             st.why = why;
+             st.verdict = V_REFUSE;
+             log_entry();
+@@ -1512,12 +1552,13 @@ int entry(u32 status)
+         st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+ 
+         /* 5) paint the frozen frame once (unless the operator asked for DRAW=0) */
+         if (cfg.draw) {
+             pix = front_looks_like_pixels(r.front, r.stride);
+             if (pix) {
++                keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+                 osd_off_disarm(1);                            /* restore the OSD plane first */
+                 unhook();
+                 wipe_stub();
+                 st.why = pix;
+                 st.verdict = V_REFUSE;
+                 log_entry();

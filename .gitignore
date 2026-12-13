@@ -109,3 +109,10 @@ archive/collab/*
 # 2026-12-13: OpenVG 探针解密出的固件明文（22 MiB，可由 extract_pb1.py 一键重建并自校验）
 out/openvg-probe/*.bin
 out/openvg-probe/__pycache__/
+
+# 2026-12-13: 代码工作树从 gx9-nova-menu（上游 fork）迁入本仓库，路径结构保持不变
+# （build 脚本的 $NOVA/repo、$NOVA/tools 在仓库根同样成立）。
+port/gx9/*/out/
+port/gx9/*/*/out/
+port/gx9/**/__pycache__/
+repo/**/out/
