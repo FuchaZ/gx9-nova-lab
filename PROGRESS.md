@@ -3553,3 +3553,27 @@ Polaroid 全部 maxdiff=1、无一 >1（4 张真实 S5L 经载荷 C 解析器复
 - 推荐 P0 做在 navv4 里（同一漏斗钩子、CFG、日志、卡），加 `FPROBE=1`；不要复活旧探针的部署链。
 - 报告：`docs/analysis/LUT-浮窗-启动报告-2026-12-13.md`（项目区根目录有同名工作副本）。
 - 当前约定不变：默认不写卡，P0/P2 上机前需用户明确点头；工作树 `0026–0028` 未提交，勿 reset。
+
+## §39 2026-12-13 22:00–22:30：LUT 浮窗 A 路线落地并验证（navv23，已存档）
+
+- **做了什么**：把 Luminol 的 Live View LUT picker（`_refs/Luminol/plugins/lut17.c:5201`）
+  移植到 GX9 的 CPU raster 路径。新增 `nav_float.c/.h`（卡片绘制、软件 alpha 混合、键位、
+  catalog 窗口、FPROBE），`navanav.c` 加 `hook_swap` 浮窗分支（**`return 0` 不冻结**）、
+  CFG（`FLOAT/FPROBE/FTARGET/FBLEND/FALPHA/FWAIT/FLIVE/FKEY_PREV/FKEY_NEXT/FRECT*`）、
+  entry/reopen/release 生命周期与日志（`fl/fp/ftgt/fblend/falpha/fwait/fframes/fpx/fcost/fsel/fscr/frect`）；
+  `nav_lut.{c,h}` 加只读 `nav_lut_is_s5l()`。
+- **关键设计**：卡片画在 `band_buf`（864×48），`nav_float_blit()` 逐像素
+  `mul8()` 混合进固件即将扫描输出的 buffer，**矩形外一个像素不写**，结果 alpha 固定 255
+  （不依赖显示层认不认 alpha）。卡片 320×368 @ (20,56)，Luminol 376×432 的 0.85 等比缩放，
+  6 行 × 41 px，琥珀 `#F0AD14`，烟熏玻璃 `#0B0D12D4`。
+- **验证**：host `test_nav_float.c` 450 组 alpha/颜色与浮点参考实现 ±1 LSB 内一致；
+  unicorn `test_navv4_float.py` **28 项 PASS**（F1 交换真实发生不冻结、F2 矩形外零字节变化、
+  F3 日志、F4 `FTARGET=0/1/2` 分别写 back/front/both、F5 Fn2 恢复 funnel）；
+  静态门禁 **541/0**，store 37/0、order 28/0、quiet 19/0；镜像 248,760 B 两次链接字节一致。
+- **默认关闭**：`FLOAT`/`FPROBE` 默认 0，现有全屏菜单路径零改动。
+- **真机未测**（需用户点头写卡）。
+- **存档**：`_backups/navv23-float/`（全部改动文件 + `README.md`，含恢复命令与卡上测试矩阵）。
+  设计：`docs/analysis/LUT-浮窗-设计-2026-12-13.md`。
+- **路线切换**：用户决定主攻 **B 路线**（内核 OpenVG HUD，Luminol 原实现），A 路线封存为退路。
+  B 路线的静态逆向由并行会话负责（`out/openvg-probe/`）；本会话从**接口契约 + 移植差距表 +
+  真机只读探针**切入，产物不重叠。

@@ -1,0 +1,12 @@
+# 本目录的产物分两类：
+#
+#  1) 脚本（*.py）—— 进版本库，任何人可用 extract_pb1.py 复现结论
+#  2) 解密后的固件明文（*.bin）—— **不进版本库**
+#     它们只是官方 UPD 包的解密结果，可由 `py -3 extract_pb1.py program postboot1 osdover`
+#     从 firmware/GX9__V15.bin 确定性重建（每个文件都按 UPD 目录里签过名的
+#     sha256 自校验，重建失败会直接报错，不会静默产出错数据）。
+#
+# 与 out/fw15/ 的处理保持一致（见仓库根 .gitignore）。
+
+*.bin
+__pycache__/

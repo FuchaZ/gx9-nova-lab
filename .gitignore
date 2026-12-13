@@ -105,3 +105,7 @@ out/GX9LDR_NAVV4.BIN
 # 协作文档：只保留索引（README），正文属于过程性通信，不入库（2026-12-13 归位）
 archive/collab/*
 !archive/collab/README.md
+
+# 2026-12-13: OpenVG 探针解密出的固件明文（22 MiB，可由 extract_pb1.py 一键重建并自校验）
+out/openvg-probe/*.bin
+out/openvg-probe/__pycache__/
