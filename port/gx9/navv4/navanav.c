@@ -1535,8 +1535,24 @@ static u32 vg_rect_try(void)
     static const u8 segs[5] = { 0x02u, 0x04u, 0x04u, 0x04u, 0x00u };  /* MOVE, LINE x3, CLOSE */
     short coords[8];
     u32 col[4];
-    u32 paint;
+    u32 paint, old_paint, old_mode, old_blend;
+    u32 old_mat[9];
     int x0 = 100, y0 = 100, w = 400, h = 200, sh = 480;
+    int k;
+
+    /* ---- SAVE: the camera draws its AF frame with this same VG context.  The first
+     * flight destroyed its paint (vgSetPaint then vgDestroyPaint) and the AF box vanished
+     * for as long as we ran -- that is the proof this save/restore is mandatory, not tidy. */
+    old_paint = s5_fw_vg_get_paint((u32)S5_VG_FILL_PATH);
+    old_mode  = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
+    old_blend = (u32)s5_fw_vg_geti(S5_VG_BLEND_MODE);
+    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
+    s5_fw_vg_get_matrix(old_mat);
+
+    /* ---- SET: identity path matrix, or the firmware's own transform sends our rectangle
+     * somewhere off-screen (Luminol does exactly this at s5_ui_render.c:2010-2012). */
+    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
+    s5_fw_vg_load_identity();
 
     coords[0] = (short)x0;            coords[1] = (short)(sh - y0 - h);
     coords[2] = (short)(x0 + w);      coords[3] = (short)(sh - y0 - h);
@@ -1549,14 +1565,27 @@ static u32 vg_rect_try(void)
     col[3] = 0x3F19999Au;    /* 153/255 = 0.60 alpha */
 
     paint = s5_fw_vg_create_paint();
-    if (!paint) return 3u;
+    if (!paint) {
+        s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
+        s5_fw_vg_load_matrix(old_mat);
+        s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)old_mode);
+        return 3u;
+    }
     s5_fw_vg_set_param_i(paint, S5_VG_PAINT_TYPE, (i32)S5_VG_PAINT_TYPE_COLOR);
     s5_fw_vg_set_param_fv(paint, S5_VG_PAINT_COLOR, 4, col);
     s5_fw_vg_set_paint(paint, (u32)S5_VG_FILL_PATH);
     s5_fw_vg_seti(S5_VG_BLEND_MODE, (i32)S5_VG_BLEND_SRC_OVER);
     s5_fw_vg_draw_path_dmp(0u, 1u /* VG_PATH_DATATYPE_S_16 */, 0x3F800000u /* 1.0f */,
                            0u /* 0.0f */, 5, segs, coords, (u32)S5_VG_FILL_PATH);
+
+    /* ---- RESTORE (paint first, then the paint object can go) ---- */
+    if (old_paint) s5_fw_vg_set_paint(old_paint, (u32)S5_VG_FILL_PATH);
+    s5_fw_vg_seti(S5_VG_BLEND_MODE, (i32)old_blend);
+    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
+    s5_fw_vg_load_matrix(old_mat);
+    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)old_mode);
     s5_fw_vg_destroy_paint(paint);
+    for (k = 0; k < 9; k++) (void)old_mat[k];   /* keep the array live across the calls */
     return 0u;
 }
 
