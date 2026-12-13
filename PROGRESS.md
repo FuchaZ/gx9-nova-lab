@@ -1,5 +1,10 @@
 # GX9 × NOVA 进度与待办（事实版）
 
+> **2026-12-13 11:40 · UI 切为 Luminol 风格（默认生效，无开关）：`0019` 全屏页 → `0020` 864 全宽 + 三级焦点。**
+> 用户上机反馈两处（菜单未占满 864；三级菜单形同虚设、LUT→关于要按左而不是上）已在 `0020` 修复；
+> 卡载荷 `03b9d428…`（239,308 B）。详见 §31 与 [`docs/analysis/Luminol-UI-2026-12-13.md`](docs/analysis/Luminol-UI-2026-12-13.md) §8。
+> 注意：旧像素/band 判据仍钉在改版前的页面，本版构建需 `FAST=1 SKIP_NOVAHOLD=1`，全绿待重生成。
+
 > **2026-12-13 02:10 · 菜单内重启白屏：已修复并闭环 —— `f741f9e0…`（237,096 B）。**
 > 根因：菜单开着关机后上一趟的 OSD 钩子留到下一次开机，并在载荷重新进入之前动了显示路径。
 > 上机八趟不白屏；flight 18 捕到守卫触发（`when=install stale=1 prevopen=1 left=0 fail=0`），同一趟取景正常。
@@ -2253,7 +2258,7 @@ front=0x09A2C800 pshown=0x09A2C800 PL0 addr=0x19DB0800
 
 **下一步（未做）**
 
-- 离线：反汇编 `postboot5` 里 `no  yes `（`0x2cf5c`）周边的三处 `yes` 指针表
+- 离线：反汇编 `postboot5` 里 `no\0\0yes\0`（`0x2cf5c`）周边的三处 `yes` 指针表
   （`0x053E39CC` / `0x053E9B4C` / `0x053EA7D0`）与模板生成器（`0x053E1290`），反向找资格位的写入者。
 - 真机（最低风险，纯 RAM）：先放行一个**被关的 8bit 档**（`mp4ed_24p_100mbps_4k`）录 5 s，
   把"资格位闸门"与"编码器位深能力"解耦；再试 10bit。
@@ -3123,3 +3128,44 @@ composed=1 pl0m=1 pl0n=0  osdoff=1 osdarm=1 osd0=0x10001C40
 两者被一起删掉；若将来要让 OSDOFF 在旧钩子残留时也立即生效，需要这个分辨。
 
 **未刷固件、EEPROM 未写。**
+
+## §31 2026-12-13 上午：UI 切到 Luminol 风格（`0019` → `0020`，默认生效，无开关）
+
+用户决定：不留 `UISTYLE` 开关，直接切过去；切之前先在卡上留还原点（`617b78c9`）。
+本段未上机；下面的“验证”都是离线/主机审查，不是真机结论。
+
+### `0019` Luminol 风第一版（`9f22210`，720 宽页）
+- 按松下原厂 Luminol 版式重画：顶部标题栏 + 左侧 L1 页栏 + L2 行栏 + 右侧值列表（7 行窗口），
+  黑底、深灰行、白色正文、琥珀色焦点；页脚键帽提示；右上 `// nova` 标识。
+- 字体：L1 用 `F_LG`（33 px，CJK 页名）、L2/行名 `F_ROW`（29 px）、值 `F_MDB`（24 px）、页脚 `F_XS/F_SM`。
+- 仍沿用上游 `gfx.c` 的 720 宽画布，右侧 144 px 由 `navanav.c` 填底色。
+
+### 用户上机反馈（2026-12-13）
+1. 菜单没占满 864×480 面板；
+2. 菜单逻辑没跟着 UI 改：三级菜单形同虚设；要从 LUT 切到“关于”必须按 **左**，按 **上** 无效。
+
+### `0020` 修复（`c5daa68`，卡 `03b9d428…`）
+- **占满全宽**：新增 `navv4/gfx_wide.c`（`#undef SCR_W` / `#define SCR_W 864` 后 `#include` 受保护的
+  `repo/developer/src/gfx.c`，不改 `repo/`），`navanav.c` 同步 `SCR_W=864`；`band_buf` 720→864×48
+  （165,888 B）；`present_rect`/`hash_fb_band` 按 864 走；去掉右侧补条与 `U_BG_OSD`。
+- **真三级焦点**：`nav_focus ∈ {FOCUS_L1, FOCUS_L2, FOCUS_LIST}`。
+  - 进入菜单焦点在 L1；`UP/DOWN` = 在当前栏内移动（L1 里切页：LUT 按 **上** 到“关于”）；
+  - `LEFT/RIGHT` = 换焦点栏（L1→L2→列表）；`SET` = 下移一级，在列表上 = 进入 EDIT；
+  - `BACK` = 取消 EDIT / 退回上一级 / 退出菜单；EDIT 中 `UP/DOWN` 改值。
+  - 渲染跟随焦点：焦点栏琥珀底/琥珀条；L1 在列表获得焦点时收成 40 px 色条，把宽度让给列表。
+- **ui.c 864 布局**：L1 180（收起 40）/ L2 160 / 列表余宽；行高 52、可视 7 行、页脚 `HINTS_BASE=458`；
+  新增 `ui_set_focus()/ui_focus()`。
+
+### 验证
+- `build_navv4_local.sh`（`FAST=1 SKIP_NOVAHOLD=1`）全过：**239,308 B / sha256 `03b9d428…`**；
+  store 套件 **38/0**（新增 `focus_list()`：两次 `SET` 把焦点从 L1 送到列表，再执行行/EDIT 用例）。
+- 离线预览：`_tmp/ui-preview/ui_actual_864x480@2x.png`（unicorn 跑 `NOVALANG/NOVAUI.CFG/NOVAUI.LUT/NOVALUTS`）。
+- 卡：`F:\GX9LDR.BIN` = `03b9d428…`，备份 `_pre_wideui_20261213`（`617b78c9`）、
+  `_pre_luminol_ui_20261213`（`fd2d2b8f`）、`_pre_lutcube_20261213`（`f741f9e0`）。
+
+### 已知缺口（不作为已验证）
+- 旧像素/band 判据（novahold S1/S5/S10、`test_navv4_pages.py`、`test_navv5_pages.py`、
+  `test_navv4_edit.py`）仍钉在改版前的页面 → 本版构建走 `FAST=1 SKIP_NOVAHOLD=1`；
+  要先重生成/解耦这些 oracle 才能全绿。
+- 取景上浮窗 LUT picker（原始 UI 目标）尚未实现，待全屏菜单稳定后再做。
+- 真机尚未复核 `0020`（等用户上机反馈）。
