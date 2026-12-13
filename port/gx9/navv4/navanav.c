@@ -605,6 +605,12 @@ typedef struct {
      * It also reads the three runtime slots the static analysis could not produce
      * (OpenVG-可行性 §Q4).  Read-only, one exchange, opt-in. */
     u32 gapisurf;
+    /* navv24: VGCLEAR=1 -- the decisive experiment.  vgClear needs four integers, no paint,
+     * no path data, no matrix, so it isolates ONE question: are the pixels we draw reaching
+     * the buffer the panel shows?  It paints a band across the bottom of the surface
+     * (0,480,864,240 with y flipped against 720).  If this is invisible too, the OpenVG route
+     * draws somewhere we cannot see and the hook point has to change.  Opt-in. */
+    u32 vgclear;
 } cfg_t;
 
 static hstate st;
@@ -1530,6 +1536,40 @@ static void gfx_probe_run(void)
  *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
  *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
  *   caller's chain stops first, so this can only run on a context that already answered. */
+/* navv24: THE DECISIVE EXPERIMENT -- can vgClear put pixels where we can see them?
+ *
+ * The path drawing returned success for 180 frames (vgstep=2, gvge=0) and showed nothing,
+ * and it also left the camera unable to draw its AF frame.  Both point at the same unknown:
+ * is the surface OpenVG draws into the one the panel shows?
+ *
+ * vgClear answers that with four integers: no paint object, no path data, no matrix, no
+ * paint-state churn.  Only CLEAR_COLOR and SCISSORING are touched, and both are restored.
+ * A band across the bottom is used rather than the whole screen so the live view stays
+ * visible: if this band appears, drawing reaches the panel and the earlier failure was
+ * geometry; if it does not, the target buffer is wrong and the hook point must move.
+ *
+ * vgClear is bottom-up: y=480..720 of a 720-tall surface is the BOTTOM of the panel. */
+static u32 vg_clear_try(void)
+{
+    u32 cc[4], old_cc[4], old_sc;
+
+    cc[0] = 0x3F70F0F1u;    /* 240/255  amber R */
+    cc[1] = 0x3F2DADAEu;    /* 173/255        G */
+    cc[2] = 0x3DA0A0A1u;    /*  20/255        B */
+    cc[3] = 0x3F19999Au;    /* 153/255 = 0.60 alpha */
+
+    s5_fw_vg_getfv(S5_VG_CLEAR_COLOR, 4, old_cc);
+    old_sc = (u32)s5_fw_vg_geti(S5_VG_SCISSORING);
+
+    s5_fw_vg_setfv(S5_VG_CLEAR_COLOR, 4, cc);
+    s5_fw_vg_seti(S5_VG_SCISSORING, 0);
+    s5_fw_vg_clear(0, 480, 864, 240);
+
+    s5_fw_vg_setfv(S5_VG_CLEAR_COLOR, 4, old_cc);
+    s5_fw_vg_seti(S5_VG_SCISSORING, (i32)old_sc);
+    return 0u;
+}
+
 static u32 vg_rect_try(void)
 {
     static const u8 segs[5] = { 0x02u, 0x04u, 0x04u, 0x04u, 0x00u };  /* MOVE, LINE x3, CLOSE */
@@ -1765,9 +1805,9 @@ u32 hook_swap(u32 surface, u32 *idxp)
         }
         /* Level 3, repeated: one frame of rectangle is invisible, a few seconds is not.
          * gap_ready was decided ONCE, above, on a context that already answered. */
-        if (cfg.vgrect && st.gap_ready && st.gap_frames < cfg.gapdraw) {
+        if ((cfg.vgrect || cfg.vgclear) && st.gap_ready && st.gap_frames < cfg.gapdraw) {
             st.vgstep = 1u;
-            st.vgret = vg_rect_try();
+            st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
             if (st.vgret == 0u) st.vgstep = 2u;
             st.gap_frames++;
         }
@@ -2829,6 +2869,7 @@ static void cfg_default(void)
     cfg.vgrect = 0u;
     cfg.gapdraw = 120u;
     cfg.gapisurf = 0u;
+    cfg.vgclear = 0u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -3053,6 +3094,9 @@ static int cfg_parse(int n)
         } else if ((k = key_match(cfgbuf, i, "GAPISURF")) != 0) {
             /* navv24: read eglGetCurrentSurface + the three runtime slots (read-only). */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapisurf)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "VGCLEAR")) != 0) {
+            /* navv24: the vgClear experiment -- see cfg_t's note. */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgclear)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;
