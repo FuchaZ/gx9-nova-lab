@@ -471,7 +471,7 @@ typedef struct {
     u32 px_b[6], px_a[6], px_fb, px_fa;
     /* the NEXT frame: did our band survive the swap, or did the firmware repaint? */
     u32 px_nf[6], px_nb[6];
-    u32 blit_rows;
+    u32 blit_rows, blit_ms, vg_ms;
 } hstate;
 
 typedef struct {
@@ -1903,8 +1903,14 @@ u32 hook_swap(u32 surface, u32 *idxp)
             if (st.vgret == 0u) st.vgstep = 2u;
             if (cfg.vgmix && st.vgret == 0u) {
                 /* the band sits in back at memory rows 0..239 (vgClear flips y against 720);
-                 * put it where the panel actually looks. */
+                 * put it where the panel actually looks.
+                 *
+                 * blit_ms matters: the copy competes with the firmware's own repaint of front,
+                 * and if it takes a large share of the frame period the band flickers -- that
+                 * is the difference between "slow copy" and "no scan-out of back at all". */
+                u32 bt = p_ticks();
                 st.blit_rows = vg_blit_band(r.front, r.back, r.stride, 0u, 240u, 864u);
+                st.blit_ms = p_ticks() - bt;
             }
             if (cfg.gpxprobe && first) {
                 if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
@@ -2665,6 +2671,7 @@ static void log_emit(u32 final)
     sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
     sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
     sb_s(&s, " vgmix="); sb_d(&s, cfg.vgmix);
+    sb_s(&s, " blitms="); sb_d(&s, st.blit_ms);
     sb_s(&s, " blitrows="); sb_d(&s, st.blit_rows);
     sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
     sb_s(&s, " gpxfa=0x"); sb_x8(&s, st.px_fa);
