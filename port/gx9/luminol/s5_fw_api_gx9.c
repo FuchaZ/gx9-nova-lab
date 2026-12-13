@@ -43,7 +43,7 @@ extern t_vg_dmp_path        g_vg_draw_path_dmp;
 extern u32 (*g_vg_create_std_img_dmp)(u32, i32, i32, u32, const void *, u32);
 extern u32                (*g_vg_get_error)(void);
 extern t_vg_void            g_vg_finish;
-extern u32                (*g_egl_get_error)(void);
+extern u32                (*g_egl_query_api)(void);
 extern u32                (*g_egl_get_current_ctx)(void);
 extern u32                (*g_egl_get_current_surf)(u32);
 extern u32 (*g_egl_query_surface)(u32, u32, u32, i32 *);
@@ -125,7 +125,7 @@ FW_UV  (vg_get_error,        S5_GX9_VG_GET_ERROR)
 FW_VV  (vg_finish,           S5_GX9_VG_FINISH)
 
 /* ---- EGL ---------------------------------------------------------------------------- */
-FW_UV  (egl_get_error,       S5_GX9_EGL_GET_ERROR)
+FW_UV  (egl_query_api,       S5_GX9_EGL_QUERY_API)
 FW_UV  (egl_get_current_ctx, S5_GX9_EGL_GET_CUR_CTX)
 FW_UU  (egl_get_current_surf, S5_GX9_EGL_GET_CUR_SURF)
 FW_UUUU(egl_query_surface,   S5_GX9_EGL_QUERY_SURFACE)
@@ -143,17 +143,14 @@ FW_UV  (egl_wait_client,     S5_GX9_EGL_WAIT_CLIENT)
  * bogus context must not turn into a load from an unmapped page inside the render hook. */
 #ifdef S5_FW_HOST
 extern u32 g_ctx_api_id;               /* the test defines it */
-u32 s5_gx9_egl_api_id(void)
-{
-    return s5_fw_egl_get_current_ctx() ? g_ctx_api_id : 0u;
-}
+u32 s5_gx9_egl_api_id(void) { return g_ctx_api_id; }
 #else
-u32 s5_gx9_egl_api_id(void)
-{
-    u32 ctx = s5_fw_egl_get_current_ctx();
-    if (ctx < 0x04000000u || ctx >= 0x40000000u || (ctx & 3u)) return 0u;
-    return *(volatile const u32 *)(ctx + 8u);
-}
+/* ON-CAMERA CORRECTION 2026-12-14: this used to read [eglGetCurrentContext()+8] and the
+ * camera returned 1 for that pointer, which made every check fail while the API really was
+ * OpenVG.  The 0x847F8392 entry returns 0x30A1 directly, so this is eglQueryAPI -- ask it,
+ * do not derive the id from a pointer that may be a handle.  (Luminol does the same:
+ * s5_fw_egl_query_api(), s5_ui_render.c:1950.) */
+u32 s5_gx9_egl_api_id(void) { return s5_fw_egl_query_api(); }
 #endif
 
 int s5_gx9_vg_context_ready(void)

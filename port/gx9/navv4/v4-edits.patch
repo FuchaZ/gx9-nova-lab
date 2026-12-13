@@ -1531,7 +1531,7 @@
 +             * are range-checked before any dereference: a bogus slot must not become an
 +             * unmapped load inside the display task. */
 +            if (cfg.gapisurf) {
-+                st.gs_gerr = s5_fw_egl_get_error();
++                st.gs_gerr = s5_fw_egl_query_api();   /* 0x30A1 = OpenVG (see s5_fw_api_gx9.h) */
 +                st.gs_draw = s5_fw_egl_get_current_surf(S5_EGL_DRAW);
 +                st.gs_read = s5_fw_egl_get_current_surf(S5_EGL_READ);
 +                st.gs_match = (st.gs_draw && st.gs_draw == r.surf) ? 1u : 0u;
@@ -1542,7 +1542,7 @@
 +                if (st.gs_es >= 0x04000000u && st.gs_es < 0x40000000u && (st.gs_es & 3u) == 0u)
 +                    st.gs_esapi = p_peek32(st.gs_es + 8u);
 +            }
-+            st.gap_ready = (st.gap_api == S5_EGL_OPENVG_API) ? 1u : 0u;
++            st.gap_ready = (u32)s5_gx9_vg_context_ready();   /* query_api, not a context pointer */
 +            if (cfg.gapivg && st.gap_ready) {
 +                st.gap_vgmode = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
 +                st.gap_vgerr  = s5_fw_vg_get_error();

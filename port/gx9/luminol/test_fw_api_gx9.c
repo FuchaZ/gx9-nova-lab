@@ -48,7 +48,7 @@ t_vg_dmp_path          g_vg_draw_path_dmp;
 u32 (*g_vg_create_std_img_dmp)(u32, i32, i32, u32, const void *, u32);
 u32                  (*g_vg_get_error)(void);
 t_vg_void              g_vg_finish;
-u32                  (*g_egl_get_error)(void);
+u32                  (*g_egl_query_api)(void);
 u32                  (*g_egl_get_current_ctx)(void);
 u32                  (*g_egl_get_current_surf)(u32);
 u32 (*g_egl_query_surface)(u32, u32, u32, i32 *);
@@ -97,7 +97,7 @@ static void st_vg_draw_subimg_dmp(u32 i, i32 x, i32 y, i32 w, i32 h)
 { g_rec.calls++; g_rec.nargs = 5; g_rec.last_u32[0] = i; g_rec.last_i32[0] = x;
   g_rec.last_i32[1] = y; g_rec.last_i32[2] = w; g_rec.last_i32[3] = h; }
 ST_UV(vg_get_error)      ST_VV(vg_finish)
-ST_UV(egl_get_error)     ST_UV(egl_get_current_ctx)  ST_UU(egl_get_current_surf)
+ST_UV(egl_query_api)     ST_UV(egl_get_current_ctx)  ST_UU(egl_get_current_surf)
 ST_UUUU(egl_query_surface) ST_UU(egl_bind_api)       ST_UV(egl_wait_client)
 
 static void wire(void)
@@ -124,7 +124,7 @@ static void wire(void)
     g_vg_create_std_img_dmp = st_vg_create_std_img_dmp;
     g_vg_get_error = st_vg_get_error;
     g_vg_finish = st_vg_finish;
-    g_egl_get_error = st_egl_get_error;
+    g_egl_query_api = st_egl_query_api;
     g_egl_get_current_ctx = st_egl_get_current_ctx;
     g_egl_get_current_surf = st_egl_get_current_surf;
     g_egl_query_surface = st_egl_query_surface;

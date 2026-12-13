@@ -58,7 +58,10 @@ typedef unsigned short u16;
                                                   *       const void *data, u32 qual)                */
 
 /* ---- EGL 1.4 (postboot1, 0x847F7000..0x847FA000) ------------------------------------- */
-#define S5_GX9_EGL_GET_ERROR       0x847F8392u   /* u32  (void)                                  */
+#define S5_GX9_EGL_QUERY_API       0x847F8392u   /* u32  (void) -> 0x30A1 OpenVG / 0x30A0 GLES
+                                                  *   / 0x30A2 GL.  ON-CAMERA PROOF 2026-12-14:
+                                                  *   it returned 0x30A1 on the swap path, so this
+                                                  *   address is eglQueryAPI, NOT eglGetError. */
 #define S5_GX9_EGL_GET_CUR_CTX     0x847F99E8u   /* u32  (void)                                  */
 #define S5_GX9_EGL_GET_CUR_SURF    0x847F995Eu   /* u32  (u32 readdraw)                          */
 #define S5_GX9_EGL_QUERY_SURFACE   0x847F8104u   /* u32  (u32 dpy, u32 surf, u32 attr, i32 *val)  */
@@ -133,7 +136,7 @@ u32  s5_fw_vg_create_std_img_dmp(u32 fmt, i32 w, i32 h, u32 bytes, const void *d
 u32  s5_fw_vg_get_error(void);
 void s5_fw_vg_finish(void);
 
-u32  s5_fw_egl_get_error(void);
+u32  s5_fw_egl_query_api(void);
 u32  s5_fw_egl_get_current_ctx(void);
 u32  s5_fw_egl_get_current_surf(u32 readdraw);
 u32  s5_fw_egl_query_surface(u32 dpy, u32 surf, u32 attr, i32 *val);
