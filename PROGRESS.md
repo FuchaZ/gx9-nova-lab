@@ -3269,3 +3269,81 @@ composed=1 pl0m=1 pl0n=0  osdoff=1 osdarm=1 osd0=0x10001C40
 - 旧像素/band 判据仍未更新，构建继续 `FAST=1 SKIP_NOVAHOLD=1`。
 - 「Leica red / Teal / Mono」仍无 zh 翻译（本轮语言包只为组标题/子页字形扩充）。
 - 真机未测。
+
+## §34 2026-12-13 14:30：L2 真分组 + Luminol 确认态（navv8，`0023`）
+
+用户要求：三级菜单里二级和三级几乎一致（两列都是行名），要真正的分级；确认态逻辑参照
+LumiMod/Luminol。用户拍板：**L2=分组、L3=设置行**；确认态照 Luminol 的 `s5_ui_mgr.c`。
+用户新指示：**不要直接写卡**（覆盖 §33 的"构建完直接写卡"）。
+
+### 结构（真分级）
+- 普通页的行划分为语义分组，L2 显示分组标题、L3 只显示该组的行（行号可跳号）：
+  - LUT 常规(0,1)；界面 语言与菜单(0,1) / 显示(2,3)；图像质量 常规(0)；
+  - 视频 录制(0,4,7) / 画质(1,2) / 传感器(3,6) / 特效(5)；工具 摄像头(0,1)；关于 信息(0)。
+- 色彩调节组页保持 0022 语义（L2=五个子页、L3=子页行平铺）。
+- 行号仍是数据行索引（nav_store / LUT / cfg VALn 契约不变）；组内步进经 `ui_row_neighbor()`
+  （Video 录制组 0→4→7 跳号，O8 钉住）。
+
+### 确认态（Luminol 模型，s5_ui_mgr.c 的 ui_adjust_item）
+- **取消模态 EDIT**：删掉「SET 进编辑 → UP/DOWN 改值 → SET 确认 / Fn2 取消」三段式。
+- 列表里 **SET = 值 +1 环绕并立即生效**（原 confirm 的 store 提交 / LUT 写入前移到按下的那一刻）；
+  **AF/AE = -1**（Luminol DIAL_L 在这台机身上的对应键）；单值行按键无效（不计 edits）。
+- SET 在 L1/L2 仍是下探一列；<> 只换列；Fn2 退出。
+- **未保存指示**：页眉 LED 绿=干净 / 琥珀=有未落盘的持久化更改（`ui_set_dirty`，日志 `dirty=`）。
+- 页脚提示随焦点列切换并中文化：轨道「SET 进入」/ 列表「SET 改值」（Select/Move/Enter/Change/Back
+  五个词条入 en/zh）。
+- 日志去掉 `mode=` / `pageblocked=` / `editbands=`；banner 改 `NOVANAV-ACTIVATE v2`。
+
+### 实现
+- `nav_pages_v4.h/c`：`NAV_MAX_GROUPS=4` + GROUPS 表（行索引列表，允许跳号）+ 五个访问器
+  （groups / group_title / group_rows / group_row / group_of）。
+- `ui.c`：bucket 抽象（bucket_n/row/pos）；`ui_sub` 统一为 L2 桶（组或子页）；逐组行记忆
+  `ui_grp_sel`；lum_l2 画桶标题（不再重复行名）；lum_list 只画桶内行；dirty LED；动态提示；
+  lum_div 加 volatile（编译器把减法循环识别成除法，链出 __aeabi_uidiv）。
+- `navanav.c`：`nav_activate(dir)` 替代 enter/confirm/cancel_edit；`nav_move` 走
+  `ui_row_neighbor`；`nav_key`：SET=下探/激活、AF/AE=回退；删 hold-repeat。
+- **语言包**：en/zh 追加 11 个组标题 + 5 个提示词；`LANG_MAX` 64→**80 KiB**
+  （`nova_ui/i18n_pack.c` / mklang.py / 构建脚本 --lang-max 三处同步；zh 块 67,484 B 会顶爆 64 KiB）。
+  `NOVALANG` **67,536 B / `d9b59638…`**。
+- 测试：`test_navv4_edit.py` 重写为激活契约 E1–E8；store 的 S2/S6/S7/S8 改新流程（S6 经 L2 切到
+  Display 组）；order 的 O5/O6 适配 + 新 O8（组行跳号、换组落行）。`make_v4_patch.py` 新增；
+  v4-edits.patch 重算（hunk 钉 44/18/4/8/3）；check_navv4 同步（EDIT 断言改激活断言）。
+
+### 门禁（离线）
+- `FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **520/0**、store **37/0**、rail order **23/0**（新 O8）、
+  LUT host 34+14、CJK pack **97 词 / 388 字形** 全绿。
+- 产物 **241,124 B / `d200fac7…`**（`gx9-nova-menu/out/GX9LDR_NAVV4.BIN`）。
+- 预览（Unicorn 真实帧）：`_tmp/ui-preview/v8_lut_l1`（LUT 页 +「进入」提示）、
+  `v8_video_l1`（视频四分组）、`v8_video_list`（录制组行 +「改值」提示）、
+  `v8_lut_dirty`（激活强度后 LED 琥珀、L1 收条）。
+- 本机构建要点：`LC_ALL=C`（manifest 排序）、`NOVA_CJK_FONT` 指 `cjk/fonts/NotoSansSC-VF.ttf`、
+  `PY` 用带 unicorn 的 python。
+
+### 卡
+- **未写卡**（用户指示：不要直接写卡，覆盖 §33 的旧指示）。
+- 要上机时自行复制：`a:\GX9LDR.BIN` = 241,124 B `d200fac7…`；`a:\NOVALANG.BIN` = 67,536 B
+  `d9b59638…`；旧包备份建议 `_pre_nav8_20261213\`。
+
+### 已知
+- test_navv4_pages.py / test_navv5_pages.py 的像素/宽度预言仍钉在旧布局（且引用已删除的
+  nav_mode/nav_edit_row），全量构建会挂——与 0021 起的已知缺口相同，构建继续
+  `FAST=1 SKIP_NOVAHOLD=1`。
+- 「Leica red / Teal / Mono」三个 accent 值仍无 zh 翻译。
+- 真机未测 `d200fac7…`。
+
+### §34 补记（2026-12-13 14:50）：已写卡
+- 用户说"现在可以上卡我测试了"，本轮经用户明确同意写卡（此前"不要直接写我的卡"是常态约束：**默认不写，每次写都要用户点头**）。
+- **已写卡（F: LUMIX）**：`a:\GX9LDR.BIN` = 241,124 B `d200fac7…`、`a:\NOVALANG.BIN` = 67,536 B
+  `d9b59638…`；写后逐文件核对 sha256 一致，`Write-VolumeCache F` 已刷新。
+- 备份 `F:\_pre_nav8_20261213\` = 旧 `1edb5d58…` + `NOVALANG d303dbf6…`（及 CFG/LUT 共 6 个文件）。
+- 自动弹出未生效（Eject 动词发出但卷未卸载），**用户手动安全弹出**。
+
+### §34 补记 2（2026-12-13）：真机测试通过 + 卡根清理
+- 用户真机测试**本轮没问题**（分组 / SET 即时改值 / AF/AE 回退 / dirty LED / 中文提示）。
+- 卡根清理（用户勾选执行）：删 `_test_lut`（3 个 .cube 测试文件）、`_fail_/_ok_/_bisect_` 调试快照、
+  17 个 `_pre_*` 回滚文件夹、Luminol S5 材料（`MODS/` 16 个 .s5p、`LUT/` 4 个 .S5L、`S5_DK.BIN`）。
+  DCIM（98 个文件 / 715 MB）与 nova 现役文件未动。
+- **回滚备份改存本机**（用户要求"备份放本机，SD 卡里不用留"）：全部 `_pre_*` 已复制到
+  `_backups/_card_pre_nav8_20261213/`、`_card_pre_colourgroup_20261213/`、`_card_pre_others_20261213/`（15 个旧夹 / 90 文件）。
+- 卡根现役清单：GX9LDR.BIN（d200fac7…）、NOVALANG.BIN（d9b59638…）、NOVAHOLD.CFG、NOVAUI.CFG、
+  NOVAUI.LUT、NOVALUTS.BIN、GX9BOOT.RUN、NOVAHOLD.LOG、README.md + DCIM/PRIVATE。
