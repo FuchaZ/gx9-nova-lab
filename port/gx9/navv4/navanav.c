@@ -457,6 +457,8 @@ typedef struct {
     u32 fl_frames, fl_px, fl_ms;
     /* navv24: the GAPIPROBE answers (see cfg_t's note).  Latched on the first exchange. */
     u32 gap_ctx, gap_api, gap_ready, gap_done, gap_frames, gap_eglw;
+    /* navv24: GAPIVG's answers -- vgGeti(VG_MATRIX_MODE) and vgGetError() after the probe. */
+    u32 gap_vgmode, gap_vgerr;
 } hstate;
 
 typedef struct {
@@ -572,6 +574,13 @@ typedef struct {
      * That is the whole premise of the OpenVG route (Luminol迁移计划 §5 风险 2), answered by
      * one flight instead of a week of guessing.  Default 0: not one call. */
     u32 gapiprobe;
+    /* navv24: GAPIVG=1 adds a SECOND-level check to GAPIPROBE: after confirming the
+     * context's API id is OpenVG, actually call vgGeti(VG_MATRIX_MODE) and vgGetError().
+     * That is what proves the VG entry points really run, not just that the context
+     * exists -- but it is the ONLY place in this file that calls into the firmware
+     * graphics stack, so it stays a separate opt-in (default 0).  With GAPIVG=0 the
+     * probe is pure memory reads. */
+    u32 gapivg;
 } cfg_t;
 
 static hstate st;
@@ -1588,6 +1597,39 @@ u32 hook_swap(u32 surface, u32 *idxp)
         st.skipped++;
         st.why = why ? why : WHY_SCR;
         return 0u;                                          /* let the firmware swap normally */
+    }
+    /* navv24: the B-route go/no-go probe.  ONE exchange: ask, record, get out of the way.
+     *
+     * Level 1 (always, GAPIPROBE=1): pure memory reads.  The only firmware call is
+     * eglGetCurrentContext, which the graphics stack itself calls every frame.
+     *   gctx=   the context pointer at this point in the swap path
+     *   gapi=   [ctx+8] -- 0x30A1 OpenVG / 0x30A0 GLES / 0x30A2 GL / 0 none
+     *   gready= 1 when the payload may call vg_* here
+     *
+     * Level 2 (GAPIPROBE=1 GAPIVG=1): additionally calls vgGeti(VG_MATRIX_MODE) and
+     * vgGetError().  This is the one place in the whole payload that enters the firmware
+     * graphics stack, and it is what proves the VG entry points actually RUN -- which is
+     * the premise of the OpenVG route.  Separate opt-in so a zero-risk flight stays possible.
+     *
+     * Either way: unhook, one log, return 0.  The camera keeps its own screen; no freeze,
+     * no pixel written, no budget consumed. */
+    if (cfg.gapiprobe && !st.gap_done) {
+        u32 ctx;
+        st.gap_done = 1u;
+        st.gap_frames = st.frames;
+        ctx = s5_fw_egl_get_current_ctx();
+        st.gap_ctx = ctx;
+        st.gap_api = 0u;
+        if (ctx >= 0x04000000u && ctx < 0x40000000u && (ctx & 3u) == 0u)
+            st.gap_api = p_peek32(ctx + 8u);
+        st.gap_ready = (st.gap_api == S5_EGL_OPENVG_API) ? 1u : 0u;
+        if (cfg.gapivg && st.gap_ready) {
+            st.gap_vgmode = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
+            st.gap_vgerr  = s5_fw_vg_get_error();
+        }
+        nav_release_all();
+        log_final();
+        return 0u;                     /* this exchange runs for real */
     }
     /* navv23: the LUT floating card.  FLOAT or FPROBE turns this exchange into
      * "draw the card, then let it happen": no *idxp write, no freeze, no budget.
@@ -2610,6 +2652,7 @@ static void cfg_default(void)
     cfg.gscan = 0u; cfg.gscanlen = 0u;
     /* navv24: the read-only OpenVG API probe (see cfg_t's note). */
     cfg.gapiprobe = 0u;
+    cfg.gapivg = 0u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -2823,6 +2866,9 @@ static int cfg_parse(int n)
         } else if ((k = key_match(cfgbuf, i, "GAPIPROBE")) != 0) {
             /* navv24: the B-route go/no-go probe (see cfg_t's note).  Read only. */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapiprobe)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "GAPIVG")) != 0) {
+            /* navv24: second-level probe -- actually calls vgGeti.  Opt-in on purpose. */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapivg)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;

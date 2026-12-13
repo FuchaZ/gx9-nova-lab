@@ -124,6 +124,7 @@ clang $CF -fstack-usage -c osd_off.c -o "$OUT/osd_off.o"
 clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
 clang $CF -fstack-usage -c keyfilter.c -o "$OUT/keyfilter.o"
 clang $CF -fstack-usage -c nav_float.c -o "$OUT/nav_float.o"
+clang $CF -fstack-usage -c ../luminol/s5_fw_api_gx9.c -o "$OUT/s5_fw_api_gx9.o"
 clang $CF -fstack-usage -c pix_guard.c -o "$OUT/pix_guard.o"
 clang $CF -fstack-usage -c keyhook.c -o "$OUT/keyhook.o"
 clang $CF -fstack-usage -c code_patch.c -o "$OUT/code_patch.o"
@@ -131,7 +132,7 @@ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
 clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
 
 echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/s5_fw_api_gx9.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
 llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
 "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
 import struct, sys
@@ -147,7 +148,7 @@ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
 EOF
 echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
 echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/s5_fw_api_gx9.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
 llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
 "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
 import struct, sys

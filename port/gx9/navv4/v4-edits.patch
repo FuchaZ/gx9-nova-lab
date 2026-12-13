@@ -272,7 +272,7 @@
      u32 waited;                  /* ms spent polling for the scan-out record */
      u32 idxflip;                 /* times the record's front index differed from the latched one */
      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
-@@ -268,14 +372,91 @@
+@@ -268,14 +372,93 @@
      /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
       * recompose and are counted apart from the two-row repaint -- the log has to be able to say
       * which of the three paths a key press took. */
@@ -363,10 +363,12 @@
 +    u32 fl_frames, fl_px, fl_ms;
 +    /* navv24: the GAPIPROBE answers (see cfg_t's note).  Latched on the first exchange. */
 +    u32 gap_ctx, gap_api, gap_ready, gap_done, gap_frames, gap_eglw;
++    /* navv24: GAPIVG's answers -- vgGeti(VG_MATRIX_MODE) and vgGetError() after the probe. */
++    u32 gap_vgmode, gap_vgerr;
  } hstate;
  
  typedef struct {
-@@ -287,12 +468,124 @@
+@@ -287,12 +470,131 @@
      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
      u32 key_prev, key_next, page0;
@@ -474,6 +476,13 @@
 +     * That is the whole premise of the OpenVG route (Luminol迁移计划 §5 风险 2), answered by
 +     * one flight instead of a week of guessing.  Default 0: not one call. */
 +    u32 gapiprobe;
++    /* navv24: GAPIVG=1 adds a SECOND-level check to GAPIPROBE: after confirming the
++     * context's API id is OpenVG, actually call vgGeti(VG_MATRIX_MODE) and vgGetError().
++     * That is what proves the VG entry points really run, not just that the context
++     * exists -- but it is the ONLY place in this file that calls into the firmware
++     * graphics stack, so it stays a separate opt-in (default 0).  With GAPIVG=0 the
++     * probe is pure memory reads. */
++    u32 gapivg;
  } cfg_t;
  
  static hstate st;
@@ -492,7 +501,7 @@
  
  /* read-only probe of the resolved display sites (NOVAUI's list; all reads) */
  typedef struct { const char *name; u32 addr; } site;
-@@ -314,6 +607,8 @@
+@@ -314,6 +616,8 @@
   * ========================================================================= */
  static void mem_copy(u8 *d, const u8 *s, u32 n) { u32 i; for (i = 0; i < n; i++) d[i] = s[i]; }
  static u32 ro_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
@@ -501,7 +510,7 @@
  
  static int enc_bw(u32 at, u32 to, u8 out[4])
  {
-@@ -353,6 +648,8 @@
+@@ -353,6 +657,8 @@
   * surface record (reports/surface-hunt.md 2.1) -- READ ONLY
   * ========================================================================= */
  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
@@ -510,7 +519,7 @@
  
  static u32 rec_load(u32 scr, rec_t *r)
  {
-@@ -384,6 +681,22 @@
+@@ -384,6 +690,22 @@
      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
      r->back  = (r->idx == 1u) ? pb : pa;
@@ -533,7 +542,7 @@
      return 0;
  }
  
-@@ -399,12 +712,20 @@
+@@ -399,12 +721,20 @@
  
  /* 2048-sample guard on the buffer we are about to repaint: OSD word 0xRRGGBBAA, alpha in
   * {0,0xFF} for >= 90 %, not blank, not one constant. Same guard NOVAUI used on the camera. */
@@ -554,7 +563,7 @@
      first = p_peek32(base);
      for (i = 0; i < SAMPLES; i++) {
          u32 v = p_peek32(base + i * step);
-@@ -414,9 +735,15 @@
+@@ -414,9 +744,15 @@
          if (v == 0xFFFFFFFFu) ones++;
          if (v == first) uniform++;
      }
@@ -573,7 +582,7 @@
      return 0;
  }
  
-@@ -479,25 +806,31 @@
+@@ -479,25 +815,31 @@
  /* Compose and present ONE band, then remember what its bytes look like.  Band-level repair exists
   * because the damage we measured on hardware (intact=28/29) is small: re-composing the whole page
   * costs ~10x more than re-composing the band that was touched, so we can afford to sample more often. */
@@ -615,7 +624,7 @@
      st.hb_osd[band] = hash_fb_band(base, stride, band);
      return st.hb_osd[band];
  }
-@@ -536,7 +869,7 @@
+@@ -536,7 +878,7 @@
      /* one clean over the rows we touched: the same "flush everything I wrote" contract as
       * compose_band(), starting at a row boundary so the span stays 32 B aligned. */
      span = (u32)(y1 - y0 - 1) * stride + (u32)x1 * BYTES_PX;
@@ -624,7 +633,7 @@
  }
  
  /* Repaint rows `ra` and `rb` and nothing else.  Each band that the two rows cross is composed
-@@ -570,17 +903,16 @@
+@@ -570,17 +912,16 @@
      }
  }
  
@@ -649,7 +658,7 @@
      scrolled = ui_set_selected_row(nw);
      if (!st.composed) return;
      if (scrolled) {
-@@ -591,134 +923,171 @@
+@@ -591,134 +932,171 @@
      }
  }
  
@@ -916,7 +925,7 @@
      return 0u;
  }
  
-@@ -738,6 +1107,8 @@
+@@ -738,6 +1116,8 @@
          return;
      }
      st.keyword = p_peek32(cfg.keyaddr);
@@ -925,7 +934,7 @@
  }
  
  /* ===========================================================================
-@@ -745,6 +1116,8 @@
+@@ -745,6 +1125,8 @@
   * ========================================================================= */
  static void log_entry(void);
  static void log_final(void);
@@ -934,7 +943,7 @@
  
  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
-@@ -757,21 +1130,37 @@
+@@ -757,21 +1139,37 @@
  {
      const u8 *blob = stub_h_blob;
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
@@ -977,7 +986,7 @@
  }
  
  static void unhook(void)
-@@ -780,30 +1169,465 @@
+@@ -780,30 +1178,498 @@
      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
@@ -1403,6 +1412,39 @@
          st.why = why ? why : WHY_SCR;
          return 0u;                                          /* let the firmware swap normally */
      }
++    /* navv24: the B-route go/no-go probe.  ONE exchange: ask, record, get out of the way.
++     *
++     * Level 1 (always, GAPIPROBE=1): pure memory reads.  The only firmware call is
++     * eglGetCurrentContext, which the graphics stack itself calls every frame.
++     *   gctx=   the context pointer at this point in the swap path
++     *   gapi=   [ctx+8] -- 0x30A1 OpenVG / 0x30A0 GLES / 0x30A2 GL / 0 none
++     *   gready= 1 when the payload may call vg_* here
++     *
++     * Level 2 (GAPIPROBE=1 GAPIVG=1): additionally calls vgGeti(VG_MATRIX_MODE) and
++     * vgGetError().  This is the one place in the whole payload that enters the firmware
++     * graphics stack, and it is what proves the VG entry points actually RUN -- which is
++     * the premise of the OpenVG route.  Separate opt-in so a zero-risk flight stays possible.
++     *
++     * Either way: unhook, one log, return 0.  The camera keeps its own screen; no freeze,
++     * no pixel written, no budget consumed. */
++    if (cfg.gapiprobe && !st.gap_done) {
++        u32 ctx;
++        st.gap_done = 1u;
++        st.gap_frames = st.frames;
++        ctx = s5_fw_egl_get_current_ctx();
++        st.gap_ctx = ctx;
++        st.gap_api = 0u;
++        if (ctx >= 0x04000000u && ctx < 0x40000000u && (ctx & 3u) == 0u)
++            st.gap_api = p_peek32(ctx + 8u);
++        st.gap_ready = (st.gap_api == S5_EGL_OPENVG_API) ? 1u : 0u;
++        if (cfg.gapivg && st.gap_ready) {
++            st.gap_vgmode = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
++            st.gap_vgerr  = s5_fw_vg_get_error();
++        }
++        nav_release_all();
++        log_final();
++        return 0u;                     /* this exchange runs for real */
++    }
 +    /* navv23: the LUT floating card.  FLOAT or FPROBE turns this exchange into
 +     * "draw the card, then let it happen": no *idxp write, no freeze, no budget.
 +     * Live view keeps updating and the card rides the frame the firmware shows. */
@@ -1446,7 +1488,7 @@
      }
      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
       * but *idxp is written back with the same value.  Count any deviation instead of silently
-@@ -812,11 +1636,33 @@
+@@ -812,11 +1678,33 @@
       * flip.) */
      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
@@ -1483,7 +1525,7 @@
          log_final();
          return 0u;
      }
-@@ -827,18 +1673,33 @@
+@@ -827,18 +1715,33 @@
       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
      if (cfg.keyaddr) {
          u32 kw = p_peek32(cfg.keyaddr);
@@ -1523,7 +1565,7 @@
          }
      }
  
-@@ -876,6 +1737,12 @@
+@@ -876,6 +1779,12 @@
      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
      st.eglw++;
      st.suppressed++;
@@ -1536,7 +1578,7 @@
      return 1u;
  }
  
-@@ -940,7 +1807,7 @@
+@@ -940,7 +1849,7 @@
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
      u32 hook_val = THUMB(hook_swap);
      u8 bw[4];
@@ -1545,7 +1587,7 @@
      u32 i;
      st.stub_len = blen;
      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
-@@ -978,30 +1845,39 @@
+@@ -978,30 +1887,39 @@
      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
@@ -1595,7 +1637,7 @@
          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
          return WHY_VERIFY;
      }
-@@ -1009,7 +1885,180 @@
+@@ -1009,7 +1927,180 @@
  }
  
  /* ===========================================================================
@@ -1777,7 +1819,7 @@
   * PAYLOAD-RULES 8 -- each write replaces the old content)
   * ========================================================================= */
  typedef struct { char *p; u32 n; } sbuf;
-@@ -1030,28 +2079,63 @@
+@@ -1030,28 +2121,63 @@
  
  static void log_emit(u32 final)
  {
@@ -1845,7 +1887,7 @@
      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
      sb_s(&s, " idx="); sb_d(&s, st.idx);
      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
-@@ -1060,7 +2144,14 @@
+@@ -1060,7 +2186,14 @@
      sb_s(&s, " stride="); sb_d(&s, st.stride);
      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
@@ -1860,7 +1902,7 @@
  
      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
-@@ -1075,6 +2166,14 @@
+@@ -1075,6 +2208,14 @@
      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
      sb_s(&s, " waited="); sb_d(&s, st.waited);
      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
@@ -1875,7 +1917,7 @@
      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
  
      sb_s(&s, "\nui="); sb_s(&s, ui_title());
-@@ -1100,17 +2199,255 @@
+@@ -1100,17 +2241,255 @@
      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
@@ -2136,7 +2178,7 @@
      sb_s(&s, " m_up=0x"); sb_x8(&s, cfg.key_up);
      sb_s(&s, " m_down=0x"); sb_x8(&s, cfg.key_down);
      sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
-@@ -1177,7 +2514,18 @@
+@@ -1177,7 +2556,18 @@
          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
          if (d < 0) break;
@@ -2156,7 +2198,7 @@
          any = 1; i++;
      }
      *ok = (int)any;
-@@ -1201,9 +2549,69 @@
+@@ -1201,9 +2591,70 @@
       * here is a no-op because ui.c already starts on these indices. */
      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
@@ -2223,12 +2265,13 @@
 +    cfg.gscan = 0u; cfg.gscanlen = 0u;
 +    /* navv24: the read-only OpenVG API probe (see cfg_t's note). */
 +    cfg.gapiprobe = 0u;
++    cfg.gapivg = 0u;
 +    cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
 +    cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
  }
  
  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
-@@ -1277,6 +2685,72 @@
+@@ -1277,6 +2728,72 @@
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
@@ -2301,7 +2344,7 @@
          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
-@@ -1287,6 +2761,68 @@
+@@ -1287,6 +2804,71 @@
              if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val2)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL3")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.val3)) { cfg.keys++; got = 1; }
@@ -2367,10 +2410,13 @@
 +        } else if ((k = key_match(cfgbuf, i, "GAPIPROBE")) != 0) {
 +            /* navv24: the B-route go/no-go probe (see cfg_t's note).  Read only. */
 +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapiprobe)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "GAPIVG")) != 0) {
++            /* navv24: second-level probe -- actually calls vgGeti.  Opt-in on purpose. */
++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapivg)) { cfg.keys++; got = 1; }
          }
          while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
          if (cfgbuf[i]) i++;
-@@ -1294,14 +2830,151 @@
+@@ -1294,14 +2876,151 @@
      return got;
  }
  
@@ -2524,7 +2570,7 @@
  }
  
  /* ===========================================================================
-@@ -1326,40 +2999,183 @@
+@@ -1326,40 +3045,183 @@
  __attribute__((section(".text.entry"), used))
  int entry(u32 status)
  {
@@ -2724,7 +2770,7 @@
  
      /* The payload runs from the card-mount callback, which is not ordered against display init, so
       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
-@@ -1392,6 +3208,16 @@
+@@ -1392,6 +3254,16 @@
       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
       *    another task may already be in hook_swap; with t0 == 0 that call would read
       *    `ticks - 0 >= HOLD` and release immediately. */
@@ -2741,7 +2787,7 @@
      st.t0 = p_ticks();
      iw = install();
      if (iw) {
-@@ -1403,13 +3229,134 @@
+@@ -1403,13 +3275,134 @@
      st.rr = cfg.rerender;
      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
  
@@ -2878,7 +2924,7 @@
              st.why = why;
              st.verdict = V_REFUSE;
              log_entry();
-@@ -1418,19 +3365,45 @@
+@@ -1418,19 +3411,45 @@
          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
  
