@@ -27,8 +27,14 @@
 
 ---
 
-## 2. 当前状态（2026-12-13 11:20）
+## 2. 当前状态（2026-12-13 12:05）
 
+> **2026-12-13 12:05：LUT 页已提到最前（`0021`，源码 `3b04341`），产物 `699c5d06…`（239,512 B），
+> 未写卡。** LUT 是第 0 页、菜单打开就在它上面；Interface 移到第 1 页（四个持久设置仍归它）。
+> 导轨两端夹紧（不再回卷）、L1 加滚动条、页眉显示当前页标题、L2 加宽到 200 px；新增
+> `test_navv4_order.py` 10/0。卡上仍是 `03b9d428…`，要上机把 `gx9-nova-menu/out/GX9LDR_NAVV4.BIN`
+> 复制为 `a:\GX9LDR.BIN` 即可（`NOVALANG` 不变）。详见 [`PROGRESS.md`](PROGRESS.md) §32。
+>
 > **2026-12-13 11:40：UI 已升级为 864 全宽 + 三级焦点（`0020`），卡上 `03b9d428…`（239,308 B）。**
 > 864×480 铺满；L1/L2/列表三级焦点：L1 的 UP/DOWN 切页（LUT→关于按 UP），LEFT/RIGHT 换焦点，
 > SET 下探/EDIT，BACK 退出；**没有 `UISTYLE` 开关**。旧像素/band oracle 未更新，构建用
@@ -72,7 +78,7 @@ LUT 页调强度实时重打包（`lutstr` 2→3，`NOVAUI.LUT` 落盘）、AF/A
 > | 项 | 当前值 |
 > |---|---|
 > | flash program | 不变：`GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030 = 21f6e6ff`（卡钩子）+ `0x03E9F000` 152 B stub；`0x8407CF9A`、`0x84758000`、`0x83F79020` 均为官方 |
-> | 卡载荷 | **`03b9d428…`**（239,308 B，864 全宽 + 三级焦点，`0020`）+ `NOVALANG ff9575e7…`（62,256 B）+ GR-HI `b80f55fa…`；回滚：卡 `_pre_wideui_20261213/` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213/` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…` |
+> | 卡载荷 | **`03b9d428…`**（239,308 B，864 全宽 + 三级焦点，`0020`）+ `NOVALANG ff9575e7…`（62,256 B）+ GR-HI `b80f55fa…`；**未写卡的新构建 `699c5d06…`（239,512 B，LUT 第一 + 导轨逻辑，`0021`）在 `gx9-nova-menu/out/GX9LDR_NAVV4.BIN`**；回滚：卡 `_pre_wideui_20261213/` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213/` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…` |
 > | CFG | `SETTLE=3000`、`PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2`；卡上 `NOVAUI.LUT` 当前 `LUTSTR=4`（100%） |
 > | 真机状态 | 菜单呼出/隐藏 ✅ · **AF/AE 重开 ✅（`reopen=3/0`，后续 `reopen=5`）** · **LUT 强度 ✅** · **持久化/页面同步 ✅** · **apply 站点收养 ✅** · **遗留钩子让位 ✅（flight 18：`stale=1 prevopen=1 left=0`）** · **LUT 首次开机生效 ✅（`a5a1f433`，`apcalls=1008 apwrite=1003`）** · **串键：已定位到组 B 的 `0x8` 冲突并修，待复核** · **菜单内重启白屏 ✅ 已修复（`f741f9e0`，八趟不白屏，含守卫触发的 flight 18）** |
 >
@@ -260,9 +266,9 @@ LUT 卡再加 `NOVALUTS.BIN` + `NOVAUI.CFG`（`LUT_IDX`）。
   回滚点 `119daf95…`（236,912 B）备份在 `<卡>/_pre_staleguard_20261213/`。白屏已修复（`f741f9e0`）。
   稳定基线对照：`out/card-n12-lut-cjk-2026-12-11/`（`88bac8f7…` + w300 中文，兄弟 `@2a6a941`）；
   旧基线备份：`out/card-root-backup-2026-12-10/n12-pre/`（`1cda2a30…`）。
-- 源码基线：兄弟工作树 `<兄弟工作树>` 分支 `f2b-lut-apply-hook` @ **`c5daa68`**
-  （工作树干净；57 个本地提交尚未 push——该仓 `angelevil-code/gx9-nova-menu` 本线无写权限，
-  交付走 `patches/gx9-nova-menu/0001..0020`）。
+- 源码基线：兄弟工作树 `<兄弟工作树>` 分支 `f2b-lut-apply-hook` @ **`3b04341`**
+  （工作树干净；58 个本地提交尚未 push——该仓 `angelevil-code/gx9-nova-menu` 本线无写权限，
+  交付走 `patches/gx9-nova-menu/0001..0021`）。
   上游 `origin/main` 已到 **`521a8b5`（navv41：CFG 截断根因 + 3 槽 + Fn2）**。
   自 fork 点 `18e93af` 起 **本线 51 / 上游 58，零共享**；`navv4/` 只在本分支演进，
   与上游 `navv2x/` 只能特性级互移（见 `docs/PROJECT-MAP.md` §3）。

@@ -1,6 +1,10 @@
 # gx9-nova-menu · 本地改动补丁集（2026-12-09）
 
-> ⚠️ **状态（2026-12-13 11:45，已核对）**：本目录到 **`0020`**。
+> ⚠️ **状态（2026-12-13 12:05，已核对）**：本目录到 **`0021`**。
+> `0021` = `c5daa68..3b04341`（**LUT 页第一 + 导轨逻辑**：LUT 成为第 0 页、菜单打开就在它上面，
+> Interface 移到第 1 页（store 四个设置仍归它）；导轨两端夹紧、L1 滚动条、页眉显示当前页标题、
+> L2 加到 200 px；新增 `test_navv4_order.py` 10/0；FAST+`SKIP_NOVAHOLD=1`，产物 `699c5d06…`，
+> **未写卡**；见 `PROGRESS.md` §32）；
 > `0020` = `9f22210..c5daa68`（**864 全宽 + 三级焦点**：`gfx_wide.c` 把受保护的 `gfx.c` 以
 > `SCR_W=864` 编译，`nav_focus` = L1/L2/LIST，UP/DOWN 在 L1 切页、在 L2/列表移行，LEFT/RIGHT
 > 换焦点；FAST+`SKIP_NOVAHOLD=1`，产物 `03b9d428…`，**已写卡**；
@@ -15,10 +19,11 @@
 > `0016` = `4c6b9c1..882e638`（rbad 误报 + CFG 超长守卫）；
 > `0015` = `6ef711e..4c6b9c1` 的**一次提交**（23 文件 / +796 −211）：真机三次飞行驱动的修复集
 > （遗留钩子恢复、LUT 选择、keyfilter 组 B、fuse/闸门加固，见下节）。
-> 源码工作树 @ **`c5daa68`**，**工作树干净**；57 个提交仍未 push（远端 `angelevil-code` 无写权限，
+> 源码工作树 @ **`3b04341`**，**工作树干净**；58 个提交仍未 push（远端 `angelevil-code` 无写权限，
 > 本目录记录我们相对该参考树的差异，用于重建与重放；**不是交付给对方**）。
 > 当前卡 **`03b9d428…`（239,308 B，864 全宽 + 三级焦点）** + `NOVALANG ff9575e7…`（62,256 B）+
-> GR-HI `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。卡上备份：
+> GR-HI `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。**`0021` 的 `699c5d06…`（239,512 B）
+> 还没写卡**，在 `gx9-nova-menu/out/GX9LDR_NAVV4.BIN`。卡上备份：
 > `_pre_wideui_20261213\` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213\` =
 > `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213\` = `f741f9e0…`（237,096 B）。
 > 真机：`a5a1f433`、`119daf95` 均已上机（`rbad=0 cfgover=0`）；`f741f9e0` 上机三趟未复现白屏，
@@ -321,3 +326,30 @@ NOVA_CJK_FONT="<...>/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" sh build_navv4_local.
   `_pre_luminol_ui_20261213\` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213\` = `f741f9e0…`。
 - **已知**：旧像素/band oracle（novahold/pages/navv5/edit）仍未更新，UI 版继续 `SKIP_NOVAHOLD=1` /
   `FAST=1`；真机待测。预览：`<项目区>/_tmp/ui-preview/ui_actual_864x480@2x.png`。
+
+
+## 0021（2026-12-13 12:05）：LUT 页第一 + 导轨逻辑
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0021-lut-first-rail-2026-12-13.patch` | **普通 diff**（`git apply`）：`c5daa68..3b04341`，11 文件 / +712 −248 | `f2b-lut-apply-hook` @ `c5daa68` |
+
+- **LUT 第一**：`nav_pages_v4.c` 的 `PAGES[]/INFO[]` 把 LUT 放到 0；Interface 移到 1，其余依次 +1
+  （LUT / 界面 / 图像质量 / 视频 / 叠加 / 风格 / 色调调节 / 色彩混合 / 逐色色相 / 工具 / 关于）。
+  `INFO` 里 LUT 的行数同时从 1 更正为 2。
+- **入口页 = LUT**：`NAV_LUT_PAGE_IDX=0`；`PAGE=` 0=LUT（默认）、1=界面……`VAL0..3` 与
+  `NOVAUI.CFG` 仍落在 Interface 页（`NAV_IFACE_PAGE=1`），store 提交/采纳、`value_slot()`、
+  Interface 图标、Accent 行读取全部改钉 Interface 页。
+- **导轨两端夹紧**：`nav_page_step()` 在首页 UP / 末页 DOWN 不动作，不再 11 页回卷。
+- **L1 滚动条**：11 页 > 7 行窗口，导轨右侧 3 px 轨道 + 滑块。
+- **页眉当前页标题**：`// nova | LUT`；列表焦点（L1 折叠成 40 px 条）时仍能看出在哪一页。
+- **L2 160 → 200 px**：中文行名不再截断；列表相应窄 40 px。
+- `v4-edits.patch` 重新生成：navanav 47 / ui 17 / ui.h 3 / nav_pages 7 / nav_pages_v4.h 3 hunks。
+- **新测试** `test_navv4_order.py`（O1–O6，10 checks）：入口页、顶端夹紧、LUT↔界面、
+  10×DOWN 到末页、第 11 次不动、逐页记住选中行、LUT 页两行可选；构建脚本已接入。
+- **门禁**：`FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **485 / 0**（新增第 20 组「LUT page first」）、
+  store **38 / 0**、rail order **10 / 0**、LUT host **34 + 14**、CJK pack；`NOVALANG` 仍
+  `ff9575e7…`。产物 **239,512 B / `699c5d06…`**，**未写卡**。
+- 预览：`<项目区>/_tmp/ui-preview/ui_page0_864x480.png`（LUT 页）、`ui_page1_864x480.png`（界面页）。
+- **已知**：旧像素/band oracle 仍未更新；「Leica red / Teal / Mono」暂无 zh 翻译（改了会动
+  `NOVALANG` 的 sha）；真机未测。

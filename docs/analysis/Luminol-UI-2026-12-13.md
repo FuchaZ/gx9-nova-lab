@@ -158,3 +158,42 @@ front buffer 读出来的真实帧**（不是 mockup），864×480（右侧 144 
 3. 右/左：L1→L2→列表 的焦点切换；L1 在列表焦点时收成竖条；
 4. 列表焦点 SET 进入 EDIT（整行 accent），UP/DOWN 改值，SET 确认，BACK 取消/退出；
 5. Accent colour 改 Lumix yellow → 琥珀焦点。
+
+## 9. 2026-12-13 12:05：LUT 页提到最前 + 导轨逻辑（`3b04341`）
+
+用户下一步要求：继续优化菜单逻辑与分类，把 LUT 排到最前，检查整体是否人性化。
+
+### 9.1 顺序与入口
+
+- `PAGES[]/INFO[]`：LUT 变成 0 号页；Interface 1 号，其余依次 +1（界面 / 图像质量 / 视频 /
+  叠加 / 风格 / 色调调节 / 色彩混合 / 逐色色相 / 工具 / 关于）。页面内容、行、值一字未改。
+- 菜单打开在 LUT（`NAV_LUT_PAGE_IDX=0`）。`PAGE=` 仍可打开任意页：0=LUT（默认），1=界面……
+- Interface 仍是四个持久设置（Language / Menu style / S9 guide / Accent）的归属页：
+  `VAL0..3`、`NOVAUI.CFG` 的读取/采纳/提交、`value_slot()`、界面图标、Accent 行都钉在
+  `NAV_IFACE_PAGE=1`。store 套件已同步（先去 Interface 再做 EDIT）。
+
+### 9.2 交互细节
+
+- **两端夹紧**：首页 UP / 末页 DOWN 不动作（原来 `ui_page_next/prev` 会回卷，LUT 在上时会从
+  LUT 一下跳到关于）。
+- **L1 滚动条**：11 页多于 7 行，导轨右侧 3 px 轨道/滑块。
+- **页眉标题**：`// nova | <当前页>`，列表焦点把 L1 折叠成 40 px 条时仍可辨认页面。
+- **L2 200 px**：原 160 px 会把「S9 菜单辅助线」截成「S9 菜单…」，现完整显示；列表窄 40 px。
+- LEFT/RIGHT 换焦点、SET 下探/EDIT、BACK 取消/退出、EDIT 长按连发均未变。
+
+### 9.3 验证
+
+- 新增 `test_navv4_order.py`：入口页 0、UP 夹紧、DOWN→Interface、10×DOWN→About、第 11 次不动、
+  逐页记住行号、LUT 两行可选 → **10/0**。
+- 静态 **485/0**（第 20 组「LUT page first」把 PAGES[0]、INFO[0]、两个页号常量、store 钉页、
+  `PAGE=` 默认、两端夹紧全部钉住）；store **38/0**；LUT host 34+14；`NOVALANG` `ff9575e7…` 未变。
+- 产物 **239,512 B / `699c5d06…`**；**未写卡**（卡上仍 `03b9d428…`）。
+- 预览：`_tmp/ui-preview/ui_page0_864x480.png` / `ui_page1_864x480.png`。
+
+### 9.4 上机先验证
+
+1. 打开菜单直接落在 LUT（页眉 `// nova | LUT`）；
+2. LUT 页：SET 下到行轨、再 SET 到列表，UP/DOWN 选行，SET 进 EDIT 选包/强度，SET 确认；
+3. 在页轨按 DOWN 到「界面」，四个设置仍在（语言/菜单样式/S9 辅助线/强调色）；
+4. 页轨滚到最下面到「关于」，再按 DOWN 不动；最上面「LUT」再按 UP 不动；
+5. 列表焦点时 L1 收成竖条，页眉标题仍在；L1 右侧滚动条能看出还有页。

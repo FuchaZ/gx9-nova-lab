@@ -1,5 +1,10 @@
 # GX9 × NOVA 进度与待办（事实版）
 
+> **2026-12-13 12:05 · LUT 页提到最前 + 导轨逻辑收紧（`0021`，源码 `3b04341`，产物 `699c5d06…`，未写卡）。**
+> LUT 是第 0 页、打开菜单时就在它上面；Interface 移到第 1 页（四个持久设置仍归它）。
+> 导轨两端夹紧（不再回卷）、L1 增滚动条、页眉显示当前页标题、L2 加宽到 200 px。
+> 新增 `test_navv4_order.py` 10/0；静态 485/0、store 38/0。详见 §32。
+
 > **2026-12-13 11:40 · UI 切为 Luminol 风格（默认生效，无开关）：`0019` 全屏页 → `0020` 864 全宽 + 三级焦点。**
 > 用户上机反馈两处（菜单未占满 864；三级菜单形同虚设、LUT→关于要按左而不是上）已在 `0020` 修复；
 > 卡载荷 `03b9d428…`（239,308 B）。详见 §31 与 [`docs/analysis/Luminol-UI-2026-12-13.md`](docs/analysis/Luminol-UI-2026-12-13.md) §8。
@@ -3169,3 +3174,41 @@ composed=1 pl0m=1 pl0n=0  osdoff=1 osdarm=1 osd0=0x10001C40
   要先重生成/解耦这些 oracle 才能全绿。
 - 取景上浮窗 LUT picker（原始 UI 目标）尚未实现，待全屏菜单稳定后再做。
 - 真机尚未复核 `0020`（等用户上机反馈）。
+
+## §32 2026-12-13 12:05：LUT 页提到最前 + 导轨逻辑（`0021`，`3b04341`）
+
+用户要求：继续优化菜单逻辑与分类，LUT 子页排到最前，整体检查人性化/好用。
+
+### 改了什么
+- **LUT 第一**：`nav_pages_v4.c` 的 `PAGES[]/INFO[]` 把 LUT 放到索引 0；Interface 移到 1，
+  其余页面依次 +1（顺序：LUT / 界面 / 图像质量 / 视频 / 叠加 / 风格 / 色调调节 / 色彩混合 /
+  逐色色相 / 工具 / 关于）。页面内容零改动。
+- **入口页**：菜单打开在 LUT（`NAV_LUT_PAGE_IDX=0`）。`PAGE=` 仍可指定：0=LUT（默认）、1=界面……
+  `VAL0..VAL3` 与 `NOVAUI.CFG` 仍写在 Interface 页（`NAV_IFACE_PAGE=1`）；store 的提交/采纳、
+  `ui.c` 的 `value_slot()`、Interface 图标、Accent 行读取全部钉在 Interface 页。
+- **导轨两端夹紧**：`nav_page_step()` 在首页按 UP、末页按 DOWN 不动作——不再从 LUT 回卷到关于。
+- **L1 滚动条**：11 页 > 7 行窗口，导轨右侧加 3 px 轨道/滑块，能看出窗口外还有页。
+- **页眉显示当前页标题**：`// nova | LUT`；列表焦点时 L1 折叠成 40 px 竖条，标题仍在页眉，
+  不会失去方向感。
+- **L2 加宽** 160 → 200 px：中文行名（如「S9 菜单辅助线」）不再被截断；列表相应窄 40 px。
+- `v4-edits.patch` 重新生成：navanav 47 / ui 17 / ui.h 3 / nav_pages 7 / nav_pages_v4.h 3 hunks。
+- 新增 `test_navv4_order.py`（O1–O6，10 项）：入口页、顶端夹紧、LUT↔界面、10 次 DOWN 到末页、
+  第 11 次不动、逐页记住选中行、LUT 页两行可选。
+
+### 门禁（离线）
+- `FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **485/0**（新增第 20 组「LUT page first」）、store **38/0**、
+  rail order **10/0**、LUT host **34+14**、CJK pack。
+- 产物 **239,512 B / `699c5d06…`**；`NOVALANG` 仍 `ff9575e7…`（62,256 B，与卡一致）。
+- 预览（Unicorn 真实帧）：`_tmp/ui-preview/ui_page0_864x480.png`（LUT 页）、
+  `_tmp/ui-preview/ui_page1_864x480.png`（界面页）。
+
+### 卡
+- **未写卡**（本轮没有明确要求；卡上仍是 `03b9d428…`）。要上机时把
+  `gx9-nova-menu/out/GX9LDR_NAVV4.BIN`（`699c5d06…`）复制为 `a:\GX9LDR.BIN` 即可；
+  `NOVALANG.BIN` 不用换。
+
+### 已知
+- 旧像素/band 判据仍未更新（novahold/pages/navv5/edit），构建继续 `FAST=1 SKIP_NOVAHOLD=1`。
+- 「Leica red / Teal / Mono」三个 accent 值没有 zh 翻译，中文界面里保持英文（值表来自
+  pages.c:216，`zh.txt` 只译了 Lumix yellow）。补译文会改 `NOVALANG` 的 sha，留待一起做。
+- 真机未测 `699c5d06…`。
