@@ -1,17 +1,21 @@
 # gx9-nova-menu · 本地改动补丁集（2026-12-09）
 
-> ⚠️ **状态（2026-12-13 03:35，已核对）**：本目录到 **`0018`**。
+> ⚠️ **状态（2026-12-13 11:20，已核对）**：本目录到 **`0019`**。
+> `0019` = `f636fe3..9f22210`（**Luminol 风 UI 切换**：默认 UI 换成 720×480 的 L1/L2 轨 + 7 行列表，
+> 纯黑 + accent 焦点，无 `UISTYLE` 开关；FAST+`SKIP_NOVAHOLD=1` 构建，产物 `617b78c9…`，
+> **已写卡**；旧像素/band oracle 未更新，见 `docs/analysis/Luminol-UI-2026-12-13.md`）；
 > `0018` = `e9b861f..f636fe3`（LUT 静态加固 + 运行时 `.cube` 4 槽：失败关闭 + 表缓存 + 重试 +
-> 页面 generation + rec 上限 + `.cube` 解析/集成；全量离线 PASS，产物 `fd2d2b8f…`，**未写卡**；
+> 页面 generation + rec 上限 + `.cube` 解析/集成；全量离线 PASS，产物 `fd2d2b8f…`；
 > 见 `docs/analysis/LUT-静态加固-2026-12-13.md`）；
 > `0017` = `882e638..e9b861f`（新开机守卫：菜单开着关机后不再白屏；已闭环，flight 18 捕到守卫触发）；
 > `0016` = `4c6b9c1..882e638`（rbad 误报 + CFG 超长守卫）；
 > `0015` = `6ef711e..4c6b9c1` 的**一次提交**（23 文件 / +796 −211）：真机三次飞行驱动的修复集
 > （遗留钩子恢复、LUT 选择、keyfilter 组 B、fuse/闸门加固，见下节）。
-> 源码工作树 @ **`f636fe3`**，**工作树干净**；55 个提交仍未 push（远端 `angelevil-code` 无写权限，
+> 源码工作树 @ **`9f22210`**，**工作树干净**；56 个提交仍未 push（远端 `angelevil-code` 无写权限，
 > 本目录记录我们相对该参考树的差异，用于重建与重放；**不是交付给对方**）。
-> 当前卡 **`f741f9e0…`**（237,096 B，全量门禁全绿）+ `NOVALANG ff9575e7…`（62,256 B）+ GR-HI
-> `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。离线新产物 **`fd2d2b8f…`（240,748 B）尚未写卡**。
+> 当前卡 **`617b78c9…`（238,780 B，UI 版）** + `NOVALANG ff9575e7…`（62,256 B）+ GR-HI
+> `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。卡上备份：`_pre_luminol_ui_20261213\`
+> = `fd2d2b8f…`（240,748 B，LUT 版），`_pre_lutcube_20261213\` = `f741f9e0…`（237,096 B）。
 > 真机：`a5a1f433`、`119daf95` 均已上机（`rbad=0 cfgover=0`）；`f741f9e0` 上机三趟未复现白屏，
 > 守卫触发的日志（`prevopen=1`、`stale=1` 或 `3`）待补。串键有了具体嫌疑并已修（组 B 拨盘位 `0x8`），待复核。
 > **上游 `origin/main` 已到 `521a8b5`（navv41）**：CFG 超长守卫已按他们的教训补上（`0016`）。
@@ -263,3 +267,27 @@ NOVA_CJK_FONT="<...>/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" sh build_navv4_local.
 - **未上机**：未写卡、未刷机、未碰相机。下一步上机：pack 选表/强度/重启、同数量换包刷新、
   拔插卡失败关闭，以及 `LUT00.cub` 槽的选表/预览/JPEG/拔掉后消失。
   详见 `docs/analysis/LUT-静态加固-2026-12-13.md` §4。
+
+## 0019（2026-12-13 上午）：Luminol 风 UI 切换
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0019-luminol-ui-2026-12-13.patch` | **普通 diff**（`git apply`）：`f636fe3..9f22210`，1 个提交，5 文件 / +576 −213 | `f2b-lut-apply-hook` @ `f636fe3` |
+
+- **`ui.c` 直接换成 Luminol 布局**（没有 `UISTYLE` 开关）：720×480 页面，Header 60、L1 页轨
+  180（`F_LG`，11 页，7 行可见）、L2 行轨 160（`F_ROW`）、右侧列表 344（`F_ROW`/`F_MDB`，
+  7×52，斑马纹，accent 竖条/EDIT 整行填充，滚动条），footer 键帽；纯黑 + `ACC_RGB` 焦点。
+- **没有预览卡**：`ui_draw_preview()` 为空、`ui_preview_box()` 返回 0；
+  `ui_draw_row()`/`ui_row_box()` 改为整页重绘（L2 轨/滚动条随选择变化）。
+- **`navanav.c`**：`U_BG_OSD` 改为 `0x000000FF`，右侧 144 px 面板条与纯黑页面无缝。
+- **`v4-edits.patch`**：`navanav.c` 49 hunks / `ui.c` 15 hunks 重新生成；`check_navv4.py` 的
+  `ui.c` 期望 15、`NEEDED_GFX/FONTS` 去掉新 UI 不再链接的 `g_textb_c/g_icon/g_upper/icons_M`。
+- **构建**：`build_navv4_local.sh` 新增 `SKIP_NOVAHOLD=1`；`FAST=1 SKIP_NOVAHOLD=1` **PASS**：
+  静态 477、LUT host 34+14、store 38；产物 **238,780 B / `617b78c9…`**。
+- **已知**：novahold S1/S5/S10 与 pages/navv5/edit 的像素/band oracle 固定旧页面，**未更新**；
+  这一版 UI 构建跳过它们。下一步按新页面重生成 oracle，或把冻结/交换功能断言与页面像素解耦。
+- **卡**：`a:\GX9LDR.BIN` = `617b78c9…`（UI 版）；`a:\_pre_luminol_ui_20261213\` =
+  `fd2d2b8f…`（LUT 版，回滚用）；`a:\_pre_lutcube_20261213\` = `f741f9e0…`。
+- 预览（Unicorn 真实帧）：`<项目区>/_tmp/ui-preview/ui_actual_864x480@2x.png`；
+  卡上 Accent=Leica red，所以焦点是红色，改成 Lumix yellow 即 mockup 的琥珀。
+  详见 `docs/analysis/Luminol-UI-2026-12-13.md`。

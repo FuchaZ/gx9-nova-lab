@@ -84,11 +84,11 @@
 
 | 项 | 值 |
 |---|---|
-| 本线源码 | `<兄弟工作树>`（**参考克隆**，`angelevil-code/gx9-nova-menu`），工作分支 `f2b-lut-apply-hook` @ **`f636fe3`**（55 个提交尚未 push） |
-| 交付补丁 | `patches/gx9-nova-menu/0001..0018`（`0015` = 12-12 修复集，`0016` = rbad/cfgover，`0017` = 新开机守卫，`0018` = LUT 静态加固） |
-| 当前卡载荷 | **`f741f9e0…`（237,096 B）** + `NOVALANG ff9575e7…` + GR-HI `b80f55fa…`；CFG `LUTSEL=1`；离线 `0018` **`fd2d2b8f…`（240,748 B）未写卡** |
+| 本线源码 | `<兄弟工作树>`（**参考克隆**，`angelevil-code/gx9-nova-menu`），工作分支 `f2b-lut-apply-hook` @ **`9f22210`**（56 个提交尚未 push） |
+| 交付补丁 | `patches/gx9-nova-menu/0001..0019`（`0015` = 12-12 修复集，`0016` = rbad/cfgover，`0017` = 新开机守卫，`0018` = LUT 静态加固，`0019` = Luminol 风 UI） |
+| 当前卡载荷 | **`617b78c9…`（238,780 B，Luminol UI 版）** + `NOVALANG ff9575e7…` + GR-HI `b80f55fa…`；CFG `LUTSEL=1`；回滚 `_pre_luminol_ui_20261213/` = `fd2d2b8f…`（240,748 B，LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…`（237,096 B） |
 | 上一版（回滚） | `119daf95…`（236,912 B），备份在 `<卡>/_pre_staleguard_20261213/` |
-| 兄弟上游 | `origin/main` @ **`521a8b5`（navv41）**；我们 fork 后 **本线 54 / 上游 58** 个提交，零共享 |
+| 兄弟上游 | `origin/main` @ **`521a8b5`（navv41）**；我们 fork 后 **本线 56 / 上游 58** 个提交，零共享 |
 | 固件 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
 | 分支 | **本体只有 `main`**（`origin/main` 同步）。兄弟工作树的工作分支是 `f2b-lut-apply-hook`；它的 `main` 是**上游、只读**，我们永远不在上面开发 |
 | 归档 tag（兄弟工作树，本地） | `archive/away-linger-2026-12-09`、`archive/lut3d-static-2026-12-10`、`archive/main-stale-2026-12-09`（旧分支已删，提交可从这里取回） |
