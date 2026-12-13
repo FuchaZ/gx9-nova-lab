@@ -3577,3 +3577,33 @@ Polaroid 全部 maxdiff=1、无一 >1（4 张真实 S5L 经载荷 C 解析器复
 - **路线切换**：用户决定主攻 **B 路线**（内核 OpenVG HUD，Luminol 原实现），A 路线封存为退路。
   B 路线的静态逆向由并行会话负责（`out/openvg-probe/`）；本会话从**接口契约 + 移植差距表 +
   真机只读探针**切入，产物不重叠。
+
+## §40 2026-12-13 23:40：确立开发基线——代码迁入本仓库，其余项目降为参考
+
+- **问题**：navv1–navv23 的全部代码此前在 `D:/1Agents/LUMIX/gx9-nova-menu`，
+  其 origin 是 `angelevil-code/gx9-nova-menu`（**上游 fork，无写权限**）。
+  本地 `f2b-lut-apply-hook` 领先上游 **62 个 commit 且不在任何远端分支上**——
+  目录一旦损坏，23 个迭代只剩 `patches/` 可重建。本仓库只存文档与补丁，靠单向同步。
+- **动作**：把代码闭包整体迁入本仓库，**保持相对路径结构不变**
+  （`build_navv4_local.sh` 的 `$NOVA = port/gx9/../..` 在新仓库根同样成立，脚本一行未改）：
+  - `port/gx9/`（35 MB：navv4/navv3/navv2/navlib/nova_min/nova_ui/cjk 含 19 MB 字体/
+    luminol/novahold/novanav/hookdraw/sdk + 全部工具脚本 + `nova_payload_gx9.ld`）
+  - `repo/`（上游 NOVA 源码，`gfx.c`/`assets.c`/`menu.h` 是受保护构建输入）
+  - `tools/env.sh`、`tools/payload_seal.py`
+  - `out/` 的 4 个受保护历史 BIN（provenance 门禁校验 sha256）
+- **迁移必改的两处**（不是代码问题）：
+  1. `port/gx9/navv4/out/protected-before.txt` 重建——它是**路径/大小/mtime** 清单，
+     复制会改变所有 mtime，旧基线永远不可能匹配。重建方式见迁移记录 §2.1。
+  2. `.gitignore` 增加 `port/gx9/*/out/`、`repo/**/out/`、`__pycache__`。
+- **验证**：`FAST=1 SKIP_NOVAHOLD=1` 在新位置 **541 checks / 0 failed**；
+  镜像 `out/GX9LDR_NAVV4.BIN` **249,964 B**；store 37/0、order 28/0、quiet 19/0。
+- **基线口径（此后固定）**：
+  | 仓库 | 定位 |
+  |---|---|
+  | `gx9-nova-lab` | **唯一开发基线**：代码 + 构建 + 门禁 + 文档 + 真机实验 |
+  | `gx9-nova-menu` | **参考项目（只读）**：上游对照，不再开发 |
+  | `_refs/`（Luminol、novax9、nova…） | **参考项目（只读）** |
+- **文档同步**：`README.md` §1/§5.1/参考项目、`docs/PROJECT-MAP.md` §0/§1/源码行、
+  项目区 `README.md` 均已改写；新增 `docs/analysis/代码迁入与仓库关系-2026-12-13.md`。
+- **遗留**：`gx9-nova-menu` 那 62 个 commit 的 git 历史未并入（文件字节相同，
+  历史留在原 checkout）。如需完整历史，可用 `git bundle` / `git filter-repo` 再处理。

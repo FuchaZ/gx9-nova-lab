@@ -10,10 +10,10 @@
 
 本仓库把 GX9 固件逆向、刷机/救回、卡载荷开发三条线放在一起，重点是**可复验的地址、可回滚的刷写、可重复的真机证据**。
 
-四个项目（本体 / 兄弟参考实现 / 同类型 / 上游父项目）的关系与引用规则见
-[`docs/PROJECT-MAP.md`](docs/PROJECT-MAP.md)：本仓库是**本体**（唯一写通道）；载荷源码在参考实现
-`angelevil-code/gx9-nova-menu` 的克隆里开发，我们的差异以
-[`patches/gx9-nova-menu/`](patches/gx9-nova-menu/README.md) 记录；UI 层来自上游 `frxncyyy/nova`。
+四个项目（本体 / 参考实现 / 同类型 / 上游父项目）的关系与引用规则见
+[`docs/PROJECT-MAP.md`](docs/PROJECT-MAP.md)：**本仓库是唯一的开发基线** —— 载荷源码、构建脚本、
+门禁、真机实验与文档全部在这里；`gx9-nova-menu`、`novax9`、`frxncyyy/nova` 都是**参考项目（只读）**。
+代码迁入过程见 [`docs/analysis/代码迁入与仓库关系-2026-12-13.md`](docs/analysis/代码迁入与仓库关系-2026-12-13.md)。
 
 | 本仓库提供 | 本仓库不提供 |
 |---|---|
@@ -121,12 +121,12 @@ python -I tools/test_novaluts_cbcr.py
 
 ### 5.1 构建卡载荷（迭代默认 `FAST=1`）
 
-载荷源码在**兄弟工作树**的 `port/gx9/navv4/`（仓库 `angelevil-code/gx9-nova-menu`，
-放在本机哪里都行 —— 下面用变量 `NOVA_SRC` 指它，**不写死盘符**）。
+载荷源码在**本仓库**的 `port/gx9/navv4/`（2026-12-13 从 `gx9-nova-menu` 迁入，
+见 [迁移记录](docs/analysis/代码迁入与仓库关系-2026-12-13.md)）。下面用变量 `NOVA_SRC` 指仓库根，**不写死盘符**。
 **日常迭代默认用 `FAST=1`**，不要每次跑全量：
 
 ```powershell
-$env:NOVA_SRC="<兄弟工作树的绝对路径>"      # 例：X:\work\gx9-nova-menu
+$env:NOVA_SRC="<本仓库根的绝对路径>"        # 例：X:\work\gx9-nova-lab
 $env:FAST=1
 $env:PY="py"
 $env:NOVA_CJK_FONT="$env:NOVA_SRC/port/gx9/cjk/fonts/NotoSansSC-VF.ttf"
@@ -135,7 +135,7 @@ sh "$env:NOVA_SRC/port/gx9/navv4/build_navv4_local.sh"
 
 ```bash
 # Git Bash 等价写法
-NOVA_SRC=<兄弟工作树的绝对路径>
+NOVA_SRC=<本仓库根的绝对路径>
 FAST=1 PY=py NOVA_CJK_FONT="$NOVA_SRC/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" \
   sh "$NOVA_SRC/port/gx9/navv4/build_navv4_local.sh"
 ```
@@ -239,7 +239,8 @@ archive/                             历史归档
 **角色口径见 [`docs/PROJECT-MAP.md`](docs/PROJECT-MAP.md)**：
 
 - **上游父项目** [frxncyyy/nova](https://github.com/frxncyyy/nova)（GX80 NOVA：UI 层 + 3D LUT，MIT + Commons Clause）
-- **兄弟项目** [angelevil-code/gx9-nova-menu](https://github.com/angelevil-code/gx9-nova-menu)（GX9 载荷源码/构建/装机报告；我们无写权限，以 `patches/` 交付）
+- **参考项目（只读）** [angelevil-code/gx9-nova-menu](https://github.com/angelevil-code/gx9-nova-menu)（GX9 载荷源码/构建/装机报告；**2026-12-13 起本仓库为开发基线**，此项目仅作上游对照；
+  合并前的历史差异仍记在 `patches/gx9-nova-menu/`）
 - **同类型项目** [hoangphi01/novax9](https://github.com/hoangphi01/novax9)（GX9 独立预发布：EEPROM policy + 固件 + 326 表 LUT 包；[只读调研](out/analysis-novax9-2026-12-10.md)，**未安装，仅参考**）
 - 旁证 [Muyky/gx9-film-test](https://github.com/Muyky/gx9-film-test)（GX9 纯 RAM 实现对照）
 - [iampaulc/open-camera-firmware](https://github.com/iampaulc/open-camera-firmware)（多品牌固件工具 + `keys.json`；
