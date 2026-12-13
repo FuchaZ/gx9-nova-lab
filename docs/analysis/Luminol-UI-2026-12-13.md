@@ -231,7 +231,8 @@ front buffer 读出来的真实帧**（不是 mockup），864×480（右侧 144 
 
 - 静态 **503/0**（第 20 组「rail + groups」钉住 L1 顺序、组页 11、子页 4..8、`COLOUR_SUBS`、
   `PAGE=` 范围与 L2 子页切换）、store **38/0**、rail order **16/0**（O7：组页/子页/逐子页行记忆）。
-- 产物 **240,376 B / `1edb5d58…`**；`NOVALANG d303dbf6…`（63,860 B）。**未写卡**。
+- 产物 **240,376 B / `1edb5d58…`**；`NOVALANG d303dbf6…`（63,860 B）。**已写卡**（2026-12-13 12:45，
+  回滚 `_pre_colourgroup_20261213/` = `03b9d428…` + `ff9575e7…`）。
 - 预览：`_tmp/ui-preview/ui_page4_864x480.png`（色彩调节 / 叠加子页）、
   `ui_colour_looks_864x480.png`（风格子页 + 列表焦点，L1 收成竖条）。
 
