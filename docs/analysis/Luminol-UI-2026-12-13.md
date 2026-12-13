@@ -1,7 +1,8 @@
 # Luminol 风 UI 切换 · 2026-12-13
 
-> **状态：默认 UI 已切到 Luminol 风格；卡已写（`617b78c9…`），尚未上机。**
+> **状态（2026-12-13 11:40 更新）：默认 UI = 864×480 全宽 + 三级焦点；卡已写 `03b9d428…`，待上机。**
 > 没有 `UISTYLE` 开关：`ui.c` 直接就是新布局；旧版本用 git tag + 卡备份保留。
+> §1–§7 是 11:20 的第一版（720×480，三列只是视觉）；**§8 是当前版**（864 全宽 + L1/L2/list 焦点）。
 > 证据等级：**A** = 源码/构建/Unicorn 渲染可复现；**B** = 由代码与测试推得；**C** = 推断。
 
 ---
@@ -104,3 +105,56 @@ front buffer 读出来的真实帧**（不是 mockup），864×480（右侧 144 
 2. 更新旧 pixel/band oracle（或把功能断言与页面像素解耦），恢复全量门禁。
 3. 如果要 **864 全宽**：改 `band_buf`/`present`/`SCR_W` 为 864，单独一步，带完整像素测试。
 4. 浮窗 LUT picker：在全屏 UI 稳定后做（swap hook 里画 back buffer、OSDOFF、真机 alpha）。
+
+
+---
+
+## 8. 2026-12-13 11:40：864 全宽 + 三级焦点（`c5daa68`）
+
+### 8.1 全宽 864
+
+- `gfx_wide.c`：把**受保护的**上游 `gfx.c` 以 `SCR_W=864` 编译（`#include` 同一文件，
+  不改 `repo/`）；`navanav.c` 的 `SCR_W` 也是 864，`band_buf` 变成 **864×48（165,888 B）**，
+  `g_present`/`present_rect`/`hash_fb_band` 都按 864 工作。
+- 720..864 的填充块删除；页面自己画满 864，右侧不再有黑条。
+- `check_navv4.py` 的 `band_buf` 期望改为 165,888 B。
+
+### 8.2 三级焦点（用户报的“LUT→关于要按左键”）
+
+`nav_focus` = L1 / L2 / LIST。**菜单打开在 L1**：
+
+| 焦点 | UP/DOWN | LEFT/RIGHT（KEY_PREV/KEY_NEXT） | SET | BACK |
+|---|---|---|---|---|
+| L1 页轨 | **切换页面**（LUT→关于按 UP 即可） | 右 → L2；左 → 不动 | 进入 L2 | 退出菜单 |
+| L2 行轨 | 移动行（L2 与列表同步） | 左 → L1；右 → 列表 | 进入列表 | 退出菜单 |
+| 列表 | 移动行 | 左 → L2；右 → 不动 | **进入 EDIT** | 退出菜单 |
+| EDIT | 改值（长按连发） | 忽略 | 确认 | 取消（回列表） |
+
+- 旧的 `KEY_PREV/KEY_NEXT` 直接翻页逻辑已删除；页面切换只在 L1 的 UP/DOWN。
+- 渲染随焦点变：
+  - L1 焦点：L1 当前页 accent 填充；L2 父行 `#1F1F1F`；列表预览行 accent 竖条。
+  - L2 焦点：L1 当前页 `#1F1F1F` + accent 竖条；L2 选中行 accent 填充；列表预览。
+  - 列表焦点：**L1 折叠成 40 px 竖条**（Luminol 的三列形态）；L2 父行 `#1F1F1F` + accent 竖条；
+    列表选中行**整行 accent 填充**。
+- `ui.h` 新增 `ui_set_focus()` / `ui_focus()`。
+- `test_navv4_store.py` 的 SET 序列加了 `focus_list()`（L1→L2→list 两次 SET），
+  **38 / 0 failed**。
+
+### 8.3 构建 / 卡
+
+- 提交 `c5daa68`；补丁 `0020-luminol-ui-wide-focus-2026-12-13.patch`（`9f22210..c5daa68`，
+  8 文件 / +372 −178）。
+- `FAST=1 SKIP_NOVAHOLD=1` **PASS**：静态检查、store 38、LUT host 34+14；
+  产物 **239,308 B / `03b9d428…`**。
+- 卡：`a:\GX9LDR.BIN` = `03b9d428…`；备份 `_pre_wideui_20261213\` = `617b78c9…`（720 第一版 UI），
+  `_pre_luminol_ui_20261213\` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213\` = `f741f9e0…`。
+- 预览（Unicorn 真实帧，864）：`<项目区>/_tmp/ui-preview/ui_actual_864x480@2x.png`。
+- 旧像素/band oracle 仍未更新（novahold/pages/navv5/edit），这一版继续 `SKIP_NOVAHOLD=1` / `FAST=1`。
+
+### 8.4 上机先验证
+
+1. 菜单应铺满 864 宽，右侧无黑条；
+2. 打开在 L1：UP/DOWN 从 LUT 到关于（不再按左键）；
+3. 右/左：L1→L2→列表 的焦点切换；L1 在列表焦点时收成竖条；
+4. 列表焦点 SET 进入 EDIT（整行 accent），UP/DOWN 改值，SET 确认，BACK 取消/退出；
+5. Accent colour 改 Lumix yellow → 琥珀焦点。
