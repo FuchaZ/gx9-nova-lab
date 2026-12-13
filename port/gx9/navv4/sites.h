@@ -135,5 +135,30 @@ static const volatile u32 MEASURED_FB[2] = { FB_A, FB_B };   /* volatile: the lo
  * measured, so hooking it would be a guess. This payload therefore does swap inhibition only and
  * says so; the plane table probe (PL0..PL3) predicts whether plane A is active. */
 
+/* ---------------------------------------------------------------------------
+ * 3b. present sites (navv25): the window the firmware itself uses for VG
+ * ------------------------------------------------------------------------- */
+/*   047f3310  65 48          ldr  r0,[pc,#0x194]   present argument setup
+ *   047f3314  f0 00 79 ff    bl   0x047F420A      <- site A
+ *   047f3318  d8 f8 20 00    ldr.w r0,[r8,#0x20]   (return value overwritten)
+ *
+ *   047f344c  ff f7 77 fd    bl   0x047F2F3E      firmware's own VG draw
+ *   047f3454  f0 00 d9 fe    bl   0x047F420A      <- site B
+ *   047f3458  13 4b          ldr  r3,[pc,#0x4C]   (return value overwritten)
+ *
+ * Both are 4-byte BLs with the same target, no IT block or PC-relative dependency around
+ * them, and both return values are overwritten -- so one shared 28-byte trampoline serves
+ * both.  Distances: 0x047F3314 -> 0x03E9F0E4 = 0x954230; 0x047F3454 -> 0x03E9F0E4 =
+ * 0x954370; both < 16 MiB.  The trampoline is stubp.S, linked at PRESENT_STUB. */
+#define PRESENT_A         0x047F3314u
+#define PRESENT_B         0x047F3454u
+#define PRESENT_ORIG      0x047F420Au
+#define PRESENT_A_ORIG    0xFF79F000u   /* [O] u32 @0x047F3314: f0 00 79 ff */
+#define PRESENT_B_ORIG    0xFED9F000u   /* [O] u32 @0x047F3454: f0 00 d9 fe */
+#define PRESENT_A_BW      0x9EE6F6ABu   /* [D] b.w 0x03E9F0E4 from 0x047F3314 */
+#define PRESENT_B_BW      0x9E46F6ABu   /* [D] b.w 0x03E9F0E4 from 0x047F3454 */
+#define PRESENT_STUB      0x03E9F0E4u   /* 28 B tail after swap (48) + OSD (28) */
+#define PRESENT_STUB_LEN  28u
+
 /* 0x70, 0x40000000, any flash/UPD address: never materialised by this payload.
  * check_hookdraw.py asserts none of them appears in the image. */

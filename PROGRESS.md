@@ -3799,3 +3799,27 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
      看闪烁是否消失；
   3. FDL 只读探针（G1/G2/G3 三个全局 + 相邻字段），一次飞行。
 - **文档索引**：`docs/analysis/README.md`、`docs/INDEX.md` 已补 A1/FDL 两篇。
+
+## §46 2026-12-14：FHOOK（present 前跳板）与 FDLPROBE 落地
+
+- **FHOOK**：`stubp.S` 链接在 `0x03E9F0E4`（28 B，正好用完 swap 48 + OSD 28 之后的槽尾）；
+  两站点 `0x047F3314` / `0x047F3454` 改写为 B.W `0x9EE6F6AB` / `0x9E46F6AB`，共用跳板；
+  `fhook_install()` 校验两站点原字、槽 0xFF/自认、B.W 编解码回验、逐字节读回；
+  `present_hook()` 每帧计数，`FHDRAW=N` 时在 front 顶部写 48 行琥珀带
+  （cache clean_inv → p_poke32 → flush）；`fhook_remove()` 只恢复持有我们 B.W 的站点。
+  CFG `FHOOK`/`FHDRAW` 默认 0；日志 `fhook/fhst/fhf/fhr/fhp`。
+  `test_navv4_fhook.py`（unicorn）**20/0**：安装、release 恢复、FHOOK=0 零写入、
+  站点原字错误时 `fhst=0x29` 且两站点都不写。
+- **FDLPROBE**：`fdl_probe_run()` 在 entry 一次读取 `0x07DF2A74/0x07DF29FC/0x07DF2A64/
+  0x07DF2A58/0x07DF2A00`，对 plausible RAM 指针解引用前 2–3 字；只读、默认 0；
+  日志 `fdlp/fg1/fg2/fg3/fa58/fa00/f1a..f3b`。
+- **构建**：`FAST=1 SKIP_NOVAHOLD=1` 门禁 **541/0**；store 37/0、order 28/0、quiet 19/0、
+  FHOOK 20/0；镜像 `out/GX9LDR_NAVV4.BIN` **255,592 B**，
+  sha256 `fd9b44a9655b6e070b9e302c31003eee9daa098210231718e5093f0bf7f9ef87`。
+- **完整构建的既有遗留**：`test_navv4_pages.py` 仍按旧 11 页平面模型断言
+  （page 0 = Interface / 4 行），与当前 7-rail + Colour 子页模型不符；与本轮三功能无关，
+  重写该测试应另开任务。本轮飞行说明已注明。
+- **文档**：`docs/analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md`（配置 A/B/C、判读表、回退、
+  写卡清单）；`docs/analysis/README.md`、`docs/INDEX.md` 已补。
+- **下一步（需要用户点头写卡）**：配置 A 验证 A2 对焦框 + FDL 三全局；配置 B 验证
+  present 前写 front 是否无闪烁；配置 C 只计数基线。

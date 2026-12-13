@@ -321,6 +321,8 @@ extern int ui_value_set_page(int page, int row, int v);
 #define WHY_READBK  0x26u     /* stub read-back mismatch                               */
 #define WHY_VERIFY  0x27u     /* site read-back mismatch (original restored)           */
 #define WHY_THUMB   0x28u     /* a firmware entry would be called even (ARM state)     */
+#define WHY_PRESENT_A 0x29u   /* present site A's BL word changed                     */
+#define WHY_PRESENT_B 0x2Au   /* present site B's BL word changed                     */
 
 /* navv15: the pre-install safety gates.  The numeric codes intentionally sit above every
  * navv14 mechanism code (0x11..0x28) and are shared with navv15's log vocabulary. */
@@ -330,9 +332,11 @@ static const char *refuse_name(u32 w);
 #define WHY_CFGOVER  0x37u    /* the card's CFG is longer than cfgbuf: refuse, never half-read */
 
 extern const u8 stub_h_blob[], stub_h_blob_end[];
+extern const u8 stub_p_blob[], stub_p_blob_end[];
 #define STUB_H_HOOK_OFF   0x24u
 #define STUB_H_SITE_OFF   0x28u
 #define STUB_H_CONT_OFF   0x2Cu
+#define STUB_P_HOOK_OFF   0x18u
 
 #define THUMB(fn) (((u32)(void *)(fn)) | 1u)
 
@@ -473,6 +477,9 @@ typedef struct {
     /* the NEXT frame: did our band survive the swap, or did the firmware repaint? */
     u32 px_nf[6], px_nb[6];
     u32 blit_rows, blit_ms, vg_ms;
+    /* navv25 FHOOK: present-before hook.  fhst = install code (0 = armed), fhf = present calls
+     * seen, fhr = rows painted, fhfront/fhstride = the record pair the hook writes. */
+    u32 fhst, fhf, fhr, fhfront, fhstride;
 } hstate;
 
 typedef struct {
@@ -577,6 +584,7 @@ typedef struct {
      *                   number of hits, the first hit and how many 4-word runs were seen
      * Default 0: no load, no scan, the payload is navv23. */
     u32 gfxprobe;
+    u32 fdlprobe;                 /* navv25: read the three FDL globals (read-only) */
     u32 gaddr[8];
     u32 gscan, gscanlen;
     /* navv24 (2026-12-13): GAPIPROBE=1 is the B-route go/no-go test -- READ ONLY.
@@ -632,6 +640,10 @@ typedef struct {
      * Copying one band is the smallest thing that can turn "drawn" into "visible" and it
      * answers whether the route has any value at all. */
     u32 vgmix;
+    /* navv25 FHOOK=1 installs the present-before trampoline (two BL sites, one shared stub).
+     * FHDRAW=N paints an amber band into the front buffer for the first N present calls;
+     * 0 = count only.  Default 0: not one byte written. */
+    u32 fhook, fhdraw;
 } cfg_t;
 
 static hstate st;
@@ -1297,11 +1309,15 @@ static u32 kh_site_word(void)
     return (u32)p_peek16(0x041B5C12u) | ((u32)p_peek16(0x041B5C12u + 2u) << 16);
 }
 
+static void fhook_remove(void);
+static u32 fhook_install(void);
+
 static u32 nav_release_all(void)
 {
     /* navv23: the floating card has no site of its own -- it rides the same funnel -- but
      * its state must not survive the release, or the next summon would draw a stale card. */
     nav_float_leave();
+    fhook_remove();
     u32 bad = 0;
     lut_release_all();                     /* keyswallow + keyfilter + ui hook */
     osd_off_disarm(1);
@@ -1526,6 +1542,52 @@ static void gfx_probe_run(void)
                 if (run == 4u) gfx_runs++;
             }
         }
+    }
+}
+
+/* navv25: FDLPROBE -- read-only FDL context probe (one entry-time pass).
+ *
+ * The FDL reverse-engineering (docs/analysis/FDL-GX9接口逆向-2026-12-14.md) narrowed the
+ * missing "FDL context" to three .data globals and their neighbours:
+ *   0x07DF2A74  slot table / engine context   (read by 0x048018FA)
+ *   0x07DF29FC  font/glyph buffer pool state  (+0 base, +4 flag, +8 size, +0xC cur)
+ *   0x07DF2A64  font metrics / slot size      (12 readers across layout/draw/cache)
+ *   0x07DF2A58  neighbour (loaded next to G3)
+ *   0x07DF2A00  neighbour (loaded by the draw path)
+ * This probe reads the five words and, when a word is a RAM pointer, its first few fields.
+ * READ ONLY: not one byte written, one pass from entry(), never from the swap hook.
+ */
+static u32 fdl_g1, fdl_g2, fdl_g3, fdl_a58, fdl_a00;
+static u32 fdl_d1[2], fdl_d2[3], fdl_d3[2];
+
+static void fdl_probe_run(void)
+{
+    u32 i;
+
+    fdl_g1 = fdl_g2 = fdl_g3 = fdl_a58 = fdl_a00 = 0u;
+    for (i = 0; i < 2u; i++) fdl_d1[i] = 0u;
+    for (i = 0; i < 3u; i++) fdl_d2[i] = 0u;
+    for (i = 0; i < 2u; i++) fdl_d3[i] = 0u;
+    if (!cfg.fdlprobe) return;
+
+    fdl_g1 = p_peek32(0x07DF2A74u);
+    fdl_g2 = p_peek32(0x07DF29FCu);
+    fdl_g3 = p_peek32(0x07DF2A64u);
+    fdl_a58 = p_peek32(0x07DF2A58u);
+    fdl_a00 = p_peek32(0x07DF2A00u);
+
+    if (gfx_addr_ok(fdl_g1)) {
+        fdl_d1[0] = p_peek32(fdl_g1);
+        fdl_d1[1] = p_peek32(fdl_g1 + 4u);
+    }
+    if (gfx_addr_ok(fdl_g2)) {
+        fdl_d2[0] = p_peek32(fdl_g2);
+        fdl_d2[1] = p_peek32(fdl_g2 + 4u);
+        fdl_d2[2] = p_peek32(fdl_g2 + 8u);
+    }
+    if (gfx_addr_ok(fdl_g3)) {
+        fdl_d3[0] = p_peek32(fdl_g3);
+        fdl_d3[1] = p_peek32(fdl_g3 + 4u);
     }
 }
 
@@ -1802,6 +1864,9 @@ u32 hook_swap(u32 surface, u32 *idxp)
         st.why = why ? why : WHY_SCR;
         return 0u;                                          /* let the firmware swap normally */
     }
+    /* navv25: the present hook paints the front buffer; latch the pair the record names. */
+    st.fhfront = r.front;
+    st.fhstride = r.stride;
     /* navv24: the B-route go/no-go probe.  Three levels, each gated by the one before it:
      *
      * Level 1 (GAPIPROBE=1): pure memory reads -- the only firmware call is
@@ -2210,6 +2275,132 @@ static u32 install(void)
 }
 
 /* ===========================================================================
+ * navv25: present-before hook (FHOOK) -- install / remove
+ *
+ * WHY: the swap funnel is too late.  The firmware repaints the front buffer after it, which is
+ * the flicker (idxflips=0, gpxnf0=0).  The two present sites (0x047F3314 / 0x047F3454) are the
+ * window the firmware itself uses for VG: 0x047F344C draws VG immediately before site B.
+ *
+ * One 28-byte trampoline at 0x03E9F0E4 serves both sites (same original target, return values
+ * overwritten, B.W range 9.33 MiB).  Install is fail-closed: both sites must hold their exact
+ * original BL words, the slot tail must be 0xFF (or our own bytes from a previous flight), the
+ * B.W is encoded AND decoded back before a byte is written, and every write is read back.
+ * ========================================================================= */
+/* the C hook the trampoline calls, on every present of a frame the firmware shows.
+ *
+ * FHOOK=1 alone only counts (a number that says the trampoline is live).  FHDRAW=N also paints
+ * an amber 48-row band into the record's front buffer for the first N present calls -- the
+ * smallest experiment that answers "does a write here survive to the panel?", which is the
+ * flicker question.  No file I/O, no allocation, no sleeping (it runs inside the display task).
+ *
+ * Cache discipline is vg_blit_band's: drop stale lines before writing, clean after, so the
+ * panel's uncached read sees the words.  The band is small (48 x 864) on purpose: ~41k stores
+ * is affordable even when this fires every frame. */
+static void present_hook(void)
+{
+    u32 y, x, base, stride, span;
+
+    if (!cfg.fhook) return;
+    st.fhf++;
+    if (!cfg.fhdraw || st.fhf > cfg.fhdraw) return;
+    base = st.fhfront;
+    stride = st.fhstride;
+    if (!base || !stride) return;
+    span = (864u * 4u + 63u) & ~63u;
+    for (y = 0; y < 48u; y++) {
+        u32 a = base + y * stride;
+        plat_dcache_clean_inv((void *)(a & ~63u), span);
+        for (x = 0; x < 864u; x++) p_poke32(a + x * 4u, 0xF0AD14FFu);
+        plat_flush((void *)(a & ~63u), span);
+    }
+    st.fhr += 48u;
+}
+
+static u32 fhook_install(void)
+{
+    const u8 *blob = stub_p_blob;
+    u32 blen = (u32)(stub_p_blob_end - stub_p_blob);
+    u32 hookv = THUMB(present_hook);
+    u8 tmp[PRESENT_STUB_LEN];
+    u8 bw[4];
+    u32 i;
+    int ours = 1;
+
+    if (blen != PRESENT_STUB_LEN || STUB_P_HOOK_OFF + 4u > blen) return WHY_BLOB;
+    if (!(hookv & 1u)) return WHY_THUMB;
+    if (p_peek32(PRESENT_A) != PRESENT_A_ORIG) return WHY_PRESENT_A;
+    if (p_peek32(PRESENT_B) != PRESENT_B_ORIG) return WHY_PRESENT_B;
+
+    for (i = 0; i < PRESENT_STUB_LEN; i++)
+        if (p_peek8(PRESENT_STUB + i) != STUB_SLOT_FILL) { ours = 0; break; }
+    if (!ours) {
+        for (i = 0; i < PRESENT_STUB_LEN; i++) {
+            if (i >= STUB_P_HOOK_OFF && i < STUB_P_HOOK_OFF + 4u) continue;
+            if (p_peek8(PRESENT_STUB + i) != blob[i]) return WHY_SLOT;
+        }
+    }
+
+    if (enc_bw(PRESENT_A, PRESENT_STUB, bw)) return WHY_ENC;
+    if (((u32)bw[0] | ((u32)bw[1] << 8) | ((u32)bw[2] << 16) | ((u32)bw[3] << 24)) != PRESENT_A_BW)
+        return WHY_ENC;
+    if (dec_bw(bw, PRESENT_A) != PRESENT_STUB) return WHY_ENC;
+    if (enc_bw(PRESENT_B, PRESENT_STUB, bw)) return WHY_ENC;
+    if (((u32)bw[0] | ((u32)bw[1] << 8) | ((u32)bw[2] << 16) | ((u32)bw[3] << 24)) != PRESENT_B_BW)
+        return WHY_ENC;
+    if (dec_bw(bw, PRESENT_B) != PRESENT_STUB) return WHY_ENC;
+
+    for (i = 0; i < blen; i++) tmp[i] = blob[i];
+    tmp[STUB_P_HOOK_OFF + 0u] = (u8)(hookv);
+    tmp[STUB_P_HOOK_OFF + 1u] = (u8)(hookv >> 8);
+    tmp[STUB_P_HOOK_OFF + 2u] = (u8)(hookv >> 16);
+    tmp[STUB_P_HOOK_OFF + 3u] = (u8)(hookv >> 24);
+
+    {
+        u32 irq = irq_lock();
+        for (i = 0; i < blen; i++) p_poke8(PRESENT_STUB + i, tmp[i]);
+        gx9_icache_sync_smp((void *)PRESENT_STUB, blen);
+        irq_restore(irq);
+    }
+    for (i = 0; i < blen; i++) if (p_peek8(PRESENT_STUB + i) != tmp[i]) {
+        u32 irq = irq_lock();
+        for (i = 0; i < PRESENT_STUB_LEN; i++) p_poke8(PRESENT_STUB + i, STUB_SLOT_FILL);
+        gx9_icache_sync_smp((void *)PRESENT_STUB, PRESENT_STUB_LEN);
+        irq_restore(irq);
+        return WHY_READBK;
+    }
+    if (p_peek32(PRESENT_STUB + STUB_P_HOOK_OFF) != hookv) return WHY_READBK;
+
+    {
+        u32 irq = irq_lock();
+        p_poke32(PRESENT_A, PRESENT_A_BW);
+        p_poke32(PRESENT_B, PRESENT_B_BW);
+        gx9_icache_sync_smp((void *)PRESENT_A, 4u);
+        gx9_icache_sync_smp((void *)PRESENT_B, 4u);
+        irq_restore(irq);
+    }
+    if (p_peek32(PRESENT_A) != PRESENT_A_BW || p_peek32(PRESENT_B) != PRESENT_B_BW) {
+        fhook_remove();
+        return WHY_VERIFY;
+    }
+    return 0;
+}
+
+/* Restore only the sites that actually hold our B.W; a foreign word is never overwritten.
+ * The trampoline bytes stay in the slot (the hook executes through them); the next install
+ * recognises them and rewrites the literal, exactly like the swap stub's leftover rule. */
+static void fhook_remove(void)
+{
+    u32 irq;
+    if (p_peek32(PRESENT_A) != PRESENT_A_BW && p_peek32(PRESENT_B) != PRESENT_B_BW) return;
+    irq = irq_lock();
+    if (p_peek32(PRESENT_A) == PRESENT_A_BW) p_poke32(PRESENT_A, PRESENT_A_ORIG);
+    if (p_peek32(PRESENT_B) == PRESENT_B_BW) p_poke32(PRESENT_B, PRESENT_B_ORIG);
+    gx9_icache_sync_smp((void *)PRESENT_A, 4u);
+    gx9_icache_sync_smp((void *)PRESENT_B, 4u);
+    irq_restore(irq);
+}
+
+/* ===========================================================================
  * N12: resident key hook -- re-open after a normal close
  *
  * The wrapper keyhook.c installs at 0x041B5C12 runs the firmware's key_scan and then calls
@@ -2611,6 +2802,21 @@ static void log_emit(u32 final)
     /* navv24: the OpenVG probe's answers.  gfxp= asked, ga1..ga8= the eight named candidates,
      * ghits/gruns/gfirst= the scan (see gfx_probe_run).  A flight that never asked logs zeros. */
     sb_s(&s, " gfxp="); sb_d(&s, cfg.gfxprobe);
+    /* navv25 FDLPROBE: the three FDL globals and their neighbours; the f1/f2/f3 fields are
+     * the first words of the pointed-to structures (only when the value is a RAM pointer). */
+    sb_s(&s, " fdlp="); sb_d(&s, cfg.fdlprobe);
+    sb_s(&s, " fg1=0x"); sb_x8(&s, fdl_g1);
+    sb_s(&s, " fg2=0x"); sb_x8(&s, fdl_g2);
+    sb_s(&s, " fg3=0x"); sb_x8(&s, fdl_g3);
+    sb_s(&s, " fa58=0x"); sb_x8(&s, fdl_a58);
+    sb_s(&s, " fa00=0x"); sb_x8(&s, fdl_a00);
+    sb_s(&s, " f1a=0x"); sb_x8(&s, fdl_d1[0]);
+    sb_s(&s, " f1b=0x"); sb_x8(&s, fdl_d1[1]);
+    sb_s(&s, " f2a=0x"); sb_x8(&s, fdl_d2[0]);
+    sb_s(&s, " f2b=0x"); sb_x8(&s, fdl_d2[1]);
+    sb_s(&s, " f2c=0x"); sb_x8(&s, fdl_d2[2]);
+    sb_s(&s, " f3a=0x"); sb_x8(&s, fdl_d3[0]);
+    sb_s(&s, " f3b=0x"); sb_x8(&s, fdl_d3[1]);
     {
         u32 gi;
         for (gi = 0; gi < 8u; gi++) {
@@ -2660,6 +2866,12 @@ static void log_emit(u32 final)
     sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
     sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
     sb_s(&s, " vgmix="); sb_d(&s, cfg.vgmix);
+    /* navv25 FHOOK: request, install code, present calls seen, rows painted, front latched */
+    sb_s(&s, " fhook="); sb_d(&s, cfg.fhook);
+    sb_s(&s, " fhst="); sb_d(&s, st.fhst);
+    sb_s(&s, " fhf="); sb_d(&s, st.fhf);
+    sb_s(&s, " fhr="); sb_d(&s, st.fhr);
+    sb_s(&s, " fhp="); sb_d(&s, (st.fhfront && st.fhstride) ? 1u : 0u);
     sb_s(&s, " blitms="); sb_d(&s, st.blit_ms);
     sb_s(&s, " blitrows="); sb_d(&s, st.blit_rows);
     sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
@@ -2993,6 +3205,7 @@ static void cfg_default(void)
     cfg.frectx = 40u; cfg.frecty = 40u; cfg.frectw = 280u; cfg.frecth = 160u;
     /* navv24: the OpenVG probe is opt-in and read-only (see cfg_t's note). */
     cfg.gfxprobe = 0u;
+    cfg.fdlprobe = 0u;
     cfg.gaddr[0] = 0u; cfg.gaddr[1] = 0u; cfg.gaddr[2] = 0u; cfg.gaddr[3] = 0u;
     cfg.gaddr[4] = 0u; cfg.gaddr[5] = 0u; cfg.gaddr[6] = 0u; cfg.gaddr[7] = 0u;
     cfg.gscan = 0u; cfg.gscanlen = 0u;
@@ -3004,6 +3217,7 @@ static void cfg_default(void)
     cfg.gapisurf = 0u;
     cfg.vgclear = 0u;
     cfg.gpxprobe = 0u; cfg.vgsolid = 0u; cfg.vgmix = 0u;
+    cfg.fhook = 0u; cfg.fhdraw = 0u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -3192,6 +3406,9 @@ static int cfg_parse(int n)
         } else if ((k = key_match(cfgbuf, i, "GFXPROBE")) != 0) {
             /* navv24: the read-only OpenVG probe (see cfg_t's note). */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gfxprobe)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "FDLPROBE")) != 0) {
+            /* navv25: read the three FDL globals and their neighbours (read-only). */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fdlprobe)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "GADDR1")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, MAX_KEYADDR, &cfg.gaddr[0])) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "GADDR2")) != 0) {
@@ -3237,6 +3454,10 @@ static int cfg_parse(int n)
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgsolid)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "VGMIX")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgmix)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "FHOOK")) != 0) {
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fhook)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "FHDRAW")) != 0) {
+            if (cfg_num(cfgbuf, i, k, 0u, 60000u, &cfg.fhdraw)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;
@@ -3536,6 +3757,8 @@ int entry(u32 status)
      * the scan is up to 16 K loads, which has no business in a display callback. */
     if (cfg.gfxprobe) gfx_probe_run();
     }
+    /* navv25 FDLPROBE: independent of FLOAT/GFXPROBE -- read the FDL globals once, entry task. */
+    if (cfg.fdlprobe) fdl_probe_run();
     /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
      * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are the
      * Interface page's rows by definition (nav_store owns them), so they are applied before PAGE=
@@ -3653,6 +3876,9 @@ int entry(u32 status)
         st.osdoff = (st.osdst == OSD_OK) ? 1u : 0u;
         st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
     }
+    /* navv25 FHOOK: the present-before trampoline.  Same contract as OSDOFF -- a failure is
+     * logged (fhook=1 fhst=<code>) and never refuses the flight; the funnel path still works. */
+    if (cfg.fhook) st.fhst = fhook_install();
 
     /* navv4 SWALLOW: mute the camera's own consumers of the keys and of the touch panel for
      * exactly as long as this hold lasts.  Same contract as OSDOFF: a failure here is logged

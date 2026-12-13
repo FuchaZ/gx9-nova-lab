@@ -754,6 +754,13 @@ def main() -> int:
     # by coincidence and is only ever passed BY VALUE to the firmware's draw call, never
     # dereferenced.  Keep this list to floats; a real address must earn its way in above.
     allowed |= {0x3F800000}
+    # navv25 FHOOK: the two present sites are new code-patch targets (both are BL 0x047F420A;
+    # the installer verifies their original words before writing).  The trampoline itself at
+    # 0x03E9F0E4 is below this scanner window and needs no entry.
+    allowed |= {0x047F3314, 0x047F3454}
+    # navv25 FDLPROBE: the five .data words the FDL reverse-engineering named.  The probe only
+    # READS them (and dereferences a plausible pointer), never writes; entry task only.
+    allowed |= {0x07DF2A74, 0x07DF29FC, 0x07DF2A64, 0x07DF2A58, 0x07DF2A00}
     in_win = [w for w in consts if 0x04000000 <= w < 0x40000000]
     stray = sorted(w for w in in_win if (w & 3) == 0 and w not in allowed)
     ck(not stray, "no materialised pointer constant outside SDK/probe/data-read/measured-buffer",

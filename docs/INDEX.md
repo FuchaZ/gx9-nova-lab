@@ -72,6 +72,7 @@
 | [Luminol上游精读与GX9对照-2026-12-14.md](analysis/Luminol上游精读与GX9对照-2026-12-14.md) | **第二轮上游精读**：6 个实现模式、对照矩阵、J1–J3（闪烁换挂点 / FDL 缺口 / P2 状态清单） | **现行** |
 | [OpenVG-present挂点-静态确认-2026-12-14.md](analysis/OpenVG-present挂点-静态确认-2026-12-14.md) | present 前两处 BL 的字节/可链式/距离/跳板余量（A1） | **现行（静态）** |
 | [FDL-GX9接口逆向-2026-12-14.md](analysis/FDL-GX9接口逆向-2026-12-14.md) | FDL layout/draw 参数、槽引擎、三个全局角色（J2） | **现行（静态）** |
+| [FHOOK-FDLPROBE-飞行说明-2026-12-14.md](analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md) | 下一次飞行的配置 A/B/C、判读表、回退（FHOOK/FDLPROBE/A2） | **现行（飞行入口）** |
 | [LUT-浮窗-启动报告-2026-12-13.md](analysis/LUT-浮窗-启动报告-2026-12-13.md) | **LUT 浮窗专项启动报告**：现状、显示架构、P0 探针、P2 方案与判据（项目区根目录有同名工作副本） | **现行（下一阶段入口）** |
 | [LUT-静态加固-2026-12-13.md](analysis/LUT-静态加固-2026-12-13.md) | LUT 静态收口（0018）：失败关闭、缓存、重试、`.cube` 4 槽 | **现行** |
 | [GX9-SD卡hook方案-交付说明.md](analysis/GX9-SD卡hook方案-交付说明.md) | 早期 SD hook 方案 | 历史 |
