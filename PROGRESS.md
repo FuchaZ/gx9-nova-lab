@@ -1,5 +1,39 @@
 # GX9 × NOVA 进度与待办（事实版）
 
+> **2026-12-13 19:10 · Fn2 退出泄漏修复 + 首次冷启动排障（`0028`），产物 `00a8b62f…`
+> （244,528 B），已写卡（2026-12-13 晚；回滚 `_backups/_card_pre_cold2_20261213/`）。**
+> **真机：Fn2 ✅（不再弹 Q.MENU）；首次插卡冷启动 ❌（仍无法唤起，热启动后才行）。**
+> Fn2 退出：keyfilter 不再在 `nav_release_all()` 里立即恢复；缩窄为 Fn2 并保持到键松开
+> +150 ms，由驻留键钩释放；group D 只清 Fn2（功率/快门不动）。冷启动：`nav_reopen` 3 s 内
+> 未 compose 就看门狗交还相机（`rwd=1`），避免 `st.done=0` 隐形会话吞掉后续 AF/AE；
+> 首次冷启动的尝试（未解决）：干净 entry 直接武装键钩；AFL 阈值先检查显示记录，未就绪挂起并在 100 ms×10 / 2.5 s 内重试；`pkh_*` 记录上一趟键钩状态。`when=boot-lut`/`when=boot-key` 面包屑定位偶发死机点。门禁：静态 541/0、store 37/0、
+> order 28/0、quiet 19/0。详见 OPEN-ISSUES O15/O16。
+
+> **2026-12-13 18:50 · LUT 切换卡顿：S5L 17³ + 4 槽缓存（`0027`），产物 `545e603f…`
+> （243,716 B），已写卡（后被 0028 替换）。**
+> 上机“能切换但很卡”的根因：每次切到 `.cube` 在菜单/显示钩子里同步读 1 MB、解析 35,937 行，
+> 且只有一个 9³ 缓存槽（A→B→A 重读 A）。改为 S5L1 容器：读 64 B 头 + 19,652 B
+> Direct-YCbCr 17³ 表，取 9³ 子集（22,660 B/张），每槽 2,187 B 缓存；S5L 标题进菜单。
+> 采样用 GX9 delta 烘焙：S5 助手默认 clip 的超范围节点与现行表差最多 29 个 6-bit 码；
+> delta 版 GL200/Kodak/HASSELBLAD/Polaroid 全部 **maxdiff=1、无一 >1**。工具
+> `tools/bake_s5l_gx9.py`。门禁：静态 541/0、store 37/0、order 28/0、quiet 19/0、S5L host
+> ALL PASS；BSS 453,596 B，槽尾余量 479,260 B。详见
+> [`docs/analysis/S5L-17x17x17-2026-12-13.md`](docs/analysis/S5L-17x17x17-2026-12-13.md)。
+
+> **2026-12-13 18:05 · LUT 上机问题定位 + 修复（`0026`，源码工作树未提交），产物 `94814b0a…`
+> （242,788 B），已写卡（后被 0027 替换）。**
+> 上机日志（navv10 `339ff6ed`）：`lutn=5`（GR-HI + 4 个 cube 槽）说明包/槽扫描正常，但
+> `apst=-5 apcalls=0 apwrite=0` —— 安装时 `nav_lut_sel()` 判成 0，apply 钩子根本没装，
+> 菜单里 9 次切换只改内存；`NOVAUI.CFG` 的 `LUT_IDX` 仍是 1（`NOVAUI.LUT` 的 `LUTSTR=4` 写入成功）。
+> 修复：① `nav_lut_apply_install()` 即使 prepare 失败也装钩子（`apprep=` 记 prepare 结果）；
+> ② entry 对 store/pack 各加重试（20 ms×3）；③ 包暂时读不到时选择请求仍写 store；
+> ④ 选择同时写进已验证可写的 `NOVAUI.LUT`（`LUTSEL=`，启动优先读它）；⑤ store 保存加一次重试
+> 并记 `nsave/nfail/npend/nofile`。交互：LUT 页改为 A/B 两态（A=选中行；B=调节值，页眉 EDIT、
+> 值块 `< >`、SET/AF-AE 提示），只影响 LUT 页。
+> 门禁：静态 541/0、store 37/0、order 28/0、quiet 19/0、host LUT/cube 全过
+> （`FAST=1 SKIP_NOVAHOLD=1`）；全量 `test_navv4_pages.py` 仍是 navv6 前页面表，已知过期。
+> 回滚：写卡时建 `_backups/_card_pre_lutfix_20261213/`。
+
 > **2026-12-13 12:45 · 颜色类页面合并为「色彩调节」组（`0022`，源码 `ab2931e`），已写卡
 > `1edb5d58…`（240,376 B）+ `NOVALANG d303dbf6…`（63,860 B）。**
 > L1 从 11 项收成 7 项：LUT / 界面 / 图像质量 / 视频 / **色彩调节** / 工具 / 关于。

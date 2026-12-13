@@ -25,6 +25,7 @@ out/packages/
 
 # ---- 卡包目录（载荷可从上游 artifacts 重新下载，刷机包含 102 MB）----
 out/card-*/
+out/s5l-card-*/
 out/NOVALUTS*.bin
 
 # ---- 内存 dump（51.0 MiB；其中 *.bin 23.8 MiB，*.okmap 23.7 MiB）----

@@ -67,6 +67,7 @@
 |---|---|---|
 | [GX9-总纲.md](analysis/GX9-总纲.md) | 全局判断、目标、路线 | **现行** |
 | [GX9-地址表-v0.md](analysis/GX9-地址表-v0.md) | 地址 + 原始字节 + 可信度 | **现行参考** |
+| [S5L-17x17x17-2026-12-13.md](analysis/S5L-17x17x17-2026-12-13.md) | S5L 17³ → GX9 9³：切换卡顿修复、GX9-delta 烘焙、工具与载荷 | **现行** |
 | [GX9-SD卡hook方案-交付说明.md](analysis/GX9-SD卡hook方案-交付说明.md) | 早期 SD hook 方案 | 历史 |
 
 ### status · 交接与当前状态

@@ -384,3 +384,63 @@ NOVA_CJK_FONT="<...>/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" sh build_navv4_local.
 - 预览：`<项目区>/_tmp/ui-preview/ui_page4_864x480.png`（色彩调节 / 叠加）、
   `ui_colour_looks_864x480.png`（风格 + 列表焦点，L1 收成竖条）。
 - **已知**：旧像素/band oracle 未更新；「Leica red / Teal / Mono」仍无 zh 翻译；真机未测。
+
+## 0026（2026-12-13 18:05）：LUT 持久化 + LUT 页两态
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0026-lut-persist-two-step-2026-12-13.patch` | 普通 `git diff`（`git apply`）：9 文件 / +395 −83 | `f2b-lut-apply-hook` @ `26ae31f`（navv10） |
+
+- **上机根因**（navv10 `339ff6ed`，日志）：`lutn=5`（1 条 GR-HI + 4 个 cube 槽）、`lutsel=2`，
+  但 `apst=-5 apcalls=0 apwrite=0`——安装时 `nav_lut_sel()` 判成 0，apply 钩子没装，菜单 9 次
+  切换只改内存；同趟 `NOVAUI.CFG` 的 `LUT_IDX` 仍 1（`NOVAUI.LUT` 的 `LUTSTR=4` 写入成功）。
+- **安装**：`nav_lut_apply_install()` 即使 prepare 失败也装钩子（`g_apply_write=1`、select hook
+  照设），`apprep=` 记录 prepare 结果；entry 对 store/pack 各加一次延迟重试（20 ms×3）。
+- **选择**：包暂时读不到（`n==0`）时仍把请求写进 store；`NOVAUI.LUT` 增写 `LUTSEL=<n>`（与
+  `LUTSTR=` 同一个已验证可写的小文件），启动优先读它；store 保存加一次重试并记
+  `nsave/nfail/npend/nofile`。
+- **交互**：仅 LUT 页改为 A/B 两态。A = 列表选中行（原样）；B = 调节值（页眉 `EDIT`、值块
+  `< >`、页脚 `SET Next / AF/AE Prev / <> Leave / Fn2 Done`）。第一次 SET/AF-AE 进入 B，第二次
+  才改值；BACK 先退出 B，再按才关菜单。其他页面保持原有“SET 立即改值”。
+- **门禁**：`FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **541/0**、store **37/0**、rail order **28/0**、
+  quiet **19/0**、LUT/cube host 全过；`test_navv4_edit.py` 19/0。全量 `test_navv4_pages.py` 仍是
+  navv6 前的页面表（page 0=Interface / page 10=LUT），已知过期，不是本次回归。
+- 产物 **242,788 B / `94814b0a…`**；`NOVALANG` 仍 `d9b59638…`（未变）；**已写卡（后被 0027 替换）**。
+
+## 0027（2026-12-13 18:50）：LUT 切换卡顿 → S5L 17³ + 4 槽缓存
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0027-s5l-17-lut-2026-12-13.patch` | 普通 diff（`git apply`）：6 文件（3 新增）/ +430 −38 | `0026` 之后的工作树 |
+
+- **根因**：切换 `.cube` 在菜单/显示钩子里同步读 1 MB、解析 35,937 行；只有一个 9³ 缓存槽，
+  A→B→A 重读 A。
+- **格式**：S5L1（LumiMod/Luminol，MIT）：64 B 头 + 2,944 B 9³ 0xBEEF（GX9 不用）+ 19,652 B
+  Direct-YCbCr 17³。17³ 节点 `0,16,…,255` 包含 GX9 9³ 节点 `0,32,…,224,255`，直接取子集。
+- **载荷**：新增 `nav_lut_s5l.c/.h`；`nav_lut.c` 四槽优先 `LUT00.S5L..LUT03.S5L`（否则 `.cub`），
+  每槽 2,187 B 缓存；S5L 标题进菜单；`luterr=8` 表示 S5L 头/CRC/读失败。
+- **工具**：`tools/bake_s5l_gx9.py`（纯 Python，可被后续 GUI 复用）：cube → 17³/33³ GX9-delta
+  表 → S5L1；标题/style/CRC/batch/info。
+- **精度**：S5 助手默认 clip 与现行表超范围 maxdiff 29；GX9-delta 版 GL200/Kodak/HASSELBLAD/
+  Polaroid 全部 maxdiff=1、无一 >1（4 张真实 S5L 经载荷 C 解析器复核）。
+- **门禁**：静态 541/0、store 37/0、order 28/0、quiet 19/0、S5L host ALL PASS；BSS 453,596 B，
+  槽尾余量 479,260 B。产物 **243,716 B / `545e603f…`**，**已写卡（18:48；回滚 `_backups/_card_pre_s5l_20261213/`）**。
+
+## 0028（2026-12-13 19:10）：Fn2 退出泄漏修复 + 首次冷启动排障
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0028-fn2-exit-coldboot-wd-2026-12-13.patch` | 普通 diff（`git apply`）：4 文件 / +300 −45 | `0027` 之后的工作树 |
+
+- **Fn2 → Q.MENU**：`nav_release_all()` 不再立即 `keyfilter_release()`；退出时把 keyfilter
+  缩窄为 `KF_K_FN2` 并保持到键松开 +150 ms，由驻留键钩释放（`kfg=` 可验）。
+  `kf_filter` 对 group D 只清 Fn2（0x80），功率/快门位不动。
+- **首次冷启动（真机后仍未解决）**：干净 entry（键字为 0）直接武装键钩；AFL 阈值到达先 `rec_load`，显示记录未就绪就挂起，并在 100 ms×10 / 2.5 s 内重试。上一趟的 `kh_n/kh0/armed/hits/rc/done` 在下次开机以 `pkh_*` 写日志。
+- **冷启动第二次无法唤起**：`nav_reopen` 成功但 3 s 内没有 compose 时，`hook_swap` 看门狗
+  `nav_release_all()+unhook()` 交还相机（`rwd=1`），避免 `st.done=0` 的隐形会话吞掉后续
+  AF/AE；下一次长按 AF/AE 是新的 summon。
+- **冷启动死机定位**：entry 新增 `when=boot-lut` / `when=boot-key` 面包屑；若偶发死机，
+  卡上日志最后一行就是停点（`when=boot` 表示死在 store/LUT 之前）。
+- **门禁**：`FAST=1 SKIP_NOVAHOLD=1` PASS：静态 541/0、store 37/0、order 28/0、quiet 19/0。
+  产物 **244,528 B / `00a8b62f…`**；`NOVALANG` 未变；**已写卡（2026-12-13 晚；回滚 `_backups/_card_pre_cold2_20261213/`）**。
+- **真机结论**：Fn2 退出 ✅（用户确认不再弹 Q.MENU）；**首次插卡冷启动仍无法唤起 ❌**（热启动后才行），看 `pkh_*`/`when=*`。

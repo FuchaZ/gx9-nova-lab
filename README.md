@@ -34,6 +34,34 @@
 > `<项目区>/_backups/_card_pre_*`（卡上不留备份文件夹）、复制后逐文件核对 sha256、`Write-VolumeCache`，
 > 弹出拔卡由用户自己来。卡根只放 nova 现役文件与 `DCIM/PRIVATE`，测试残留不上卡。
 
+> **2026-12-13 晚：LUT 持久化 + LUT 页两态交互修复（`0026`），产物 `94814b0a…`（242,788 B），
+> 已写卡（后被 `0027` 替换）。** 上机日志（navv10 `339ff6ed`）显示 `lutn=5`、`lutsel=2`，但 `apst=-5 apcalls=0
+> apwrite=0`：安装时 prepare 判成 0，apply 钩子根本没装，菜单里 9 次切换只改内存；同时
+> `NOVAUI.CFG` 的 `LUT_IDX` 没更新（`NOVAUI.LUT` 的强度写入成功）。修复：钩子即使没表也先装、
+> entry 对 store/pack 各加一次延迟重试、选择在包暂时读不到时也写 store、并把选择写进已验证可写的
+> `NOVAUI.LUT`（`LUTSEL=`，启动优先读它）；LUT 页改为 A/B 两态（A=选中行；B=调节值：页眉 EDIT、
+> 值块 `< >`、SET/AF-AE 提示），只影响 LUT 页。门禁：静态 541/0、store 37/0、order 28/0、
+> quiet 19/0、host LUT/cube 全过（`FAST=1 SKIP_NOVAHOLD=1`）。详见
+> [`PROGRESS.md`](PROGRESS.md) 顶部与 [`docs/OPEN-ISSUES.md`](docs/OPEN-ISSUES.md) O6/O13。
+
+> **2026-12-13 晚：Fn2 退出泄漏修复 + 首次冷启动排障（`0028`），产物 `00a8b62f…`
+> （244,528 B），已写卡（2026-12-13 晚；回滚 `_backups/_card_pre_cold2_20261213/`）。**
+> **真机结论：Fn2 退出不再弹 Q.MENU ✅；首次插卡冷启动仍无法唤起（热启动后才行）❌**——
+> arming / 显示就绪 gate / 3 s 看门狗均未解决；需读首次冷启动后热启动日志的 `pkh_*` 与 `when=*`。 Fn2 退出时 keyfilter 原来在 `nav_release_all()` 里立即恢复，相机
+> 的 Q.MENU 会看到同一次 Fn2；现在退出时把 keyfilter 缩窄为 **只清 Fn2** 并保持到键松开
+> 后 150 ms，由驻留键钩释放；group D 也只清 Fn2（功率/快门不动）。排障措施（未闭环）：`nav_reopen`
+> 后 **3 秒仍未 compose** 就看门狗交还相机（`rwd=1`），避免 `st.done=0` 的隐形会话吞掉后续
+> AF/AE；首次冷启动：干净 entry 直接武装键钩，AFL 阈值到达先检查显示记录，未就绪则挂起并在 100 ms×10 / 2.5 s 内重试；上一趟的 `pkh_*` 在下次开机进日志。新增 `when=boot-lut` / `when=boot-key` 面包屑，用于定位偶发冷启动死机停在哪一步。
+> 门禁：静态 541/0、store 37/0、order 28/0、quiet 19/0。详见 [`PROGRESS.md`](PROGRESS.md)
+> 顶部与 [`docs/OPEN-ISSUES.md`](docs/OPEN-ISSUES.md) O15/O16。
+
+> **2026-12-13 晚：LUT 切换卡顿修复（`0027`，S5L 17³ + 4 槽缓存），产物 `545e603f…`（243,716 B），
+> 已写卡（后被 `0028` 替换）。** 上机反馈“能切换但很卡”：每次切到 `.cube` 都在菜单/显示钩子里同步读 1 MB、解析
+> 35,937 行，而且只有一个 9³ 缓存槽，A→B→A 会重读 A。改为 S5L1 容器：64 B 头 + 19,652 B
+> Direct-YCbCr 17³ 表，取 9³ 子集（22,660 B/张），加 4 槽缓存后切回瞬时。采样按 GX9 delta 烘焙；
+> S5 助手默认 clip 会让超范围节点最多差 29 个 6-bit 码，delta 版与现行表 maxdiff=1。
+> 工具 `tools/bake_s5l_gx9.py`；详见 [`docs/analysis/S5L-17x17x17-2026-12-13.md`](docs/analysis/S5L-17x17x17-2026-12-13.md)。
+
 > **2026-12-13 晚：静默唤起排障中（navv10 `339ff6ed…`，241,536 B，已写卡）。** navv9（QUIET 首版）
 > 真机故障"开机不弹 ✓、AFL 不唤起 ✗"，且从未写日志——**载荷没跑完 entry**（一次误读已纠正：
 > 卡上 14:39 日志是 navv8 的会话）。navv10 加了开机面包屑（`when=boot`）、入场第一行收残留钩子
@@ -114,9 +142,9 @@ LUT 页调强度实时重打包（`lutstr` 2→3，`NOVAUI.LUT` 落盘）、AF/A
 > | 项 | 当前值 |
 > |---|---|
 > | flash program | 不变：`GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030 = 21f6e6ff`（卡钩子）+ `0x03E9F000` 152 B stub；`0x8407CF9A`、`0x84758000`、`0x83F79020` 均为官方 |
-> | 卡载荷 | **`1edb5d58…`（240,376 B，色彩调节组，`0022`）+ `NOVALANG d303dbf6…`（63,860 B）+ GR-HI `b80f55fa…`**（2026-12-13 12:45 写卡）；回滚：卡 `_pre_colourgroup_20261213/` = `03b9d428…` + `NOVALANG ff9575e7…`（LUT 第一版），`_pre_wideui_20261213/` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213/` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…` |
-> | CFG | `SETTLE=3000`、`PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2`；卡上 `NOVAUI.LUT` 当前 `LUTSTR=4`（100%） |
-> | 真机状态 | 菜单呼出/隐藏 ✅ · **AF/AE 重开 ✅（`reopen=3/0`，后续 `reopen=5`）** · **LUT 强度 ✅** · **持久化/页面同步 ✅** · **apply 站点收养 ✅** · **遗留钩子让位 ✅（flight 18：`stale=1 prevopen=1 left=0`）** · **LUT 首次开机生效 ✅（`a5a1f433`，`apcalls=1008 apwrite=1003`）** · **串键：已定位到组 B 的 `0x8` 冲突并修，待复核** · **菜单内重启白屏 ✅ 已修复（`f741f9e0`，八趟不白屏，含守卫触发的 flight 18）** |
+> | 卡载荷 | **`00a8b62f…`（244,528 B，Fn2/冷启动修复，`0028`）+ `NOVALANG d9b59638…`（67,536 B）+ GR-HI `b80f55fa…` + `LUT00..03.S5L`（各 22,660 B）**（2026-12-13 晚写卡）；回滚：本机 `_backups/_card_pre_cold2_20261213/` = `1c3d2bc6…` + 4 个 S5L + 旧 `NOVAUI.LUT`；更早 `_card_pre_fn2wd_20261213/`、`_card_pre_s5l_20261213/` |
+> | CFG | `SETTLE=3000`、`PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2`；`NOVAUI.LUT` = 当前 `LUTSTR=3`（75%）+ `LUTSEL=5`（LUT03 / Polaroid 600） |
+> | 真机状态 | 菜单呼出/隐藏 ✅ · **AF/AE 重开 ✅（`reopen=3/0`，后续 `reopen=5`）** · **LUT 强度 ✅** · **持久化/页面同步 ✅** · **apply 站点收养 ✅** · **遗留钩子让位 ✅（flight 18：`stale=1 prevopen=1 left=0`）** · **LUT 首次开机生效 ✅（`a5a1f433`，`apcalls=1008 apwrite=1003`）** · **串键：已定位到组 B 的 `0x8` 冲突并修，待复核** · **菜单内重启白屏 ✅ 已修复（`f741f9e0`，八趟不白屏，含守卫触发的 flight 18）** · **S5L 切换 ✅（用户确认“一切生效”）** · **Fn2 退出 ✅（`0028`，用户确认不再弹 Q.MENU）** · **首次插卡冷启动 ❌（`0028` 未解决，热启动后才行）** |
 >
 > **事故一句话**：读卡 hook 被前移到 `0x8407CF9A`（媒体循环第一轮、FS 未就绪）→ 插卡必崩。
 > 解法 = 三键 **↑** + 官方 `MC282.upd` 让卡在 program 启动前挂载（崩溃前提消失）+ 回放刷高版本包；

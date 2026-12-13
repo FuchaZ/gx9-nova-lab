@@ -22,6 +22,18 @@ Files in this repository that are derived from or based on NOVA include
   `key_hook` approach (independent implementation, referenced for interface
   compatibility).
 
+## Reference: LumiMod/Luminol (S5L1 container)
+
+- Project: Luminol
+- URL: https://github.com/LumiMod/Luminol
+- License: MIT License
+- Copyright (c) 2026 LumiMod
+
+`tools/bake_s5l_gx9.py` writes the S5L1 container layout documented by Luminol
+(64 B header + 0xBEEF 9³ block + Direct-YCbCr 17³/33³ table). The GX9 output
+uses a zero 0xBEEF block and a GX9-delta 17³ table; no Luminol source code or
+octant map is copied.
+
 ## Not included
 
 This repository does **not** contain:

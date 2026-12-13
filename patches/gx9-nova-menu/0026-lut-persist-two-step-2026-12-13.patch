@@ -1,0 +1,1252 @@
+diff --git a/port/gx9/navv4/nav_lut.c b/port/gx9/navv4/nav_lut.c
+index 4ad71ae..4103d3c 100644
+--- a/port/gx9/navv4/nav_lut.c
++++ b/port/gx9/navv4/nav_lut.c
+@@ -337,6 +337,16 @@ const unsigned char *nav_lut_table(int i)
+ 
+ unsigned nav_lut_table_err(void) { return lut_last_err; }
+ 
++int nav_lut_want(void) { return lut_want; }
++
++void nav_lut_set_raw(int i)
++{
++    if (i < 0) i = 0;
++    lut_want = i;
++    lut_sel = i;
++    lut_sel_done = 0;
++}
++
+ int nav_lut_sel(void)
+ {
+     if (!lut_sel_done) {
+@@ -372,20 +382,25 @@ int nav_lut_sel(void)
+ 
+ void nav_lut_set(int i)
+ {
++    int n;
+     if (i < 0) i = 0;
+     lut_want = i;                       /* remembered even when the clamp below drops it */
+     lut_sel_retries = 0;                /* an explicit request starts a fresh retry budget */
+     lut_retry_done = 0;
+-    if (i > nav_lut_count()) i = nav_lut_count();
++    n = nav_lut_count();
++    if (i > n) i = n;
+     lut_sel = i;
+     /* 2026-12-12: resolve again on the next nav_lut_sel() instead of freezing this value -- with
+      * the pack unreadable at this instant the clamp yields 0, and lut_want must still win once
+      * the pack reads. */
+     lut_sel_done = 0;
+-    /* Persist ONLY a value that was actually honourable.  With the pack unreadable the clamp
+-     * above turns a request for table 1 into 0, and writing that 0 to the store used to make a
+-     * transient card error permanent ("Off" after one bad boot). */
+-    if (i == lut_want) nav_store_set(NAV_STORE_LUT, (unsigned)i);
++    /* 2026-12-13: persist the REQUEST even while the pack is unreadable (n == 0).  The old
++     * "only if i == lut_want" skipped the store write exactly in the failure case, so a
++     * transient card read lost the operator's choice at the next boot (hardware log: lutsel=2
++     * in RAM but NOVAUI.CFG still LUT_IDX=1).  With n > 0 a real clamp still writes the
++     * clamped value, never an index the pack cannot honour. */
++    if (n == 0) nav_store_set(NAV_STORE_LUT, (unsigned)lut_want);
++    else nav_store_set(NAV_STORE_LUT, (unsigned)i);
+     /* navv15: a menu selection must re-pack and change the signature, or the firmware
+      * skips the table as "already applied".  Null when the apply hook is not armed. */
+     if (nav_lut_select_hook) (void)nav_lut_select_hook();
+@@ -423,21 +438,53 @@ void nav_lut_strength_load(void)
+         }
+     }
+     if (found && v <= 4u) nav_lut_set_strength_raw(v);
++    /* 2026-12-13: LUTSEL= in the same file is the robust selection persistence.  The store's
++     * NOVAUI.CFG path can fail on the card (the 2026-12-13 flight showed lutsel=2 in RAM while
++     * the file still said LUT_IDX=1), while this small file is written and read back reliably.
++     * When the key is present it is authoritative for this flight; an old file without it leaves
++     * the store's LUT_IDX in charge. */
++    {
++        int found_sel = 0;
++        unsigned s = 0u;
++        for (i = 0; i + 7 <= n && !found_sel; i++) {
++            if (b[i] == 'L' && b[i + 1] == 'U' && b[i + 2] == 'T' && b[i + 3] == 'S'
++                && b[i + 4] == 'E' && b[i + 5] == 'L' && b[i + 6] == '=') {
++                int j = i + 7;
++                s = 0u;
++                while (j < n && b[j] >= '0' && b[j] <= '9' && s <= 32u) {
++                    s = s * 10u + (unsigned)(b[j] - '0');
++                    j++;
++                }
++                found_sel = (j > i + 7);
++            }
++        }
++        if (found_sel && s <= 32u) nav_lut_set_raw((int)s);
++    }
+ }
+ 
+ int nav_lut_strength_save(unsigned rung)
+ {
+-    char b[16];
+-    char rb[16];
+-    int i = 0, n;
++    char b[32];
++    char rb[32];
++    int i = 0, n, sel;
+ 
+     if (rung > 4u) rung = 4u;
++    /* The explicit request wins over a pending resolution: saving 0 while the operator asked
++     * for LUT02 would lose the selection exactly when the pack was slow. */
++    sel = (lut_want >= 0) ? lut_want : (int)nav_lut_sel();
++    if (sel < 0) sel = 0;
++    if (sel > 32) sel = 32;
+     b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'S'; b[i++] = 'T';
+     b[i++] = 'R'; b[i++] = '='; b[i++] = (char)('0' + rung); b[i++] = '\n';
++    b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'S'; b[i++] = 'E';
++    b[i++] = 'L'; b[i++] = '=';
++    if (sel >= 10) b[i++] = (char)('0' + (sel / 10));
++    b[i++] = (char)('0' + (sel % 10));
++    b[i++] = '\n';
+     n = p_file_write(LUTSTR_PATH, b, (u32)i);
+     if (n != i) return -1;
+     /* 2026-12-12: verify like nav_store_save() does.  This card filesystem has no fsync, so a
+-     * short write can still report success; the rung is the only state that would then be lost. */
++     * short write can still report success; the rung/selection would then be lost. */
+     if (p_file_read(LUTSTR_PATH, rb, (unsigned)sizeof rb) != i) return -1;
+     for (n = 0; n < i; n++) if (rb[n] != b[n]) return -1;
+     return 0;
+diff --git a/port/gx9/navv4/nav_lut.h b/port/gx9/navv4/nav_lut.h
+index d779a96..6b0e234 100644
+--- a/port/gx9/navv4/nav_lut.h
++++ b/port/gx9/navv4/nav_lut.h
+@@ -47,7 +47,13 @@ unsigned nav_lut_gen(void);
+ 
+ /* ---- selection (menu side; persisted through nav_store as LUT_IDX) ----------- */
+ int nav_lut_sel(void);              /* 0 = off, 1..nav_lut_count() = record sel-1 */
++/* 2026-12-13: the last explicit request, even when the pack was unreadable at the instant it was
++ * made (the store keeps it so the next boot can honour it). */
++int nav_lut_want(void);
+ void nav_lut_set(int i);            /* clamped to 0..nav_lut_count() */
++/* 2026-12-13: the boot-time loader of a:\NOVAUI.LUT sets the selection without touching the
++ * store or the select hook (the file is authoritative when it carries LUTSEL=). */
++void nav_lut_set_raw(int i);
+ 
+ /* ---- image side ------------------------------------------------------------- */
+ /* navv15: the section flags are a card knob, not a hard-coded constant.  0x07 is the default
+@@ -76,6 +82,11 @@ unsigned nav_lut_probe(int kind, int slot, int field);
+  * the section (the firmware skips an unchanged signature).  Never writes the section by
+  * itself; the apply hook does that. */
+ int nav_lut_apply_repack(void);
++/* 2026-12-13: prepare result of install/repack (0 = packed; -5/-7 = nothing to pack / table
++ * read failed).  The apply site is armed even when this is negative. */
++int nav_lut_apply_prep_err(void);
++/* 2026-12-13: entry's delayed retry; prepares the stored/requested selection, never patches. */
++int nav_lut_apply_retry(void);
+ /* image side registers this while the apply hook is armed; menu side calls it on select. */
+ extern int (*nav_lut_select_hook)(void);
+ /* Fill the 3D LUT section of one IP register image (image + 0x14E4, mode 7, flags LUTFLAGS).
+diff --git a/port/gx9/navv4/nav_lut_img.c b/port/gx9/navv4/nav_lut_img.c
+index 3901a51..e41153f 100644
+--- a/port/gx9/navv4/nav_lut_img.c
++++ b/port/gx9/navv4/nav_lut_img.c
+@@ -237,6 +237,10 @@ static u32 g_apply_u0, g_apply_u1;
+ static u32 g_apply_fixed;                 /* 2026-12-11: fixed-image (playback) entries */
+ static u32 g_apply_wsig0, g_apply_wsig1, g_apply_sh0, g_apply_sh1;
+ static u32 g_reload_done;                 /* 2026-12-12: the one pack-load retry was spent */
++/* 2026-12-13: result of the last nav_lut_apply_prepare() at install/repack.  The hook is armed
++ * even when this is negative (a boot-time card read can fail); the value is logged as apprep= so a
++ * flight that starts with no table is distinguishable from one whose site failed to install. */
++static int g_apply_prep_err;
+ 
+ /* defined further down: the lookup installer sits above them */
+ static int relay_write_to(u32 tramp);
+@@ -801,13 +805,22 @@ int nav_lut_img_site_ok(void)
+ int nav_lut_apply_repack(void)
+ {
+     int sel = nav_lut_sel();
++    if (sel <= 0 && nav_lut_want() > 0) {
++        /* An explicit positive selection whose pack read failed is PENDING, not "Off".
++         * Reload once before taking the disable path (2026-12-13: a transient read used to
++         * turn a menu choice into "no table" for the rest of the flight). */
++        nav_lut_reload();
++        sel = nav_lut_sel();
++    }
+     if (sel <= 0) {
+         g_apply_prepared = 0u;
+         g_apply_disable = 1u;
++        g_apply_prep_err = -5;
+         g_apply_serial++;
+         return 0;
+     }
+-    return nav_lut_apply_prepare();
++    g_apply_prep_err = nav_lut_apply_prepare();
++    return g_apply_prep_err;
+ }
+ 
+ unsigned nav_lut_probe(int kind, int slot, int field)
+@@ -829,16 +842,19 @@ unsigned nav_lut_probe(int kind, int slot, int field)
+ int nav_lut_apply_install(int write)
+ {
+     u32 word, cur;
+-    int pr;
++    int pr = 0;
+ 
+     g_apply_write = 0u;
++    g_apply_prep_err = 0;
+     if (write) {
+-        /* 2026-12-12: prepare no longer forces table 1 for "Off" (that also persisted the
+-         * change); with no selection it returns -5 and, exactly like the shipped build, the
+-         * apply site is NOT armed.  Choosing a table afterwards therefore needs the menu's
+-         * repack hook, which is only set when the site was armed -- i.e. a fresh flight. */
++        /* 2026-12-13: the site is armed even when the table is not ready yet.  The old
++         * "if (pr) return pr;" left the camera with NO apply hook for the whole flight when the
++         * first card read after the mount failed (log: apst=-5 apcalls=0 apwrite=0 while the
++         * operator moved lutsel 1 -> 2 nine times).  The hook is table-independent; a later
++         * nav_lut_apply_repack() (menu selection) or nav_lut_apply_retry() (entry) prepares
++         * the nodes, and the next apply writes them.  apprep= carries the prepare result. */
+         pr = nav_lut_apply_prepare();
+-        if (pr) return pr;
++        g_apply_prep_err = pr;
+         g_apply_write = 1u;
+     }
+     if (!bw_encode(APPLY_SITE, APPLY_RELAY_SITE, &word)) return -2;
+@@ -862,6 +878,21 @@ int nav_lut_apply_install(int write)
+     return 0;
+ }
+ 
++int nav_lut_apply_prep_err(void) { return g_apply_prep_err; }
++
++/* 2026-12-13: entry's one delayed retry.  The card can answer late at boot; this runs in the
++ * payload task (not a display hook) and only prepares, never patches the site.  Returns the last
++ * prepare code (0 = a table is now packed). */
++int nav_lut_apply_retry(void)
++{
++    if (!g_apply_write) return -5;
++    if (g_apply_prepared) return 0;
++    nav_lut_reload();
++    g_reload_done = 0u;
++    g_apply_prep_err = nav_lut_apply_prepare();
++    return g_apply_prep_err;
++}
++
+ /* navv10: retarget a RESIDENT apply trampoline to THIS build's hook and nothing else.  A build
+  * change moves nav_lut_apply_hook inside the image while the previous flight's relay literal
+  * (RAM survives power-off) still points at the old offset -- every image apply then jumps into
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 3873684..4b1fd01 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -877,6 +877,27 @@ static void nav_move(int delta)
+     }
+ }
+ 
++/* ---- navv9: the LUT page's two-step value editor ---------------------------------------------
++ * A = the row is selected (list focus, amber row).  B = its value is being edited (header EDIT,
++ * value block with < >, SET/AF-AE footer hints).  Only the LUT page uses the two-step; every other
++ * page keeps Luminol's one-press activate so its already-verified interaction does not change.
++ * navanav owns the state; ui.c owns the look (ui_set_edit). */
++static int nav_edit;                 /* 1 = LUT page value edit (B) state */
++static void nav_edit_clear(void)
++{
++    if (!nav_edit) return;
++    nav_edit = 0;
++    ui_set_edit(0);
++    st.repaint = 1u;                 /* header/footer changed: full compose, not two rows */
++}
++static void nav_edit_enter(void)
++{
++    if (nav_edit) return;
++    nav_edit = 1;
++    ui_set_edit(1);
++    st.repaint = 1u;
++}
++
+ /* one page step (KEY_PREV / KEY_NEXT, navv3 A).  A flip replaces title, rows and card at once, so
+  * it is a full recompose -- the two-row path cannot express it.  ui_page_next()/prev() CLAMP at
+  * the rail's two ends (navv6/navv7): UP on the first entry and DOWN on the last write nothing, so
+@@ -884,6 +905,7 @@ static void nav_move(int delta)
+ static void nav_page_step(int delta)
+ {
+     int changed;
++    nav_edit_clear();                /* leaving the page ends a LUT edit, even if the page clamps */
+     changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+     if (!changed) return;
+     st.pagesw++;
+@@ -903,6 +925,12 @@ static void nav_activate(int dir)
+     r = ui_selected_row();
+     n = ui_value_count(r);
+     if (n <= 1) return;
++    /* LUT page only: the first SET/AF-AE ARMS the row (state B); the next one changes the value.
++     * The visual difference is ui.c's EDIT header + value block + SET/AF-AE hints. */
++    if (ui_page_index() == NAV_LUT_PAGE_IDX && !nav_edit) {
++        nav_edit_enter();
++        return;
++    }
+     old = ui_value_get(r);
+     nw = old + dir;
+     if (nw < 0) nw = n - 1; else if (nw >= n) nw = 0;
+@@ -916,6 +944,7 @@ static void nav_activate(int dir)
+         nav_store_commit((unsigned)r, (unsigned)nw);
+     if (ui_page_index() == NAV_LUT_PAGE_IDX && r == 0) {
+         nav_lut_set(nw);
++        st.lutstr_dirty = 1u;            /* the selection rides in NOVAUI.LUT too (LUTSEL=) */
+         nav_lut_ui_sync();               /* clamp (no pack / shorter list) must be visible too */
+     }
+     if (ui_page_index() == NAV_LUT_PAGE_IDX && r == 1) {
+@@ -934,7 +963,12 @@ static void nav_activate(int dir)
+  * no NOVAUI.CFG, so an untouched empty card still writes nothing while SET->SET still does. */
+ static void nav_persist(void)
+ {
+-    if (nav_store_pending()) (void)nav_store_save_v4();
++    if (nav_store_pending()) {
++        /* 2026-12-13: one retry.  The card has no fsync; a short/stale read-back can fail the
++         * first save while the next one succeeds.  nsave=/nfail= in the final log tell the two
++         * apart on the next flight. */
++        if (nav_store_save_v4() != 0) (void)nav_store_save_v4();
++    }
+     /* 2026-12-12: the rung lives in its own file because navlib's store table is a read-only
+      * input with no spare key.  Release time only; a failed write leaves the old file. */
+     if (st.lutstr_dirty) {
+@@ -959,6 +993,7 @@ static void nav_lut_ui_sync(void)
+ static void nav_focus_move(int delta)
+ {
+     int f;
++    nav_edit_clear();
+     f = nav_focus + delta;
+     if (f < FOCUS_L1) f = FOCUS_L1;
+     if (f > FOCUS_LIST) f = FOCUS_LIST;
+@@ -973,6 +1008,7 @@ static void nav_focus_move(int delta)
+  * so UP/DOWN there switches the bucket instead of moving a row. */
+ static void nav_step(int delta)
+ {
++    nav_edit_clear();
+     if (nav_focus == FOCUS_L1) nav_page_step(delta);
+     else if (nav_focus == FOCUS_L2) {
+         if (ui_sub_step(delta)) { st.subsw++; st.repaint = 1u; }
+@@ -990,6 +1026,7 @@ static u32 nav_key(u32 press)
+ {
+     if (cfg.key_back && (press & cfg.key_back)) {
+         st.keyev++;
++        if (nav_edit) { nav_edit_clear(); return 0u; }   /* BACK leaves edit, not the menu */
+         return 1u;
+     }
+     if (cfg.key_prev && (press & cfg.key_prev)) { st.keyev++; nav_focus_move(-1); }
+@@ -1115,6 +1152,8 @@ static void unhook(void)
+  * helper keeps the two in step.  nav_lut_img_release() is a no-op unless the hook was armed. */
+ static void lut_release_all(void)
+ {
++    nav_edit = 0;                /* the next summon starts in the selected (A) state */
++    ui_set_edit(0);
+     nav_lut_lookup_release();
+     /* Flight 2B2: the firmware resets the section mode to 0 between applies, so the apply hook
+      * must keep rewriting it after the menu is gone for the live view to show the LUT.  LUTKEEP=1
+@@ -1626,6 +1665,8 @@ static u32 nav_reopen(void)
+     pix_guard_latch();
+     st.repaint = 1u;
+     st.composed = 0u;
++    nav_edit = 0;                /* every summon starts in the selected (A) state */
++    ui_set_edit(0);
+     st.away = 0u;
+     st.dead = 0u;
+     st.why = 0u;
+@@ -1909,6 +1950,13 @@ static void log_emit(u32 final)
+     sb_s(&s, " l3dst="); sb_d(&s, st.l3d_why);
+     sb_s(&s, " l3drel="); sb_d(&s, st.l3d_rel);
+     sb_s(&s, " apst="); sb_d(&s, st.apst);
++    sb_s(&s, " apprep="); sb_d(&s, (u32)nav_lut_apply_prep_err());
++    /* 2026-12-13: store diagnostics.  nsave/nfail are nav_store_stats[2]/[3]; npend/nofile say
++     * whether a save was due and whether the card carried a usable NOVAUI.CFG this flight. */
++    sb_s(&s, " nsave="); sb_d(&s, (u32)nav_store_stats[2]);
++    sb_s(&s, " nfail="); sb_d(&s, (u32)nav_store_stats[3]);
++    sb_s(&s, " npend="); sb_d(&s, (u32)nav_store_pending());
++    sb_s(&s, " nofile="); sb_d(&s, (u32)nav_store_no_file());
+     sb_s(&s, " apcalls="); sb_d(&s, nav_lut_apply_calls());
+     sb_s(&s, " apbl="); sb_d(&s, nav_lut_apply_bl());
+     sb_s(&s, " apbw="); sb_d(&s, nav_lut_apply_bw());
+@@ -2573,6 +2621,8 @@ int entry(u32 status)
+      * Reset the lot here. */
+     nav_focus = FOCUS_L1;                                    /* Luminol: open on the page rail */
+     ui_set_focus(FOCUS_L1);
++    nav_edit = 0;                                            /* RAM survives soft power-off */
++    ui_set_edit(0);
+     /* navv6: the four persistent rows live on the Interface page, which is page 1 since the LUT
+      * page (0) moved to the front.  Land there first so VALn / the store speak about those rows;
+      * the entry page is chosen further down, after PAGE= is known. */
+@@ -2621,6 +2671,13 @@ int entry(u32 status)
+      * navv4 defect B: the page's values are then ADOPTED into the store as its baseline (not dirty),
+      * so a later confirm writes what the page shows, while exiting without a confirm writes nothing. */
+     nav_store_load_v4();
++    if (nav_store_no_file()) {
++        /* 2026-12-13: the first card read after the mount can fail; one delayed retry keeps a
++         * transient failure from discarding LUT_IDX (and every other stored setting) for the
++         * whole flight.  This is the same class of error the LUT pack retry below covers. */
++        dly_tsk(20);
++        nav_store_load_v4();
++    }
+     if (!nav_store_no_file()) {
+         for (iw = 0; iw < NAV_STORE_N && iw < (u32)ui_row_count(); iw++) {
+             u32 v = nav_store_get(iw);
+@@ -2771,6 +2828,16 @@ int entry(u32 status)
+     nav_lut_strength_load();          /* a:\NOVAUI.LUT -> rung, before the section is packed */
+     if (cfg.lutapply == 2u && cfg.lutsel) nav_lut_set((int)cfg.lutsel);
+     if (cfg.lutapply) st.apst = (u32)nav_lut_apply_install(cfg.lutapply == 2u);
++    /* 2026-12-13: the site is armed even when prepare failed; retry the prepare now that the
++     * rest of entry has run.  Three 20 ms attempts are enough for the card to answer, and this
++     * path is the payload task, not a display hook.  apprep= shows the final result. */
++    if (cfg.lutapply == 2u && nav_lut_apply_prep_err() != 0) {
++        int t;
++        for (t = 0; t < 3 && nav_lut_apply_prep_err() != 0; t++) {
++            dly_tsk(20);
++            (void)nav_lut_apply_retry();
++        }
++    }
+     nav_lut_ui_sync();                 /* the page's two rows follow sel/strength, not the seed */
+     /* navv15 LUT3D_HOOK: the call-site experiment.  Refuse the combination with LUTAPPLY:
+      * both own image+0x14E4 and their coexistence is unverified (report §5). */
+diff --git a/port/gx9/navv4/test_nav_lut_pack.c b/port/gx9/navv4/test_nav_lut_pack.c
+index 359a64e..ba24a53 100644
+--- a/port/gx9/navv4/test_nav_lut_pack.c
++++ b/port/gx9/navv4/test_nav_lut_pack.c
+@@ -216,6 +216,13 @@ int main(void)
+     nav_lut_strength_load();
+     CHECK(g_rung == 4u, "LUTSTR=9 keeps the 100% default");
+     CHECK(nav_lut_strength_save(7) == 0 && g_str[7] == '4', "save(7) clamps to 4");
++    /* 2026-12-13: the selection rides in the same file; it must survive a load even when the
++     * store path is unavailable (the hardware store file did not update in the 18:xx flight). */
++    nav_lut_set_raw(2);
++    CHECK(nav_lut_strength_save(4) == 0, "save writes LUTSTR= and LUTSEL= in one file");
++    nav_lut_set_raw(0);
++    nav_lut_strength_load();
++    CHECK(nav_lut_sel() == 2, "LUTSEL= restores the selection");
+ 
+     /* 8. runtime .cube slot: pack rows first, then LUT00..LUT03 (15 + 4 + Off = page budget) */
+     {
+diff --git a/port/gx9/navv4/test_navv4_order.py b/port/gx9/navv4/test_navv4_order.py
+index 2cb4876..77c792d 100644
+--- a/port/gx9/navv4/test_navv4_order.py
++++ b/port/gx9/navv4/test_navv4_order.py
+@@ -14,7 +14,8 @@ the measured key masks and reads `ui_page` straight out of RAM.
+     O3 step        -> DOWN goes 0 -> 1 (Interface), UP comes back to 0
+     O4 bottom clamp-> six DOWNs reach the last rail entry (About, page 10), a seventh writes nothing
+     O5 page memory -> Interface keeps its selected row across LUT <-> Interface
+-    O6 LUT rows    -> the LUT page really has two rows; SET activates the value (navv8, no EDIT)
++    O6 LUT rows    -> the LUT page really has two rows; SET arms the editor, the next SET changes
++                      the value, BACK leaves the editor (navv9 two-step)
+     O7 group       -> Colour (rail 4, page 11): L2 DOWN switches sub-page (ui_sub), each sub keeps
+                       its own row, and the list follows the sub-page
+     O8 row groups  -> Video's L2 rail is row groups (navv8): the list shows one group, steps its
+@@ -194,20 +195,41 @@ def o7_group():
+     ck(sel_of(m3) == 0, "Overlays kept its own row (0), not Looks' row 1", str(sel_of(m3)))
+ 
+ 
++def edit_of(m):
++    return struct.unpack("<I", m.rd(T.SYMS["nav_edit"][0], 4))[0]
++
++
+ def o6_lut_rows():
+-    print("O6: the LUT page has its own two rows; SET activates (no edit latch)")
++    print("O6: the LUT page's two-step editor: SET arms, SET changes, BACK leaves")
+ 
+-    def edit_strength(mm):
++    def arm_strength(mm):
+         press(mm, T.M_SET)    # L1 -> L2
+         press(mm, T.M_SET)    # L2 -> list
+         press(mm, T.M_DOWN)   # row 0 -> 1 (LUT strength)
+-        press(mm, T.M_SET)    # activate row 1: strength cycles 100% -> 0%
++        press(mm, T.M_SET)    # A -> B: arm the editor, no value change
+ 
+-    m = run((edit_strength,))
++    m = run((arm_strength,))
+     ck(page_of(m) == 0 and sel_of(m) == 1,
+        "the LUT page selects row 1 without leaving page 0", f"page={page_of(m)} sel={sel_of(m)}")
+-    ck(edits_of(m) == 1, "SET in the list applied exactly one value change", str(edits_of(m)))
+-    ck(m.error in (None, ""), "no fault while activating the LUT page", str(m.error))
++    ck(edits_of(m) == 0, "the first SET arms the editor without changing the value", str(edits_of(m)))
++    ck(edit_of(m) == 1, "nav_edit marks the value-editing state", str(edit_of(m)))
++
++    def change_strength(mm):
++        arm_strength(mm)
++        press(mm, T.M_SET)    # B: strength cycles 100% -> 0%
++
++    m2 = run((change_strength,))
++    ck(edits_of(m2) == 1, "the second SET applies exactly one value change", str(edits_of(m2)))
++    ck(edit_of(m2) == 1, "the editor stays armed after a value step", str(edit_of(m2)))
++
++    def leave_strength(mm):
++        change_strength(mm)
++        press(mm, T.M_BACK)   # leave the editor, not the menu
++
++    m3 = run((leave_strength,))
++    ck(edit_of(m3) == 0, "BACK leaves the editor", str(edit_of(m3)))
++    ck(page_of(m3) == 0, "leaving the editor keeps the LUT page open", str(page_of(m3)))
++    ck(m3.error in (None, ""), "no fault while editing/leaving the LUT page", str(m3.error))
+ 
+ 
+ def o8_group_rows():
+diff --git a/port/gx9/navv4/ui.c b/port/gx9/navv4/ui.c
+index 8259a7b..9e5ff48 100644
+--- a/port/gx9/navv4/ui.c
++++ b/port/gx9/navv4/ui.c
+@@ -102,6 +102,7 @@ static const u32 ACC_RGB[4] = {
+  * may skip indices, so every step goes through ui_row_neighbor(). */
+ int ui_nav_sel;                          /* .bss: current row on the CURRENT page */
+ static int ui_dirty_flag;                /* navv8: 1 = persistent settings have an unsaved change */
++static int ui_edit_flag;                 /* navv9: 1 = the LUT value is in edit (B) state */
+ #define SEL ui_nav_sel
+ 
+ /* ---- the page-model state (navv3 A, navv4: 6 pages) ---------------------------------------------
+@@ -292,6 +293,7 @@ void ui_reset(void)
+     ui_nav_sel = 0;
+     ui_first = 0;
+     ui_dirty_flag = 0;
++    ui_edit_flag = 0;
+     for (i = 0; i < NAV_MAX_PAGES; i++) {
+         ui_sel_mem[i] = 0;
+         ui_sub_mem[i] = 0;
+@@ -453,6 +455,8 @@ static int wrap_c(const font *f, const char *s, int x, int y, int w, int lh, u32
+ static int ui_focus_zone;                 /* 0 = L1, 1 = L2, 2 = list */
+ void ui_set_focus(int f) { if (f < 0) f = 0; if (f > 2) f = 2; ui_focus_zone = f; }
+ int ui_focus(void) { return ui_focus_zone; }
++void ui_set_edit(int e) { ui_edit_flag = (e != 0); }
++int ui_edit(void) { return ui_edit_flag; }
+ 
+ static const char *value_of(const item *it)
+ {
+@@ -498,6 +502,9 @@ static void lum_header(void)
+      * F_LG, like the rail: the title glyphs are packed for F_LG (drawing them in F_ROW left "??"). */
+     g_fill(x + 18, 20, 1, 24, U_LINE);
+     g_textb_fit(&F_LG, x + 34, 42, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
++    /* navv9: the LUT value editor is a real mode, so the header says so.  The selected (A)
++     * state has no label; only B carries EDIT plus the value block in the row. */
++    if (ui_edit_flag) g_textb_r(&F_SM, cx - 20, cy + 5, "EDIT", accent(), 0);
+     /* navv8 (Luminol's save-status LED): amber = the persistent settings have an unsaved change,
+      * green = everything the card should hold is committed (or nothing was touched). */
+     g_rrect(cx - 8, cy - 8, 16, 16, 8, ui_dirty_flag ? accent() : U_LINE_STRONG);
+@@ -620,13 +627,24 @@ static void lum_list(void)
+             g_fill(lx + 10, y + 13, 4, ROW_H - 26, acc);
+         }
+         lcol = full ? U_DARK : (sel ? acc : U_TEXT);
+-        vcol = full ? U_DARK : (sel ? acc : (it->val ? U_TEXT : U_DIM));
++        vcol = (full && ui_edit_flag) ? acc : (full ? U_DARK : (sel ? acc : (it->val ? U_TEXT : U_DIM)));
+         chevron = (it->type == IT_CHOICE && it->choices && it->nch > 1);
+         g_textb_fit(&F_ROW, lx + 24, y + ROW_H / 2 + 8, it->label, lcol, 0,
+                     lw - 48 - (chevron ? 18 : 0));
+-        if (it->type == IT_CHOICE && it->choices)
+-            g_textb_r(&F_MDB, lx + lw - 24 - (chevron ? 18 : 0),
+-                      y + ROW_H / 2 + 8, value_of(it), vcol, 0);
++        if (it->type == IT_CHOICE && it->choices) {
++            int vx = lx + lw - 24 - (chevron ? 18 : 0);
++            if (full && ui_edit_flag) {
++                /* B state: the value sits in its own dark block with < > either side.  The row
++                 * is still amber, so A and B are distinguishable at a glance (header EDIT and
++                 * the SET/AF-AE footer hints repeat it). */
++                int vw = g_textb_w(&F_MDB, value_of(it), 0);
++                int bx = vx - vw - 10;
++                g_rrect(bx, y + 10, vw + 20, ROW_H - 20, 8, U_DARK);
++                g_textb(&F_SM, bx - 14, y + ROW_H / 2 + 6, "<", acc, 0);
++                g_textb(&F_SM, bx + vw + 20 + 4, y + ROW_H / 2 + 6, ">", acc, 0);
++            }
++            g_textb_r(&F_MDB, vx, y + ROW_H / 2 + 8, value_of(it), vcol, 0);
++        }
+         if (chevron) chev(lx + lw - 16, y + ROW_H / 2, sel ? acc : U_DIM);
+     }
+     g_fill(UI_W - 14, LIST_Y, 4, VIS_ROWS * ROW_H, U_TRACK);
+@@ -648,9 +666,16 @@ static void lum_list(void)
+  * the value now" in the list, so the third hint follows the focus column. */
+ static void lum_hints(void)
+ {
+-    static const char *const K[4] = { "<>", "^v", "SET", "Fn2" };
+-    const char *L[4] = { "Select", "Move",
+-                         (ui_focus_zone == 2) ? "Change" : "Enter", "Back" };
++    static const char *const K_NORM[4] = { "<>", "^v", "SET", "Fn2" };
++    static const char *const K_EDIT[4] = { "SET", "AF/AE", "<>", "Fn2" };
++    const char *L_NORM[4] = { "Select", "Move",
++                              (ui_focus_zone == 2)
++                                  ? ((ui_page == 0) ? "Edit" : "Change")
++                                  : "Enter",
++                              "Back" };
++    const char *L_EDIT[4] = { "Next", "Prev", "Leave", "Done" };
++    const char *const *K = ui_edit_flag ? K_EDIT : K_NORM;
++    const char **L = ui_edit_flag ? L_EDIT : L_NORM;
+     int need = 0, gap = 18, x = lum_listx(), i;
+     for (i = 0; i < 4; i++) need += keycap_w(K[i]) + 8 + g_textb_w(&F_SM, L[i], 0);
+     if (x + need + gap * 3 > UI_W - 10) gap = 8;
+@@ -744,6 +769,7 @@ static unsigned page_width_sum(void)
+         n += (unsigned)g_textb_w(&F_XS, K[i], 16);
+     for (i = 0; i < 5; i++)
+         n += (unsigned)g_textb_w(&F_SM, L[i], 0);
++    n += (unsigned)g_textb_w(&F_SM, "Edit", 0);
+     return n;
+ }
+ 
+diff --git a/port/gx9/navv4/ui.h b/port/gx9/navv4/ui.h
+index 22bce75..f2be890 100644
+--- a/port/gx9/navv4/ui.h
++++ b/port/gx9/navv4/ui.h
+@@ -40,6 +40,10 @@ int ui_dirty(void);
+  * 40 px bars when the list is focused. */
+ void ui_set_focus(int f);
+ int ui_focus(void);
++/* navv9: LUT page two-step value editor.  navanav owns the state machine; ui.c draws the
++ * EDIT header, the value block with < > and the SET/AF-AE hints when this is 1. */
++void ui_set_edit(int e);
++int ui_edit(void);
+ 
+ /* Sum of the advance widths of every string the page draws (gfx.c:g_text_w), used by the unicorn
+  * test as a per-string / per-glyph measurement oracle. Independent of the band loop.
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index cfe15df..681fc70 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -601,7 +601,7 @@
+      scrolled = ui_set_selected_row(nw);
+      if (!st.composed) return;
+      if (scrolled) {
+-@@ -591,134 +877,134 @@
++@@ -591,134 +877,171 @@
+      }
+  }
+  
+@@ -609,6 +609,27 @@
+ - * the page would hide the row the operator is editing.  A flip replaces title, rows and card at
+ - * once, so it is a full recompose -- the two-row path cannot express it.  ui_page_next()/prev()
+ - * wrap, and both return 0 when the page did not change (a one-page model never repaints). */
+++/* ---- navv9: the LUT page's two-step value editor ---------------------------------------------
+++ * A = the row is selected (list focus, amber row).  B = its value is being edited (header EDIT,
+++ * value block with < >, SET/AF-AE footer hints).  Only the LUT page uses the two-step; every other
+++ * page keeps Luminol's one-press activate so its already-verified interaction does not change.
+++ * navanav owns the state; ui.c owns the look (ui_set_edit). */
+++static int nav_edit;                 /* 1 = LUT page value edit (B) state */
+++static void nav_edit_clear(void)
+++{
+++    if (!nav_edit) return;
+++    nav_edit = 0;
+++    ui_set_edit(0);
+++    st.repaint = 1u;                 /* header/footer changed: full compose, not two rows */
+++}
+++static void nav_edit_enter(void)
+++{
+++    if (nav_edit) return;
+++    nav_edit = 1;
+++    ui_set_edit(1);
+++    st.repaint = 1u;
+++}
+++
+ +/* one page step (KEY_PREV / KEY_NEXT, navv3 A).  A flip replaces title, rows and card at once, so
+ + * it is a full recompose -- the two-row path cannot express it.  ui_page_next()/prev() CLAMP at
+ + * the rail's two ends (navv6/navv7): UP on the first entry and DOWN on the last write nothing, so
+@@ -617,6 +638,7 @@
+  {
+ -    int changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+ +    int changed;
+++    nav_edit_clear();                /* leaving the page ends a LUT edit, even if the page clamps */
+ +    changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+      if (!changed) return;
+      st.pagesw++;
+@@ -676,6 +698,12 @@
+      if (n <= 1) return;
+ -    old = ui_value_get(nav_edit_row);
+ -    nw = old + delta;
+++    /* LUT page only: the first SET/AF-AE ARMS the row (state B); the next one changes the value.
+++     * The visual difference is ui.c's EDIT header + value block + SET/AF-AE hints. */
+++    if (ui_page_index() == NAV_LUT_PAGE_IDX && !nav_edit) {
+++        nav_edit_enter();
+++        return;
+++    }
+ +    old = ui_value_get(r);
+ +    nw = old + dir;
+      if (nw < 0) nw = n - 1; else if (nw >= n) nw = 0;
+@@ -699,6 +727,7 @@
+ +        nav_store_commit((unsigned)r, (unsigned)nw);
+ +    if (ui_page_index() == NAV_LUT_PAGE_IDX && r == 0) {
+ +        nav_lut_set(nw);
+++        st.lutstr_dirty = 1u;            /* the selection rides in NOVAUI.LUT too (LUTSEL=) */
+ +        nav_lut_ui_sync();               /* clamp (no pack / shorter list) must be visible too */
+ +    }
+ +    if (ui_page_index() == NAV_LUT_PAGE_IDX && r == 1) {
+@@ -745,7 +774,12 @@
+ -}
+ -
+ -/* one direction step: the mode decides what the same physical key does */
+-+    if (nav_store_pending()) (void)nav_store_save_v4();
+++    if (nav_store_pending()) {
+++        /* 2026-12-13: one retry.  The card has no fsync; a short/stale read-back can fail the
+++         * first save while the next one succeeds.  nsave=/nfail= in the final log tell the two
+++         * apart on the next flight. */
+++        if (nav_store_save_v4() != 0) (void)nav_store_save_v4();
+++    }
+ +    /* 2026-12-12: the rung lives in its own file because navlib's store table is a read-only
+ +     * input with no spare key.  Release time only; a failed write leaves the old file. */
+ +    if (st.lutstr_dirty) {
+@@ -770,6 +804,7 @@
+ +static void nav_focus_move(int delta)
+ +{
+ +    int f;
+++    nav_edit_clear();
+ +    f = nav_focus + delta;
+ +    if (f < FOCUS_L1) f = FOCUS_L1;
+ +    if (f > FOCUS_LIST) f = FOCUS_LIST;
+@@ -785,6 +820,7 @@
+  static void nav_step(int delta)
+  {
+ -    if (nav_mode == MODE_EDIT) nav_edit_step(delta);
+++    nav_edit_clear();
+ +    if (nav_focus == FOCUS_L1) nav_page_step(delta);
+ +    else if (nav_focus == FOCUS_L2) {
+ +        if (ui_sub_step(delta)) { st.subsw++; st.repaint = 1u; }
+@@ -808,6 +844,7 @@
+      if (cfg.key_back && (press & cfg.key_back)) {
+          st.keyev++;
+ -        if (nav_mode == MODE_EDIT) { nav_cancel_edit(); return 0u; }
+++        if (nav_edit) { nav_edit_clear(); return 0u; }   /* BACK leaves edit, not the menu */
+          return 1u;
+      }
+ -    if (cfg.key_prev && (press & cfg.key_prev)) { st.keyev++; nav_page_step(-1); }
+@@ -831,7 +868,7 @@
+      return 0u;
+  }
+  
+-@@ -738,6 +1024,8 @@
++@@ -738,6 +1061,8 @@
+          return;
+      }
+      st.keyword = p_peek32(cfg.keyaddr);
+@@ -840,7 +877,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -745,6 +1033,8 @@
++@@ -745,6 +1070,8 @@
+   * ========================================================================= */
+  static void log_entry(void);
+  static void log_final(void);
+@@ -849,7 +886,7 @@
+  
+  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
+   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
+-@@ -757,21 +1047,37 @@
++@@ -757,21 +1084,37 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -892,7 +929,7 @@
+  }
+  
+  static void unhook(void)
+-@@ -780,11 +1086,168 @@
++@@ -780,11 +1123,170 @@
+      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
+      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
+      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
+@@ -927,6 +964,8 @@
+ + * helper keeps the two in step.  nav_lut_img_release() is a no-op unless the hook was armed. */
+ +static void lut_release_all(void)
+ +{
+++    nav_edit = 0;                /* the next summon starts in the selected (A) state */
+++    ui_set_edit(0);
+ +    nav_lut_lookup_release();
+ +    /* Flight 2B2: the firmware resets the section mode to 0 between applies, so the apply hook
+ +     * must keep rewriting it after the menu is gone for the live view to show the LUT.  LUTKEEP=1
+@@ -1063,7 +1102,7 @@
+  }
+  
+  /* returns 1 = suppress the exchange, 0 = let the funnel run.
+-@@ -795,7 +1258,40 @@
++@@ -795,7 +1297,40 @@
+  {
+      rec_t r;
+      u32 why;
+@@ -1104,7 +1143,7 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -803,7 +1299,40 @@
++@@ -803,7 +1338,40 @@
+          return 0u;                                          /* let the firmware swap normally */
+      }
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+@@ -1146,7 +1185,7 @@
+      }
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
+-@@ -812,11 +1341,33 @@
++@@ -812,11 +1380,33 @@
+       * flip.) */
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+@@ -1183,7 +1222,7 @@
+          log_final();
+          return 0u;
+      }
+-@@ -827,18 +1378,33 @@
++@@ -827,18 +1417,33 @@
+       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
+      if (cfg.keyaddr) {
+          u32 kw = p_peek32(cfg.keyaddr);
+@@ -1223,7 +1262,7 @@
+          }
+      }
+  
+-@@ -876,6 +1442,12 @@
++@@ -876,6 +1481,12 @@
+      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
+      st.eglw++;
+      st.suppressed++;
+@@ -1236,7 +1275,7 @@
+      return 1u;
+  }
+  
+-@@ -940,7 +1512,7 @@
++@@ -940,7 +1551,7 @@
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+      u32 hook_val = THUMB(hook_swap);
+      u8 bw[4];
+@@ -1245,7 +1284,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,30 +1550,39 @@
++@@ -978,30 +1589,39 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -1295,7 +1334,7 @@
+          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
+          return WHY_VERIFY;
+      }
+-@@ -1009,7 +1590,118 @@
++@@ -1009,7 +1629,120 @@
+  }
+  
+  /* ===========================================================================
+@@ -1336,6 +1375,8 @@
+ +    pix_guard_latch();
+ +    st.repaint = 1u;
+ +    st.composed = 0u;
+++    nav_edit = 0;                /* every summon starts in the selected (A) state */
+++    ui_set_edit(0);
+ +    st.away = 0u;
+ +    st.dead = 0u;
+ +    st.why = 0u;
+@@ -1415,7 +1456,7 @@
+   * PAYLOAD-RULES 8 -- each write replaces the old content)
+   * ========================================================================= */
+  typedef struct { char *p; u32 n; } sbuf;
+-@@ -1030,28 +1722,56 @@
++@@ -1030,28 +1763,56 @@
+  
+  static void log_emit(u32 final)
+  {
+@@ -1476,7 +1517,7 @@
+      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
+      sb_s(&s, " idx="); sb_d(&s, st.idx);
+      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
+-@@ -1060,7 +1780,14 @@
++@@ -1060,7 +1821,14 @@
+      sb_s(&s, " stride="); sb_d(&s, st.stride);
+      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
+      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
+@@ -1491,7 +1532,7 @@
+  
+      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
+      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
+-@@ -1075,6 +1802,14 @@
++@@ -1075,6 +1843,14 @@
+      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
+      sb_s(&s, " waited="); sb_d(&s, st.waited);
+      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
+@@ -1506,7 +1547,7 @@
+      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
+  
+      sb_s(&s, "\nui="); sb_s(&s, ui_title());
+-@@ -1100,17 +1835,212 @@
++@@ -1100,17 +1876,219 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -1584,6 +1625,13 @@
+ +    sb_s(&s, " l3dst="); sb_d(&s, st.l3d_why);
+ +    sb_s(&s, " l3drel="); sb_d(&s, st.l3d_rel);
+ +    sb_s(&s, " apst="); sb_d(&s, st.apst);
+++    sb_s(&s, " apprep="); sb_d(&s, (u32)nav_lut_apply_prep_err());
+++    /* 2026-12-13: store diagnostics.  nsave/nfail are nav_store_stats[2]/[3]; npend/nofile say
+++     * whether a save was due and whether the card carried a usable NOVAUI.CFG this flight. */
+++    sb_s(&s, " nsave="); sb_d(&s, (u32)nav_store_stats[2]);
+++    sb_s(&s, " nfail="); sb_d(&s, (u32)nav_store_stats[3]);
+++    sb_s(&s, " npend="); sb_d(&s, (u32)nav_store_pending());
+++    sb_s(&s, " nofile="); sb_d(&s, (u32)nav_store_no_file());
+ +    sb_s(&s, " apcalls="); sb_d(&s, nav_lut_apply_calls());
+ +    sb_s(&s, " apbl="); sb_d(&s, nav_lut_apply_bl());
+ +    sb_s(&s, " apbw="); sb_d(&s, nav_lut_apply_bw());
+@@ -1724,7 +1772,7 @@
+      sb_s(&s, " m_up=0x"); sb_x8(&s, cfg.key_up);
+      sb_s(&s, " m_down=0x"); sb_x8(&s, cfg.key_down);
+      sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
+-@@ -1177,7 +2107,18 @@
++@@ -1177,7 +2155,18 @@
+          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
+          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
+          if (d < 0) break;
+@@ -1744,7 +1792,7 @@
+          any = 1; i++;
+      }
+      *ok = (int)any;
+-@@ -1201,9 +2142,51 @@
++@@ -1201,9 +2190,51 @@
+       * here is a no-op because ui.c already starts on these indices. */
+      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
+      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
+@@ -1798,7 +1846,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +2260,72 @@
++@@ -1277,6 +2308,72 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -1871,7 +1919,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1294,14 +2343,151 @@
++@@ -1294,14 +2391,151 @@
+      return got;
+  }
+  
+@@ -2025,7 +2073,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -1326,40 +2512,147 @@
++@@ -1326,40 +2560,156 @@
+  __attribute__((section(".text.entry"), used))
+  int entry(u32 status)
+  {
+@@ -2095,6 +2143,8 @@
+ +     * Reset the lot here. */
+ +    nav_focus = FOCUS_L1;                                    /* Luminol: open on the page rail */
+ +    ui_set_focus(FOCUS_L1);
+++    nav_edit = 0;                                            /* RAM survives soft power-off */
+++    ui_set_edit(0);
+ +    /* navv6: the four persistent rows live on the Interface page, which is page 1 since the LUT
+ +     * page (0) moved to the front.  Land there first so VALn / the store speak about those rows;
+ +     * the entry page is chosen further down, after PAGE= is known. */
+@@ -2149,6 +2199,13 @@
+ +     * navv4 defect B: the page's values are then ADOPTED into the store as its baseline (not dirty),
+ +     * so a later confirm writes what the page shows, while exiting without a confirm writes nothing. */
+ +    nav_store_load_v4();
+++    if (nav_store_no_file()) {
+++        /* 2026-12-13: the first card read after the mount can fail; one delayed retry keeps a
+++         * transient failure from discarding LUT_IDX (and every other stored setting) for the
+++         * whole flight.  This is the same class of error the LUT pack retry below covers. */
+++        dly_tsk(20);
+++        nav_store_load_v4();
+++    }
+ +    if (!nav_store_no_file()) {
+          for (iw = 0; iw < NAV_STORE_N && iw < (u32)ui_row_count(); iw++) {
+              u32 v = nav_store_get(iw);
+@@ -2189,7 +2246,7 @@
+  
+      /* The payload runs from the card-mount callback, which is not ordered against display init, so
+       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
+-@@ -1392,6 +2685,16 @@
++@@ -1392,6 +2742,16 @@
+       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
+       *    another task may already be in hook_swap; with t0 == 0 that call would read
+       *    `ticks - 0 >= HOLD` and release immediately. */
+@@ -2206,7 +2263,7 @@
+      st.t0 = p_ticks();
+      iw = install();
+      if (iw) {
+-@@ -1403,13 +2706,118 @@
++@@ -1403,13 +2763,128 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -2275,6 +2332,16 @@
+ +    nav_lut_strength_load();          /* a:\NOVAUI.LUT -> rung, before the section is packed */
+ +    if (cfg.lutapply == 2u && cfg.lutsel) nav_lut_set((int)cfg.lutsel);
+ +    if (cfg.lutapply) st.apst = (u32)nav_lut_apply_install(cfg.lutapply == 2u);
+++    /* 2026-12-13: the site is armed even when prepare failed; retry the prepare now that the
+++     * rest of entry has run.  Three 20 ms attempts are enough for the card to answer, and this
+++     * path is the payload task, not a display hook.  apprep= shows the final result. */
+++    if (cfg.lutapply == 2u && nav_lut_apply_prep_err() != 0) {
+++        int t;
+++        for (t = 0; t < 3 && nav_lut_apply_prep_err() != 0; t++) {
+++            dly_tsk(20);
+++            (void)nav_lut_apply_retry();
+++        }
+++    }
+ +    nav_lut_ui_sync();                 /* the page's two rows follow sel/strength, not the seed */
+ +    /* navv15 LUT3D_HOOK: the call-site experiment.  Refuse the combination with LUTAPPLY:
+ +     * both own image+0x14E4 and their coexistence is unverified (report §5). */
+@@ -2327,7 +2394,7 @@
+              st.why = why;
+              st.verdict = V_REFUSE;
+              log_entry();
+-@@ -1418,19 +2826,45 @@
++@@ -1418,19 +2893,45 @@
+          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
+          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+  
+@@ -2420,7 +2487,7 @@
+   *   layout       menu.c:28-40 (P_X 12, P_W 468, LIST_Y TOP_HIT+2 = 86, ROW_H 86, PV_X 492,
+   *                PV_Y LIST_Y, PV_W 216, PV_H list_bot 438 - LIST_Y = 352), menu.c:917-965 (rows),
+   *                menu.c:921-948 (preview card), ui.c:99-110 (hint row)
+-@@ -42,73 +46,92 @@
++@@ -42,73 +46,93 @@
+   */
+  #include "menu.h"
+  #include "i18n.h"           /* tr(): upstream ui_wrap() translates before wrapping (ui.c:165) */
+@@ -2505,6 +2572,7 @@
+ + * may skip indices, so every step goes through ui_row_neighbor(). */
+  int ui_nav_sel;                          /* .bss: current row on the CURRENT page */
+ +static int ui_dirty_flag;                /* navv8: 1 = persistent settings have an unsaved change */
+++static int ui_edit_flag;                 /* navv9: 1 = the LUT value is in edit (B) state */
+  #define SEL ui_nav_sel
+  
+ -/* ---- the page-model state (navv3 A) -------------------------------------------------------------
+@@ -2549,7 +2617,7 @@
+  static const i16 IFACE_ICON[4] = { IC_APPS, IC_APPS, IC_INFO, IC_PALETTE };
+  
+  /* ===========================================================================
+-@@ -116,7 +139,7 @@
++@@ -116,7 +140,7 @@
+   * ========================================================================= */
+  static int *value_slot(int p, int r)
+  {
+@@ -2558,7 +2626,7 @@
+          if (r == 0) return &v_lang;
+          if (r == 1) return &v_style;
+          if (r == 2) return &v_guide;
+-@@ -134,28 +157,76 @@
++@@ -134,28 +158,76 @@
+              ui_val_other[p][r] = nav_page_row_current(p, r);
+  }
+  
+@@ -2644,7 +2712,7 @@
+          ui_items[r].choices = ui_choices[r];
+          ui_items[r].nch = nch;
+          ui_items[r].min = 0;
+-@@ -164,22 +235,68 @@
++@@ -164,22 +236,69 @@
+          ui_items[r].unit = 0;
+          ui_items[r].changed = 0;
+          ui_items[r].sub = 0;
+@@ -2710,6 +2778,7 @@
+ +    ui_nav_sel = 0;
+ +    ui_first = 0;
+ +    ui_dirty_flag = 0;
+++    ui_edit_flag = 0;
+ +    for (i = 0; i < NAV_MAX_PAGES; i++) {
+ +        ui_sel_mem[i] = 0;
+ +        ui_sub_mem[i] = 0;
+@@ -2718,7 +2787,7 @@
+  }
+  
+  void ui_init(void)
+-@@ -194,6 +311,8 @@
++@@ -194,6 +313,8 @@
+  static void ensure(void) { if (!ui_ready) ui_init(); }
+  
+  int ui_selected_row(void) { return SEL; }
+@@ -2727,7 +2796,7 @@
+  int ui_row_count(void) { ensure(); return PG.n; }
+  const char *ui_title(void) { ensure(); return PG.title; }
+  
+-@@ -201,51 +320,84 @@
++@@ -201,51 +322,84 @@
+  int ui_page_count(void) { return nav_page_count(); }
+  int ui_page_index(void) { return ui_page; }
+  
+@@ -2841,7 +2910,7 @@
+      if (v < 0 || v > 3) v = 0;
+      return v;
+  }
+-@@ -291,27 +443,17 @@
++@@ -291,27 +445,19 @@
+      return lines;
+  }
+  
+@@ -2876,11 +2945,13 @@
+ +static int ui_focus_zone;                 /* 0 = L1, 1 = L2, 2 = list */
+ +void ui_set_focus(int f) { if (f < 0) f = 0; if (f > 2) f = 2; ui_focus_zone = f; }
+ +int ui_focus(void) { return ui_focus_zone; }
+++void ui_set_edit(int e) { ui_edit_flag = (e != 0); }
+++int ui_edit(void) { return ui_edit_flag; }
+ +
+  static const char *value_of(const item *it)
+  {
+      if (it->type == IT_CHOICE && it->val && it->choices) {
+-@@ -321,57 +463,7 @@
++@@ -321,57 +467,7 @@
+      return "";
+  }
+  
+@@ -2939,7 +3010,7 @@
+  static int keycap_w(const char *k)
+  {
+      int arrow = (k[0] == '<' || k[0] == '^' || k[0] == '>' || k[0] == 'v') && (!k[1] || k[1] == '>' || k[1] == 'v');
+-@@ -379,22 +471,196 @@
++@@ -379,22 +475,217 @@
+      return g_textb_w(&F_XS, k, 16) + 14;
+  }
+  
+@@ -2981,6 +3052,9 @@
+ +     * F_LG, like the rail: the title glyphs are packed for F_LG (drawing them in F_ROW left "??"). */
+ +    g_fill(x + 18, 20, 1, 24, U_LINE);
+ +    g_textb_fit(&F_LG, x + 34, 42, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
+++    /* navv9: the LUT value editor is a real mode, so the header says so.  The selected (A)
+++     * state has no label; only B carries EDIT plus the value block in the row. */
+++    if (ui_edit_flag) g_textb_r(&F_SM, cx - 20, cy + 5, "EDIT", accent(), 0);
+ +    /* navv8 (Luminol's save-status LED): amber = the persistent settings have an unsaved change,
+ +     * green = everything the card should hold is committed (or nothing was touched). */
+ +    g_rrect(cx - 8, cy - 8, 16, 16, 8, ui_dirty_flag ? accent() : U_LINE_STRONG);
+@@ -3103,13 +3177,24 @@
+ +            g_fill(lx + 10, y + 13, 4, ROW_H - 26, acc);
+ +        }
+ +        lcol = full ? U_DARK : (sel ? acc : U_TEXT);
+-+        vcol = full ? U_DARK : (sel ? acc : (it->val ? U_TEXT : U_DIM));
+++        vcol = (full && ui_edit_flag) ? acc : (full ? U_DARK : (sel ? acc : (it->val ? U_TEXT : U_DIM)));
+ +        chevron = (it->type == IT_CHOICE && it->choices && it->nch > 1);
+ +        g_textb_fit(&F_ROW, lx + 24, y + ROW_H / 2 + 8, it->label, lcol, 0,
+ +                    lw - 48 - (chevron ? 18 : 0));
+-+        if (it->type == IT_CHOICE && it->choices)
+-+            g_textb_r(&F_MDB, lx + lw - 24 - (chevron ? 18 : 0),
+-+                      y + ROW_H / 2 + 8, value_of(it), vcol, 0);
+++        if (it->type == IT_CHOICE && it->choices) {
+++            int vx = lx + lw - 24 - (chevron ? 18 : 0);
+++            if (full && ui_edit_flag) {
+++                /* B state: the value sits in its own dark block with < > either side.  The row
+++                 * is still amber, so A and B are distinguishable at a glance (header EDIT and
+++                 * the SET/AF-AE footer hints repeat it). */
+++                int vw = g_textb_w(&F_MDB, value_of(it), 0);
+++                int bx = vx - vw - 10;
+++                g_rrect(bx, y + 10, vw + 20, ROW_H - 20, 8, U_DARK);
+++                g_textb(&F_SM, bx - 14, y + ROW_H / 2 + 6, "<", acc, 0);
+++                g_textb(&F_SM, bx + vw + 20 + 4, y + ROW_H / 2 + 6, ">", acc, 0);
+++            }
+++            g_textb_r(&F_MDB, vx, y + ROW_H / 2 + 8, value_of(it), vcol, 0);
+++        }
+ +        if (chevron) chev(lx + lw - 16, y + ROW_H / 2, sel ? acc : U_DIM);
+ +    }
+ +    g_fill(UI_W - 14, LIST_Y, 4, VIS_ROWS * ROW_H, U_TRACK);
+@@ -3131,9 +3216,16 @@
+ + * the value now" in the list, so the third hint follows the focus column. */
+ +static void lum_hints(void)
+ +{
+-+    static const char *const K[4] = { "<>", "^v", "SET", "Fn2" };
+-+    const char *L[4] = { "Select", "Move",
+-+                         (ui_focus_zone == 2) ? "Change" : "Enter", "Back" };
+++    static const char *const K_NORM[4] = { "<>", "^v", "SET", "Fn2" };
+++    static const char *const K_EDIT[4] = { "SET", "AF/AE", "<>", "Fn2" };
+++    const char *L_NORM[4] = { "Select", "Move",
+++                              (ui_focus_zone == 2)
+++                                  ? ((ui_page == 0) ? "Edit" : "Change")
+++                                  : "Enter",
+++                              "Back" };
+++    const char *L_EDIT[4] = { "Next", "Prev", "Leave", "Done" };
+++    const char *const *K = ui_edit_flag ? K_EDIT : K_NORM;
+++    const char **L = ui_edit_flag ? L_EDIT : L_NORM;
+ +    int need = 0, gap = 18, x = lum_listx(), i;
+ +    for (i = 0; i < 4; i++) need += keycap_w(K[i]) + 8 + g_textb_w(&F_SM, L[i], 0);
+ +    if (x + need + gap * 3 > UI_W - 10) gap = 8;
+@@ -3150,7 +3242,7 @@
+          x += gap;
+      }
+  }
+-@@ -402,20 +668,23 @@
++@@ -402,20 +693,23 @@
+  void ui_draw_page(void)
+  {
+      ensure();
+@@ -3182,7 +3274,7 @@
+  typedef struct { const font *f; const char *s; } twitem;
+  static const twitem TW[] = {
+      { &F_LG,  "Interface" },
+-@@ -425,16 +694,12 @@
++@@ -425,16 +719,12 @@
+      { &F_ROW, "Menu style" },
+      { &F_ROW, "S9 menu guide line" },
+      { &F_ROW, "Accent colour" },
+@@ -3201,7 +3293,7 @@
+      { &F_SM,  "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English" },
+      { &F_XS,  "LANGUAGE" },
+      { &F_XS,  "<>" },
+-@@ -443,21 +708,21 @@
++@@ -443,21 +733,21 @@
+      { &F_XS,  "Fn2" },
+      { &F_XS,  "DISP" },
+      { &F_SM,  "Select" },
+@@ -3229,7 +3321,7 @@
+      n += (unsigned)g_text_w(&F_XS, "NOVA");
+      n += (unsigned)g_text_w(&F_MDB, PAGE_CLOCK);
+      for (i = 0; i < PG.n; i++) {
+-@@ -475,10 +740,10 @@
++@@ -475,10 +765,11 @@
+                  n += (unsigned)g_text_w(&F_SM, it->choices[first + k]);
+          }
+      }
+@@ -3239,10 +3331,11 @@
+ +    for (i = 0; i < 5; i++)
+          n += (unsigned)g_textb_w(&F_SM, L[i], 0);
+ -    }
+++    n += (unsigned)g_textb_w(&F_SM, "Edit", 0);
+      return n;
+  }
+  
+-@@ -486,7 +751,7 @@
++@@ -486,7 +777,7 @@
+  {
+      unsigned n = 0;
+      ensure();
+@@ -3251,7 +3344,7 @@
+      for (int i = 0; i < NTW; i++) n += (unsigned)g_text_w(TW[i].f, TW[i].s);
+      return n;
+  }
+-@@ -499,35 +764,54 @@
++@@ -499,35 +790,54 @@
+   * caller must recompose the page instead of repainting two rectangles. */
+  int ui_set_selected_row(int i)
+  {
+@@ -3323,7 +3416,7 @@
+  }
+  
+  /* ---- navanav EDIT: the value and preview interface the SET/EDIT mode drives --------------------
+-@@ -570,13 +854,23 @@
++@@ -570,13 +880,23 @@
+      return v;
+  }
+  
+@@ -3392,7 +3485,7 @@
+   */
+  #pragma once
+  
+-@@ -27,10 +28,23 @@
++@@ -27,10 +28,27 @@
+   * primitive to the band (g_band), exactly like menu.c's menu_draw(). */
+  void ui_draw_page(void);
+  
+@@ -3408,6 +3501,10 @@
+ + * 40 px bars when the list is focused. */
+ +void ui_set_focus(int f);
+ +int ui_focus(void);
+++/* navv9: LUT page two-step value editor.  navanav owns the state machine; ui.c draws the
+++ * EDIT header, the value block with < > and the SET/AF-AE hints when this is 1. */
+++void ui_set_edit(int e);
+++int ui_edit(void);
+ +
+  /* Sum of the advance widths of every string the page draws (gfx.c:g_text_w), used by the unicorn
+   * test as a per-string / per-glyph measurement oracle. Independent of the band loop.
+@@ -3418,7 +3515,7 @@
+  unsigned ui_text_width_sum(void);
+  
+  /* Which row is highlighted (0-based), the row count and the page title, for the log line. */
+-@@ -38,21 +52,40 @@
++@@ -38,21 +56,40 @@
+  int ui_row_count(void);
+  const char *ui_title(void);
+  
+@@ -3472,7 +3569,7 @@
+  int ui_accent_index(void);                  /* 0..3, the value in force */
+  
+  /* ---- novanav: row-level drawing (the interaction layer repaints two rows, never the page) ----
+-@@ -63,16 +96,17 @@
++@@ -63,16 +100,17 @@
+   * (w = h = 0 for a row outside the visible window; page 1 has 5 rows and the window shows 4). */
+  extern int ui_nav_sel;
+  int ui_set_selected_row(int i);             /* 1 = the list window scrolled (recompose instead) */
