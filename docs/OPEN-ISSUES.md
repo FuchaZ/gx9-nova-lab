@@ -1,6 +1,6 @@
 # 当前未解问题（唯一清单）
 
-> 状态：**现行**（2026-12-13 02:10）。这是"我们现在还卡在哪"的**唯一入口**；
+> 状态：**现行**（2026-12-13 晚）。这是"我们现在还卡在哪"的**唯一入口**；
 > README §2/§3 只写状态摘要，细节与判据在这里。
 >
 > 更新规则：每解决一项就把状态改成 ✅ 并附证据（`out/` 报告或卡上日志字段），
@@ -17,8 +17,8 @@
 | **O13** | **LUT 选择持久化（`NOVAUI.CFG` 不更新）** | ✅ **已闭环（用户确认“一切生效”）。** 卡上 `NOVAUI.LUT` 已保持 `LUTSEL=5`；store `NOVAUI.CFG` 仍失败，另见 O17。 2026-12-13 上机：`lutsel=2` 但 `NOVAUI.CFG` 仍 `LUT_IDX=1`；同趟 `NOVAUI.LUT` 的 `LUTSTR=4` 写入成功。`0026` 把选择同时写进 `NOVAUI.LUT`（`LUTSEL=`，启动优先读它），store 写入加一次重试并新增 `nsave/nfail/npend/nofile` 诊断 | 真机已确认 `LUTSEL=5` 保持；store `NOVAUI.CFG` 失败另见 O17 | 本线 |
 | **O14** | **LUT 切换卡顿（33³ `.cube` 同步解析）** | ✅ **已闭环（用户确认 S5L 切换生效）。** 每次切到 `.cube` 在菜单/显示钩子里同步读 1 MB、解析 35,937 行；单槽缓存使 A→B→A 重读 A。`0027` 改为 S5L1 17³（22,660 B：64 B 头 + 19,652 B Direct-YCbCr 表，取 729 点）+ 4 槽缓存；S5L 标题进菜单。GX9-delta 烘焙与现行 9³ 表 maxdiff=1。卡上当前 `00a8b62f…` + `LUT00..03.S5L`（回滚 `_card_pre_cold2_20261213/`） | 首次切某张只短暂读 ~20 KB；A→B→A 无读卡；`luterr=0`；菜单显示 GL200 / Kodak 2383 / HASSELBLAD Blue / Polaroid 600 | 本线 |
 | **O15** | **Fn2 退出同时唤起相机 Q.MENU** | ✅ **已闭环（用户 2026-12-13 确认修复）。** keyfilter 原来在 `nav_release_all()` 里立即恢复，相机可能看到同一次 Fn2；现在退出时缩窄为只清 Fn2 并保持到键松开 +150 ms，由驻留键钩释放；group D 也只清 Fn2（功率/快门不动）。日志新增 `kfg=` | 退出菜单不再弹 Q.MENU；`kfg=1` 短暂出现后回 0；新按 Fn2 仍能正常开 Q.MENU | 本线 |
-| **O16** | **首次插卡冷启动无法唤起（0028 未解决）/ 偶发死机** | **未闭环（2026-12-13 晚，0028 上机后）。** 首次插卡冷启动仍无法唤起；热启动后才行。 首次冷启动：干净 entry 直接武装键钩；AFL 阈值先 `rec_load`，未就绪挂起并在 100 ms×10/2.5 s 内重试；上一趟 `pkh_*` 进日志。`nav_reopen` 3 s 内未 compose 就看门狗交还相机（`rwd=1`），避免 `st.done=0` 隐形会话吞掉后续 AF/AE；新增 `when=boot-lut` / `when=boot-key` 定位死机停点。首次死机若发生在 `boot`/`boot-lut`/`boot-key` 之间的卡 I/O，仍需该日志继续定位 | 读取首次冷启动后热启动日志：`pkh_n/pkh0/pkha/pkhh/pkh_rc/pdone` + `when=*`。`pkh_n=0` → 键钩未运行；`pkhh>0 & pkh_rc!=0` → reopen 失败；`pdone=0` → 隐形会话 | 本线 |
-| **O17** | **`NOVAUI.CFG` store 读/写失败** | 2026-12-13 日志 `nofile=1 nfail=8 npend=1`；`NOVAUI.CFG` 仍 `LUT_IDX=1`。LUT 选择靠 `NOVAUI.LUT` 的 `LUTSEL=` 保持；接口页四个设置暂无可靠持久化 | 只读复现 `read_card` 的 EOF/短读语义；不要 fork navlib 的写文件 | 本线 |
+| **O16** | **首次插卡冷启动无法唤起（0028 未解决）/ 偶发死机** | **未闭环（2026-12-13 晚，0028 上机后；Fn2 已闭环）。** 首次插卡冷启动仍无法唤起；热启动后才行。 首次冷启动：干净 entry 直接武装键钩；AFL 阈值先 `rec_load`，未就绪挂起并在 100 ms×10/2.5 s 内重试；上一趟 `pkh_*` 进日志。`nav_reopen` 3 s 内未 compose 就看门狗交还相机（`rwd=1`），避免 `st.done=0` 隐形会话吞掉后续 AF/AE；新增 `when=boot-lut` / `when=boot-key` 定位死机停点。首次死机若发生在 `boot`/`boot-lut`/`boot-key` 之间的卡 I/O，仍需该日志继续定位。**参考**：navv51 用 boot guard + RAM fuse 解了同类 reset loop（未复验，见文末「参考线索」） | 读取首次冷启动后热启动日志：`pkh_n/pkh0/pkha/pkhh/pkh_rc/pdone` + `when=*`。`pkh_n=0` → 键钩未运行；`pkhh>0 & pkh_rc!=0` → reopen 失败；`pdone=0` → 隐形会话 | 本线 |
+| **O17** | **`NOVAUI.CFG` store 读/写失败** | 2026-12-13 日志 `nofile=1 nfail=8 npend=1`；`0028` 卡上 `NOVAUI.CFG` 仍 `LUT_IDX=1`（MANIFEST-post 20:04）。LUT 选择靠 `NOVAUI.LUT` 的 `LUTSEL=` 保持；接口页四个设置暂无可靠持久化 | 只读复现 `read_card` 的 EOF/短读语义；不要 fork navlib 的写文件 | 本线 |
 | **O7** | **相机页 0/9 真读真写不在本线** | 明确边界：那是参考实现 navv10/11 起的特性，本仓库**未复验**，`navv4` 不含写入相机的路径 | 若要：从参考实现做特性级移植 + 用我们的门禁证明 | 边界 |
 | **O8** | **pix_guard 的边角** | 唤回路径直接 `latch()`、AWAY 唤醒时 `composed` 仍为 1 ⇒ 两处不采样；`PIXRETRY` 默认 300 > `PG_FORCE_AFTER` 8 ⇒ fail-closed 分支不可达 | 观察 `pix=`/`pixt=`/`pixf=`；若要 fail-closed 生效需把 `PIXRETRY` ≤ 8 | 本线 P3 |
 | **O9** | **死代码/未接线** | `nav_camset.c` 不在链接行（全部 `verified 0`）；`code_patch.c` 无调用者；`CODE_PATCH_ALL_CORE_ICACHE 0`（只刷本核 I-cache） | 清理或接上；接上前不要把它算作能力 | 本线 P3 |
@@ -37,3 +37,16 @@
 | C5 | 协作信散在项目区根、未版本化 | `§27`：移入 `archive/collab/`（正文不入库，只留索引） |
 | C6 | 两个兄弟工作树并存、易改错 | `§25`：`gx9-main` worktree 退休（分支/提交保留在 `archive/*` tag） |
 | C7 | 菜单内重启白屏 | `f741f9e0`（`0017` 新开机守卫）。flight 18 的 `prevopen=1 stale=1 left=0 fail=0` + 取景正常；八趟不白屏。报告 `out/analysis-white-screen-osd-leftover-2026-12-13.md` |
+
+## 参考线索（外部项目，未在本机复验；**不得当作已验证**）
+
+> 来源：`angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51 / stage 2，2026-12-13 17:04）。
+> 他们跑通了真机菜单，并记录了与 O16 / O4 同构的根因；我们只做特性级参考，未移植、未复验。
+
+- **reset loop / 冷启动**：他们的解法是 **boot guard + RAM fuse**；此前的 reset 根因是看门狗优先级
+  从 200 提到 120 后，首 tick 在卡挂载 worker 仍持锁 `0x19` 时做文件 I/O。
+- **OSD**：整场关闭 OSD 平面（`osd0=0x10001C40`）消除了 AF 叠加框——与 O4（唤回后 OSDOFF 不重装）
+  同方向，可作为“把 OSD 关闭放到安全上下文”的参考。
+- **CFG 截断**：他们 511 B 缓冲截断 616 B 卡、丢掉 `AWAY=1`；我们 1024 B 缓冲 + `cfgover` 闸门已覆盖。
+- **film 页 SET**：他们仍在显示回调里读卡（`filmpend=0`），是他们的下一步——与我们“显示钩子里不做
+  卡 I/O”的既有教训一致。

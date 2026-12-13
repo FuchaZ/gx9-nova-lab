@@ -1,6 +1,16 @@
 # gx9-nova-menu · 本地改动补丁集（2026-12-09）
 
-> ⚠️ **状态（2026-12-13 12:45，已核对）**：本目录到 **`0022`**。
+> ⚠️ **状态（2026-12-13 晚，已核对）**：本目录到 **`0028`**。
+> `0028` = Fn2 退出泄漏修复 + 首次冷启动排障（4 文件 / +300 −45；keyfilter 退出时缩窄为 Fn2
+> 并保持到键松开 +150 ms；`nav_reopen` 3 s 看门狗；显示就绪 gate + `pkh_*` / `when=*` 面包屑；
+> 产物 `00a8b62f…`，**已写卡**；真机 Fn2 ✅、首次冷启动 ❌；见 `PROGRESS.md` §37）；
+> `0027` = LUT 切换卡顿 → S5L 17³ + 4 槽缓存（6 文件 / +430 −38，3 新增；产物 `545e603f…`，
+> 已写卡后被 0028 替换；真机用户确认“一切生效”；见 `PROGRESS.md` §37）；
+> `0026` = LUT 持久化 + LUT 页 A/B 两态（9 文件 / +395 −83；`LUTSEL=` 写 `NOVAUI.LUT`、
+> apply 钩子即使 prepare 失败也装、entry 重试；产物 `94814b0a…`，已写卡后被替换；见 §37）；
+> `0025` = 唤起诊断（navv10：开机面包屑、残留钩子收、`AFLHOLD=`、真实计数器、`MAGENTA=1`）；
+> `0024` = QUIET 静默加载 + AFL 长按唤起、`SETTLE` 默认 1000（见 §35）；
+> `0023` = 真 L2 行分组 + Luminol 激活模型（见 §34）；
 > `0022` = `3b04341..ab2931e`（**色彩调节组**：叠加/风格/色调调节/色彩混合/分色色相 收进一个
 > L1 项；L2 是子页，三级是子页的行与值；`NOVALANG` 新增 `Colour = 色彩调节` 与 F_ROW 子页字形，
 > 62,256 → 63,860 B；静态 503 / store 38 / rail order 16；产物 `1edb5d58…`，**已写卡**；
@@ -23,24 +33,26 @@
 > `0016` = `4c6b9c1..882e638`（rbad 误报 + CFG 超长守卫）；
 > `0015` = `6ef711e..4c6b9c1` 的**一次提交**（23 文件 / +796 −211）：真机三次飞行驱动的修复集
 > （遗留钩子恢复、LUT 选择、keyfilter 组 B、fuse/闸门加固，见下节）。
-> 源码工作树 @ **`ab2931e`**，**工作树干净**；59 个提交仍未 push（远端 `angelevil-code` 无写权限，
+> 源码工作树 @ **`26ae31f`**（navv10）**+ 工作树未提交的 `0026`–`0028`**（12 个修改文件；
+> `nav_lut_s5l.c/.h`、`test_nav_lut_s5l.c` 新增）；61 个提交仍未 push（远端 `angelevil-code` 无写权限，
 > 本目录记录我们相对该参考树的差异，用于重建与重放；**不是交付给对方**）。
-> 当前卡 **`1edb5d58…`（240,376 B，色彩调节组，`0022`）+ `NOVALANG d303dbf6…`（63,860 B）+
-> GR-HI `b80f55fa…`**（2026-12-13 12:45 写卡）；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。
-> 卡上备份：
-> `_pre_wideui_20261213\` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213\` =
-> `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213\` = `f741f9e0…`（237,096 B）。
-> 真机：`a5a1f433`、`119daf95` 均已上机（`rbad=0 cfgover=0`）；`f741f9e0` 上机三趟未复现白屏，
-> 守卫触发的日志（`prevopen=1`、`stale=1` 或 `3`）待补。串键有了具体嫌疑并已修（组 B 拨盘位 `0x8`），待复核。
-> **上游 `origin/main` 已到 `521a8b5`（navv41）**：CFG 超长守卫已按他们的教训补上（`0016`）。
-> 自 fork 点 `18e93af` 起，本线 **50** 个提交、上游 **58** 个提交、零共享。
+> 当前卡 **`00a8b62f…`（244,528 B，`0028`）+ `NOVALANG d9b59638…`（67,536 B）+ GR-HI `b80f55fa…`
+> + `LUT00..03.S5L`（各 22,660 B）**（2026-12-13 晚写卡）；CFG `QUIET=1 SETTLE=1000 PERSIST=1
+> KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2 LUTKEEP=1`；`NOVAUI.LUT` = `LUTSTR=3` +
+> `LUTSEL=5`；`NOVAUI.CFG` 仍 `LUT_IDX=1`（O17）。
+> 回滚：本机 `_backups/_card_pre_cold2_20261213/` = `1c3d2bc6…` + 4 个 S5L + 旧 `NOVAUI.LUT`；
+> 更早 `_card_pre_fn2wd_20261213/`（`545e603f…`）、`_card_pre_s5l_20261213/`（`94814b0a…`）。
+> 真机：Fn2 退出 ✅（`0028`）；S5L 切换 / LUT 选择持久化 ✅（用户确认）；首次插卡冷启动 ❌（O16）。
+> **上游 `origin/main` 已到 `d7ad69a`（navv51 / stage 2）**：真机菜单可用、reset loop 由 boot guard
+> + RAM fuse 解决、864 三栏 + Fn2、OSD 平面整场关闭（`osd0=0x10001C40`）；**据其报告，未在本机复验**。
+> 自 fork 点 `18e93af` 起，本线 **61** 个提交、上游 **68** 个提交、零共享。
 > 重建仍用兄弟工作树；`0011` 起为普通 diff（`git apply`），本目录不保存完整源码树。
 
 > 上游：<https://github.com/angelevil-code/gx9-nova-menu>，基线 **`18e93af`**。
 > 本目录是我们在该基线上做的工作，以 `git format-patch` 形式保存；作者仓库无我们的写权限，
 > 因此这些改动只存在于本地副本与这里。
 
-## 八个补丁（按顺序应用）
+## 0001–0008（按顺序应用）
 
 | 补丁 | 内容 | 本地 commit |
 |---|---|---|
@@ -384,6 +396,51 @@ NOVA_CJK_FONT="<...>/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" sh build_navv4_local.
 - 预览：`<项目区>/_tmp/ui-preview/ui_page4_864x480.png`（色彩调节 / 叠加）、
   `ui_colour_looks_864x480.png`（风格 + 列表焦点，L1 收成竖条）。
 - **已知**：旧像素/band oracle 未更新；「Leica red / Teal / Mono」仍无 zh 翻译；真机未测。
+
+## 0023（2026-12-13 14:30）：真 L2 行分组 + Luminol 激活（navv8）
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0023-row-groups-activate-2026-12-13.patch` | **普通 diff**（`git apply`）；`d646082` | `f2b-lut-apply-hook` @ `ab2931e`（0022） |
+
+- **真分级**：普通页的 L2 是语义分组（视频=录制/画质/传感器/特效，组内行可跳号），L3 只显示
+  该组行；色彩调节组页维持 0022 的子页语义。
+- **激活模型**（照 Luminol `s5_ui_mgr.c` 的 `ui_adjust_item`）：删三段式 EDIT；列表 **SET = +1
+  环绕并立即提交**，**AF/AE = -1**；L1/L2 的 SET 仍是下探；页眉 LED 绿/琥珀（`ui_set_dirty`，
+  日志 `dirty=`）；页脚提示随焦点列切换并中文化。
+- **实现**：`nav_pages_v4.h/c` 的 `NAV_MAX_GROUPS=4` + GROUPS 表（行索引可跳号）+ 访问器；
+  `ui.c` bucket 抽象 + `ui_grp_sel`；`navanav.c` 的 `nav_activate()`；`LANG_MAX` 64→**80 KiB**
+  （zh 块 67,484 B）。`NOVALANG` **67,536 B / `d9b59638…`**。
+- **门禁**：静态 520/0、store 37/0、order 23/0（新增 O8）、LUT host 34+14、CJK pack 97 词/388 字形。
+  产物 **241,124 B / `d200fac7…`**；**已写卡并真机测试通过**（用户确认分组 / SET 即时改值 /
+  AF/AE 回退 / dirty LED / 中文提示）。
+
+## 0024（2026-12-13 16:00）：QUIET 静默加载 + AFL 长按唤起（navv9）
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0024-quiet-trigger-settle-2026-12-13.patch` | **普通 diff**（`git apply`）；953 行 | `0023` 之后的工作树 |
+
+- **QUIET=1**（需 `PERSIST=1`）：boot 完全不碰显示——无 SETTLE、无取景等待、无 swap hook、无合成、
+  不武装 FUSE；只做门禁/身份、store、LUT 查找/apply 钩子、驻留键钩，然后返回
+  （`verdict=QUIET-READY`）。**唤起** = 既有重呼：长按 AF/AE ≥ `KH_HOLD_MS` → `nav_reopen()`。
+- `DEF_SETTLE_MS` 3000→**1000**（就绪由 WAIT 轮询 + PIXGUARD 判定）；卡上显式 `SETTLE=3000`
+  需改才生效（现已改 1000）。
+- **门禁**：静态 529/0、store 37/0、order 23/0、quiet 16/0；产物 **241,212 B / `bf64cd22…`**。
+- **真机**：开机不弹菜单 ✅；AF/AE 无法唤起 ❌（`when=` 面包屑指向载荷没跑完 entry，§36）。
+
+## 0025（2026-12-13 17:30）：唤起诊断（navv10）
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0025-summon-diag-2026-12-13.patch` | **普通 diff**（`git apply`）；1357 行 | `0024` 之后的工作树 |
+
+- **开机面包屑** `when=boot`；**入场第一行收残留钩子**（键钩恢复原字 + `nav_lut_apply_retarget()`
+  重指 LUT apply 蹦床）；`AFLHOLD=`（200..5000，默认 **500** ms）；PROBE-2 计数器真正接线
+  （`kh0/khkw/khaf/khhit/khrc/khmax`）；`MAGENTA=1` 合成诊断；日志 `scr=`。
+- **门禁**：静态 541/0、store 37/0、order 23/0、quiet 19/0；产物 **241,536 B / `339ff6ed…`**。
+- **真机**：冷启动 AFL 无法唤起、热重启一次即正常；残留钩子理论反转，主嫌改为冷启动显示层未就绪
+  与隐形会话吞键（§36）。
 
 ## 0026（2026-12-13 18:05）：LUT 持久化 + LUT 页两态
 

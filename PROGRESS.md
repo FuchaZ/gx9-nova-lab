@@ -1,38 +1,13 @@
 # GX9 × NOVA 进度与待办（事实版）
 
-> **2026-12-13 19:10 · Fn2 退出泄漏修复 + 首次冷启动排障（`0028`），产物 `00a8b62f…`
-> （244,528 B），已写卡（2026-12-13 晚；回滚 `_backups/_card_pre_cold2_20261213/`）。**
-> **真机：Fn2 ✅（不再弹 Q.MENU）；首次插卡冷启动 ❌（仍无法唤起，热启动后才行）。**
-> Fn2 退出：keyfilter 不再在 `nav_release_all()` 里立即恢复；缩窄为 Fn2 并保持到键松开
-> +150 ms，由驻留键钩释放；group D 只清 Fn2（功率/快门不动）。冷启动：`nav_reopen` 3 s 内
-> 未 compose 就看门狗交还相机（`rwd=1`），避免 `st.done=0` 隐形会话吞掉后续 AF/AE；
-> 首次冷启动的尝试（未解决）：干净 entry 直接武装键钩；AFL 阈值先检查显示记录，未就绪挂起并在 100 ms×10 / 2.5 s 内重试；`pkh_*` 记录上一趟键钩状态。`when=boot-lut`/`when=boot-key` 面包屑定位偶发死机点。门禁：静态 541/0、store 37/0、
-> order 28/0、quiet 19/0。详见 OPEN-ISSUES O15/O16。
-
-> **2026-12-13 18:50 · LUT 切换卡顿：S5L 17³ + 4 槽缓存（`0027`），产物 `545e603f…`
-> （243,716 B），已写卡（后被 0028 替换）。**
-> 上机“能切换但很卡”的根因：每次切到 `.cube` 在菜单/显示钩子里同步读 1 MB、解析 35,937 行，
-> 且只有一个 9³ 缓存槽（A→B→A 重读 A）。改为 S5L1 容器：读 64 B 头 + 19,652 B
-> Direct-YCbCr 17³ 表，取 9³ 子集（22,660 B/张），每槽 2,187 B 缓存；S5L 标题进菜单。
-> 采样用 GX9 delta 烘焙：S5 助手默认 clip 的超范围节点与现行表差最多 29 个 6-bit 码；
-> delta 版 GL200/Kodak/HASSELBLAD/Polaroid 全部 **maxdiff=1、无一 >1**。工具
-> `tools/bake_s5l_gx9.py`。门禁：静态 541/0、store 37/0、order 28/0、quiet 19/0、S5L host
-> ALL PASS；BSS 453,596 B，槽尾余量 479,260 B。详见
-> [`docs/analysis/S5L-17x17x17-2026-12-13.md`](docs/analysis/S5L-17x17x17-2026-12-13.md)。
-
-> **2026-12-13 18:05 · LUT 上机问题定位 + 修复（`0026`，源码工作树未提交），产物 `94814b0a…`
-> （242,788 B），已写卡（后被 0027 替换）。**
-> 上机日志（navv10 `339ff6ed`）：`lutn=5`（GR-HI + 4 个 cube 槽）说明包/槽扫描正常，但
-> `apst=-5 apcalls=0 apwrite=0` —— 安装时 `nav_lut_sel()` 判成 0，apply 钩子根本没装，
-> 菜单里 9 次切换只改内存；`NOVAUI.CFG` 的 `LUT_IDX` 仍是 1（`NOVAUI.LUT` 的 `LUTSTR=4` 写入成功）。
-> 修复：① `nav_lut_apply_install()` 即使 prepare 失败也装钩子（`apprep=` 记 prepare 结果）；
-> ② entry 对 store/pack 各加重试（20 ms×3）；③ 包暂时读不到时选择请求仍写 store；
-> ④ 选择同时写进已验证可写的 `NOVAUI.LUT`（`LUTSEL=`，启动优先读它）；⑤ store 保存加一次重试
-> 并记 `nsave/nfail/npend/nofile`。交互：LUT 页改为 A/B 两态（A=选中行；B=调节值，页眉 EDIT、
-> 值块 `< >`、SET/AF-AE 提示），只影响 LUT 页。
-> 门禁：静态 541/0、store 37/0、order 28/0、quiet 19/0、host LUT/cube 全过
-> （`FAST=1 SKIP_NOVAHOLD=1`）；全量 `test_navv4_pages.py` 仍是 navv6 前页面表，已知过期。
-> 回滚：写卡时建 `_backups/_card_pre_lutfix_20261213/`。
+> **最新状态（2026-12-13 19:10）**：卡载荷 `00a8b62f…`（244,528 B，`0028`）已写卡；
+> **Fn2 退出 ✅（不再弹 Q.MENU）；首次插卡冷启动 ❌（仍无法唤起，热启动后才行）**。
+> 最近三轮 `0026`（LUT 持久化 + LUT 页 A/B 两态）、`0027`（S5L 17³ + 4 槽缓存）、
+> `0028`（Fn2 退出 + 冷启动看门狗 / 面包屑）的完整事实见 **§37**；未解问题见
+> [`docs/OPEN-ISSUES.md`](docs/OPEN-ISSUES.md) O15/O16/O17。
+>
+> 参考实现 `origin/main` 已到 `d7ad69a`（navv51 / stage 2：boot guard + RAM fuse、864 三栏、
+> OSD 平面整场关闭；**据其报告，未在本机复验**）。
 
 > **2026-12-13 12:45 · 颜色类页面合并为「色彩调节」组（`0022`，源码 `ab2931e`），已写卡
 > `1edb5d58…`（240,376 B）+ `NOVALANG d303dbf6…`（63,860 B）。**
@@ -3490,3 +3465,80 @@ LumiMod/Luminol。用户拍板：**L2=分组、L3=设置行**；确认态照 Lum
 - **工作方式确认**：默认不写卡、回滚存本机、卡上不留测试残留（维持 §34 补记规则）。
 - 差异快照 `patches/gx9-nova-menu/0025-summon-diag-2026-12-13.patch`（`d646082` → navv9+navv10
   提交的全量差异，含 0024 的 QUIET/SETTLE 部分；0024 保留为过程快照）。
+
+## §37 2026-12-13 18:05–19:10：LUT 持久化 / S5L 17³ / Fn2 退出 + 首次冷启动排障（`0026`–`0028`）
+
+三轮连续构建，均写卡并被下一轮替换；当前卡 = `0028` 的 `00a8b62f…`（244,528 B）。
+
+### 0026（18:05）：LUT 持久化 + LUT 页 A/B 两态
+
+**上机根因**（navv10 `339ff6ed` 日志）：`lutn=5`（GR-HI + 4 个 cube 槽）说明包/槽扫描正常，
+`lutsel=2` 说明菜单选择链路正常；但 `apst=-5 apcalls=0 apwrite=0` —— 安装时 `nav_lut_sel()`
+判成 0，apply 钩子根本没装，菜单里 9 次切换只改内存。`NOVAUI.CFG` 的 `LUT_IDX` 仍是 1
+（`NOVAUI.LUT` 的 `LUTSTR=4` 写入成功）。
+
+**修复**
+- `nav_lut_apply_install()` 即使 prepare 失败也装钩子（`g_apply_write=1`、select hook 照设），
+  `apprep=` 记 prepare 结果；
+- entry 对 store/pack 各加一次延迟重试（20 ms×3）；
+- 包暂时读不到（`n==0`）时选择请求仍写 store；
+- 选择同时写进已验证可写的 `NOVAUI.LUT`（`LUTSEL=`，启动优先读它）；
+- store 保存加一次重试并记 `nsave/nfail/npend/nofile`；
+- 交互：仅 LUT 页改为 A/B 两态。A = 选中行；B = 调节值（页眉 `EDIT`、值块 `< >`、
+  页脚 `SET Next / AF/AE Prev / <> Leave / Fn2 Done`）。第一次 SET/AF-AE 进入 B，第二次才改值；
+  BACK 先退出 B，再按才关菜单。其他页面保持“SET 立即改值”。
+
+**门禁**：`FAST=1 SKIP_NOVAHOLD=1` PASS：静态 541/0、store 37/0、order 28/0、quiet 19/0、
+LUT/cube host 全过；`test_navv4_edit.py` 19/0。全量 `test_navv4_pages.py` 仍是 navv6 前的页面表
+（已知过期，不是本次回归）。产物 **242,788 B / `94814b0a…`**；`NOVALANG` 仍 `d9b59638…`；
+已写卡（后被 0027 替换；回滚 `_backups/_card_pre_lutfix_20261213/`）。
+
+### 0027（18:50）：LUT 切换卡顿 → S5L 17³ + 4 槽缓存
+
+**根因**：每次切到 `.cube` 都在菜单/显示钩子里同步读 1 MB、解析 35,937 行；只有一个 9³ 缓存槽，
+A→B→A 会重读 A。上机反馈“能切换但很卡”。
+
+**格式**：S5L1（LumiMod/Luminol，MIT）：64 B 头 + 2,944 B 9³ `0xBEEF`（GX9 不用）+
+19,652 B Direct-YCbCr 17³。17³ 节点 `0,16,…,255` 包含 GX9 9³ 节点 `0,32,…,224,255`，
+直接取子集（`255` 用 16）；8-bit → 6-bit（`(v+2)>>2`）。
+
+**载荷**：新增 `nav_lut_s5l.c/.h`；`nav_lut.c` 四槽优先 `LUT00.S5L..LUT03.S5L`（否则 `.cub`），
+每槽 2,187 B 缓存；S5L 标题进菜单；`luterr=8` 表示 S5L 头/CRC/读失败。
+**工具**：`tools/bake_s5l_gx9.py`（cube → 17³/33³ GX9-delta 表 → S5L1；标题/style/CRC/batch/info）。
+**精度**：S5 助手默认 clip 与现行表超范围 maxdiff 29；GX9-delta 版 GL200/Kodak/HASSELBLAD/
+Polaroid 全部 maxdiff=1、无一 >1（4 张真实 S5L 经载荷 C 解析器复核）。
+**门禁**：静态 541/0、store 37/0、order 28/0、quiet 19/0、S5L host ALL PASS；BSS 453,596 B，
+槽尾余量 479,260 B。产物 **243,716 B / `545e603f…`**，已写卡（18:48；回滚
+`_backups/_card_pre_s5l_20261213/`）。
+**真机**：用户确认“一切生效”（切换、标题、画面）。
+
+### 0028（19:10）：Fn2 退出泄漏修复 + 首次冷启动排障
+
+**Fn2 → Q.MENU**：`nav_release_all()` 不再立即 `keyfilter_release()`；退出时把 keyfilter
+缩窄为 `KF_K_FN2` 并保持到键松开 +150 ms，由驻留键钩释放（`kfg=` 可验）；`kf_filter`
+对 group D 只清 Fn2（0x80），功率/快门位不动。
+**真机**：用户确认 Fn2 退出 ✅，不再弹 Q.MENU。
+
+**首次冷启动（真机后仍未解决）**
+- 干净 entry（键字为 0）直接武装键钩；
+- AFL 阈值到达先 `rec_load`，显示记录未就绪就挂起，并在 100 ms×10 / 2.5 s 内重试；
+- 上一趟的 `kh_n/kh0/armed/hits/rc/done` 在下次开机以 `pkh_*` 写日志；
+- `nav_reopen` 成功但 3 s 内没有 compose 时，`hook_swap` 看门狗 `nav_release_all()+unhook()`
+  交还相机（`rwd=1`），避免 `st.done=0` 的隐形会话吞掉后续 AF/AE；
+- entry 新增 `when=boot-lut` / `when=boot-key` 面包屑；卡上日志最后一行就是停点
+  （`when=boot` 表示死在 store/LUT 之前）。
+
+**门禁**：`FAST=1 SKIP_NOVAHOLD=1` PASS：静态 541/0、store 37/0、order 28/0、quiet 19/0。
+产物 **244,528 B / `00a8b62f…`**；`NOVALANG` 未变；已写卡（回滚
+`_backups/_card_pre_cold2_20261213/` = `1c3d2bc6…` + 4 个 S5L + 旧 `NOVAUI.LUT`）。
+**真机**：Fn2 ✅；**首次插卡冷启动仍无法唤起 ❌**（热启动后才行），看 `pkh_*` / `when=*`（O16）。
+
+### 卡与源码（本轮结束时的现场）
+- 现卡：`00a8b62f…` + `NOVALANG d9b59638…` + GR-HI `b80f55fa…` + `LUT00..03.S5L`；
+  `NOVAHOLD.CFG` = `QUIET=1 SETTLE=1000 PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0
+  LUTAPPLY=2 LUTKEEP=1`；`NOVAUI.LUT` = `LUTSTR=3` + `LUTSEL=5`；`NOVAUI.CFG` 仍 `LUT_IDX=1`（O17）。
+- 源码：兄弟工作树 `f2b-lut-apply-hook` @ `26ae31f`（navv10）+ **工作树未提交的 0026–0028**
+  （12 个修改文件 + `nav_lut_s5l.c/.h`、`test_nav_lut_s5l.c` 新增）；补丁 `0001..0028`。
+- **参考实现动态（未复验）**：`origin/main` 已到 `d7ad69a`（navv51 / stage 2）——真机 GX9 菜单可用，
+  reset loop 由 boot guard + RAM fuse 解决，864 三栏 + Fn2，OSD 平面整场关闭（`osd0=0x10001C40`）
+  消除 AF 叠加框；film 页 SET 仍在显示回调里读卡（`filmpend=0`）。只作参考线索，不入“已验证”。

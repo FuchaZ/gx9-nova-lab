@@ -20,7 +20,7 @@
 | 角色 | 仓库 | 是什么 | 我们与它的关系 | 写权限 |
 |---|---|---|---|---|
 | **本体** | <https://github.com/FuchaZ/gx9-nova-lab>（本仓库） | 固件逆向、刷机/救回链、地址表、造包/验签工具、卡包组装、全部真机实验与文档 | 我们自己的唯一写通道；**所有我们的结论在这里落账** | ✅ |
-| **兄弟（参考实现）** | <https://github.com/angelevil-code/gx9-nova-menu> | NOVA 载荷源码 + 构建门禁 + 装机报告（`port/gx9/`） | **参考**：与我们同一起点 `18e93af`，同源部分可直接移植/对照；我们的差异记在 `patches/gx9-nova-menu/`（当前到 `0016`）。**无写权限**，也**不需要**往里交付 | ❌ |
+| **兄弟（参考实现）** | <https://github.com/angelevil-code/gx9-nova-menu> | NOVA 载荷源码 + 构建门禁 + 装机报告（`port/gx9/`） | **参考**：与我们同一起点 `18e93af`，同源部分可直接移植/对照；我们的差异记在 `patches/gx9-nova-menu/`（当前到 `0028`）。**无写权限**，也**不需要**往里交付 | ❌ |
 | **同类型** | <https://github.com/hoangphi01/novax9> | GX9 独立预发布：EEPROM policy + 固件 + 326 表 LUT 包 | **只作参考/对照**，从未安装；调研见 [`../out/analysis-novax9-2026-12-10.md`](../out/analysis-novax9-2026-12-10.md) | ❌ 不适用 |
 | **上游父项目** | <https://github.com/frxncyyy/nova> | GX80 的 NOVA 界面层与 3D LUT 实现（MIT + Commons Clause，**禁止销售**） | `repo/developer/src/` 是它的本地快照、`.nova-src/` 是本地克隆（**都不入库**）；`port/gx9/` 派生并保留许可（见 [`../NOTICE`](../NOTICE)） | ❌ |
 
@@ -80,17 +80,17 @@
 
 ---
 
-## 4. 当前值快照（2026-12-13 12:45）
+## 4. 当前值快照（2026-12-13 晚）
 
 | 项 | 值 |
 |---|---|
-| 本线源码 | `<兄弟工作树>`（**参考克隆**，`angelevil-code/gx9-nova-menu`），工作分支 `f2b-lut-apply-hook` @ **`ab2931e`**（59 个提交尚未 push） |
-| 交付补丁 | `patches/gx9-nova-menu/0001..0022`（`0015` = 12-12 修复集，`0016` = rbad/cfgover，`0017` = 新开机守卫，`0018` = LUT 静态加固，`0019` = Luminol 风 UI，`0020` = 864 全宽 + 三级焦点，`0021` = LUT 页第一 + 导轨逻辑，`0022` = 色彩调节组） |
-| 当前卡载荷 | **`1edb5d58…`（240,376 B，色彩调节组，`0022`）+ `NOVALANG d303dbf6…`（63,860 B）+ GR-HI `b80f55fa…`**（2026-12-13 12:45 写卡，12:50 安全弹出；待真机验证）；CFG `LUTSEL=1`；回滚 `_pre_colourgroup_20261213/` = `03b9d428…` + `NOVALANG ff9575e7…`，`_pre_wideui_20261213/` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213/` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…` |
-| 上一版（回滚） | `119daf95…`（236,912 B），备份在 `<卡>/_pre_staleguard_20261213/` |
-| 兄弟上游 | `origin/main` @ **`521a8b5`（navv41）**；我们 fork 后 **本线 59 / 上游 58** 个提交，零共享 |
+| 本线源码 | `<兄弟工作树>`（**参考克隆**，`angelevil-code/gx9-nova-menu`），工作分支 `f2b-lut-apply-hook` @ **`26ae31f`**（navv10；61 个提交尚未 push）**+ 工作树未提交的 `0026`–`0028` 改动**（12 个修改文件；`nav_lut_s5l.c/.h`、`test_nav_lut_s5l.c` 新增） |
+| 交付补丁 | `patches/gx9-nova-menu/0001..0028`（`0015` = 12-12 修复集，`0016` = rbad/cfgover，`0017` = 新开机守卫，`0018` = LUT 静态加固，`0019` = Luminol 风 UI，`0020` = 864 全宽 + 三级焦点，`0021` = LUT 页第一 + 导轨逻辑，`0022` = 色彩调节组，`0023` = 行分组 + Luminol 激活，`0024` = QUIET + SETTLE 1000，`0025` = 唤起诊断，`0026` = LUT 持久化 + LUT 页两态，`0027` = S5L 17³ + 4 槽，`0028` = Fn2 退出 + 冷启动排障） |
+| 当前卡载荷 | **`00a8b62f…`（244,528 B，`0028`）+ `NOVALANG d9b59638…`（67,536 B）+ GR-HI `b80f55fa…` + `LUT00..03.S5L`（各 22,660 B）**（2026-12-13 晚写卡）；`NOVAHOLD.CFG` = `QUIET=1 SETTLE=1000 PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2 LUTKEEP=1`；`NOVAUI.LUT` = `LUTSTR=3` + `LUTSEL=5`；`NOVAUI.CFG` 仍 `LUT_IDX=1`（O17）；回滚本机 `_backups/_card_pre_cold2_20261213/` = `1c3d2bc6…` + 4 个 S5L + 旧 `NOVAUI.LUT` |
+| 上一版（回滚） | `1c3d2bc6…`（244,112 B，0028 写卡前的卡上版本），备份本机 `_backups/_card_pre_cold2_20261213/`；更早的 12-13 备份：`_card_pre_fn2wd_20261213/` = `545e603f…`（0027）、`_card_pre_s5l_20261213/` = `94814b0a…`（0026）、`_card_pre_lutfix_20261213/` = `339ff6ed…`（navv10）、`_card_pre_nav10_20261213/` = `bf64cd22…`（navv9）、`_card_pre_nav9_20261213/` = `d200fac7…`（navv8）、`_card_pre_nav8_20261213/` = `1edb5d58…`（0022） |
+| 兄弟上游 | `origin/main` @ **`d7ad69a`（navv51 / stage 2）**；我们 fork 后 **本线 61 / 上游 68** 个提交，零共享。上游最新报告（**据其报告，未在本机复验**）：真机菜单可用、reset loop 由 boot guard + RAM fuse 解决、864 三栏 + Fn2、OSD 平面整场关闭（`osd0=0x10001C40`） |
 | 固件 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 分支 | **本体只有 `main`**（`origin/main` 同步）。兄弟工作树的工作分支是 `f2b-lut-apply-hook`；它的 `main` 是**上游、只读**，我们永远不在上面开发 |
+| 分支 | **本体只有 `main`**（`origin/main` 同步）。兄弟工作树的工作分支是 `f2b-lut-apply-hook`（工作树有未提交的 `0026`–`0028` 改动）；它的 `main` 是**上游、只读**，我们永远不在上面开发 |
 | 归档 tag（兄弟工作树，本地） | `archive/away-linger-2026-12-09`、`archive/lut3d-static-2026-12-10`、`archive/main-stale-2026-12-09`（旧分支已删，提交可从这里取回） |
 
 ---
