@@ -465,9 +465,10 @@ typedef struct {
     /* navv24: GAPISURF's answers.  gsdmatch = 1 when eglGetCurrentSurface(EGL_DRAW) equals the
      * record's surface -- i.e. the EGL state at this point belongs to the display we drew on. */
     u32 gs_gerr, gs_draw, gs_read, gs_es, gs_vs, gs_ve, gs_esapi, gs_match;
+    u32 qw, qh;   /* eglQuerySurface(EGL_WIDTH/HEIGHT): the real surface size */
     /* navv24: GPXPROBE's sample points: b0/f240 b1/f600 b2/k240 b3/k600 before,
      * a0..a3 the same four after.  Equal pairs mean the draw changed nothing we can see. */
-    u32 px_b[4], px_a[4];
+    u32 px_b[6], px_a[6], px_fb, px_fa;
 } hstate;
 
 typedef struct {
@@ -1546,13 +1547,30 @@ static void gfx_probe_run(void)
  *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
  *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
  *   caller's chain stops first, so this can only run on a context that already answered. */
-/* navv24: one framebuffer word with the cache dropped first -- if the GPU wrote it, a plain
- * load would return a stale line and the whole comparison would be a lie. */
+/* navv24: one framebuffer word, cache dropped first.
+ *
+ * D-cache clean/invalidate is NOT a GPU completion barrier -- it only makes the CPU see what
+ * the GPU has already written (docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md).  A
+ * caller that needs "the draw has landed" must eglWaitClient() first.
+ *
+ * WHY SIX ROWS: the first version sampled y=240 and y=600 only.  If the panel maps
+ * y_mem = 719 - y_VG, a vgClear band at VG y 480..720 lands on memory rows 0..239 and BOTH
+ * points miss it -- the comparison would report "no change" no matter what the draw did.
+ * Sampling every 120 rows across the full height makes the result independent of the mapping. */
+#define PX_ROWS 6
+static const int px_row[PX_ROWS] = { 60, 180, 300, 420, 540, 660 };
+
 static u32 px_sample(u32 base, u32 stride, int x, int y)
 {
     u32 a = base + (u32)y * stride + (u32)x * 4u;
     plat_dcache_clean_inv((void *)(a & ~63u), 64u);
     return p_peek32(a);
+}
+
+static void px_group(u32 base, u32 stride, u32 *out)
+{
+    int i;
+    for (i = 0; i < PX_ROWS; i++) out[i] = px_sample(base, stride, 432, px_row[i]);
 }
 
 /* navv24: THE DECISIVE EXPERIMENT -- can vgClear put pixels where we can see them?
@@ -1815,6 +1833,15 @@ u32 hook_swap(u32 surface, u32 *idxp)
                 st.gs_esapi = 0u;
                 if (st.gs_es >= 0x04000000u && st.gs_es < 0x40000000u && (st.gs_es & 3u) == 0u)
                     st.gs_esapi = p_peek32(st.gs_es + 8u);
+                /* the surface's REAL size: the document's first prerequisite.  Without it the
+                 * band's y range is a guess, and so is every sample point. */
+                {
+                    i32 qw = -1, qh = -1;
+                    (void)s5_fw_egl_query_surface(0u, r.surf, S5_EGL_WIDTH, &qw);
+                    (void)s5_fw_egl_query_surface(0u, r.surf, S5_EGL_HEIGHT, &qh);
+                    st.qw = (qw > 0) ? (u32)qw : 0u;
+                    st.qh = (qh > 0) ? (u32)qh : 0u;
+                }
             }
             st.gap_ready = (u32)s5_gx9_vg_context_ready();   /* query_api, not a context pointer */
             if (cfg.gapivg && st.gap_ready) {
@@ -1827,19 +1854,19 @@ u32 hook_swap(u32 surface, u32 *idxp)
         if ((cfg.vgrect || cfg.vgclear) && st.gap_ready && st.gap_frames < cfg.gapdraw) {
             int first = (st.gap_frames == 0u);
             if (cfg.gpxprobe && first) {
-                st.px_b[0] = px_sample(r.front, r.stride, 432, 240);
-                st.px_b[1] = px_sample(r.front, r.stride, 432, 600);
-                st.px_b[2] = px_sample(r.back,  r.stride, 432, 240);
-                st.px_b[3] = px_sample(r.back,  r.stride, 432, 600);
+                /* drain the GPU first: a read racing an unfinished draw reports the old word
+                 * and looks exactly like "the draw never happened". */
+                if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
+                px_group(r.back, r.stride, st.px_b);
+                st.px_fb = px_sample(r.front, r.stride, 432, px_row[2]);
             }
             st.vgstep = 1u;
             st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
             if (st.vgret == 0u) st.vgstep = 2u;
             if (cfg.gpxprobe && first) {
-                st.px_a[0] = px_sample(r.front, r.stride, 432, 240);
-                st.px_a[1] = px_sample(r.front, r.stride, 432, 600);
-                st.px_a[2] = px_sample(r.back,  r.stride, 432, 240);
-                st.px_a[3] = px_sample(r.back,  r.stride, 432, 600);
+                if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
+                px_group(r.back, r.stride, st.px_a);
+                st.px_fa = px_sample(r.front, r.stride, 432, px_row[2]);
             }
             st.gap_frames++;
         }
@@ -2582,19 +2609,26 @@ static void log_emit(u32 final)
     sb_s(&s, " gsvs=0x"); sb_x8(&s, st.gs_vs);
     sb_s(&s, " gsve=0x"); sb_x8(&s, st.gs_ve);
     sb_s(&s, " gsesapi=0x"); sb_x8(&s, st.gs_esapi);
-    /* navv24: GPXPROBE -- the framebuffer sample points before/after the draw.  b0/b1 are
-     * front at y=240/600, b2/b3 back at the same rows; a0..a3 are the same four afterwards.
-     * Any a? differing from its b? means the draw DID change a buffer we can name. */
+    sb_s(&s, " qw="); sb_d(&s, st.qw);
+    sb_s(&s, " qh="); sb_d(&s, st.qh);
+    /* navv24: GPXPROBE -- six BACK rows (y = 60,180,300,420,540,660) read before (b) and
+     * after (a) the draw, plus one FRONT control word (fb/fa).  Six rows, not two: the band
+     * can land anywhere in memory depending on how the panel maps y (see
+     * docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md "色带是否覆盖采样点").
+     * Same-index comparison only: pxb? vs pxa?. */
     sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
     sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
-    sb_s(&s, " gpxb0=0x"); sb_x8(&s, st.px_b[0]);
-    sb_s(&s, " gpxb1=0x"); sb_x8(&s, st.px_b[1]);
-    sb_s(&s, " gpxb2=0x"); sb_x8(&s, st.px_b[2]);
-    sb_s(&s, " gpxb3=0x"); sb_x8(&s, st.px_b[3]);
-    sb_s(&s, " gpxa0=0x"); sb_x8(&s, st.px_a[0]);
-    sb_s(&s, " gpxa1=0x"); sb_x8(&s, st.px_a[1]);
-    sb_s(&s, " gpxa2=0x"); sb_x8(&s, st.px_a[2]);
-    sb_s(&s, " gpxa3=0x"); sb_x8(&s, st.px_a[3]);
+    sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
+    sb_s(&s, " gpxfa=0x"); sb_x8(&s, st.px_fa);
+    {
+        u32 gi;
+        for (gi = 0; gi < 6u; gi++) {
+            sb_s(&s, " gpxb"); sb_d(&s, gi); sb_s(&s, "=0x"); sb_x8(&s, st.px_b[gi]);
+        }
+        for (gi = 0; gi < 6u; gi++) {
+            sb_s(&s, " gpxa"); sb_d(&s, gi); sb_s(&s, "=0x"); sb_x8(&s, st.px_a[gi]);
+        }
+    }
     sb_s(&s, " lutidx="); sb_d(&s, cfg.lutidx);
     sb_s(&s, " lutwr="); sb_d(&s, nav_lut_img_writes());
     sb_s(&s, " lutrb=0x"); sb_x8(&s, nav_lut_img_mode_rb());

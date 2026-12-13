@@ -272,7 +272,7 @@
      u32 waited;                  /* ms spent polling for the scan-out record */
      u32 idxflip;                 /* times the record's front index differed from the latched one */
      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
-@@ -268,14 +372,102 @@
+@@ -268,14 +372,103 @@
      /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
       * recompose and are counted apart from the two-row repaint -- the log has to be able to say
       * which of the three paths a key press took. */
@@ -371,13 +371,14 @@
 +    /* navv24: GAPISURF's answers.  gsdmatch = 1 when eglGetCurrentSurface(EGL_DRAW) equals the
 +     * record's surface -- i.e. the EGL state at this point belongs to the display we drew on. */
 +    u32 gs_gerr, gs_draw, gs_read, gs_es, gs_vs, gs_ve, gs_esapi, gs_match;
++    u32 qw, qh;   /* eglQuerySurface(EGL_WIDTH/HEIGHT): the real surface size */
 +    /* navv24: GPXPROBE's sample points: b0/f240 b1/f600 b2/k240 b3/k600 before,
 +     * a0..a3 the same four after.  Equal pairs mean the draw changed nothing we can see. */
-+    u32 px_b[4], px_a[4];
++    u32 px_b[6], px_a[6], px_fb, px_fa;
  } hstate;
  
  typedef struct {
-@@ -287,12 +479,162 @@
+@@ -287,12 +480,162 @@
      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
      u32 key_prev, key_next, page0;
@@ -541,7 +542,7 @@
  
  /* read-only probe of the resolved display sites (NOVAUI's list; all reads) */
  typedef struct { const char *name; u32 addr; } site;
-@@ -314,6 +656,8 @@
+@@ -314,6 +657,8 @@
   * ========================================================================= */
  static void mem_copy(u8 *d, const u8 *s, u32 n) { u32 i; for (i = 0; i < n; i++) d[i] = s[i]; }
  static u32 ro_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
@@ -550,7 +551,7 @@
  
  static int enc_bw(u32 at, u32 to, u8 out[4])
  {
-@@ -353,6 +697,8 @@
+@@ -353,6 +698,8 @@
   * surface record (reports/surface-hunt.md 2.1) -- READ ONLY
   * ========================================================================= */
  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
@@ -559,7 +560,7 @@
  
  static u32 rec_load(u32 scr, rec_t *r)
  {
-@@ -384,6 +730,22 @@
+@@ -384,6 +731,22 @@
      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
      r->back  = (r->idx == 1u) ? pb : pa;
@@ -582,7 +583,7 @@
      return 0;
  }
  
-@@ -399,12 +761,20 @@
+@@ -399,12 +762,20 @@
  
  /* 2048-sample guard on the buffer we are about to repaint: OSD word 0xRRGGBBAA, alpha in
   * {0,0xFF} for >= 90 %, not blank, not one constant. Same guard NOVAUI used on the camera. */
@@ -603,7 +604,7 @@
      first = p_peek32(base);
      for (i = 0; i < SAMPLES; i++) {
          u32 v = p_peek32(base + i * step);
-@@ -414,9 +784,15 @@
+@@ -414,9 +785,15 @@
          if (v == 0xFFFFFFFFu) ones++;
          if (v == first) uniform++;
      }
@@ -622,7 +623,7 @@
      return 0;
  }
  
-@@ -479,25 +855,31 @@
+@@ -479,25 +856,31 @@
  /* Compose and present ONE band, then remember what its bytes look like.  Band-level repair exists
   * because the damage we measured on hardware (intact=28/29) is small: re-composing the whole page
   * costs ~10x more than re-composing the band that was touched, so we can afford to sample more often. */
@@ -664,7 +665,7 @@
      st.hb_osd[band] = hash_fb_band(base, stride, band);
      return st.hb_osd[band];
  }
-@@ -536,7 +918,7 @@
+@@ -536,7 +919,7 @@
      /* one clean over the rows we touched: the same "flush everything I wrote" contract as
       * compose_band(), starting at a row boundary so the span stays 32 B aligned. */
      span = (u32)(y1 - y0 - 1) * stride + (u32)x1 * BYTES_PX;
@@ -673,7 +674,7 @@
  }
  
  /* Repaint rows `ra` and `rb` and nothing else.  Each band that the two rows cross is composed
-@@ -570,17 +952,16 @@
+@@ -570,17 +953,16 @@
      }
  }
  
@@ -698,7 +699,7 @@
      scrolled = ui_set_selected_row(nw);
      if (!st.composed) return;
      if (scrolled) {
-@@ -591,134 +972,171 @@
+@@ -591,134 +973,171 @@
      }
  }
  
@@ -965,7 +966,7 @@
      return 0u;
  }
  
-@@ -738,6 +1156,8 @@
+@@ -738,6 +1157,8 @@
          return;
      }
      st.keyword = p_peek32(cfg.keyaddr);
@@ -974,7 +975,7 @@
  }
  
  /* ===========================================================================
-@@ -745,6 +1165,8 @@
+@@ -745,6 +1166,8 @@
   * ========================================================================= */
  static void log_entry(void);
  static void log_final(void);
@@ -983,7 +984,7 @@
  
  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
-@@ -757,21 +1179,37 @@
+@@ -757,21 +1180,37 @@
  {
      const u8 *blob = stub_h_blob;
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
@@ -1026,7 +1027,7 @@
  }
  
  static void unhook(void)
-@@ -780,30 +1218,676 @@
+@@ -780,30 +1219,702 @@
      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
@@ -1360,13 +1361,30 @@
 + *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
 + *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
 + *   caller's chain stops first, so this can only run on a context that already answered. */
-+/* navv24: one framebuffer word with the cache dropped first -- if the GPU wrote it, a plain
-+ * load would return a stale line and the whole comparison would be a lie. */
++/* navv24: one framebuffer word, cache dropped first.
++ *
++ * D-cache clean/invalidate is NOT a GPU completion barrier -- it only makes the CPU see what
++ * the GPU has already written (docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md).  A
++ * caller that needs "the draw has landed" must eglWaitClient() first.
++ *
++ * WHY SIX ROWS: the first version sampled y=240 and y=600 only.  If the panel maps
++ * y_mem = 719 - y_VG, a vgClear band at VG y 480..720 lands on memory rows 0..239 and BOTH
++ * points miss it -- the comparison would report "no change" no matter what the draw did.
++ * Sampling every 120 rows across the full height makes the result independent of the mapping. */
++#define PX_ROWS 6
++static const int px_row[PX_ROWS] = { 60, 180, 300, 420, 540, 660 };
++
 +static u32 px_sample(u32 base, u32 stride, int x, int y)
 +{
 +    u32 a = base + (u32)y * stride + (u32)x * 4u;
 +    plat_dcache_clean_inv((void *)(a & ~63u), 64u);
 +    return p_peek32(a);
++}
++
++static void px_group(u32 base, u32 stride, u32 *out)
++{
++    int i;
++    for (i = 0; i < PX_ROWS; i++) out[i] = px_sample(base, stride, 432, px_row[i]);
 +}
 +
 +/* navv24: THE DECISIVE EXPERIMENT -- can vgClear put pixels where we can see them?
@@ -1629,6 +1647,15 @@
 +                st.gs_esapi = 0u;
 +                if (st.gs_es >= 0x04000000u && st.gs_es < 0x40000000u && (st.gs_es & 3u) == 0u)
 +                    st.gs_esapi = p_peek32(st.gs_es + 8u);
++                /* the surface's REAL size: the document's first prerequisite.  Without it the
++                 * band's y range is a guess, and so is every sample point. */
++                {
++                    i32 qw = -1, qh = -1;
++                    (void)s5_fw_egl_query_surface(0u, r.surf, S5_EGL_WIDTH, &qw);
++                    (void)s5_fw_egl_query_surface(0u, r.surf, S5_EGL_HEIGHT, &qh);
++                    st.qw = (qw > 0) ? (u32)qw : 0u;
++                    st.qh = (qh > 0) ? (u32)qh : 0u;
++                }
 +            }
 +            st.gap_ready = (u32)s5_gx9_vg_context_ready();   /* query_api, not a context pointer */
 +            if (cfg.gapivg && st.gap_ready) {
@@ -1641,19 +1668,19 @@
 +        if ((cfg.vgrect || cfg.vgclear) && st.gap_ready && st.gap_frames < cfg.gapdraw) {
 +            int first = (st.gap_frames == 0u);
 +            if (cfg.gpxprobe && first) {
-+                st.px_b[0] = px_sample(r.front, r.stride, 432, 240);
-+                st.px_b[1] = px_sample(r.front, r.stride, 432, 600);
-+                st.px_b[2] = px_sample(r.back,  r.stride, 432, 240);
-+                st.px_b[3] = px_sample(r.back,  r.stride, 432, 600);
++                /* drain the GPU first: a read racing an unfinished draw reports the old word
++                 * and looks exactly like "the draw never happened". */
++                if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
++                px_group(r.back, r.stride, st.px_b);
++                st.px_fb = px_sample(r.front, r.stride, 432, px_row[2]);
 +            }
 +            st.vgstep = 1u;
 +            st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
 +            if (st.vgret == 0u) st.vgstep = 2u;
 +            if (cfg.gpxprobe && first) {
-+                st.px_a[0] = px_sample(r.front, r.stride, 432, 240);
-+                st.px_a[1] = px_sample(r.front, r.stride, 432, 600);
-+                st.px_a[2] = px_sample(r.back,  r.stride, 432, 240);
-+                st.px_a[3] = px_sample(r.back,  r.stride, 432, 600);
++                if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
++                px_group(r.back, r.stride, st.px_a);
++                st.px_fa = px_sample(r.front, r.stride, 432, px_row[2]);
 +            }
 +            st.gap_frames++;
 +        }
@@ -1706,7 +1733,7 @@
      }
      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
       * but *idxp is written back with the same value.  Count any deviation instead of silently
-@@ -812,11 +1896,33 @@
+@@ -812,11 +1923,33 @@
       * flip.) */
      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
@@ -1743,7 +1770,7 @@
          log_final();
          return 0u;
      }
-@@ -827,18 +1933,33 @@
+@@ -827,18 +1960,33 @@
       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
      if (cfg.keyaddr) {
          u32 kw = p_peek32(cfg.keyaddr);
@@ -1783,7 +1810,7 @@
          }
      }
  
-@@ -876,6 +1997,12 @@
+@@ -876,6 +2024,12 @@
      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
      st.eglw++;
      st.suppressed++;
@@ -1796,7 +1823,7 @@
      return 1u;
  }
  
-@@ -940,7 +2067,7 @@
+@@ -940,7 +2094,7 @@
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
      u32 hook_val = THUMB(hook_swap);
      u8 bw[4];
@@ -1805,7 +1832,7 @@
      u32 i;
      st.stub_len = blen;
      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
-@@ -978,30 +2105,39 @@
+@@ -978,30 +2132,39 @@
      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
@@ -1855,7 +1882,7 @@
          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
          return WHY_VERIFY;
      }
-@@ -1009,7 +2145,180 @@
+@@ -1009,7 +2172,180 @@
  }
  
  /* ===========================================================================
@@ -2037,7 +2064,7 @@
   * PAYLOAD-RULES 8 -- each write replaces the old content)
   * ========================================================================= */
  typedef struct { char *p; u32 n; } sbuf;
-@@ -1030,28 +2339,63 @@
+@@ -1030,28 +2366,63 @@
  
  static void log_emit(u32 final)
  {
@@ -2105,7 +2132,7 @@
      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
      sb_s(&s, " idx="); sb_d(&s, st.idx);
      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
-@@ -1060,7 +2404,14 @@
+@@ -1060,7 +2431,14 @@
      sb_s(&s, " stride="); sb_d(&s, st.stride);
      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
@@ -2120,7 +2147,7 @@
  
      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
-@@ -1075,6 +2426,14 @@
+@@ -1075,6 +2453,14 @@
      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
      sb_s(&s, " waited="); sb_d(&s, st.waited);
      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
@@ -2135,7 +2162,7 @@
      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
  
      sb_s(&s, "\nui="); sb_s(&s, ui_title());
-@@ -1100,17 +2459,295 @@
+@@ -1100,17 +2486,302 @@
      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
@@ -2262,19 +2289,26 @@
 +    sb_s(&s, " gsvs=0x"); sb_x8(&s, st.gs_vs);
 +    sb_s(&s, " gsve=0x"); sb_x8(&s, st.gs_ve);
 +    sb_s(&s, " gsesapi=0x"); sb_x8(&s, st.gs_esapi);
-+    /* navv24: GPXPROBE -- the framebuffer sample points before/after the draw.  b0/b1 are
-+     * front at y=240/600, b2/b3 back at the same rows; a0..a3 are the same four afterwards.
-+     * Any a? differing from its b? means the draw DID change a buffer we can name. */
++    sb_s(&s, " qw="); sb_d(&s, st.qw);
++    sb_s(&s, " qh="); sb_d(&s, st.qh);
++    /* navv24: GPXPROBE -- six BACK rows (y = 60,180,300,420,540,660) read before (b) and
++     * after (a) the draw, plus one FRONT control word (fb/fa).  Six rows, not two: the band
++     * can land anywhere in memory depending on how the panel maps y (see
++     * docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md "色带是否覆盖采样点").
++     * Same-index comparison only: pxb? vs pxa?. */
 +    sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
 +    sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
-+    sb_s(&s, " gpxb0=0x"); sb_x8(&s, st.px_b[0]);
-+    sb_s(&s, " gpxb1=0x"); sb_x8(&s, st.px_b[1]);
-+    sb_s(&s, " gpxb2=0x"); sb_x8(&s, st.px_b[2]);
-+    sb_s(&s, " gpxb3=0x"); sb_x8(&s, st.px_b[3]);
-+    sb_s(&s, " gpxa0=0x"); sb_x8(&s, st.px_a[0]);
-+    sb_s(&s, " gpxa1=0x"); sb_x8(&s, st.px_a[1]);
-+    sb_s(&s, " gpxa2=0x"); sb_x8(&s, st.px_a[2]);
-+    sb_s(&s, " gpxa3=0x"); sb_x8(&s, st.px_a[3]);
++    sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
++    sb_s(&s, " gpxfa=0x"); sb_x8(&s, st.px_fa);
++    {
++        u32 gi;
++        for (gi = 0; gi < 6u; gi++) {
++            sb_s(&s, " gpxb"); sb_d(&s, gi); sb_s(&s, "=0x"); sb_x8(&s, st.px_b[gi]);
++        }
++        for (gi = 0; gi < 6u; gi++) {
++            sb_s(&s, " gpxa"); sb_d(&s, gi); sb_s(&s, "=0x"); sb_x8(&s, st.px_a[gi]);
++        }
++    }
 +    sb_s(&s, " lutidx="); sb_d(&s, cfg.lutidx);
 +    sb_s(&s, " lutwr="); sb_d(&s, nav_lut_img_writes());
 +    sb_s(&s, " lutrb=0x"); sb_x8(&s, nav_lut_img_mode_rb());
@@ -2436,7 +2470,7 @@
      sb_s(&s, " m_up=0x"); sb_x8(&s, cfg.key_up);
      sb_s(&s, " m_down=0x"); sb_x8(&s, cfg.key_down);
      sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
-@@ -1177,7 +2814,18 @@
+@@ -1177,7 +2848,18 @@
          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
          if (d < 0) break;
@@ -2456,7 +2490,7 @@
          any = 1; i++;
      }
      *ok = (int)any;
-@@ -1201,9 +2849,75 @@
+@@ -1201,9 +2883,75 @@
       * here is a no-op because ui.c already starts on these indices. */
      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
@@ -2534,7 +2568,7 @@
  }
  
  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
-@@ -1277,6 +2991,72 @@
+@@ -1277,6 +3025,72 @@
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
@@ -2607,7 +2641,7 @@
          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
-@@ -1287,6 +3067,86 @@
+@@ -1287,6 +3101,86 @@
              if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val2)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL3")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.val3)) { cfg.keys++; got = 1; }
@@ -2694,7 +2728,7 @@
          }
          while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
          if (cfgbuf[i]) i++;
-@@ -1294,14 +3154,151 @@
+@@ -1294,14 +3188,151 @@
      return got;
  }
  
@@ -2848,7 +2882,7 @@
  }
  
  /* ===========================================================================
-@@ -1326,40 +3323,183 @@
+@@ -1326,40 +3357,183 @@
  __attribute__((section(".text.entry"), used))
  int entry(u32 status)
  {
@@ -3048,7 +3082,7 @@
  
      /* The payload runs from the card-mount callback, which is not ordered against display init, so
       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
-@@ -1392,6 +3532,16 @@
+@@ -1392,6 +3566,16 @@
       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
       *    another task may already be in hook_swap; with t0 == 0 that call would read
       *    `ticks - 0 >= HOLD` and release immediately. */
@@ -3065,7 +3099,7 @@
      st.t0 = p_ticks();
      iw = install();
      if (iw) {
-@@ -1403,13 +3553,134 @@
+@@ -1403,13 +3587,134 @@
      st.rr = cfg.rerender;
      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
  
@@ -3202,7 +3236,7 @@
              st.why = why;
              st.verdict = V_REFUSE;
              log_entry();
-@@ -1418,20 +3689,52 @@
+@@ -1418,20 +3723,52 @@
          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
  
@@ -3242,6 +3276,7 @@
              }
              st.h_exp = compose(r.front, r.stride);
              st.composed = 1u;
+-        }
 +            /* PROBE-1: one more read of the plane table, right after the paint. */
 +            st.pl0_after = p_peek32(RO_PLANE_TAB + 0x0Cu) & ~BUS_BIT;
 +            st.pl0_match = (st.pl0_after == r.front) ? 1u : 0u;
@@ -3252,7 +3287,7 @@
 +             * 2026-12-12: writing it from hook_swap instead was hardware-tested and restarted
 +             * the camera -- card I/O inside the display hook is what this build must not do. */
 +            if (cfg.fuse) (void)fuse_ready();
-         }
++        }
 +        /* navv24: FLOAT / FPROBE / GAPIPROBE never compose a page, so they skipped the
 +         * fuse_ready() above and EVERY probe flight counted as a crash.  Three of them and
 +         * the payload refused to load at all (measured 2026-12-14: why=0x31, fail=3 in
