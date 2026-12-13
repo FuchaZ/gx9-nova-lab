@@ -465,6 +465,9 @@ typedef struct {
     /* navv24: GAPISURF's answers.  gsdmatch = 1 when eglGetCurrentSurface(EGL_DRAW) equals the
      * record's surface -- i.e. the EGL state at this point belongs to the display we drew on. */
     u32 gs_gerr, gs_draw, gs_read, gs_es, gs_vs, gs_ve, gs_esapi, gs_match;
+    /* navv24: GPXPROBE's sample points: b0/f240 b1/f600 b2/k240 b3/k600 before,
+     * a0..a3 the same four after.  Equal pairs mean the draw changed nothing we can see. */
+    u32 px_b[4], px_a[4];
 } hstate;
 
 typedef struct {
@@ -611,6 +614,13 @@ typedef struct {
      * (0,480,864,240 with y flipped against 720).  If this is invisible too, the OpenVG route
      * draws somewhere we cannot see and the hook point has to change.  Opt-in. */
     u32 vgclear;
+    /* navv24: GPXPROBE=1 and VGSOLID=1 -- the two probes that cut the six hypotheses in
+     * docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md down to one or two.
+     *   GPXPROBE  read four framebuffer sample points (front/back, two each) immediately
+     *             before and after the draw.  "Did our pixels land on a buffer we know?"
+     *   VGSOLID   draw the same band with alpha = 255 instead of 0.60, which separates
+     *             "the compositor dropped it" from "it never got there". */
+    u32 gpxprobe, vgsolid;
 } cfg_t;
 
 static hstate st;
@@ -1536,6 +1546,15 @@ static void gfx_probe_run(void)
  *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
  *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
  *   caller's chain stops first, so this can only run on a context that already answered. */
+/* navv24: one framebuffer word with the cache dropped first -- if the GPU wrote it, a plain
+ * load would return a stale line and the whole comparison would be a lie. */
+static u32 px_sample(u32 base, u32 stride, int x, int y)
+{
+    u32 a = base + (u32)y * stride + (u32)x * 4u;
+    plat_dcache_clean_inv((void *)(a & ~63u), 64u);
+    return p_peek32(a);
+}
+
 /* navv24: THE DECISIVE EXPERIMENT -- can vgClear put pixels where we can see them?
  *
  * The path drawing returned success for 180 frames (vgstep=2, gvge=0) and showed nothing,
@@ -1556,7 +1575,7 @@ static u32 vg_clear_try(void)
     cc[0] = 0x3F70F0F1u;    /* 240/255  amber R */
     cc[1] = 0x3F2DADAEu;    /* 173/255        G */
     cc[2] = 0x3DA0A0A1u;    /*  20/255        B */
-    cc[3] = 0x3F19999Au;    /* 153/255 = 0.60 alpha */
+    cc[3] = cfg.vgsolid ? 0x3F800000u : 0x3F19999Au;   /* VGSOLID: opaque vs 60% */
 
     s5_fw_vg_getfv(S5_VG_CLEAR_COLOR, 4, old_cc);
     old_sc = (u32)s5_fw_vg_geti(S5_VG_SCISSORING);
@@ -1806,9 +1825,22 @@ u32 hook_swap(u32 surface, u32 *idxp)
         /* Level 3, repeated: one frame of rectangle is invisible, a few seconds is not.
          * gap_ready was decided ONCE, above, on a context that already answered. */
         if ((cfg.vgrect || cfg.vgclear) && st.gap_ready && st.gap_frames < cfg.gapdraw) {
+            int first = (st.gap_frames == 0u);
+            if (cfg.gpxprobe && first) {
+                st.px_b[0] = px_sample(r.front, r.stride, 432, 240);
+                st.px_b[1] = px_sample(r.front, r.stride, 432, 600);
+                st.px_b[2] = px_sample(r.back,  r.stride, 432, 240);
+                st.px_b[3] = px_sample(r.back,  r.stride, 432, 600);
+            }
             st.vgstep = 1u;
             st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
             if (st.vgret == 0u) st.vgstep = 2u;
+            if (cfg.gpxprobe && first) {
+                st.px_a[0] = px_sample(r.front, r.stride, 432, 240);
+                st.px_a[1] = px_sample(r.front, r.stride, 432, 600);
+                st.px_a[2] = px_sample(r.back,  r.stride, 432, 240);
+                st.px_a[3] = px_sample(r.back,  r.stride, 432, 600);
+            }
             st.gap_frames++;
         }
         if (st.frames >= cfg.gapdraw) {
@@ -2550,6 +2582,19 @@ static void log_emit(u32 final)
     sb_s(&s, " gsvs=0x"); sb_x8(&s, st.gs_vs);
     sb_s(&s, " gsve=0x"); sb_x8(&s, st.gs_ve);
     sb_s(&s, " gsesapi=0x"); sb_x8(&s, st.gs_esapi);
+    /* navv24: GPXPROBE -- the framebuffer sample points before/after the draw.  b0/b1 are
+     * front at y=240/600, b2/b3 back at the same rows; a0..a3 are the same four afterwards.
+     * Any a? differing from its b? means the draw DID change a buffer we can name. */
+    sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
+    sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
+    sb_s(&s, " gpxb0=0x"); sb_x8(&s, st.px_b[0]);
+    sb_s(&s, " gpxb1=0x"); sb_x8(&s, st.px_b[1]);
+    sb_s(&s, " gpxb2=0x"); sb_x8(&s, st.px_b[2]);
+    sb_s(&s, " gpxb3=0x"); sb_x8(&s, st.px_b[3]);
+    sb_s(&s, " gpxa0=0x"); sb_x8(&s, st.px_a[0]);
+    sb_s(&s, " gpxa1=0x"); sb_x8(&s, st.px_a[1]);
+    sb_s(&s, " gpxa2=0x"); sb_x8(&s, st.px_a[2]);
+    sb_s(&s, " gpxa3=0x"); sb_x8(&s, st.px_a[3]);
     sb_s(&s, " lutidx="); sb_d(&s, cfg.lutidx);
     sb_s(&s, " lutwr="); sb_d(&s, nav_lut_img_writes());
     sb_s(&s, " lutrb=0x"); sb_x8(&s, nav_lut_img_mode_rb());
@@ -2870,6 +2915,7 @@ static void cfg_default(void)
     cfg.gapdraw = 120u;
     cfg.gapisurf = 0u;
     cfg.vgclear = 0u;
+    cfg.gpxprobe = 0u; cfg.vgsolid = 0u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -3097,6 +3143,10 @@ static int cfg_parse(int n)
         } else if ((k = key_match(cfgbuf, i, "VGCLEAR")) != 0) {
             /* navv24: the vgClear experiment -- see cfg_t's note. */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgclear)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "GPXPROBE")) != 0) {
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gpxprobe)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "VGSOLID")) != 0) {
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgsolid)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;

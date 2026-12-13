@@ -3641,3 +3641,51 @@ Polaroid 全部 maxdiff=1、无一 >1（4 张真实 S5L 经载荷 C 解析器复
   DCIM 未复制，只记了 115 个文件的清单用于事后核对）。
 - **待做**：真机验证。判据见卡上 `VG-TEST.txt` 与
   `docs/analysis/OpenVG-GX9地址表-2026-12-13.md` §8。
+
+## §42 2026-12-14 00:00–01:00：OpenVG 路线六次飞行——调用全通，像素落点未知
+
+### 六次飞行的时间线（每次都是真机）
+
+| # | 载荷 / 开关 | 结果 | 被什么挡住 |
+|---|---|---|---|
+| 1 | GAPIPROBE=1 | `gctx=1`、`gready=0`、没画 | 我拿 context 指针推 API id（`0x847F99E8` 返回的是标志位，不是指针） |
+| 2 | +GAPISURF=1 | `gsgerr=0x30A1`、`gsdraw` 与 record 一致、`gsdmatch=1` | ——（这一轮定位了问题 1） |
+| 3 | +VGRECT=1 | 对焦框消失、触摸对焦失效、几秒后恢复；无矩形 | 我销毁了固件正在用的 paint；没设 identity 矩阵 |
+| 4 | 状态保存/恢复后 | `verdict=REFUSE why=0x31 frames=0` | **fuse 拒绝**：三次探针飞行被记成三次崩溃（我跳过 compose 时连 `fuse_ready()` 一起跳过了） |
+| 5 | +fuse 修复 | `gready=1 gvgm=0x1400 gvge=0 vgstep=2 gdframe=180`，仍无矩形 | 对焦框仍消失；像素不可见 |
+| 6 | +VGCLEAR=1（vgClear 色带） | 同样全部成功，屏幕零变化 | **当前卡点：像素落点未知** |
+
+### 已经确证的（真机证据，不是推断）
+
+1. **VG 入口可用**：`vgGeti(VG_MATRIX_MODE)` 返回 `0x1400`（合法），`vgGetError()==0`。
+2. **context / API / surface 都对**：`eglQueryAPI()` 返回 `0x30A1`；
+   `eglGetCurrentSurface(EGL_DRAW)` 等于 record 的 surface（`gsdmatch=1`）。
+3. **我们确实与固件共用同一个 VG context**：第 3 次飞行时对焦框消失、触摸对焦失效，
+   几秒后自行恢复——这是直接的行为证据。
+4. **两种绘制路径都"成功"但都不可见**：`vgDrawPathDmp`（矩形）与 `vgClear`（色带）。
+
+### 当前问题（精确表述）
+
+> **OpenVG 调用全部成功返回，但像素没有出现在面板上。**
+> 不是"能不能调"的问题（已确证），而是"画到了哪里"的问题。
+
+六条互斥假设与各自的验证手段，见
+[`docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md`](docs/analysis/OpenVG-像素不可见-问题描述-2026-12-14.md) §2：
+H1 画到 back 但被重绘覆盖 / H2 画到第三块 buffer / H3 viewport 不符 /
+H4 固件在我们之后又画了一遍 / H5 合成丢弃 alpha / H6 `vgClear` 在该实现中不产生可见输出。
+
+### 本轮新增的探针（待上机）
+
+- **`GPXPROBE=1`**：在 `vgClear` 前后读 front/back 各两个采样点（`gpxb0..3` / `gpxa0..3`），
+  直接回答"像素有没有落到一个我们能叫出名字的 buffer 上"。这是现有探针一直缺的一环
+  （此前只读返回值，不读像素）。
+- **`VGSOLID=1`**：用 alpha=255 画同一条带，把 H5（合成丢弃 alpha）从其余假设里分开。
+
+当前卡：`GX9LDR.BIN` **252,604 B / sha256 `e7205bc8`**，
+`NOVAHOLD.CFG` = `QUIET=0 … GAPIPROBE=1 GAPIVG=1 GAPISURF=1 VGCLEAR=1 VGSOLID=1 GPXPROBE=1 GAPDRAW=180`。
+
+### 结论不下的判断
+
+**不下"OpenVG 路线不可行"的结论。** 已证与未证必须分开：
+"能不能调"已证；"像素能不能到面板"未证，且有 6 条可验证的解释而非一个死结。
+下一轮一次上机即可把 6 条砍到 1–2 条。
