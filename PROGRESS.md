@@ -3347,3 +3347,112 @@ LumiMod/Luminol。用户拍板：**L2=分组、L3=设置行**；确认态照 Lum
   `_backups/_card_pre_nav8_20261213/`、`_card_pre_colourgroup_20261213/`、`_card_pre_others_20261213/`（15 个旧夹 / 90 文件）。
 - 卡根现役清单：GX9LDR.BIN（d200fac7…）、NOVALANG.BIN（d9b59638…）、NOVAHOLD.CFG、NOVAUI.CFG、
   NOVAUI.LUT、NOVALUTS.BIN、GX9BOOT.RUN、NOVAHOLD.LOG、README.md + DCIM/PRIVATE。
+
+
+## §35 2026-12-13 16:00：触发方式——静默加载 + AFL 长按唤起（navv9，`0024`）+ SETTLE 3000→1000
+
+用户要求：开机不要自动弹菜单，改为静默加载、长按半秒左右的 AFL 唤起（唤起方式与现在的重呼一致）。
+另问「3000 ms 固定睡眠能否去掉」，拍板：**保留睡眠、默认改为 1000 ms**。
+
+### 触发（QUIET）
+- **CFG 新键 `QUIET=1`**（默认 0 = 现行为不变）：boot 完全不碰显示——无 SETTLE 睡眠、无取景等待、
+  无 swap hook、无合成、不武装 FUSE。载荷只做：门禁/身份、store 加载、图像侧（LUT 查找/应用钩子）、
+  驻留键钩，然后等待。日志 `verdict=QUIET-READY quiet=1`。
+- **唤起 = 现有重呼路径**：长按 AF/AE ≥ 600 ms（`KH_HOLD_MS`）→ `nav_keyhook_event` → `nav_reopen()`
+  → 装 swap hook、下一交换合成菜单。与 Fn2 关闭后的再呼出完全同一条路。
+- **QUIET 需要 PERSIST=1**（没有驻留键钩就没有唤起手段）；QUIET=1 + PERSIST=0 被忽略、照旧自动弹
+  （日志 `quiet=2`）。静默路径不武装 FUSE（其「成功=第一帧菜单」契约无法在按键任务里落卡写 READY，
+  与今日重呼同一取舍）。
+- **已知限制**：OSDOFF 在唤起路径不装（nav_reopen 里既有的按键任务死锁规避），静默模式下菜单上会
+  看到相机自己的 OSD 叠加——与今天的重呼一致。
+
+### SETTLE 3000→1000
+- `DEF_SETTLE_MS` 3000→**1000**：睡眠只是垫场，真正的就绪门是 WAIT 轮询（250 ms × 上限 10 s）与
+  PIXGUARD 重试；`SETTLE=` 仍是配置项，现场可覆盖。
+- **卡上 `NOVAHOLD.CFG` 显式写着 `SETTLE=3000`，要生效需把该行改为 1000（或删掉该行）**。
+
+### 实现
+- `navanav.c`：`V_QUIET=3` + `cfg.quiet`（解析/默认/日志 `quiet=`）；entry 里 `if (!quiet)` 包住
+  显示接管段（SETTLE/WAIT/probe/FUSE/install/OSDOFF/SWALLOW/KEYFILTER），UIHOOK/LUT/键钩共用；
+  静默返回放在键钩装好之后（`st.done=1` 让键钩开始听长按）。
+- **门禁**：check_navv4 新增 QUIET 组 6 个钉子（CFG 键、SETTLE=1000、opt-in 条件、wrap 在睡眠之前、
+  键钩装好后才返回、返回先于 entry 尾部合成）+ verdict `QUIET-READY` + 日志 `quiet=`；
+  v4-edits.patch 重算（**45**/18/4/8/3）。
+- **新测试 `test_navv4_quiet.py` Q1–Q4（16/0）**：Q1 静默装载（verdict / composed=0 / 漏斗未动 /
+  帧缓冲与固件帧逐字节相同）；Q2 按住 AF/AE 跨 600 ms 唤起（unicorn 直调 `nav_keyhook_event`，
+  漏斗被补丁、下一交换合成菜单）；Q3 无 PERSIST 回退自动弹（quiet=2）；Q4 无 `SETTLE=` 时虚拟时钟
+  恰为 1000 ms。Q1/Q2 需在 unicorn 里先种键钩现场原字（`0x041B5C12=0xFE48F7FF` + relay FF 填充），
+  否则 IDGATE 对 PERSIST 航班拒 0x35。
+
+### 门禁（离线）
+- `FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **529/0**、store **37/0**、order **23/0**、quiet **16/0**、
+  LUT host 34+14、CJK pack 97 词/388 字形。
+- 产物 **241,212 B / `bf64cd22…`**（`gx9-nova-menu/out/GX9LDR_NAVV4.BIN`）；`NOVALANG` 不变
+  `d9b59638…`（67,536 B）。
+
+### 卡
+- **未写卡**（默认不写；要上机说一声）。上机需要三步：`a:\GX9LDR.BIN` 换 `bf64cd22…`；
+  `a:\NOVAHOLD.CFG` 里 `SETTLE=3000` 改成 `SETTLE=1000` 并加一行 `QUIET=1`（`PERSIST=1` 已有）；
+  `NOVALANG.BIN` 不用动。备好的整份 CFG 见 `gx9-nova-menu/out/NOVAHOLD.QUIET.CFG`。
+
+### 已知
+- OSDOFF × QUIET：唤起的菜单没有 OSDOFF（相机 OSD 叠加可见），与今日重呼一致；要彻底解决需把
+  `osd_off_install()` 挪到安全上下文（留待后续）。
+- FUSE 在静默路径不武装（日志 `fuse=1` 但 READY 不写，语义是「本航班没有显示接管」）。
+- 旧像素/band 预言未更新不变，构建继续 `FAST=1 SKIP_NOVAHOLD=1`；真机未测 `bf64cd22…`。
+
+## §36 2026-12-13 晚：QUIET 真机排障——冷启动坏、热重启好（navv10 `339ff6ed`）
+
+### 时间线与一次误读（先纠正）
+- `bf64cd22`（navv9 QUIET 首版）已写卡。用户实测：**开机不弹菜单 ✓（QUIET 生效），AFL 无法唤起 ✗**；
+  再测（换构建前后共两次）依旧。
+- **误读纠正**：我一度把卡上 `NOVAHOLD.LOG`（14:39，`gxld=0x3ADBC`=241,084）当成 navv9 的会话日志来分析
+  （里面有 `reopen=1`、`edits=5`、`pagesw=16` 的"活会话"）——那其实是 **navv8（d200fac7）的测试会话**。
+  关键证据是时间戳：该日志 14:39 写于 navv9 写卡之前，navv9 航班**从未覆盖它**。
+- **结论修正**：navv9 载荷在两次开机里都没写过日志 = `entry()` 没跑完（任何跑完的 entry 都必写日志，
+  静默分支也有 log_entry）。开机不弹 + AFL 无反应 + 日志不动，三件事同源。
+- 本地 `payload_seal.py verify`：卡上 `bf64cd22`、备份的 `d200fac7`、新构建全 **PASS**（CRC 匹配），
+  排除"封签坏导致载荷静默不跑"。
+
+### navv10 构建（`339ff6ed`，241,536 B）——诊断先行
+- **开机面包屑**：entry 第一行 `p_file_write(LOG_PATH, "NOVA-GX9 when=boot\n")`，三种结果定案
+  （只剩面包屑=entry 中途死 / 旧日志=加载器没跳入 / 完整日志=载荷没问题）。写预算升为
+  boot/entry/final 三次 truncate-write。
+- **入场第一行收残留钩子**：`keyhook_armed() → keyhook_release()`（恢复键扫描现场原字）+
+  新增 `nav_lut_apply_retarget()`（LUTKEEP 驻留的 apply 蹦床字面量重指本版，不解除武装）。
+  动机：换构建后 `keyhook_wrap`/`nav_lut_apply_hook` 在镜像内偏移改变，上一航班驻留钩子的
+  跳转字面量指向旧偏移 = 每次扫描/apply 往新镜像里乱跳。
+- `AFLHOLD=`（200..5000，默认 500 ms，原固定 600 偏长）、PROBE-2 计数器真正接线
+  （`kh0/khkw/khaf/khhit/khrc/khmax`——此前只声明打印、从未递增）、`MAGENTA=1` 洋红合成诊断、
+  日志 `scr=`（匹配 LCD/TV 记录）、`quiet=`。测试 `test_navv4_quiet.py` Q1-Q5（19/0）。
+  门禁 541/0；v4-edits.patch 45/18/4/8/3。
+
+### 真机结果（本轮，用户口述）
+- **冷启动（拔电/冷电池起）**：AFL **无法唤起**菜单。
+- **热重启一次（不拔电，RAM 保留）**：**正常**——AFL 唤起、菜单可用。
+- 卡上现有日志（navv10，`when=install verdict=QUIET-READY`）：`quiet=1 keyhook=0`（静默装载成功、
+  键钩武装）、`kh0=1`（钩子见过空闲字、待命）、**`khaf=0 khhit=0 khmax=0`（钩子从未见到 AFL 长按）**、
+  `reopen=0`、`composed=0`、无 final 行。该日志是**最后一次（热）启动的入场快照**（写于 entry，
+  后续没有 final 覆盖——热启动那次应是带着开着的菜单关的机）。
+
+### 结论与下一嫌疑（待一轮带标记的实测定案）
+- **残留钩子乱跳理论反转**：热（RAM 有残留）反而好、冷（RAM 干净）反而坏。早释放/重指保留
+  （是正确防护），但不是本次冷启动故障的解释。
+- **新主嫌 = 冷启动时机**：QUIET 装载不等显示器（去掉了 SETTLE/WAIT），entry 很快返回；此时
+  相机显示层可能还没就绪。按 AFL → `nav_reopen` → `install` 可能成、合成被 pix_guard 拦
+  （`PG_FORCE_AFTER=8` 强行放行、`PIXRETRY=300` 放行上限）或合成后被固件的显示初始化刷掉；
+  更关键的是**隐形会话期间 `st.done=0`，钩子对一切 AFL 按键直接 return**——第一下没看见，
+  后面全被吞。热重启时显示层已就绪，一按就成。
+- 次嫌：冷启动时 `install()` 的前置内存条件（stub 槽 FF 填充、漏斗原字）或键扫描结构初始化
+  时机（`kw==0` 待命采样）。
+- 候选修法（下一轮）：唤起时显示层未就绪则**挂起等待**而不是放行/释放；或冷启动后给唤起加
+  "显示就绪再合成"的门；或 AFL 在隐形会话期间按住 ≥阈值时强制重走唤起。
+- **真机日志是热启动快照**，冷启动现场已被覆盖；下轮构建加"冷启动场次标记"后再取证。
+
+### 卡
+- 现卡 = `339ff6ed…`（navv10）+ `NOVAHOLD.CFG`（QUIET=1/SETTLE=1000/AFLHOLD 默认）。
+  备份链：`_backups/_card_pre_nav9_20261213/`（navv8 d200fac7 + 14:39 日志）、
+  `_card_pre_nav10_20261213/`（bf64cd22 + 旧日志）。
+- **工作方式确认**：默认不写卡、回滚存本机、卡上不留测试残留（维持 §34 补记规则）。
+- 差异快照 `patches/gx9-nova-menu/0025-summon-diag-2026-12-13.patch`（`d646082` → navv9+navv10
+  提交的全量差异，含 0024 的 QUIET/SETTLE 部分；0024 保留为过程快照）。
