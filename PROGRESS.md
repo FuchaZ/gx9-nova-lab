@@ -3742,3 +3742,60 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
 
 文档：`docs/analysis/OpenVG-可见性突破与遗留问题-2026-12-14.md`（含四条工程教训：
 采样点须覆盖可能映射、cache clean 不是 GPU 屏障、日志缓冲要留余量、"返回成功"≠"像素到位"）。
+
+## §44 2026-12-14：Luminol 移植第二轮调研——六个实现模式
+
+- **做法**：不再找地址，改读上游「怎么实现」。精读 `s5_ui_render.c`（前置门、状态保存/恢复、
+  图元、FDL 文字、GPU 句柄生命周期）、`plugins/menu_bg.c`（页面合成器链式 BL 钩子）、
+  `plugins/cinhud.c`（HUD 注册/可见性）、`plugins/lut17.c`（picker 版式），
+  逐条对照本仓库 `navanav.c` / `nav_float.c` / `s5_fw_api_gx9`。
+- **六个模式**：M1 合成器挂点（next_fn 之后、present 之前直接写 front）、
+  M2 S16 + `vgDrawPathDMP` 图元、M3 FDL 三步 + `translate/scale(1,-1)`、
+  M4 13 标量 + 4 矩阵 + 2 paint 状态纪律、M5 HUD 注册/可见性门控、
+  M6 EGL epoch / 句柄失效 / 前置门。
+- **三条新判断**：
+  1. **J1 闪烁的正解是换挂点**：`idxflips=0`/`gpxnf0=0` 证明窗口问题不是拷贝速度问题；
+     上游 menu_bg 在「合成之后、present 之前」写 front，正是地址表 §8 的
+     `0x847F3310` / `0x847F3454`。下次真机先做 `FHOOK` A/B，再谈 NEON。
+  2. **J2 FDL 是唯一真实缺口**，且接口与 S5 不同（`0x847FD316`/`0x847FD962` 是布局/绘制，
+     不是 create/draw path）；不阻塞矩形 HUD，排到第二阶段。
+  3. **J3 P2 零新地址可修**：`navanav.c:1639-1696` 只保存 6 项，上游是 19 项；
+     补齐 `vg_geti/seti/getf/setf/getfv/setfv/get_paint` 即可（全部已绑定）。
+- **文档**：`docs/analysis/Luminol上游精读与GX9对照-2026-12-14.md`（含上游/本仓库行号索引、
+  不移植清单、A1–A5 动作、风险表）。同步 `docs/analysis/README.md`、`docs/INDEX.md`。
+- **下一步顺序**：A2 状态补齐（不写卡）→ A1 present 挂点静态确认 + 跳板余量 →
+  A3 图元几何单测 → A5 一次飞行（blitms + FHOOK A/B）→ FDL 逆向 → 第二 OSD 平面只读探针。
+- **约束不变**：默认不写卡；工作树 dirty 勿 reset；`0x0F000000+` 原厂 OSD 区绝不写。
+
+## §45 2026-12-14：A2 状态括号 / A1 present 挂点 / FDL 逆向
+
+- **A2（已落地，未写卡）**：把 OpenVG 状态括号抽成 `port/gx9/navv4/nav_vg_state.{c,h}`，
+  保存 10 个 int + 线宽 + 2 paint + `CLEAR_COLOR` + 4 矩阵，设 9 项已知状态，恢复严格逆序；
+  `vg_clear_try` / `vg_rect_try` 的 4–6 项临时保存删除。新增 `test_nav_vg_state.c`
+  （host，`-DNAV_VG_STATE_HOST -DS5_FW_HOST`），断言 save 35 次 / restore 22 次调用顺序与嵌套 no-op，
+  **PASSED**。构建：镜像 **253,476 B**，静态门禁 **541/0**，store 37/0、order 28/0、quiet 19/0，
+  两次链接字节一致，`build_navv4.sh: PASS`（FAST=1，UI/OSDOFF 未跑）。
+  - 构建脚本 `build_navv4_local.sh` 增加 `nav_vg_state.c` 的编译/链接与 host 测试；
+    `v4-edits.patch` 重新生成后 hunk 数仍为 44（pin 未变）。
+  - 构建时 CJK 字体需 `NOVA_CJK_FONT=fonts/NotoSansSC-VF.ttf`（默认路径的 Noto OTF 不在本机）。
+- **A1（静态确认，未写卡）**：`docs/analysis/OpenVG-present挂点-静态确认-2026-12-14.md`。
+  两处 `bl 0x047F420A`：`0x047F3314` / `0x047F3454`，均为 4 字节 BL、前后无 IT/PC 相对依赖、
+  返回值被下一条覆盖、原目标相同 → 可链式且可共用跳板。站点到 `0x03E9F0E4` 均 9.33 MiB；
+  槽余 28 B，20 B 共用跳板刚好够（余 8 B），建议先 A 接法验证、再迁新 104 B 槽。
+  `sites.h` 增量草案在文档 §4（落地需同步 `hookdraw/sites.h`）。
+- **FDL（静态逆向，未写卡）**：`docs/analysis/FDL-GX9接口逆向-2026-12-14.md`。
+  - `0x847FD316(ctx, utf8, len≤50, flags, out)`：布局；检查 `[ctx+0xc]==1`，调用
+    `0x8480E4D2/0x848112DE/0x847FC792/0x847FC8AC`，结果写 `out`。
+  - `0x847FD962(ctx, fontA, type, fontB, fontC)`：三次 `0x848018FA` 槽查找 + `0x848018EE`
+    取槽（`*(u32*)ctx + id*0x44`），尾跳 `0x847FD588` 核心绘制。
+  - 三个全局：`0x07DF2A74` 槽表/引擎上下文、`0x07DF29FC` 字体缓冲池（+0/+4/+8/+0xC）、
+    `0x07DF2A64` 字体度量/槽尺寸因子；`0x07DF2A58..0x74` 推断为同一结构。
+  - **结论**：GX9 没有 S5 的 `text_create_path/draw_path` 薄封装，必须写自己的封装；
+    不阻塞矩形 HUD，排第二阶段。
+- **下一步（需要用户点头才能写卡）**：
+  1. 一次飞行验证 A2：`GAPIPROBE=1 GAPIVG=1 VGCLEAR=1 VGMIX=1 GPXPROBE=1`，看对焦框是否恢复、
+     `blitms=` 是否 < 2 ms；
+  2. 同一飞行或下一次：present 前 A 接法（`0x047F3314`/`0x047F3454` 共用 20 B 跳板）画卡片，
+     看闪烁是否消失；
+  3. FDL 只读探针（G1/G2/G3 三个全局 + 相邻字段），一次飞行。
+- **文档索引**：`docs/analysis/README.md`、`docs/INDEX.md` 已补 A1/FDL 两篇。

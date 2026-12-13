@@ -158,6 +158,7 @@
 #include "pix_guard.h"          /* navv4: first-compose pixel readiness gate (CFG PIXGUARD=)  */
 #include "../luminol/s5_fw_api_gx9.h"   /* navv24: the read-only OpenVG API probe        */
 #include "nav_float.h"          /* navv23: the LUT floating card (Luminol picker port)        */
+#include "nav_vg_state.h"       /* navv25: the complete OpenVG state bracket (P2 fix)          */
 #include "keyfilter.h"          /* navv4: selective key filter at the record_writer entry      */
 
 /* 2026-12-13: the Luminol layout uses the full 864x480 panel.  gfx_wide.c compiles the upstream
@@ -1602,6 +1603,24 @@ static void px_group(u32 base, u32 stride, u32 *out)
     for (i = 0; i < PX_ROWS; i++) out[i] = px_sample(base, stride, 432, px_row[i]);
 }
 
+/* navv25 (2026-12-14): the COMPLETE OpenVG state bracket, after Luminol's overlay pass.
+ *
+ * WHY THIS REPLACES THE PER-PROBE SAVES
+ *   The first rectangle probe saved 4 items (fill paint, matrix mode, blend, path matrix) and
+ *   the clear probe 2 more.  Luminol saves 13 scalar/paint values + VG_CLEAR_COLOR + four
+ *   matrices before every overlay (s5_ui_render.c:1987-2010) and restores them in strict
+ *   reverse order (:2082-2104).  The gap is the P2 defect: the camera's AF frame stopped
+ *   drawing while the probe ran (touch focus too), which says a state the firmware relies on
+ *   -- masking / fill rule / image matrix -- was left changed.
+ *
+ * STACK
+ *   The payload budget is 256 B per frame (check_navv4.py:224); the bracket is 208 B, so it
+ *   lives in .bss instead.  One live bracket at a time: a nested save is a no-op and the
+ *   outer restore owns the state.  Every caller is in hook_swap (one display task).
+ */
+/* navv25: the implementation lives in nav_vg_state.c so the host test can assert the order;
+ * the calls below are nav_vg_state_save() / nav_vg_state_restore(). */
+
 /* navv24: THE DECISIVE EXPERIMENT -- can vgClear put pixels where we can see them?
  *
  * The path drawing returned success for 180 frames (vgstep=2, gvge=0) and showed nothing,
@@ -1617,22 +1636,17 @@ static void px_group(u32 base, u32 stride, u32 *out)
  * vgClear is bottom-up: y=480..720 of a 720-tall surface is the BOTTOM of the panel. */
 static u32 vg_clear_try(void)
 {
-    u32 cc[4], old_cc[4], old_sc;
+    u32 cc[4];
 
     cc[0] = 0x3F70F0F1u;    /* 240/255  amber R */
     cc[1] = 0x3F2DADAEu;    /* 173/255        G */
     cc[2] = 0x3DA0A0A1u;    /*  20/255        B */
     cc[3] = cfg.vgsolid ? 0x3F800000u : 0x3F19999Au;   /* VGSOLID: opaque vs 60% */
 
-    s5_fw_vg_getfv(S5_VG_CLEAR_COLOR, 4, old_cc);
-    old_sc = (u32)s5_fw_vg_geti(S5_VG_SCISSORING);
-
+    /* SCISSORING is already 0 from nav_vg_state_save(), and CLEAR_COLOR is restored by
+     * nav_vg_state_restore(): this function only writes the colour it draws with. */
     s5_fw_vg_setfv(S5_VG_CLEAR_COLOR, 4, cc);
-    s5_fw_vg_seti(S5_VG_SCISSORING, 0);
     s5_fw_vg_clear(0, 480, 864, 240);
-
-    s5_fw_vg_setfv(S5_VG_CLEAR_COLOR, 4, old_cc);
-    s5_fw_vg_seti(S5_VG_SCISSORING, (i32)old_sc);
     return 0u;
 }
 
@@ -1641,25 +1655,12 @@ static u32 vg_rect_try(void)
     static const u8 segs[5] = { 0x02u, 0x04u, 0x04u, 0x04u, 0x00u };  /* MOVE, LINE x3, CLOSE */
     short coords[8];
     u32 col[4];
-    u32 paint, old_paint, old_mode, old_blend;
-    u32 old_mat[9];
+    u32 paint;
     int x0 = 100, y0 = 100, w = 400, h = 200, sh = 480;
-    int k;
 
-    /* ---- SAVE: the camera draws its AF frame with this same VG context.  The first
-     * flight destroyed its paint (vgSetPaint then vgDestroyPaint) and the AF box vanished
-     * for as long as we ran -- that is the proof this save/restore is mandatory, not tidy. */
-    old_paint = s5_fw_vg_get_paint((u32)S5_VG_FILL_PATH);
-    old_mode  = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
-    old_blend = (u32)s5_fw_vg_geti(S5_VG_BLEND_MODE);
-    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
-    s5_fw_vg_get_matrix(old_mat);
-
-    /* ---- SET: identity path matrix, or the firmware's own transform sends our rectangle
-     * somewhere off-screen (Luminol does exactly this at s5_ui_render.c:2010-2012). */
-    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
-    s5_fw_vg_load_identity();
-
+    /* nav_vg_state_save() already loaded identity on all four matrices and set MASKING /
+     * SCISSORING 0, BLEND=SRC_OVER and FILL_RULE=NON_ZERO.  All this function owns is the
+     * paint object and the path; nav_vg_state_restore() puts the firmware's paint back. */
     coords[0] = (short)x0;            coords[1] = (short)(sh - y0 - h);
     coords[2] = (short)(x0 + w);      coords[3] = (short)(sh - y0 - h);
     coords[4] = (short)(x0 + w);      coords[5] = (short)(sh - y0);
@@ -1671,27 +1672,13 @@ static u32 vg_rect_try(void)
     col[3] = 0x3F19999Au;    /* 153/255 = 0.60 alpha */
 
     paint = s5_fw_vg_create_paint();
-    if (!paint) {
-        s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
-        s5_fw_vg_load_matrix(old_mat);
-        s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)old_mode);
-        return 3u;
-    }
+    if (!paint) return 3u;
     s5_fw_vg_set_param_i(paint, S5_VG_PAINT_TYPE, (i32)S5_VG_PAINT_TYPE_COLOR);
     s5_fw_vg_set_param_fv(paint, S5_VG_PAINT_COLOR, 4, col);
     s5_fw_vg_set_paint(paint, (u32)S5_VG_FILL_PATH);
-    s5_fw_vg_seti(S5_VG_BLEND_MODE, (i32)S5_VG_BLEND_SRC_OVER);
     s5_fw_vg_draw_path_dmp(0u, 1u /* VG_PATH_DATATYPE_S_16 */, 0x3F800000u /* 1.0f */,
                            0u /* 0.0f */, 5, segs, coords, (u32)S5_VG_FILL_PATH);
-
-    /* ---- RESTORE (paint first, then the paint object can go) ---- */
-    if (old_paint) s5_fw_vg_set_paint(old_paint, (u32)S5_VG_FILL_PATH);
-    s5_fw_vg_seti(S5_VG_BLEND_MODE, (i32)old_blend);
-    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)S5_VG_MATRIX_PATH_U2S);
-    s5_fw_vg_load_matrix(old_mat);
-    s5_fw_vg_seti(S5_VG_MATRIX_MODE, (i32)old_mode);
     s5_fw_vg_destroy_paint(paint);
-    for (k = 0; k < 9; k++) (void)old_mat[k];   /* keep the array live across the calls */
     return 0u;
 }
 
@@ -1898,8 +1885,10 @@ u32 hook_swap(u32 surface, u32 *idxp)
                     px_group(r.back,  r.stride, st.px_nb);
                 }
             }
+            nav_vg_state_save();
             st.vgstep = 1u;
             st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
+            nav_vg_state_restore();
             if (st.vgret == 0u) st.vgstep = 2u;
             if (cfg.vgmix && st.vgret == 0u) {
                 /* the band sits in back at memory rows 0..239 (vgClear flips y against 720);
