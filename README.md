@@ -260,8 +260,9 @@ LUT 卡再加 `NOVALUTS.BIN` + `NOVAUI.CFG`（`LUT_IDX`）。
   回滚点 `119daf95…`（236,912 B）备份在 `<卡>/_pre_staleguard_20261213/`。白屏已修复（`f741f9e0`）。
   稳定基线对照：`out/card-n12-lut-cjk-2026-12-11/`（`88bac8f7…` + w300 中文，兄弟 `@2a6a941`）；
   旧基线备份：`out/card-root-backup-2026-12-10/n12-pre/`（`1cda2a30…`）。
-- 源码基线：兄弟工作树 `<兄弟工作树>` 分支 `f2b-lut-apply-hook` @ **`e9b861f`**
-  （工作树干净；57 个本地提交尚未 push，交付走 `patches/gx9-nova-menu/0001..0020`）。
+- 源码基线：兄弟工作树 `<兄弟工作树>` 分支 `f2b-lut-apply-hook` @ **`c5daa68`**
+  （工作树干净；57 个本地提交尚未 push——该仓 `angelevil-code/gx9-nova-menu` 本线无写权限，
+  交付走 `patches/gx9-nova-menu/0001..0020`）。
   上游 `origin/main` 已到 **`521a8b5`（navv41：CFG 截断根因 + 3 槽 + Fn2）**。
   自 fork 点 `18e93af` 起 **本线 51 / 上游 58，零共享**；`navv4/` 只在本分支演进，
   与上游 `navv2x/` 只能特性级互移（见 `docs/PROJECT-MAP.md` §3）。
