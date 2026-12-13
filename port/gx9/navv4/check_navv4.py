@@ -744,6 +744,11 @@ def main() -> int:
     # keyfilter.h pins both (the site word and the replay target); keyfilter.c writes only
     # the entry and restores it byte for byte, the same contract keyswallow.c has.
     allowed |= {0x041B4F6C, 0x041B4F70}
+    # navv24 VGRECT: OpenVG takes its parameters as f32 BIT PATTERNS (SoftFP).  0x3F800000
+    # is 1.0f (the path scale) -- it lands inside the 0x04000000..0x40000000 scanner window
+    # by coincidence and is only ever passed BY VALUE to the firmware's draw call, never
+    # dereferenced.  Keep this list to floats; a real address must earn its way in above.
+    allowed |= {0x3F800000}
     in_win = [w for w in consts if 0x04000000 <= w < 0x40000000]
     stray = sorted(w for w in in_win if (w & 3) == 0 and w not in allowed)
     ck(not stray, "no materialised pointer constant outside SDK/probe/data-read/measured-buffer",

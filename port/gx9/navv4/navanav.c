@@ -459,6 +459,9 @@ typedef struct {
     u32 gap_ctx, gap_api, gap_ready, gap_done, gap_frames, gap_eglw;
     /* navv24: GAPIVG's answers -- vgGeti(VG_MATRIX_MODE) and vgGetError() after the probe. */
     u32 gap_vgmode, gap_vgerr;
+    /* navv24: VGRECT's result.  vgstep: 0 not attempted, 1 called, 2 drew, 3 no paint.
+     * vgret = vg_rect_try()'s return. */
+    u32 vgstep, vgret;
 } hstate;
 
 typedef struct {
@@ -581,6 +584,15 @@ typedef struct {
      * graphics stack, so it stays a separate opt-in (default 0).  With GAPIVG=0 the
      * probe is pure memory reads. */
     u32 gapivg;
+    /* navv24: VGRECT=1 draws ONE half-transparent rectangle with the firmware's own OpenVG.
+     * It only runs after GAPIPROBE proved the context is OpenVG AND vgGeti returned, so a
+     * wrong context can never reach it.  Opt-in, and the first step that fails stops the
+     * chain (vgstep= says where).  Default 0. */
+    u32 vgrect;
+    /* navv24: GAPDRAW= how many frames the probe stays installed (default 120 = 2-4 s at
+     * 30-60 fps).  Long enough for the operator to see the rectangle, short enough that a
+     * forgotten card does not hold the hook forever. */
+    u32 gapdraw;
 } cfg_t;
 
 static hstate st;
@@ -1478,6 +1490,64 @@ static void gfx_probe_run(void)
     }
 }
 
+/* navv24: draw ONE half-transparent rectangle with the firmware's own OpenVG.
+ *
+ * WHY THIS EXISTS
+ *   The OpenVG route's whole premise is "we can call vg_* here".  GAPIPROBE proves the
+ *   context exists and is OpenVG; this proves the DRAWING path works -- a visible rectangle
+ *   on the live view is the last piece of evidence before rewriting the card.
+ *
+ * WHY THESE CALLS (Luminol s5_ui_render.c:291-318, 1298-1312)
+ *   A rectangle is a VG path: MOVE_TO + three LINE_TO + CLOSE, integer S16 coordinates,
+ *   filled with a solid paint.  vg_draw_path_dmp is the DMP variant Luminol actually uses
+ *   (the plain vg_draw_path is the Khronos one).
+ *
+ * COORDINATES
+ *   OpenVG's origin is bottom-left, so y is flipped against the panel height.  This uses
+ *   480 (the panel height measured on hardware) rather than querying the surface: if the
+ *   flip is wrong the rectangle still lands on screen, just at a different height, and
+ *   that is a visible answer either way.
+ *
+ * COLOUR
+ *   VG_PAINT_COLOR takes four FLOATS (0..1), not bytes.  The payload is built with
+ *   -mfloat-abi=soft and does not link libgcc, so (float)v/255 would pull in
+ *   __aeabi_ui2f/__aeabi_fdiv -- the four bit patterns below are those values computed
+ *   once (amber 240/173/20 at 60 % alpha) instead.
+ *
+ * FAILURE
+ *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
+ *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
+ *   caller's chain stops first, so this can only run on a context that already answered. */
+static u32 vg_rect_try(void)
+{
+    static const u8 segs[5] = { 0x02u, 0x04u, 0x04u, 0x04u, 0x00u };  /* MOVE, LINE x3, CLOSE */
+    short coords[8];
+    u32 col[4];
+    u32 paint;
+    int x0 = 100, y0 = 100, w = 400, h = 200, sh = 480;
+
+    coords[0] = (short)x0;            coords[1] = (short)(sh - y0 - h);
+    coords[2] = (short)(x0 + w);      coords[3] = (short)(sh - y0 - h);
+    coords[4] = (short)(x0 + w);      coords[5] = (short)(sh - y0);
+    coords[6] = (short)x0;            coords[7] = (short)(sh - y0);
+
+    col[0] = 0x3F70F0F1u;    /* 240/255  amber R */
+    col[1] = 0x3F2DADAEu;    /* 173/255        G */
+    col[2] = 0x3DA0A0A1u;    /*  20/255        B */
+    col[3] = 0x3F19999Au;    /* 153/255 = 0.60 alpha */
+
+    paint = s5_fw_vg_create_paint();
+    if (!paint) return 3u;
+    s5_fw_vg_set_param_i(paint, S5_VG_PAINT_TYPE, (i32)S5_VG_PAINT_TYPE_COLOR);
+    s5_fw_vg_set_param_fv(paint, S5_VG_PAINT_COLOR, 4, col);
+    s5_fw_vg_set_paint(paint, (u32)S5_VG_FILL_PATH);
+    s5_fw_vg_seti(S5_VG_BLEND_MODE, (i32)S5_VG_BLEND_SRC_OVER);
+    s5_fw_vg_draw_path_dmp(0u, 1u /* VG_PATH_DATATYPE_S_16 */, 0x3F800000u /* 1.0f */,
+                           0u /* 0.0f */, 5, segs, coords, (u32)S5_VG_FILL_PATH);
+    s5_fw_vg_destroy_paint(paint);
+    return 0u;
+}
+
 static u32 float_frame(rec_t *r)
 {
     int x0, x1, y0, y1, mode;
@@ -1598,38 +1668,50 @@ u32 hook_swap(u32 surface, u32 *idxp)
         st.why = why ? why : WHY_SCR;
         return 0u;                                          /* let the firmware swap normally */
     }
-    /* navv24: the B-route go/no-go probe.  ONE exchange: ask, record, get out of the way.
+    /* navv24: the B-route go/no-go probe.  Three levels, each gated by the one before it:
      *
-     * Level 1 (always, GAPIPROBE=1): pure memory reads.  The only firmware call is
-     * eglGetCurrentContext, which the graphics stack itself calls every frame.
-     *   gctx=   the context pointer at this point in the swap path
-     *   gapi=   [ctx+8] -- 0x30A1 OpenVG / 0x30A0 GLES / 0x30A2 GL / 0 none
-     *   gready= 1 when the payload may call vg_* here
+     * Level 1 (GAPIPROBE=1): pure memory reads -- the only firmware call is
+     *   eglGetCurrentContext, which the graphics stack itself calls every frame.
+     *     gctx=   the context pointer at this point in the swap path
+     *     gapi=   [ctx+8]: 0x30A1 OpenVG / 0x30A0 GLES / 0x30A2 GL / 0 none
+     *     gready= 1 when the payload may call vg_* here
+     * Level 2 (GAPIPROBE=1 GAPIVG=1): also calls vgGeti(VG_MATRIX_MODE) + vgGetError(),
+     *   which proves the VG entry points actually RUN, not merely that a context exists.
+     * Level 3 (GAPIPROBE=1 GAPIVG=1 VGRECT=1): draws one half-transparent rectangle, once
+     *   per frame for GAPIDRAW frames, so the operator can SEE the answer on the live view.
      *
-     * Level 2 (GAPIPROBE=1 GAPIVG=1): additionally calls vgGeti(VG_MATRIX_MODE) and
-     * vgGetError().  This is the one place in the whole payload that enters the firmware
-     * graphics stack, and it is what proves the VG entry points actually RUN -- which is
-     * the premise of the OpenVG route.  Separate opt-in so a zero-risk flight stays possible.
-     *
-     * Either way: unhook, one log, return 0.  The camera keeps its own screen; no freeze,
-     * no pixel written, no budget consumed. */
-    if (cfg.gapiprobe && !st.gap_done) {
-        u32 ctx;
-        st.gap_done = 1u;
-        st.gap_frames = st.frames;
-        ctx = s5_fw_egl_get_current_ctx();
-        st.gap_ctx = ctx;
-        st.gap_api = 0u;
-        if (ctx >= 0x04000000u && ctx < 0x40000000u && (ctx & 3u) == 0u)
-            st.gap_api = p_peek32(ctx + 8u);
-        st.gap_ready = (st.gap_api == S5_EGL_OPENVG_API) ? 1u : 0u;
-        if (cfg.gapivg && st.gap_ready) {
-            st.gap_vgmode = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
-            st.gap_vgerr  = s5_fw_vg_get_error();
+     * Every frame passes through (return 0): the camera keeps its own screen and its own
+     * frame rate; nothing is frozen and no budget is consumed.  After GAPIDRAW frames the
+     * payload unhooks and writes the final log. */
+    if (cfg.gapiprobe) {
+        if (!st.gap_done) {
+            u32 ctx;
+            st.gap_done = 1u;
+            st.gap_frames = 0u;
+            ctx = s5_fw_egl_get_current_ctx();
+            st.gap_ctx = ctx;
+            st.gap_api = 0u;
+            if (ctx >= 0x04000000u && ctx < 0x40000000u && (ctx & 3u) == 0u)
+                st.gap_api = p_peek32(ctx + 8u);
+            st.gap_ready = (st.gap_api == S5_EGL_OPENVG_API) ? 1u : 0u;
+            if (cfg.gapivg && st.gap_ready) {
+                st.gap_vgmode = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
+                st.gap_vgerr  = s5_fw_vg_get_error();
+            }
         }
-        nav_release_all();
-        log_final();
-        return 0u;                     /* this exchange runs for real */
+        /* Level 3, repeated: one frame of rectangle is invisible, a few seconds is not.
+         * gap_ready was decided ONCE, above, on a context that already answered. */
+        if (cfg.vgrect && st.gap_ready && st.gap_frames < cfg.gapdraw) {
+            st.vgstep = 1u;
+            st.vgret = vg_rect_try();
+            if (st.vgret == 0u) st.vgstep = 2u;
+            st.gap_frames++;
+        }
+        if (st.frames >= cfg.gapdraw) {
+            nav_release_all();
+            log_final();
+        }
+        return 0u;                     /* every frame runs for real: live view stays live */
     }
     /* navv23: the LUT floating card.  FLOAT or FPROBE turns this exchange into
      * "draw the card, then let it happen": no *idxp write, no freeze, no budget.
@@ -2337,6 +2419,22 @@ static void log_emit(u32 final)
     sb_s(&s, " gfirst=0x"); sb_x8(&s, gfx_first);
     sb_s(&s, " gscan=0x"); sb_x8(&s, cfg.gscan);
     sb_s(&s, " gscanlen="); sb_d(&s, cfg.gscanlen);
+    /* navv24: the B-route probes' answers.
+     *   gapi=   0x30A1 means the context at the swap point IS OpenVG and vg_* may be called
+     *   gctx=   the context pointer itself; gready= the same decision as one number
+     *   gvgm/gvge  vgGeti(VG_MATRIX_MODE) / vgGetError -- only meaningful with GAPIVG=1
+     *   vgstep=  2 means the rectangle was actually drawn (VGRECT=1) */
+    sb_s(&s, " gapi=0x"); sb_x8(&s, st.gap_api);
+    sb_s(&s, " gctx=0x"); sb_x8(&s, st.gap_ctx);
+    sb_s(&s, " gready="); sb_d(&s, st.gap_ready);
+    sb_s(&s, " gapid="); sb_d(&s, cfg.gapiprobe);
+    sb_s(&s, " gapivg="); sb_d(&s, cfg.gapivg);
+    sb_s(&s, " gvgm=0x"); sb_x8(&s, st.gap_vgmode);
+    sb_s(&s, " gvge=0x"); sb_x8(&s, st.gap_vgerr);
+    sb_s(&s, " gdframe="); sb_d(&s, st.gap_frames);
+    sb_s(&s, " vgrect="); sb_d(&s, cfg.vgrect);
+    sb_s(&s, " vgstep="); sb_d(&s, st.vgstep);
+    sb_s(&s, " vgret="); sb_d(&s, st.vgret);
     sb_s(&s, " lutidx="); sb_d(&s, cfg.lutidx);
     sb_s(&s, " lutwr="); sb_d(&s, nav_lut_img_writes());
     sb_s(&s, " lutrb=0x"); sb_x8(&s, nav_lut_img_mode_rb());
@@ -2653,6 +2751,8 @@ static void cfg_default(void)
     /* navv24: the read-only OpenVG API probe (see cfg_t's note). */
     cfg.gapiprobe = 0u;
     cfg.gapivg = 0u;
+    cfg.vgrect = 0u;
+    cfg.gapdraw = 120u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -2869,6 +2969,11 @@ static int cfg_parse(int n)
         } else if ((k = key_match(cfgbuf, i, "GAPIVG")) != 0) {
             /* navv24: second-level probe -- actually calls vgGeti.  Opt-in on purpose. */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapivg)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "VGRECT")) != 0) {
+            /* navv24: draw one OpenVG rectangle (needs GAPIPROBE=1 GAPIVG=1). */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgrect)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "GAPDRAW")) != 0) {
+            if (cfg_num(cfgbuf, i, k, 10u, 1800u, &cfg.gapdraw)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;
