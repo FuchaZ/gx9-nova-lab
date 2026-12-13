@@ -3635,6 +3635,12 @@ int entry(u32 status)
              * the camera -- card I/O inside the display hook is what this build must not do. */
             if (cfg.fuse) (void)fuse_ready();
         }
+        /* navv24: FLOAT / FPROBE / GAPIPROBE never compose a page, so they skipped the
+         * fuse_ready() above and EVERY probe flight counted as a crash.  Three of them and
+         * the payload refused to load at all (measured 2026-12-14: why=0x31, fail=3 in
+         * A:\GX9BOOT.RUN).  These modes are successful boots too -- they install, run their
+         * frames and release -- so they must write READY as well. */
+        if ((cfg.flt || cfg.fprobe || cfg.gapiprobe) && cfg.fuse) (void)fuse_ready();
     }
 
     if (!st.done) log_entry();                                /* keep a release log if we lost the race */
