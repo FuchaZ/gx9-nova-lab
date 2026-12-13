@@ -1,5 +1,11 @@
 # GX9 × NOVA 进度与待办（事实版）
 
+> **2026-12-13 12:40 · 颜色类页面合并为「色彩调节」组（`0022`，源码 `ab2931e`，产物 `1edb5d58…`，未写卡）。**
+> L1 从 11 项收成 7 项：LUT / 界面 / 图像质量 / 视频 / **色彩调节** / 工具 / 关于。
+> 色彩调节的二级是 叠加 / 风格 / 色调调节 / 色彩混合 / 分色色相，三级是选中子页的行与值。
+> 新增 `NOVALANG d303dbf6…`（63,860 B，加了 `Colour = 色彩调节` 与 F_ROW 子页标题字形）；
+> 静态 503/0、store 38/0、rail order 16/0。详见 §33。
+
 > **2026-12-13 12:05 · LUT 页提到最前 + 导轨逻辑收紧（`0021`，源码 `3b04341`，产物 `699c5d06…`，未写卡）。**
 > LUT 是第 0 页、打开菜单时就在它上面；Interface 移到第 1 页（四个持久设置仍归它）。
 > 导轨两端夹紧（不再回卷）、L1 增滚动条、页眉显示当前页标题、L2 加宽到 200 px。
@@ -3212,3 +3218,49 @@ composed=1 pl0m=1 pl0n=0  osdoff=1 osdarm=1 osd0=0x10001C40
 - 「Leica red / Teal / Mono」三个 accent 值没有 zh 翻译，中文界面里保持英文（值表来自
   pages.c:216，`zh.txt` 只译了 Lumix yellow）。补译文会改 `NOVALANG` 的 sha，留待一起做。
 - 真机未测 `699c5d06…`。
+
+## §33 2026-12-13 12:40：颜色类页面合并为「色彩调节」（`0022`，`ab2931e`）
+
+用户要求：把 叠加 / 风格 / 色调调节 / 色彩混合 / 逐色色相 整合到一个「色彩调节」菜单，
+二级是子项，三级是子项的调节。
+
+### 结构
+- **L1 收成 7 项**：LUT / 界面 / 图像质量 / 视频 / **色彩调节** / 工具 / 关于。
+- **色彩调节 = 组**（数据页 11，本身 0 行）：子页仍是原来的数据页，索引不变——
+  Overlays 4 / Looks 5 / Tone tuner 6 / Colour mixer 7 / Hue per colour 8。
+- **二级**：组页的 L2 显示五个子页标题（叠加 / 风格 / 色调调节 / 色彩混合 / 分色色相），
+  UP/DOWN 在 L2 切换子页（`ui_sub_step()`，日志 `subsw=`）。
+- **三级**：列表显示选中子页的行与值；SET 进 EDIT、UP/DOWN 改值，与普通页一致。
+- 每个子页保留自己的选中行（`ui_sel_mem[子页]`）；组页记住上次打开的子页（`ui_sub_mem[组]`）。
+- 焦点语义不变：L1/L2/列表；列表焦点时 L1 收成 40 px 竖条。
+
+### 实现
+- `nav_pages_v4.c`：`nav_page_t` 增加 `subs/nsub`；`COLOUR_SUBS={4,5,6,7,8}`；组页追加为索引 11；
+  `L1_ORDER={0,1,2,3,11,9,10}`；`nav_page_count()` 返回导轨长度 7，新增 `nav_page_l1()` /
+  `nav_page_l1_pos()` / `nav_page_subs()` / `nav_page_sub_page()`。
+- `ui.c`：`ui_sub` + `disp_page()`；`page_build()` 从子页取行、标题仍用组页；`ui_set_page()` 取
+  L1 位置；`ui_page_next/prev()` 两端夹紧；L2 画子页标题；`ui_sub_step()`。
+  `NAV_MAX_PAGES` 12、`NAV_MAX_SUBS` 5。
+- `navanav.c`：`MAX_PAGE=6`；`nav_step()` 在 L2 且组页时走 `ui_sub_step()`，计 `subsw=`；
+  其余（LUT 0 / Interface 1 / store 提交 / PAGE= 默认）不变。
+- **语言包**：`zh.txt` 增加 `Colour = 色彩调节`，并把 Video/Overlays 与 Looks..About 两段标题
+  的字体标注改为 `@font F_LG F_ROW`（子页标题在 L2 用 F_ROW 画）。
+  `NOVALANG` 62,256 → **63,860 B / `d303dbf6…`**（LANG_MAX 余 1,676 B）。
+- **修掉 0021 的一个回归**：页眉标题在 0021 里用 F_ROW 画，中文标题显示为 `??`（F_ROW 没打包
+  标题字形）。现在页眉标题用 F_LG（与导轨一致），C4 的字体标注也覆盖了 L2 的子页标题。
+
+### 门禁（离线）
+- `FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **503/0**（第 20 组改为「rail + groups」）、store **38/0**、
+  rail order **16/0**（新增 O7：组页/子页切换与逐子页行记忆）、LUT host 34+14、CJK pack。
+- 产物 **240,376 B / `1edb5d58…`**；`NOVALANG d303dbf6…`（63,860 B）。
+- 预览：`_tmp/ui-preview/ui_page4_864x480.png`（色彩调节，叠加子页）、
+  `_tmp/ui-preview/ui_colour_looks_864x480.png`（风格子页 + 列表焦点，L1 收成竖条）。
+
+### 卡
+- **未写卡**。上机需要同时更新两个文件：`GX9LDR.BIN`（`1edb5d58…`）与
+  `NOVALANG.BIN`（`d303dbf6…`）；卡上现在分别是 `03b9d428…` 与 `ff9575e7…`。
+
+### 已知
+- 旧像素/band 判据仍未更新，构建继续 `FAST=1 SKIP_NOVAHOLD=1`。
+- 「Leica red / Teal / Mono」仍无 zh 翻译（本轮语言包只为组标题/子页字形扩充）。
+- 真机未测。

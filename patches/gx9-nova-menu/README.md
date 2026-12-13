@@ -1,9 +1,13 @@
 # gx9-nova-menu · 本地改动补丁集（2026-12-09）
 
-> ⚠️ **状态（2026-12-13 12:05，已核对）**：本目录到 **`0021`**。
+> ⚠️ **状态（2026-12-13 12:40，已核对）**：本目录到 **`0022`**。
+> `0022` = `3b04341..ab2931e`（**色彩调节组**：叠加/风格/色调调节/色彩混合/分色色相 收进一个
+> L1 项；L2 是子页，三级是子页的行与值；`NOVALANG` 新增 `Colour = 色彩调节` 与 F_ROW 子页字形，
+> 62,256 → 63,860 B；静态 503 / store 38 / rail order 16；产物 `1edb5d58…`，**未写卡**；
+> 见 `PROGRESS.md` §33）；
 > `0021` = `c5daa68..3b04341`（**LUT 页第一 + 导轨逻辑**：LUT 成为第 0 页、菜单打开就在它上面，
 > Interface 移到第 1 页（store 四个设置仍归它）；导轨两端夹紧、L1 滚动条、页眉显示当前页标题、
-> L2 加到 200 px；新增 `test_navv4_order.py` 10/0；FAST+`SKIP_NOVAHOLD=1`，产物 `699c5d06…`，
+> L2 加到 200 px；新增 `test_navv4_order.py`；FAST+`SKIP_NOVAHOLD=1`，产物 `699c5d06…`，
 > **未写卡**；见 `PROGRESS.md` §32）；
 > `0020` = `9f22210..c5daa68`（**864 全宽 + 三级焦点**：`gfx_wide.c` 把受保护的 `gfx.c` 以
 > `SCR_W=864` 编译，`nav_focus` = L1/L2/LIST，UP/DOWN 在 L1 切页、在 L2/列表移行，LEFT/RIGHT
@@ -19,11 +23,11 @@
 > `0016` = `4c6b9c1..882e638`（rbad 误报 + CFG 超长守卫）；
 > `0015` = `6ef711e..4c6b9c1` 的**一次提交**（23 文件 / +796 −211）：真机三次飞行驱动的修复集
 > （遗留钩子恢复、LUT 选择、keyfilter 组 B、fuse/闸门加固，见下节）。
-> 源码工作树 @ **`3b04341`**，**工作树干净**；58 个提交仍未 push（远端 `angelevil-code` 无写权限，
+> 源码工作树 @ **`ab2931e`**，**工作树干净**；59 个提交仍未 push（远端 `angelevil-code` 无写权限，
 > 本目录记录我们相对该参考树的差异，用于重建与重放；**不是交付给对方**）。
 > 当前卡 **`03b9d428…`（239,308 B，864 全宽 + 三级焦点）** + `NOVALANG ff9575e7…`（62,256 B）+
-> GR-HI `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。**`0021` 的 `699c5d06…`（239,512 B）
-> 还没写卡**，在 `gx9-nova-menu/out/GX9LDR_NAVV4.BIN`。卡上备份：
+> GR-HI `b80f55fa…`；CFG 里 **`LUTSEL=1`**、**`OSDOFF=1`**。**`0022` 的 `1edb5d58…`（240,376 B）+
+> `NOVALANG d303dbf6…`（63,860 B）还没写卡**，在 `gx9-nova-menu/out/`。卡上备份：
 > `_pre_wideui_20261213\` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213\` =
 > `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213\` = `f741f9e0…`（237,096 B）。
 > 真机：`a5a1f433`、`119daf95` 均已上机（`rbad=0 cfgover=0`）；`f741f9e0` 上机三趟未复现白屏，
@@ -353,3 +357,29 @@ NOVA_CJK_FONT="<...>/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" sh build_navv4_local.
 - 预览：`<项目区>/_tmp/ui-preview/ui_page0_864x480.png`（LUT 页）、`ui_page1_864x480.png`（界面页）。
 - **已知**：旧像素/band oracle 仍未更新；「Leica red / Teal / Mono」暂无 zh 翻译（改了会动
   `NOVALANG` 的 sha）；真机未测。
+
+
+## 0022（2026-12-13 12:40）：色彩调节组（颜色类页面两级化）
+
+| 补丁 | 内容 | 基线 |
+|---|---|---|
+| `0022-colour-group-2026-12-13.patch` | **普通 diff**（`git apply`）：`3b04341..ab2931e`，10 文件 / +740 −272 | `f2b-lut-apply-hook` @ `3b04341` |
+
+- **L1 7 项**：LUT / 界面 / 图像质量 / 视频 / **色彩调节** / 工具 / 关于。叠加/风格/色调调节/
+  色彩混合/分色色相 不再单列。
+- **组的数据结构**：`nav_page_t` 加 `subs/nsub`；`COLOUR_SUBS={4,5,6,7,8}`；组页追加为数据页 11
+  （自身 0 行）。子页数据索引不变，行/值/帮助原样。
+- **三级落地**：L2 = 五个子页标题；列表 = 选中子页的行与值；SET 进 EDIT、UP/DOWN 改值不变。
+  每子页记住自己的行（`ui_sel_mem[子页]`），组记住上次子页（`ui_sub_mem[组]`）。
+- **导航**：`ui_set_page()` 改收 L1 位置；`ui_page_next/prev()` 两端夹紧；`nav_step()` 在 L2
+  且组页时调 `ui_sub_step()`（日志 `subsw=`）；`PAGE=` 范围 0..6。
+- **语言包**：`zh.txt` 加 `Colour = 色彩调节`；Video/Overlays 与 Looks..About 的标题字体标注改为
+  `@font F_LG F_ROW`（L2 子页标题用 F_ROW）。`NOVALANG` 62,256 → **63,860 B / `d303dbf6…`**。
+- **修 0021 回归**：页眉标题在 0021 中用 F_ROW 画导致中文 `??`，现在改回 F_LG；C4 的字体标注
+  也覆盖 L2 子页标题，避免同类问题。
+- **门禁**：`FAST=1 SKIP_NOVAHOLD=1` PASS：静态 **503 / 0**（第 20 组改为「rail + groups」）、
+  store **38 / 0**、rail order **16 / 0**（新增 O7 组页/子页/逐子页行记忆）、LUT host 34 + 14、CJK。
+- 产物 **240,376 B / `1edb5d58…`**；**未写卡**（上机需同时换 `NOVALANG`）。
+- 预览：`<项目区>/_tmp/ui-preview/ui_page4_864x480.png`（色彩调节 / 叠加）、
+  `ui_colour_looks_864x480.png`（风格 + 列表焦点，L1 收成竖条）。
+- **已知**：旧像素/band oracle 未更新；「Leica red / Teal / Mono」仍无 zh 翻译；真机未测。

@@ -1,0 +1,1986 @@
+diff --git a/port/gx9/cjk/lang/zh.txt b/port/gx9/cjk/lang/zh.txt
+index a083fe4..2e0b0f9 100644
+--- a/port/gx9/cjk/lang/zh.txt
++++ b/port/gx9/cjk/lang/zh.txt
+@@ -127,8 +127,8 @@ Outside the frame
+ Safe area
+ = 安全区域
+ 
+-# page titles (F_LG)
+-@font F_LG
++# page titles: the L1 rail draws F_LG, the L2 rail (navv7 group children) draws F_ROW
++@font F_LG F_ROW
+ Video
+ = 视频
+ Overlays
+@@ -194,8 +194,8 @@ Webcam: camera HUD (experimental)
+ Firmware
+ = 固件
+ 
+-# page titles (F_LG)
+-@font F_LG
++# page titles: navv7 draws a group's children in L2 (F_ROW); "Colour" is the group title
++@font F_LG F_ROW
+ Looks
+ = 风格
+ Tone tuner
+@@ -208,6 +208,8 @@ Tools
+ = 工具
+ About
+ = 关于
++Colour
++= 色彩调节
+ LUT
+ = LUT
+ # LUT page row label: drawn with F_ROW in the list and F_XS in the preview caption.
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+index 0e7392c..537f663 100644
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -234,7 +234,7 @@ SHA=$("$PY" -B -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb'
+   echo "stub_bytes=$(wc -c < "$OUT/stubh.bin" | tr -d ' ') at 0x03E9F098 (104 B padding of the loader slot)"
+   echo "_end=0x$END"
+   echo "sizes=$(tail -1 "$OUT/navanav.size.txt")"
+-  echo "pages=11 (LUT first, 2026-12-13): LUT(2) / Interface(4) / Image Quality(1) / Video(8) / Overlays(2) / Looks(6) / Tone tuner(6) / Colour mixer(8) / Hue per colour(8) / Tools(2) / About(1) = 48 rows, 402 values (the LUT page row 0 takes its values from the card pack at run time)"
++  echo "pages=7 rail entries (LUT first, navv7): LUT(2) / Interface(4) / Image Quality(1) / Video(8) / Colour[Overlays(2) Looks(6) Tone tuner(6) Colour mixer(8) Hue per colour(8)] / Tools(2) / About(1) = 48 rows, 402 values (the LUT page row 0 takes its values from the card pack at run time)"
+   echo "new_pages=Video (pages.c:270 pg_video, rows pages.c:186-196, values pages.c:174-179,221) / Overlays (pages.c:273 pg_over, rows pages.c:202-204, values pages.c:198-200)"
+   echo "new_pages_navv5=Looks (pages.c:269, rows pages.c:154-172) / Tone tuner (pages.c:118, rows pages.c:110-116) / Colour mixer (pages.c:137, rows pages.c:135) / Hue per colour (pages.c:134, rows pages.c:133) / Tools (pages.c:275, rows pages.c:256-257) / About (pages.c:276, row pages.c:265)"
+   echo "defect_A=KEY_PREV/KEY_NEXT are decoded but nav_page_step() returns early in EDIT (pageblocked=); the same masks flip in NAV"
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index 9d084ba..34dd47a 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -135,8 +135,8 @@ NAV_PAGE_SYMBOLS = ["nav_page_count", "nav_page_title", "nav_page_rows", "nav_pa
+                     "nav_page_row_choices", "nav_page_row_value", "nav_page_row_help",
+                     "nav_page_row_current"]
+ PAGE_CFG_STRINGS = [b"KEY_PREV", b"KEY_NEXT", b"PAGE"]
+-PAGE_LOG_STRINGS = [b"page=", b"pages=", b"pagesw=", b"pageblocked=", b"fullpage=", b"scrolls=",
+-                    b"m_prev=0x", b"m_next=0x"]
++PAGE_LOG_STRINGS = [b"page=", b"pages=", b"pagesw=", b"subsw=", b"pageblocked=", b"fullpage=",
++                    b"scrolls=", b"m_prev=0x", b"m_next=0x"]
+ # pages 1..5: titles (nav_pages_v4.c) and row labels.  Every one of them lives in nav_pages_v4.c
+ # only, so finding them in the image proves the model is linked, not copied.
+ # GX9 trim (2026-12-09): the camera rows the GX9 already has (Aspect/Picture Quality/i.Dynamic/
+@@ -157,6 +157,7 @@ CJK_KEYS_V4 = [b"Video", b"Overlays", b"Remove 29:59 limit", b"Hidden quality",
+ # The last four entries are VALUE strings of the IT_INT rows carried as step lists, and the About
+ # row's literal -- they prove the steppers and the one About text are linked, not just documented.
+ PAGE_STRINGS_V5 = [b"Looks", b"Tone tuner", b"Colour mixer", b"Hue per colour", b"Tools", b"About",
++                   b"Colour",
+                    b"Strength", b"Film WB", b"WB warmth", b"WB tint", b"Look colour",
+                    b"Apply instantly", b"Contrast", b"Shadows", b"Highlights", b"Midtones",
+                    b"Black level", b"White level", b"Reds", b"Oranges / skin", b"Yellows",
+@@ -169,6 +170,7 @@ PAGE_STRINGS_V5 = [b"Looks", b"Tone tuner", b"Colour mixer", b"Hue per colour",
+ PAGE_STRINGS_V6 = [b"LUT", b"Live LUT",
+                    b"3D LUT in the camera's own colour stage; SET applies it live"]
+ CJK_KEYS_V5 = [b"Looks", b"Tone tuner", b"Colour mixer", b"Hue per colour", b"Tools", b"About",
++               b"Colour",
+                b"Cinelike D / V in Photo Style", b"L.Monochrome D in Photo Style", b"Strength",
+                b"Film WB", b"WB warmth", b"WB tint", b"Look colour", b"Apply instantly",
+                b"Contrast", b"Shadows", b"Highlights", b"Midtones", b"Black level", b"White level",
+@@ -915,7 +917,7 @@ def main() -> int:
+     #      leftover-recovery / READY-placement / LOGPERIOD / number-overflow hunks, with the
+     #      2026-12-13 LUT-first reordering merging two neighbouring hunks.
+     for name, base, nh in (("navanav.c", V3 / "navanav.c", 47),
+-                           ("ui.c", V3 / "ui.c", 17),
++                           ("ui.c", V3 / "ui.c", 19),
+                            ("ui.h", V3 / "ui.h", 3),
+                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 7),
+                            ("nav_pages_v4.h", HERE.parent / "navlib" / "nav_pages.h", 3)):
+@@ -1138,33 +1140,55 @@ def main() -> int:
+     ck("st.kh_press |= kw & ~st.kh_prev;" in gate_src and "press |= st.kh_press;" in gate_src,
+        "the key scan latches 0->1 edges that the swap hook consumes")
+ 
+-    # ---- 20. LUT page first (2026-12-13) ---------------------------------
+-    # The rail and the entry page are DATA and one expression, so a source-level check is the right
+-    # oracle: it fails the moment somebody reorders PAGES[] or renumbers the two pinned constants.
+-    group("20. LUT page first: the rail opens on it, Interface keeps the settings")
++    # ---- 20. rail + groups (2026-12-13) ----------------------------------
++    # The rail, the group and the entry page are DATA plus one expression, so a source-level check is
++    # the right oracle: it fails the moment somebody reorders PAGES[]/L1_ORDER, changes the group's
++    # children, or renumbers the two pinned constants.
++    group("20. rail + groups: LUT first, Colour owns its five children")
+     pages_src = (HERE / "nav_pages_v4.c").read_text(encoding="utf-8")
+     pm = re.search(r"static const nav_page_t PAGES\[\] = \{(.*?)\n\};", pages_src, re.S)
+     ck(pm is not None, "PAGES[] is a literal table in nav_pages_v4.c")
+     if pm:
+         titles = re.findall(r'(?m)^\s*\{\s*"([^"]+)"', pm.group(1))
+         ck(titles and titles[0] == "LUT", "PAGES[0] is LUT", titles[0] if titles else "?")
+-        ck(titles[:3] == ["LUT", "Interface", "Image Quality"],
+-           "the rail order starts LUT / Interface / Image Quality", str(titles[:3]))
+-        ck(len(titles) == 11, "the model still has 11 pages", str(len(titles)))
++        ck(titles[:4] == ["LUT", "Interface", "Image Quality", "Video"],
++           "the data pages still start LUT / Interface / Image Quality / Video", str(titles[:4]))
++        ck(len(titles) == 12 and titles[11] == "Colour",
++           "the Colour group is data page 11", str(titles[11:]))
+     im = re.search(r"static const nav_page_info INFO\[\] = \{(.*?)\n\};", pages_src, re.S)
+     ck(im is not None and im.group(1).lstrip().startswith('{ "LUT", 2 }'),
+        "INFO[0] is LUT with its two rows")
++    ck('{ "Colour", 0 }' in pages_src, "INFO describes the group as row-less")
++    ck("static const int COLOUR_SUBS[] = { 4, 5, 6, 7, 8 };" in pages_src,
++       "the group's children are Overlays/Looks/Tone/Mix/Hue (4..8)")
++    ck('{ "Colour", 0, 0, COLOUR_SUBS, NA(COLOUR_SUBS) }' in pages_src,
++       "the group page carries its children, not a copy of their rows")
++    ck("static const int L1_ORDER[] = { 0, 1, 2, 3, 11, 9, 10 };" in pages_src,
++       "the rail is 7 entries: LUT / Interface / IQ / Video / Colour / Tools / About")
++    ck("int nav_page_count(void) { return NL1; }" in pages_src,
++       "nav_page_count() is the rail length")
++    for fn in ("nav_page_l1", "nav_page_l1_pos", "nav_page_subs", "nav_page_sub_page"):
++        ck(fn + "(" in pages_src, f"group helper {fn} is implemented")
+     nph_src = (HERE / "nav_pages_v4.h").read_text(encoding="utf-8")
++    ck("#define NAV_MAX_PAGES 12" in nph_src, "nav_pages_v4.h: NAV_MAX_PAGES covers the group")
++    ck("#define NAV_MAX_SUBS  5" in nph_src, "nav_pages_v4.h: NAV_MAX_SUBS is the largest group")
+     ck("#define NAV_LUT_PAGE  0" in nph_src, "nav_pages_v4.h: NAV_LUT_PAGE is 0")
+     ck("#define NAV_LUT_PAGE_IDX 0" in gate_src, "navanav.c: NAV_LUT_PAGE_IDX is 0")
+     ck("#define NAV_IFACE_PAGE   1" in gate_src, "navanav.c: NAV_IFACE_PAGE is 1")
+     ck("#define IFACE_PAGE 1" in ui_src, "ui.c: IFACE_PAGE is 1 (the store's four rows)")
++    ck("#define MAX_PAGE      6u" in gate_src, "PAGE= spans the 7 rail entries")
+     ck("ui_page_index() == NAV_IFACE_PAGE" in gate_src,
+        "the store commit is pinned to the Interface page, not to a bare 0")
+     ck("(cfg.page0 && cfg.page0 <= MAX_PAGE) ? (int)cfg.page0 : NAV_LUT_PAGE_IDX" in gate_src,
+        "PAGE= absent means the menu opens on the LUT page")
+-    ck("ui_page_index() <= 0" in gate_src and "ui_page_index() >= ui_page_count() - 1" in gate_src,
+-       "the page rail clamps at both ends instead of wrapping 11 pages")
++    ck("if (pos < 0 || pos + 1 >= nav_page_count()) return 0;" in ui_src,
++       "ui_page_next() clamps at the last rail entry (no wrap)")
++    ck("nav_page_sub_page(ui_page, ui_sub)" in ui_src,
++       "ui.c resolves the displayed page through the group's selected child")
++    ck("int ui_sub_step(int delta)" in ui_src and "st.subsw++" in gate_src,
++       "L2 UP/DOWN switches the group's sub-page and is counted (subsw=)")
++    ck(b"subsw=" in raw, "subsw= log token is in the image")
++
+ 
+     bss = syms.get("__bss_end", {}).get("value", 0) - syms.get("__bss_start", {}).get("value", 0)
+     print(f"\n[info] size={len(raw)} B  _end=0x{end:X}  bss={bss} B  "
+diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
+index 63aa04e..e20cda1 100644
+--- a/port/gx9/navv4/nav_pages_v4.c
++++ b/port/gx9/navv4/nav_pages_v4.c
+@@ -449,46 +449,94 @@ static const nav_row R_LUT[] = {
+ };
+ 
+ /* ================================================================== pages */
+-typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
++typedef struct {
++    const char *title;
++    int n;
++    const nav_row *rows;
++    const int *subs;        /* non-0: this page is a GROUP of sub-pages (index 12 only) */
++    int nsub;
++} nav_page_t;
++
++/* navv7 (2026-12-13): the "Colour" group.  The five colour/monitoring pages keep their indices and
++ * their data exactly as they were; the group only changes where the L1 rail shows them.  A group
++ * page has no rows of its own: ui.c draws the sub-page titles in L2 and the selected sub-page's
++ * rows in the list (third level). */
++static const int COLOUR_SUBS[] = { 4, 5, 6, 7, 8 };   /* Overlays, Looks, Tone, Mix, Hue */
+ 
+ static const nav_page_t PAGES[] = {
+     /* navv6 (2026-12-13): NOVA's LUT page, moved to the front -- it is the feature this build
+      * exists for, so the menu opens on it and it is the first entry of the L1 rail. */
+-    { "LUT", NA(R_LUT), R_LUT },
++    { "LUT", NA(R_LUT), R_LUT, 0, 0 },
+     /* pages.c:274  pg_disp = {"Interface", ...} */
+-    { "Interface", NA(R_IFACE), R_IFACE },
++    { "Interface", NA(R_IFACE), R_IFACE, 0, 0 },
+     /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+-    { "Image Quality", NA(R_IQ), R_IQ },
++    { "Image Quality", NA(R_IQ), R_IQ, 0, 0 },
+     /* navv4: pages.c:270  pg_video = {"Video", ...} */
+-    { "Video", NA(R_VIDEO), R_VIDEO },
++    { "Video", NA(R_VIDEO), R_VIDEO, 0, 0 },
+     /* navv4: pages.c:273  pg_over = {"Overlays", ...} */
+-    { "Overlays", NA(R_OVER), R_OVER },
++    { "Overlays", NA(R_OVER), R_OVER, 0, 0 },
+     /* navv5: pages.c:269  pg_looks = {"Looks", ...} */
+-    { "Looks", NA(R_LOOKS), R_LOOKS },
++    { "Looks", NA(R_LOOKS), R_LOOKS, 0, 0 },
+     /* navv5: pages.c:118  pg_tone = {"Tone tuner", ...} (upstream: Looks > "Tone tuner") */
+-    { "Tone tuner", NA(R_TONE), R_TONE },
++    { "Tone tuner", NA(R_TONE), R_TONE, 0, 0 },
+     /* navv5: pages.c:137  pg_mix = {"Colour mixer", ...} (upstream: Looks > "Colour mixer") */
+-    { "Colour mixer", NA(R_MIX), R_MIX },
++    { "Colour mixer", NA(R_MIX), R_MIX, 0, 0 },
+     /* navv5: pages.c:134  pg_mixh = {"Hue per colour", ...} (upstream: Colour mixer > that row) */
+-    { "Hue per colour", NA(R_HUE), R_HUE },
++    { "Hue per colour", NA(R_HUE), R_HUE, 0, 0 },
+     /* navv5: pages.c:275  pg_tools = {"Tools", ...} */
+-    { "Tools", NA(R_TOOLS), R_TOOLS },
++    { "Tools", NA(R_TOOLS), R_TOOLS, 0, 0 },
+     /* navv5: pages.c:276  pg_about = {"About", ...} */
+-    { "About", NA(R_ABOUT), R_ABOUT },
++    { "About", NA(R_ABOUT), R_ABOUT, 0, 0 },
++    /* navv7: the Colour group (12th entry, index 11).  "Colour" is an exact en.txt line (line
++     * 1410); zh.txt carries 色彩调节 for it.  The rail shows this one entry instead of 4..8. */
++    { "Colour", 0, 0, COLOUR_SUBS, NA(COLOUR_SUBS) },
+ };
+ 
++/* navv7: the L1 rail.  A group is one entry at its group page's index; its children are reachable
++ * only through it.  Order: LUT / Interface / Image Quality / Video / Colour / Tools / About. */
++static const int L1_ORDER[] = { 0, 1, 2, 3, 11, 9, 10 };
++
+ /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+ static const nav_page_info INFO[] = {
+     { "LUT", 2 }, { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
+     /* navv5 pages, GX9-trimmed: Looks 8->6 (the two Photo Style toggles are native GX9) */
+     { "Looks", 6 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+     { "Tools", 2 }, { "About", 1 },
++    /* navv7: the group has no rows of its own */
++    { "Colour", 0 },
+ };
+ 
+ #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
++#define NL1    ((int)(sizeof L1_ORDER / sizeof L1_ORDER[0]))
+ 
+ /* ================================================================== accessors */
+-int nav_page_count(void) { return NPAGES; }
++/* navv7: the L1 rail has its own index space.  nav_page_count() is the rail's length; the pages
++ * themselves are still addressed by their data index (0..11), so every row accessor is unchanged. */
++int nav_page_count(void) { return NL1; }
++
++int nav_page_l1(int pos)
++{
++    return (pos >= 0 && pos < NL1) ? L1_ORDER[pos] : -1;
++}
++
++int nav_page_l1_pos(int page)
++{
++    int i;
++    for (i = 0; i < NL1; i++) if (L1_ORDER[i] == page) return i;
++    return -1;
++}
++
++int nav_page_subs(int page)
++{
++    const nav_page_t *pg = (page >= 0 && page < NPAGES) ? &PAGES[page] : 0;
++    return pg ? pg->nsub : 0;
++}
++
++int nav_page_sub_page(int page, int sub)
++{
++    const nav_page_t *pg = (page >= 0 && page < NPAGES) ? &PAGES[page] : 0;
++    return (pg && pg->subs && sub >= 0 && sub < pg->nsub) ? pg->subs[sub] : -1;
++}
+ 
+ static const nav_page_t *page_at(int p) { return (p >= 0 && p < NPAGES) ? &PAGES[p] : 0; }
+ static const nav_row *row_at(int p, int r)
+diff --git a/port/gx9/navv4/nav_pages_v4.h b/port/gx9/navv4/nav_pages_v4.h
+index 56c778c..54665fa 100644
+--- a/port/gx9/navv4/nav_pages_v4.h
++++ b/port/gx9/navv4/nav_pages_v4.h
+@@ -29,8 +29,12 @@
+ /* navv5 GX9-trimmed (2026-12-09): Interface / Image Quality / Video / Overlays /
+  * Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 10.  The GX9-native
+  * Exposure and Focus pages were dropped, as were the camera rows the GX9 already has.
+- * ui.c sizes its per-page selection and value tables with this, so it must be the real page count. */
+-#define NAV_MAX_PAGES 11
++ * navv7 (2026-12-13) appends the "Colour" group (index 11) and turns the L1 rail into 7 entries:
++ * LUT / Interface / Image Quality / Video / Colour / Tools / About.  ui.c sizes its per-page
++ * selection and value tables with NAV_MAX_PAGES, so it must cover every data index (12). */
++#define NAV_MAX_PAGES 12
++/* the largest group in the rail (the Colour group has five sub-pages) */
++#define NAV_MAX_SUBS  5
+ /* navv6: the LUT page is page 0 (front of the rail; the menu opens on it).  Exported so navanav.c
+  * can name it when it commits the row's value into nav_store's LUT_IDX without hard-coding the
+  * index in two places. */
+@@ -38,7 +42,7 @@
+ 
+ typedef struct { const char *title; int rows; } nav_page_info;
+ 
+-int nav_page_count(void);                       /* 11: page 0 = LUT, then 10 content pages        */
++int nav_page_count(void);                       /* 7: the L1 rail (LUT first), groups included     */
+ const char *nav_page_title(int page);
+ int nav_page_rows(int page);
+ const char *nav_page_row_label(int page, int row);
+@@ -46,6 +50,16 @@ int nav_page_row_choices(int page, int row);    /* number of values the row cycl
+ const char *nav_page_row_value(int page, int row, int idx);
+ const char *nav_page_row_help(int page, int row);   /* 0 when upstream has no English help text    */
+ 
++/* ---- navv7: the rail and the groups ---------------------------------------------------------- */
++/* L1 position -> data page index (-1 out of range).  nav_page_count() is the rail length, while the
++ * pages keep their data indices (the accessors above still take a data index). */
++int nav_page_l1(int pos);
++/* data page index -> L1 position (-1 when the page is not on the rail, e.g. a group child). */
++int nav_page_l1_pos(int page);
++/* number of sub-pages of a group (0 for an ordinary page) and their data indices. */
++int nav_page_subs(int page);
++int nav_page_sub_page(int page, int sub);
++
+ /* ---- additive helpers: not part of the fixed 8-call contract above ------------------------- */
+ /* title/row count of a page in one call (0 when page is out of range); used to build the page
+  * list without calling nav_page_title()/nav_page_rows() twice per page */
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 30b1881..0885707 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -242,7 +242,7 @@ int nav_edits;                               /* UP/DOWN steps in EDIT that chang
+ int nav_fullval;                             /* value index of the last FULL page composition      */
+ static int nav_edit_orig;                    /* the value at SET, restored by BACK (cancel)          */
+ static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+-#define MAX_PAGE      10u                    /* navv6: nav_page_count() is 11, i.e. 0..10            */
++#define MAX_PAGE      6u                     /* navv7: the L1 rail has 7 entries, i.e. 0..6         */
+ /* navv6: the LUT page's index.  navanav.c deliberately does not include nav_pages_v4.h (it talks to
+  * the model through ui.c only), so the index is named here; check_navv4.py asserts it matches.
+  * 2026-12-13: the LUT page is FIRST, so the menu opens on it and the Interface page -- which owns
+@@ -358,7 +358,8 @@ typedef struct {
+     /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
+      * recompose and are counted apart from the two-row repaint -- the log has to be able to say
+      * which of the three paths a key press took. */
+-    u32 pagesw;                  /* page flips (KEY_PREV / KEY_NEXT)                              */
++    u32 pagesw;                  /* L1 page switches                                              */
++    u32 subsw;                   /* group sub-page switches (navv7: UP/DOWN in L2)                */
+     u32 scrolls;                 /* selection moves that scrolled the visible window              */
+     u32 fullpage;                /* page of the last FULL page composition (log: fullpage=)       */
+     /* navv4 defect A: a page key decoded in EDIT is deliberately ignored (the locked row must stay
+@@ -861,14 +862,12 @@ static void nav_move(int delta)
+  * gate lives HERE, at the one call site both page keys share, so every caller is covered; a press
+  * that hits it is counted in pageblocked= (the log shows the key was seen and deliberately ignored).
+  * A flip replaces title, rows and card at once, so it is a full recompose -- the two-row path cannot
+- * express it.  The rail CLAMPS at its two ends (2026-12-13): UP on the first page and DOWN on the
+- * last write nothing, so a press never wraps the operator to the far end of an 11-page rail. */
++ * express it.  ui_page_next()/prev() CLAMP at the rail's two ends (navv6/navv7): UP on the first
++ * entry and DOWN on the last write nothing, so a press never wraps to the far end of the rail. */
+ static void nav_page_step(int delta)
+ {
+     int changed;
+     if (nav_mode == MODE_EDIT) { st.pageblocked++; return; }
+-    if (delta < 0 && ui_page_index() <= 0) return;
+-    if (delta > 0 && ui_page_index() >= ui_page_count() - 1) return;
+     changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+     if (!changed) return;
+     st.pagesw++;
+@@ -1018,11 +1017,16 @@ static void nav_focus_move(int delta)
+     st.repaint = 1u;
+ }
+ 
+-/* one direction step: the mode decides what the same physical key does */
++/* one direction step: the mode and the focus decide what the same physical key does.  navv7: on a
++ * group page the L2 rail selects a sub-page (the list below shows that sub-page's rows), so UP/DOWN
++ * there switches the sub-page instead of moving a row. */
+ static void nav_step(int delta)
+ {
+     if (nav_mode == MODE_EDIT) nav_edit_step(delta);
+     else if (nav_focus == FOCUS_L1) nav_page_step(delta);
++    else if (nav_focus == FOCUS_L2 && ui_sub_count() > 0) {
++        if (ui_sub_step(delta)) { st.subsw++; st.repaint = 1u; }
++    }
+     else nav_move(delta);
+ }
+ 
+@@ -1892,6 +1896,7 @@ static void log_emit(u32 final)
+     sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+     sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+     sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
++    sb_s(&s, " subsw="); sb_d(&s, st.subsw);
+     sb_s(&s, " pageblocked="); sb_d(&s, st.pageblocked);
+     sb_s(&s, " scrolls="); sb_d(&s, st.scrolls);
+     /* navv4 OSDOFF: osdreq= what the card asked for, osdoff= 1 when install+replay verified the
+diff --git a/port/gx9/navv4/test_navv4_order.py b/port/gx9/navv4/test_navv4_order.py
+index f07a33c..a6820f4 100644
+--- a/port/gx9/navv4/test_navv4_order.py
++++ b/port/gx9/navv4/test_navv4_order.py
+@@ -12,9 +12,11 @@ the measured key masks and reads `ui_page` straight out of RAM.
+     O1 entry       -> ui_page = 0 (LUT), row 0
+     O2 top clamp   -> UP on page 0 writes nothing (does NOT wrap to About)
+     O3 step        -> DOWN goes 0 -> 1 (Interface), UP comes back to 0
+-    O4 bottom clamp-> ten DOWNs reach page 10 (About), an eleventh writes nothing
++    O4 bottom clamp-> six DOWNs reach the last rail entry (About, page 10), a seventh writes nothing
+     O5 page memory -> Interface keeps its selected row across LUT <-> Interface
+     O6 LUT rows    -> the LUT page really has two rows and they are its own (row 1 != row 0 seed)
++    O7 group       -> Colour (rail 4, page 11): L2 DOWN switches sub-page (ui_sub), each sub keeps
++                      its own row, and the list follows the sub-page
+ 
+ usage: python port/gx9/navv4/test_navv4_order.py [-v]
+        (needs out/navv4.bin + out/navanav.readelf.txt, i.e. one build)
+@@ -73,6 +75,10 @@ def sel_of(m):
+     return struct.unpack("<I", m.rd(T.SYMS["ui_nav_sel"][0], 4))[0]
+ 
+ 
++def sub_of(m):
++    return struct.unpack("<I", m.rd(T.SYMS["ui_sub"][0], 4))[0]
++
++
+ def run(script, frames=400, **cfg):
+     m = T.machine(PAYLOAD, T.keyed_cfg(FRAMES=frames, HOLD=60000, **cfg))
+     T.write_key(m, 0)
+@@ -114,20 +120,20 @@ def o3_step():
+ 
+ 
+ def o4_bottom_clamp():
+-    print("O4: ten DOWNs reach the last page; an eleventh writes nothing")
++    print("O4: six DOWNs reach the last rail entry; a seventh writes nothing")
+ 
+-    def down10(mm):
+-        for _ in range(10):
++    def down6(mm):
++        for _ in range(6):
+             press(mm, T.M_DOWN)
+ 
+-    def down11(mm):
+-        for _ in range(11):
++    def down7(mm):
++        for _ in range(7):
+             press(mm, T.M_DOWN)
+ 
+-    m = run((down10,))
+-    ck(page_of(m) == 10, "ten DOWNs land on page 10 (About)", str(page_of(m)))
+-    m2 = run((down11,), frames=500)
+-    ck(page_of(m2) == 10, "an eleventh DOWN stays on page 10 (clamp)", str(page_of(m2)))
++    m = run((down6,))
++    ck(page_of(m) == 10, "six DOWNs land on About (data page 10)", str(page_of(m)))
++    m2 = run((down7,), frames=500)
++    ck(page_of(m2) == 10, "a seventh DOWN stays on About (clamp)", str(page_of(m2)))
+ 
+ 
+ def o5_page_memory():
+@@ -146,6 +152,40 @@ def o5_page_memory():
+        "Interface comes back with row 1 still selected", f"page={page_of(m)} sel={sel_of(m)}")
+ 
+ 
++def o7_group():
++    print("O7: Colour groups its five children; L2 switches the sub-page, the list follows")
++
++    def to_colour(mm):
++        for _ in range(4):
++            press(mm, T.M_DOWN)   # LUT -> Interface -> IQ -> Video -> Colour
++
++    m = run((to_colour,))
++    ck(page_of(m) == 11, "four DOWNs land on the Colour group (data page 11)", str(page_of(m)))
++
++    def sub_then_row(mm):
++        to_colour(mm)
++        press(mm, T.M_SET)        # L1 -> L2 (the five sub-pages)
++        press(mm, T.M_DOWN)       # sub 0 (Overlays) -> sub 1 (Looks)
++        press(mm, T.M_SET)        # L2 -> the list (Looks rows)
++        press(mm, T.M_DOWN)       # Looks row 0 -> 1
++
++    m2 = run((sub_then_row,), frames=500)
++    ck(page_of(m2) == 11, "the group page stays selected while its child is shown", str(page_of(m2)))
++    ck(sub_of(m2) == 1, "L2 DOWN moved the sub-page to 1 (Looks)", str(sub_of(m2)))
++    ck(sel_of(m2) == 1, "the list row belongs to the selected sub-page", str(sel_of(m2)))
++
++    def back_to_other_sub(mm):
++        sub_then_row(mm)
++        press(mm, M_LEFT)         # list -> L2
++        press(mm, T.M_UP)         # sub 1 -> 0 (Overlays)
++
++    m3 = run((back_to_other_sub,), frames=600, KEY_PREV="0x40")
++    ck(page_of(m3) == 11 and sub_of(m3) == 0,
++       "UP in L2 returns to Overlays without leaving the group",
++       f"page={page_of(m3)} sub={sub_of(m3)}")
++    ck(sel_of(m3) == 0, "Overlays kept its own row (0), not Looks' row 1", str(sel_of(m3)))
++
++
+ def o6_lut_rows():
+     print("O6: the LUT page has its own two rows (strength is not row 0's seed)")
+ 
+@@ -166,7 +206,7 @@ def main() -> int:
+     if not readelf.exists():
+         raise SystemExit(f"missing {readelf} -- run sh port/gx9/navv4/build_navv4.sh first")
+     T.SYMS = T.load_syms(readelf)
+-    for need in ("ui_page", "ui_nav_sel"):
++    for need in ("ui_page", "ui_nav_sel", "ui_sub"):
+         if need not in T.SYMS:
+             raise SystemExit(f"symbol {need} missing from {readelf}")
+     print(f"payload {len(PAYLOAD):,} B  ({PAYLOAD_PATH})\n")
+@@ -176,6 +216,7 @@ def main() -> int:
+     o4_bottom_clamp()
+     o5_page_memory()
+     o6_lut_rows()
++    o7_group()
+     print()
+     print(f"{CHECKS} checks, {len(FAILED)} failed")
+     if FAILED:
+@@ -183,8 +224,8 @@ def main() -> int:
+         for f in FAILED:
+             print(f"  - {f}")
+         return 1
+-    print("PASS -- LUT is first and the entry page, the rail clamps at both ends, and every page "
+-          "keeps its own selected row")
++    print("PASS -- LUT is first and the entry page, the rail clamps at both ends, every page keeps "
++          "its own selected row, and a group switches sub-pages without leaving the page")
+     return 0
+ 
+ 
+diff --git a/port/gx9/navv4/ui.c b/port/gx9/navv4/ui.c
+index 3e3cad7..eb83c11 100644
+--- a/port/gx9/navv4/ui.c
++++ b/port/gx9/navv4/ui.c
+@@ -111,10 +111,12 @@ static int ui_edit_row = -1;             /* 2026-12-11: -1 = NAV, >=0 = EDIT on
+ #define UI_MAX_ROWS    8                /* page 4 Video is the longest page: 8 rows (navv4)  */
+ #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+ 
+-int ui_page;                             /* .bss: 0 = LUT (navv6), 1 = Interface            */
++int ui_page;                             /* .bss: live DATA page (0 = LUT, ... 11 = Colour group) */
++int ui_sub;                              /* .bss: selected sub-page of a group (0 when not a group) */
+ static int ui_first;                     /* .bss: first row of the visible window (scroll)   */
+-static int ui_l1_first;                  /* .bss: first page of the L1 rail's 7-row window  */
++static int ui_l1_first;                  /* .bss: first L1 position of the rail's 7-row window */
+ static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the selection was */
++static int ui_sub_mem[NAV_MAX_PAGES];    /* .bss: each group remembers its selected sub-page  */
+ static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
+ static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+ 
+@@ -152,28 +154,39 @@ static void model_init(void)
+             ui_val_other[p][r] = nav_page_row_current(p, r);
+ }
+ 
+-/* build PG/ui_items/ui_choices for ui_page.  Every string is a nav_pages.c pointer: tr() then keys
+- * the language pack by FNV over the upstream English text, which is why ui.c must not copy them. */
++/* navv7: the page whose rows are on screen.  For an ordinary page that is the page itself; for a
++ * group it is the selected sub-page.  All row-level drawing and value access goes through this, so
++ * the group is a rail-level grouping only -- the child pages keep their data indices and slots. */
++static int disp_page(void)
++{
++    int subs = nav_page_subs(ui_page);
++    return (subs > 0) ? nav_page_sub_page(ui_page, ui_sub) : ui_page;
++}
++
++/* build PG/ui_items/ui_choices for the displayed page.  Every string is a nav_pages.c pointer: tr()
++ * then keys the language pack by FNV over the upstream English text, which is why ui.c must not
++ * copy them. */
+ static void page_build(void)
+ {
+-    int r, k, n = nav_page_rows(ui_page);
++    int p = disp_page();
++    int r, k, n = nav_page_rows(p);
+     if (n > UI_MAX_ROWS) n = UI_MAX_ROWS;
+-    PG.title = nav_page_title(ui_page);
++    PG.title = nav_page_title(ui_page);            /* header/rail title: the group's own title */
+     PG.icon = 0;
+     PG.items = ui_items;
+     PG.n = n;
+     PG.side = 0;
+     PG.sub = 0;
+     for (r = 0; r < n; r++) {
+-        int nch = nav_page_row_choices(ui_page, r);
++        int nch = nav_page_row_choices(p, r);
+         if (nch > UI_MAX_CHOICES) nch = UI_MAX_CHOICES;
+         if (nch < 0) nch = 0;
+-        for (k = 0; k < nch; k++) ui_choices[r][k] = nav_page_row_value(ui_page, r, k);
+-        ui_items[r].label = nav_page_row_label(ui_page, r);
++        for (k = 0; k < nch; k++) ui_choices[r][k] = nav_page_row_value(p, r, k);
++        ui_items[r].label = nav_page_row_label(p, r);
+         ui_items[r].type = IT_CHOICE;
+         ui_items[r].flags = 0;
+-        ui_items[r].icon = (ui_page == IFACE_PAGE && r < 4) ? IFACE_ICON[r] : (i16)-1;
+-        ui_items[r].val = value_slot(ui_page, r);
++        ui_items[r].icon = (p == IFACE_PAGE && r < 4) ? IFACE_ICON[r] : (i16)-1;
++        ui_items[r].val = value_slot(p, r);
+         ui_items[r].choices = ui_choices[r];
+         ui_items[r].nch = nch;
+         ui_items[r].min = 0;
+@@ -182,7 +195,7 @@ static void page_build(void)
+         ui_items[r].unit = 0;
+         ui_items[r].changed = 0;
+         ui_items[r].sub = 0;
+-        ui_items[r].help = nav_page_row_help(ui_page, r);
++        ui_items[r].help = nav_page_row_help(p, r);
+         ui_items[r].info = 0;
+     }
+ }
+@@ -209,10 +222,11 @@ void ui_reset(void)
+     int i;
+     ui_ready = 0;
+     ui_page = 0;
++    ui_sub = 0;
+     ui_nav_sel = 0;
+     ui_first = 0;
+     ui_edit_row = -1;
+-    for (i = 0; i < NAV_MAX_PAGES; i++) ui_sel_mem[i] = 0;
++    for (i = 0; i < NAV_MAX_PAGES; i++) { ui_sel_mem[i] = 0; ui_sub_mem[i] = 0; }
+ }
+ 
+ void ui_init(void)
+@@ -236,18 +250,26 @@ const char *ui_title(void) { ensure(); return PG.title; }
+ int ui_page_count(void) { return nav_page_count(); }
+ int ui_page_index(void) { return ui_page; }
+ 
+-/* Switch to page p.  A page change replaces title, rows, values and card at once, so the caller
+- * must recompose (the payload calls compose()); nothing here draws.  The selection is kept per
+- * page (menu.c:72 keeps frame.sel per screen), clamped to the new row count. */
++/* Switch to L1 position p (0 = LUT, ..., nav_page_count()-1 = About).  A page change replaces
++ * title, rows, values and card at once, so the caller must recompose (the payload calls compose());
++ * nothing here draws.  The selection is kept per DATA page (a group child keeps its own row), and a
++ * group remembers which child was open. */
+ int ui_set_page(int p)
+ {
+-    int n = nav_page_count();
+-    if (n <= 0 || p < 0 || p >= n || p == ui_page) return 0;
++    int old_disp, page = nav_page_l1(p);
++    if (page < 0 || page == ui_page) return 0;
+     ensure();
+-    ui_sel_mem[ui_page] = SEL;
+-    ui_page = p;
++    old_disp = disp_page();
++    ui_sel_mem[old_disp] = SEL;
++    if (nav_page_subs(ui_page) > 0) ui_sub_mem[ui_page] = ui_sub;
++    ui_page = page;
++    ui_sub = 0;
++    if (nav_page_subs(page) > 0) {
++        ui_sub = ui_sub_mem[page];
++        if (ui_sub < 0 || ui_sub >= nav_page_subs(page)) ui_sub = 0;
++    }
+     page_build();
+-    SEL = ui_sel_mem[p];
++    SEL = ui_sel_mem[disp_page()];
+     if (SEL < 0) SEL = 0;
+     if (SEL >= PG.n) SEL = PG.n > 0 ? PG.n - 1 : 0;
+     ui_first = 0;
+@@ -255,22 +277,50 @@ int ui_set_page(int p)
+     return 1;
+ }
+ 
+-/* wrap by two branches, exactly like nav_edit_step() does for the value lists: a runtime `% n`
+- * would pull __aeabi_idivmod into the image (PAYLOAD-RULES: no undefined helpers) */
++/* clamp at the rail's ends (navv6; 2026-12-13): no wrap from LUT to About.  A caller that wants the
++ * old wrap can call ui_set_page(0)/(count-1) itself. */
+ int ui_page_next(void)
+ {
+-    int n = nav_page_count(), p = ui_page + 1;
+-    if (n <= 0) return 0;
+-    if (p >= n) p = 0;
+-    return ui_set_page(p);
++    int pos = nav_page_l1_pos(ui_page);
++    if (pos < 0 || pos + 1 >= nav_page_count()) return 0;
++    return ui_set_page(pos + 1);
+ }
+ 
+ int ui_page_prev(void)
+ {
+-    int n = nav_page_count(), p = ui_page - 1;
+-    if (n <= 0) return 0;
+-    if (p < 0) p = n - 1;
+-    return ui_set_page(p);
++    int pos = nav_page_l1_pos(ui_page);
++    if (pos <= 0) return 0;
++    return ui_set_page(pos - 1);
++}
++
++/* ---- navv7: the group's second level ---------------------------------------------------------
++ * ui_sub_count() > 0 means the live page is a group: L2 shows the sub-page titles and the list
++ * shows the selected sub-page's rows.  ui_sub_step() moves that selection inside the clamped
++ * range and keeps each sub-page's own row selection (ui_sel_mem is indexed by data page). */
++int ui_sub_count(void) { ensure(); return nav_page_subs(ui_page); }
++int ui_sub_index(void) { return ui_sub; }
++
++int ui_sub_step(int delta)
++{
++    int n, s, old_disp;
++    ensure();
++    n = nav_page_subs(ui_page);
++    if (n <= 1) return 0;
++    s = ui_sub + delta;
++    if (s < 0) s = 0;
++    if (s >= n) s = n - 1;
++    if (s == ui_sub) return 0;
++    old_disp = disp_page();
++    ui_sel_mem[old_disp] = SEL;
++    ui_sub = s;
++    ui_sub_mem[ui_page] = s;
++    page_build();
++    SEL = ui_sel_mem[disp_page()];
++    if (SEL < 0) SEL = 0;
++    if (SEL >= PG.n) SEL = PG.n > 0 ? PG.n - 1 : 0;
++    ui_first = 0;
++    window_sync();
++    return 1;
+ }
+ 
+ /* The accent in force.  On the Interface page the row itself is read -- literally
+@@ -375,9 +425,10 @@ static void lum_header(void)
+     g_textb(&F_LG, 18, 42, "//", accent(), 0);
+     x = 52 + g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
+     /* navv6: the live page title sits in the header, so orientation survives the list focus -- that
+-     * is when L1 collapses to 40 px bars and the rail can no longer show which page is open. */
++     * is when L1 collapses to 40 px bars and the rail can no longer show which page is open.
++     * F_LG, like the rail: the title glyphs are packed for F_LG (drawing them in F_ROW left "??"). */
+     g_fill(x + 18, 20, 1, 24, U_LINE);
+-    g_textb_fit(&F_ROW, x + 34, 40, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
++    g_textb_fit(&F_LG, x + 34, 42, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
+     g_rrect(cx - 8, cy - 8, 16, 16, 8, U_ROW_SEL);
+     g_rrect(cx - 5, cy - 5, 10, 10, 5, U_OK);
+     g_fill(0, HDR_H - 1, UI_W, 1, U_LINE);
+@@ -385,25 +436,27 @@ static void lum_header(void)
+ 
+ static void lum_l1(void)
+ {
+-    int n = nav_page_count(), l1w = lum_l1w(), k;
+-    if (ui_page < ui_l1_first) ui_l1_first = ui_page;
+-    if (ui_page >= ui_l1_first + VIS_ROWS) ui_l1_first = ui_page - VIS_ROWS + 1;
++    int n = nav_page_count(), l1w = lum_l1w(), k, cur = nav_page_l1_pos(ui_page);
++    if (cur < 0) cur = 0;
++    if (cur < ui_l1_first) ui_l1_first = cur;
++    if (cur >= ui_l1_first + VIS_ROWS) ui_l1_first = cur - VIS_ROWS + 1;
+     if (ui_l1_first < 0) ui_l1_first = 0;
+     g_fill(l1w, HDR_H, 1, SCR_H - HDR_H, U_LINE);
+     if (ui_focus_zone == 2) {                 /* list focus: bars only */
+         for (k = 0; k < VIS_ROWS; k++) {
+-            int p = ui_l1_first + k, y = LIST_Y + k * ROW_H;
+-            if (p >= n) break;
+-            g_fill(l1w / 2 - 2, y + 13, 4, ROW_H - 26, (p == ui_page) ? accent() : U_LINE_STRONG);
++            int pos = ui_l1_first + k, y = LIST_Y + k * ROW_H;
++            if (pos >= n) break;
++            g_fill(l1w / 2 - 2, y + 13, 4, ROW_H - 26,
++                   (nav_page_l1(pos) == ui_page) ? accent() : U_LINE_STRONG);
+         }
+         return;
+     }
+     for (k = 0; k < VIS_ROWS; k++) {
+-        int p = ui_l1_first + k, y = LIST_Y + k * ROW_H;
++        int pos = ui_l1_first + k, page = nav_page_l1(pos), y = LIST_Y + k * ROW_H;
+         const char *t;
+-        if (p >= n) break;
+-        t = nav_page_title(p);
+-        if (p == ui_page) {
++        if (page < 0) break;
++        t = nav_page_title(page);
++        if (page == ui_page) {
+             if (ui_focus_zone == 0) {
+                 g_fill(10, y, l1w - 20, ROW_H, accent());
+                 g_fill(20, y + 13, 4, ROW_H - 26, U_DARK);
+@@ -431,32 +484,44 @@ static void lum_l1(void)
+     }
+ }
+ 
++/* one L2 rail entry: the same four focus looks for a row and for a group's sub-page title */
++static void lum_l2_entry(int l2x, int y, const char *t, int sel)
++{
++    if (sel) {
++        if (ui_focus_zone == 1) {
++            g_fill(l2x + 10, y, L2_W - 20, ROW_H, accent());
++            g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_DARK);
++            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_DARK, 0, L2_W - 44);
++        } else if (ui_focus_zone == 2) {
++            g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
++            g_fill(l2x + 20, y + 13, 4, ROW_H - 26, accent());
++            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_TEXT, 0, L2_W - 44);
++        } else {
++            g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
++            g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_LINE_STRONG);
++            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_TEXT, 0, L2_W - 44);
++        }
++    } else {
++        g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_DIM, 0, L2_W - 44);
++    }
++}
++
+ static void lum_l2(void)
+ {
+-    int l2x = lum_l2x(), k;
++    int l2x = lum_l2x(), k, subs = nav_page_subs(ui_page);
+     g_fill(l2x + L2_W, HDR_H, 1, SCR_H - HDR_H, U_LINE);
++    if (subs > 0) {                       /* navv7: the group's second level */
++        for (k = 0; k < subs && k < VIS_ROWS; k++) {
++            int page = nav_page_sub_page(ui_page, k);
++            if (page < 0) break;
++            lum_l2_entry(l2x, LIST_Y + k * ROW_H, nav_page_title(page), k == ui_sub);
++        }
++        return;
++    }
+     for (k = 0; k < VIS_ROWS; k++) {
+-        int i = ui_first + k, y = LIST_Y + k * ROW_H;
+-        const item *it;
++        int i = ui_first + k;
+         if (i >= PG.n) break;
+-        it = &PG.items[i];
+-        if (i == SEL) {
+-            if (ui_focus_zone == 1) {
+-                g_fill(l2x + 10, y, L2_W - 20, ROW_H, accent());
+-                g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_DARK);
+-                g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_DARK, 0, L2_W - 44);
+-            } else if (ui_focus_zone == 2) {
+-                g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+-                g_fill(l2x + 20, y + 13, 4, ROW_H - 26, accent());
+-                g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_TEXT, 0, L2_W - 44);
+-            } else {
+-                g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+-                g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_LINE_STRONG);
+-                g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_TEXT, 0, L2_W - 44);
+-            }
+-        } else {
+-            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_DIM, 0, L2_W - 44);
+-        }
++        lum_l2_entry(l2x, LIST_Y + k * ROW_H, PG.items[i].label, i == SEL);
+     }
+ }
+ 
+@@ -579,7 +644,7 @@ static unsigned page_width_sum(void)
+     static const char *const L[5] = { "Select", "Change", "Set", "Back", "Peek" };
+     unsigned n = 0;
+     int i, k;
+-    n += (unsigned)g_text_w(&F_ROW, PG.title);     /* the header draws the live title in F_ROW */
++    n += (unsigned)g_text_w(&F_LG, PG.title);      /* the header draws the live title in F_LG */
+     n += (unsigned)g_text_w(&F_XS, "NOVA");
+     n += (unsigned)g_text_w(&F_MDB, PAGE_CLOCK);
+     for (i = 0; i < PG.n; i++) {
+diff --git a/port/gx9/navv4/ui.h b/port/gx9/navv4/ui.h
+index 4722566..42d1312 100644
+--- a/port/gx9/navv4/ui.h
++++ b/port/gx9/navv4/ui.h
+@@ -52,24 +52,33 @@ int ui_selected_row(void);
+ int ui_row_count(void);
+ const char *ui_title(void);
+ 
+-/* ---- navv3 A / navv4 / navv6: the page model (navv4/nav_pages_v4.c) ---------------------------
+- * Eleven pages, 48 rows, 402 values.  navv6 (2026-12-13) puts the LUT page first (index 0, the page
+- * the menu opens on); the Interface page is index 1.
++/* ---- navv3 A / navv4 / navv6 / navv7: the page model (navv4/nav_pages_v4.c) -------------------
++ * Twelve DATA pages, 48 rows, 402 values, but the L1 rail shows SEVEN entries: navv6 puts LUT first
++ * (index 0, the page the menu opens on), navv7 groups Overlays / Looks / Tone tuner / Colour mixer /
++ * Hue per colour under "Colour" (data index 11).  ui_set_page() takes an L1 POSITION; the row/value
++ * accessors address the live DATA page (ui_page_index()).
+  * ui_init() builds the first page once (entry calls it before anything reads a value);
+  * ui_set_page()/ui_page_next()/ui_page_prev() REPLACE title, rows and card at once, so the caller
+- * must recompose the page (a page flip is not a row repaint).  The selection is kept per page.
+- * ui_page_index() returns the LIVE page (0..10). */
++ * must recompose the page (a page flip is not a row repaint).  The selection is kept per DATA page.
++ * ui_page_index() returns the LIVE data page (0..11). */
+ /* navv4: forget every static (ui_ready/ui_page/SEL/PG) so the next ui_init() really rebuilds.
+  * Required at entry(): the camera's soft power-off keeps RAM, and a stale PG composed as a
+  * blank page (2026-12-11 white screen). */
+ void ui_reset(void);
+ 
+ void ui_init(void);
+-int ui_page_count(void);                    /* 11: LUT, Interface, ..., Tools, About            */
+-int ui_page_index(void);                    /* current page, 0..ui_page_count()-1 */
+-int ui_set_page(int p);                     /* 1 = the page changed (caller recomposes) */
+-int ui_page_next(void);                     /* wraps; the CALLER (nav_page_step) clamps the rail */
+-int ui_page_prev(void);
++int ui_page_count(void);                    /* 7: the L1 rail (LUT, Interface, ..., About)       */
++int ui_page_index(void);                    /* live DATA page, 0..11 (group children included)   */
++int ui_set_page(int p);                     /* p = L1 position; 1 = the page changed (recompose) */
++int ui_page_next(void);                     /* clamps at the last rail entry (no wrap)          */
++int ui_page_prev(void);                     /* clamps at the first rail entry                   */
++
++/* navv7: a group's second level.  ui_sub_count() > 0 means the live page is a group; L2 then shows
++ * the sub-page titles and the list shows the selected sub-page's rows.  ui_sub_step() clamps and
++ * returns 1 when the sub-page changed (caller recomposes); each sub-page keeps its own row. */
++int ui_sub_count(void);
++int ui_sub_index(void);
++int ui_sub_step(int delta);
+ 
+ /* The accent colour in force, as pages.c:254-255 defines the four of them.  On the Interface page it
+  * is the value of the Accent colour row (ui_value_get(3)); on every other page that row is a content
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index 3ebf252..baec5a8 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -119,7 +119,7 @@
+  static int nav_edit_orig;                    /* the value at SET, restored by BACK (cancel)          */
+  static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+ -#define MAX_PAGE      3u                     /* navv3: nav_page_count() is 4, i.e. 0..3             */
+-+#define MAX_PAGE      10u                    /* navv6: nav_page_count() is 11, i.e. 0..10            */
+++#define MAX_PAGE      6u                     /* navv7: the L1 rail has 7 entries, i.e. 0..6         */
+ +/* navv6: the LUT page's index.  navanav.c deliberately does not include nav_pages_v4.h (it talks to
+ + * the model through ui.c only), so the index is named here; check_navv4.py asserts it matches.
+ + * 2026-12-13: the LUT page is FIRST, so the menu opens on it and the Interface page -- which owns
+@@ -186,8 +186,13 @@
+      u32 waited;                  /* ms spent polling for the scan-out record */
+      u32 idxflip;                 /* times the record's front index differed from the latched one */
+      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
+-@@ -271,9 +361,72 @@
+-     u32 pagesw;                  /* page flips (KEY_PREV / KEY_NEXT)                              */
++@@ -268,12 +358,76 @@
++     /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
++      * recompose and are counted apart from the two-row repaint -- the log has to be able to say
++      * which of the three paths a key press took. */
++-    u32 pagesw;                  /* page flips (KEY_PREV / KEY_NEXT)                              */
+++    u32 pagesw;                  /* L1 page switches                                              */
+++    u32 subsw;                   /* group sub-page switches (navv7: UP/DOWN in L2)                */
+      u32 scrolls;                 /* selection moves that scrolled the visible window              */
+      u32 fullpage;                /* page of the last FULL page composition (log: fullpage=)       */
+ +    /* navv4 defect A: a page key decoded in EDIT is deliberately ignored (the locked row must stay
+@@ -259,7 +264,7 @@
+      u32 h_exp, composed, h_band;
+      u32 why, verdict;
+  } hstate;
+-@@ -287,12 +440,84 @@
++@@ -287,12 +441,84 @@
+      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
+       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
+      u32 key_prev, key_next, page0;
+@@ -345,7 +350,7 @@
+  
+  /* read-only probe of the resolved display sites (NOVAUI's list; all reads) */
+  typedef struct { const char *name; u32 addr; } site;
+-@@ -314,6 +539,8 @@
++@@ -314,6 +540,8 @@
+   * ========================================================================= */
+  static void mem_copy(u8 *d, const u8 *s, u32 n) { u32 i; for (i = 0; i < n; i++) d[i] = s[i]; }
+  static u32 ro_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
+@@ -354,7 +359,7 @@
+  
+  static int enc_bw(u32 at, u32 to, u8 out[4])
+  {
+-@@ -354,6 +581,8 @@
++@@ -354,6 +582,8 @@
+   * ========================================================================= */
+  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
+  
+@@ -363,7 +368,7 @@
+  static u32 rec_load(u32 scr, rec_t *r)
+  {
+      u32 s, a, b, pa, pb, span;
+-@@ -384,6 +613,22 @@
++@@ -384,6 +614,22 @@
+      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
+      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
+      r->back  = (r->idx == 1u) ? pb : pa;
+@@ -386,7 +391,7 @@
+      return 0;
+  }
+  
+-@@ -399,12 +644,20 @@
++@@ -399,12 +645,20 @@
+  
+  /* 2048-sample guard on the buffer we are about to repaint: OSD word 0xRRGGBBAA, alpha in
+   * {0,0xFF} for >= 90 %, not blank, not one constant. Same guard NOVAUI used on the camera. */
+@@ -407,7 +412,7 @@
+      first = p_peek32(base);
+      for (i = 0; i < SAMPLES; i++) {
+          u32 v = p_peek32(base + i * step);
+-@@ -414,9 +667,15 @@
++@@ -414,9 +668,15 @@
+          if (v == 0xFFFFFFFFu) ones++;
+          if (v == first) uniform++;
+      }
+@@ -426,7 +431,7 @@
+      return 0;
+  }
+  
+-@@ -479,6 +738,19 @@
++@@ -479,6 +739,19 @@
+  /* Compose and present ONE band, then remember what its bytes look like.  Band-level repair exists
+   * because the damage we measured on hardware (intact=28/29) is small: re-composing the whole page
+   * costs ~10x more than re-composing the band that was touched, so we can afford to sample more often. */
+@@ -446,7 +451,7 @@
+  static u32 compose_band(u32 base, u32 stride, u32 band)
+  {
+      u32 y0 = band * BAND_H, span;
+-@@ -487,17 +759,9 @@
++@@ -487,17 +760,9 @@
+      st.hb[band] = g_band_hash();              /* NOVA's own per-band FNV */
+      if (band == 0) { st.h_band = st.hb[0]; hash_band0(); }
+      g_present((u32 *)base, 0, (int)stride, 0);
+@@ -465,7 +470,7 @@
+      st.hb_osd[band] = hash_fb_band(base, stride, band);
+      return st.hb_osd[band];
+  }
+-@@ -536,7 +800,7 @@
++@@ -536,7 +801,7 @@
+      /* one clean over the rows we touched: the same "flush everything I wrote" contract as
+       * compose_band(), starting at a row boundary so the span stays 32 B aligned. */
+      span = (u32)(y1 - y0 - 1) * stride + (u32)x1 * BYTES_PX;
+@@ -474,7 +479,7 @@
+  }
+  
+  /* Repaint rows `ra` and `rb` and nothing else.  Each band that the two rows cross is composed
+-@@ -591,13 +855,21 @@
++@@ -591,13 +856,19 @@
+      }
+  }
+  
+@@ -488,20 +493,18 @@
+ + * gate lives HERE, at the one call site both page keys share, so every caller is covered; a press
+ + * that hits it is counted in pageblocked= (the log shows the key was seen and deliberately ignored).
+ + * A flip replaces title, rows and card at once, so it is a full recompose -- the two-row path cannot
+-+ * express it.  The rail CLAMPS at its two ends (2026-12-13): UP on the first page and DOWN on the
+-+ * last write nothing, so a press never wraps the operator to the far end of an 11-page rail. */
+++ * express it.  ui_page_next()/prev() CLAMP at the rail's two ends (navv6/navv7): UP on the first
+++ * entry and DOWN on the last write nothing, so a press never wraps to the far end of the rail. */
+  static void nav_page_step(int delta)
+  {
+ -    int changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+ +    int changed;
+ +    if (nav_mode == MODE_EDIT) { st.pageblocked++; return; }
+-+    if (delta < 0 && ui_page_index() <= 0) return;
+-+    if (delta > 0 && ui_page_index() >= ui_page_count() - 1) return;
+ +    changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+      if (!changed) return;
+      st.pagesw++;
+      if (st.composed) st.h_exp = compose(st.front, st.stride);
+-@@ -654,26 +926,65 @@
++@@ -654,26 +925,65 @@
+  static void nav_enter_edit(void)
+  {
+      if (nav_mode == MODE_EDIT) return;
+@@ -575,7 +578,7 @@
+      nav_mode = MODE_NAV;
+      nav_edit_row = -1;
+  }
+-@@ -683,26 +994,66 @@
++@@ -683,26 +993,71 @@
+      int r = nav_edit_row;
+      if (nav_mode != MODE_EDIT) return;
+      nav_mode = MODE_NAV;
+@@ -584,6 +587,9 @@
+ -    if (r < 0 || ui_value_get(r) == nav_edit_orig) return;   /* nothing to put back */
+ -    ui_value_set(r, nav_edit_orig);
+ -    if (st.composed) nav_redraw_edit(r);       /* the card must show the value we went back to */
++-}
++-
++-/* one direction step: the mode decides what the same physical key does */
+ +    if (r < 0) return;
+ +    if (ui_value_get(r) != nav_edit_orig) ui_value_set(r, nav_edit_orig);
+ +    /* The row must lose the focus (and show the value we put back) even when nothing changed --
+@@ -604,13 +610,18 @@
+ +    nav_focus = f;
+ +    ui_set_focus(f);
+ +    st.repaint = 1u;
+- }
+- 
+- /* one direction step: the mode decides what the same physical key does */
+++}
+++
+++/* one direction step: the mode and the focus decide what the same physical key does.  navv7: on a
+++ * group page the L2 rail selects a sub-page (the list below shows that sub-page's rows), so UP/DOWN
+++ * there switches the sub-page instead of moving a row. */
+  static void nav_step(int delta)
+  {
+      if (nav_mode == MODE_EDIT) nav_edit_step(delta);
+ +    else if (nav_focus == FOCUS_L1) nav_page_step(delta);
+++    else if (nav_focus == FOCUS_L2 && ui_sub_count() > 0) {
+++        if (ui_sub_step(delta)) { st.subsw++; st.repaint = 1u; }
+++    }
+      else nav_move(delta);
+  }
+  
+@@ -647,7 +658,7 @@
+  static u32 nav_key(u32 press)
+  {
+      if (cfg.key_back && (press & cfg.key_back)) {
+-@@ -710,13 +1061,15 @@
++@@ -710,13 +1065,15 @@
+          if (nav_mode == MODE_EDIT) { nav_cancel_edit(); return 0u; }
+          return 1u;
+      }
+@@ -666,7 +677,7 @@
+      }
+      if (cfg.key_afae && (press & cfg.key_afae)) { st.keyev++; }   /* AF/AE: counted, unused */
+      return 0u;
+-@@ -738,6 +1091,8 @@
++@@ -738,6 +1095,8 @@
+          return;
+      }
+      st.keyword = p_peek32(cfg.keyaddr);
+@@ -675,7 +686,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -745,6 +1100,8 @@
++@@ -745,6 +1104,8 @@
+   * ========================================================================= */
+  static void log_entry(void);
+  static void log_final(void);
+@@ -684,7 +695,7 @@
+  
+  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
+   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
+-@@ -757,21 +1114,37 @@
++@@ -757,21 +1118,37 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -727,7 +738,7 @@
+  }
+  
+  static void unhook(void)
+-@@ -780,11 +1153,168 @@
++@@ -780,11 +1157,168 @@
+      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
+      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
+      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
+@@ -898,7 +909,7 @@
+  }
+  
+  /* returns 1 = suppress the exchange, 0 = let the funnel run.
+-@@ -795,7 +1325,40 @@
++@@ -795,7 +1329,40 @@
+  {
+      rec_t r;
+      u32 why;
+@@ -939,7 +950,7 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -805,6 +1368,39 @@
++@@ -805,6 +1372,39 @@
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+          st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+      }
+@@ -979,7 +990,7 @@
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
+       * overwriting it -- that makes "did the freeze hold?" a number in the card log rather than an
+-@@ -812,11 +1408,32 @@
++@@ -812,11 +1412,32 @@
+       * flip.) */
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+@@ -1014,7 +1025,7 @@
+          log_final();
+          return 0u;
+      }
+-@@ -827,19 +1444,35 @@
++@@ -827,19 +1448,35 @@
+       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
+      if (cfg.keyaddr) {
+          u32 kw = p_peek32(cfg.keyaddr);
+@@ -1056,7 +1067,7 @@
+      }
+  
+      /* is the frozen frame still ours? (8 cache-line drops + 64 reads, every 8th exchange) */
+-@@ -876,6 +1509,12 @@
++@@ -876,6 +1513,12 @@
+      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
+      st.eglw++;
+      st.suppressed++;
+@@ -1069,7 +1080,7 @@
+      return 1u;
+  }
+  
+-@@ -940,7 +1579,7 @@
++@@ -940,7 +1583,7 @@
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+      u32 hook_val = THUMB(hook_swap);
+      u8 bw[4];
+@@ -1078,7 +1089,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,30 +1617,39 @@
++@@ -978,30 +1621,39 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -1128,7 +1139,7 @@
+          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
+          return WHY_VERIFY;
+      }
+-@@ -1009,6 +1657,109 @@
++@@ -1009,6 +1661,109 @@
+  }
+  
+  /* ===========================================================================
+@@ -1238,7 +1249,7 @@
+   * logging (two truncate-writes max: one from entry, one from the release;
+   * PAYLOAD-RULES 8 -- each write replaces the old content)
+   * ========================================================================= */
+-@@ -1030,26 +1781,52 @@
++@@ -1030,26 +1785,52 @@
+  
+  static void log_emit(u32 final)
+  {
+@@ -1294,7 +1305,7 @@
+  
+      sb_s(&s, "\nrec=0x"); sb_x8(&s, st.rec);
+      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
+-@@ -1060,7 +1837,14 @@
++@@ -1060,7 +1841,14 @@
+      sb_s(&s, " stride="); sb_d(&s, st.stride);
+      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
+      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
+@@ -1309,7 +1320,7 @@
+  
+      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
+      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
+-@@ -1075,6 +1859,14 @@
++@@ -1075,6 +1863,14 @@
+      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
+      sb_s(&s, " waited="); sb_d(&s, st.waited);
+      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
+@@ -1324,10 +1335,11 @@
+      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
+  
+      sb_s(&s, "\nui="); sb_s(&s, ui_title());
+-@@ -1100,7 +1892,202 @@
++@@ -1100,7 +1896,203 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+++    sb_s(&s, " subsw="); sb_d(&s, st.subsw);
+ +    sb_s(&s, " pageblocked="); sb_d(&s, st.pageblocked);
+      sb_s(&s, " scrolls="); sb_d(&s, st.scrolls);
+ +    /* navv4 OSDOFF: osdreq= what the card asked for, osdoff= 1 when install+replay verified the
+@@ -1527,7 +1539,7 @@
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1177,7 +2164,18 @@
++@@ -1177,7 +2169,18 @@
+          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
+          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
+          if (d < 0) break;
+@@ -1547,7 +1559,7 @@
+          any = 1; i++;
+      }
+      *ok = (int)any;
+-@@ -1201,9 +2199,48 @@
++@@ -1201,9 +2204,48 @@
+       * here is a no-op because ui.c already starts on these indices. */
+      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
+      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
+@@ -1598,7 +1610,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +2314,62 @@
++@@ -1277,6 +2319,62 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -1661,7 +1673,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1294,14 +2387,151 @@
++@@ -1294,14 +2392,151 @@
+      return got;
+  }
+  
+@@ -1815,7 +1827,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -1327,39 +2557,120 @@
++@@ -1327,39 +2562,120 @@
+  int entry(u32 status)
+  {
+      u32 why, iw, pix;
+@@ -1950,7 +1962,7 @@
+  
+      /* The payload runs from the card-mount callback, which is not ordered against display init, so
+       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
+-@@ -1392,6 +2703,16 @@
++@@ -1392,6 +2708,16 @@
+       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
+       *    another task may already be in hook_swap; with t0 == 0 that call would read
+       *    `ticks - 0 >= HOLD` and release immediately. */
+@@ -1967,7 +1979,7 @@
+      st.t0 = p_ticks();
+      iw = install();
+      if (iw) {
+-@@ -1403,13 +2724,103 @@
++@@ -1403,13 +2729,103 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -2073,7 +2085,7 @@
+              st.why = why;
+              st.verdict = V_REFUSE;
+              log_entry();
+-@@ -1418,19 +2829,45 @@
++@@ -1418,19 +2834,45 @@
+          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
+          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+  
+@@ -2166,7 +2178,7 @@
+   *   layout       menu.c:28-40 (P_X 12, P_W 468, LIST_Y TOP_HIT+2 = 86, ROW_H 86, PV_X 492,
+   *                PV_Y LIST_Y, PV_W 216, PV_H list_bot 438 - LIST_Y = 352), menu.c:917-965 (rows),
+   *                menu.c:921-948 (preview card), ui.c:99-110 (hint row)
+-@@ -42,73 +46,87 @@
++@@ -42,73 +46,89 @@
+   */
+  #include "menu.h"
+  #include "i18n.h"           /* tr(): upstream ui_wrap() translates before wrapping (ui.c:165) */
+@@ -2265,10 +2277,12 @@
+  #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+  
+ -int ui_page;                             /* .bss: 0 = Interface */
+-+int ui_page;                             /* .bss: 0 = LUT (navv6), 1 = Interface            */
+++int ui_page;                             /* .bss: live DATA page (0 = LUT, ... 11 = Colour group) */
+++int ui_sub;                              /* .bss: selected sub-page of a group (0 when not a group) */
+  static int ui_first;                     /* .bss: first row of the visible window (scroll)   */
+-+static int ui_l1_first;                  /* .bss: first page of the L1 rail's 7-row window  */
+++static int ui_l1_first;                  /* .bss: first L1 position of the rail's 7-row window */
+  static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the selection was */
+++static int ui_sub_mem[NAV_MAX_PAGES];    /* .bss: each group remembers its selected sub-page  */
+  static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
+  static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+  
+@@ -2287,7 +2301,7 @@
+  static const i16 IFACE_ICON[4] = { IC_APPS, IC_APPS, IC_INFO, IC_PALETTE };
+  
+  /* ===========================================================================
+-@@ -116,7 +134,7 @@
++@@ -116,7 +136,7 @@
+   * ========================================================================= */
+  static int *value_slot(int p, int r)
+  {
+@@ -2296,16 +2310,65 @@
+          if (r == 0) return &v_lang;
+          if (r == 1) return &v_style;
+          if (r == 2) return &v_guide;
+-@@ -154,7 +172,7 @@
+-         ui_items[r].label = nav_page_row_label(ui_page, r);
++@@ -134,28 +154,39 @@
++             ui_val_other[p][r] = nav_page_row_current(p, r);
++ }
++ 
++-/* build PG/ui_items/ui_choices for ui_page.  Every string is a nav_pages.c pointer: tr() then keys
++- * the language pack by FNV over the upstream English text, which is why ui.c must not copy them. */
+++/* navv7: the page whose rows are on screen.  For an ordinary page that is the page itself; for a
+++ * group it is the selected sub-page.  All row-level drawing and value access goes through this, so
+++ * the group is a rail-level grouping only -- the child pages keep their data indices and slots. */
+++static int disp_page(void)
+++{
+++    int subs = nav_page_subs(ui_page);
+++    return (subs > 0) ? nav_page_sub_page(ui_page, ui_sub) : ui_page;
+++}
+++
+++/* build PG/ui_items/ui_choices for the displayed page.  Every string is a nav_pages.c pointer: tr()
+++ * then keys the language pack by FNV over the upstream English text, which is why ui.c must not
+++ * copy them. */
++ static void page_build(void)
++ {
++-    int r, k, n = nav_page_rows(ui_page);
+++    int p = disp_page();
+++    int r, k, n = nav_page_rows(p);
++     if (n > UI_MAX_ROWS) n = UI_MAX_ROWS;
++-    PG.title = nav_page_title(ui_page);
+++    PG.title = nav_page_title(ui_page);            /* header/rail title: the group's own title */
++     PG.icon = 0;
++     PG.items = ui_items;
++     PG.n = n;
++     PG.side = 0;
++     PG.sub = 0;
++     for (r = 0; r < n; r++) {
++-        int nch = nav_page_row_choices(ui_page, r);
+++        int nch = nav_page_row_choices(p, r);
++         if (nch > UI_MAX_CHOICES) nch = UI_MAX_CHOICES;
++         if (nch < 0) nch = 0;
++-        for (k = 0; k < nch; k++) ui_choices[r][k] = nav_page_row_value(ui_page, r, k);
++-        ui_items[r].label = nav_page_row_label(ui_page, r);
+++        for (k = 0; k < nch; k++) ui_choices[r][k] = nav_page_row_value(p, r, k);
+++        ui_items[r].label = nav_page_row_label(p, r);
+          ui_items[r].type = IT_CHOICE;
+          ui_items[r].flags = 0;
+ -        ui_items[r].icon = (ui_page == 0 && r < 4) ? IFACE_ICON[r] : (i16)-1;
+-+        ui_items[r].icon = (ui_page == IFACE_PAGE && r < 4) ? IFACE_ICON[r] : (i16)-1;
+-         ui_items[r].val = value_slot(ui_page, r);
++-        ui_items[r].val = value_slot(ui_page, r);
+++        ui_items[r].icon = (p == IFACE_PAGE && r < 4) ? IFACE_ICON[r] : (i16)-1;
+++        ui_items[r].val = value_slot(p, r);
+          ui_items[r].choices = ui_choices[r];
+          ui_items[r].nch = nch;
+-@@ -182,6 +200,21 @@
++         ui_items[r].min = 0;
++@@ -164,7 +195,7 @@
++         ui_items[r].unit = 0;
++         ui_items[r].changed = 0;
++         ui_items[r].sub = 0;
++-        ui_items[r].help = nav_page_row_help(ui_page, r);
+++        ui_items[r].help = nav_page_row_help(p, r);
++         ui_items[r].info = 0;
++     }
++ }
++@@ -182,6 +213,22 @@
+      if (ui_first < 0) ui_first = 0;
+  }
+  
+@@ -2318,16 +2381,17 @@
+ +    int i;
+ +    ui_ready = 0;
+ +    ui_page = 0;
+++    ui_sub = 0;
+ +    ui_nav_sel = 0;
+ +    ui_first = 0;
+ +    ui_edit_row = -1;
+-+    for (i = 0; i < NAV_MAX_PAGES; i++) ui_sel_mem[i] = 0;
+++    for (i = 0; i < NAV_MAX_PAGES; i++) { ui_sel_mem[i] = 0; ui_sub_mem[i] = 0; }
+ +}
+ +
+  void ui_init(void)
+  {
+      if (ui_ready) return;
+-@@ -194,6 +227,8 @@
++@@ -194,6 +241,8 @@
+  static void ensure(void) { if (!ui_ready) ui_init(); }
+  
+  int ui_selected_row(void) { return SEL; }
+@@ -2336,8 +2400,99 @@
+  int ui_row_count(void) { ensure(); return PG.n; }
+  const char *ui_title(void) { ensure(); return PG.title; }
+  
+-@@ -238,14 +273,15 @@
+-     return ui_set_page(p);
++@@ -201,18 +250,26 @@
++ int ui_page_count(void) { return nav_page_count(); }
++ int ui_page_index(void) { return ui_page; }
++ 
++-/* Switch to page p.  A page change replaces title, rows, values and card at once, so the caller
++- * must recompose (the payload calls compose()); nothing here draws.  The selection is kept per
++- * page (menu.c:72 keeps frame.sel per screen), clamped to the new row count. */
+++/* Switch to L1 position p (0 = LUT, ..., nav_page_count()-1 = About).  A page change replaces
+++ * title, rows, values and card at once, so the caller must recompose (the payload calls compose());
+++ * nothing here draws.  The selection is kept per DATA page (a group child keeps its own row), and a
+++ * group remembers which child was open. */
++ int ui_set_page(int p)
++ {
++-    int n = nav_page_count();
++-    if (n <= 0 || p < 0 || p >= n || p == ui_page) return 0;
+++    int old_disp, page = nav_page_l1(p);
+++    if (page < 0 || page == ui_page) return 0;
++     ensure();
++-    ui_sel_mem[ui_page] = SEL;
++-    ui_page = p;
+++    old_disp = disp_page();
+++    ui_sel_mem[old_disp] = SEL;
+++    if (nav_page_subs(ui_page) > 0) ui_sub_mem[ui_page] = ui_sub;
+++    ui_page = page;
+++    ui_sub = 0;
+++    if (nav_page_subs(page) > 0) {
+++        ui_sub = ui_sub_mem[page];
+++        if (ui_sub < 0 || ui_sub >= nav_page_subs(page)) ui_sub = 0;
+++    }
++     page_build();
++-    SEL = ui_sel_mem[p];
+++    SEL = ui_sel_mem[disp_page()];
++     if (SEL < 0) SEL = 0;
++     if (SEL >= PG.n) SEL = PG.n > 0 ? PG.n - 1 : 0;
++     ui_first = 0;
++@@ -220,32 +277,61 @@
++     return 1;
++ }
++ 
++-/* wrap by two branches, exactly like nav_edit_step() does for the value lists: a runtime `% n`
++- * would pull __aeabi_idivmod into the image (PAYLOAD-RULES: no undefined helpers) */
+++/* clamp at the rail's ends (navv6; 2026-12-13): no wrap from LUT to About.  A caller that wants the
+++ * old wrap can call ui_set_page(0)/(count-1) itself. */
++ int ui_page_next(void)
++ {
++-    int n = nav_page_count(), p = ui_page + 1;
++-    if (n <= 0) return 0;
++-    if (p >= n) p = 0;
++-    return ui_set_page(p);
+++    int pos = nav_page_l1_pos(ui_page);
+++    if (pos < 0 || pos + 1 >= nav_page_count()) return 0;
+++    return ui_set_page(pos + 1);
++ }
++ 
++ int ui_page_prev(void)
++ {
++-    int n = nav_page_count(), p = ui_page - 1;
++-    if (n <= 0) return 0;
++-    if (p < 0) p = n - 1;
++-    return ui_set_page(p);
+++    int pos = nav_page_l1_pos(ui_page);
+++    if (pos <= 0) return 0;
+++    return ui_set_page(pos - 1);
+++}
+++
+++/* ---- navv7: the group's second level ---------------------------------------------------------
+++ * ui_sub_count() > 0 means the live page is a group: L2 shows the sub-page titles and the list
+++ * shows the selected sub-page's rows.  ui_sub_step() moves that selection inside the clamped
+++ * range and keeps each sub-page's own row selection (ui_sel_mem is indexed by data page). */
+++int ui_sub_count(void) { ensure(); return nav_page_subs(ui_page); }
+++int ui_sub_index(void) { return ui_sub; }
+++
+++int ui_sub_step(int delta)
+++{
+++    int n, s, old_disp;
+++    ensure();
+++    n = nav_page_subs(ui_page);
+++    if (n <= 1) return 0;
+++    s = ui_sub + delta;
+++    if (s < 0) s = 0;
+++    if (s >= n) s = n - 1;
+++    if (s == ui_sub) return 0;
+++    old_disp = disp_page();
+++    ui_sel_mem[old_disp] = SEL;
+++    ui_sub = s;
+++    ui_sub_mem[ui_page] = s;
+++    page_build();
+++    SEL = ui_sel_mem[disp_page()];
+++    if (SEL < 0) SEL = 0;
+++    if (SEL >= PG.n) SEL = PG.n > 0 ? PG.n - 1 : 0;
+++    ui_first = 0;
+++    window_sync();
+++    return 1;
+  }
+  
+ -/* The accent in force.  Page 0 there reads the Accent colour row -- literally ui_value_get(3), the
+@@ -2356,7 +2511,7 @@
+      if (v < 0 || v > 3) v = 0;
+      return v;
+  }
+-@@ -291,27 +327,17 @@
++@@ -291,27 +377,17 @@
+      return lines;
+  }
+  
+@@ -2394,7 +2549,7 @@
+  static const char *value_of(const item *it)
+  {
+      if (it->type == IT_CHOICE && it->val && it->choices) {
+-@@ -321,57 +347,7 @@
++@@ -321,57 +397,7 @@
+      return "";
+  }
+  
+@@ -2453,7 +2608,7 @@
+  static int keycap_w(const char *k)
+  {
+      int arrow = (k[0] == '<' || k[0] == '^' || k[0] == '>' || k[0] == 'v') && (!k[1] || k[1] == '>' || k[1] == 'v');
+-@@ -379,22 +355,169 @@
++@@ -379,22 +405,184 @@
+      return g_textb_w(&F_XS, k, 16) + 14;
+  }
+  
+@@ -2487,9 +2642,10 @@
+ +    g_textb(&F_LG, 18, 42, "//", accent(), 0);
+ +    x = 52 + g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
+ +    /* navv6: the live page title sits in the header, so orientation survives the list focus -- that
+-+     * is when L1 collapses to 40 px bars and the rail can no longer show which page is open. */
+++     * is when L1 collapses to 40 px bars and the rail can no longer show which page is open.
+++     * F_LG, like the rail: the title glyphs are packed for F_LG (drawing them in F_ROW left "??"). */
+ +    g_fill(x + 18, 20, 1, 24, U_LINE);
+-+    g_textb_fit(&F_ROW, x + 34, 40, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
+++    g_textb_fit(&F_LG, x + 34, 42, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
+ +    g_rrect(cx - 8, cy - 8, 16, 16, 8, U_ROW_SEL);
+ +    g_rrect(cx - 5, cy - 5, 10, 10, 5, U_OK);
+ +    g_fill(0, HDR_H - 1, UI_W, 1, U_LINE);
+@@ -2497,25 +2653,27 @@
+ +
+ +static void lum_l1(void)
+ +{
+-+    int n = nav_page_count(), l1w = lum_l1w(), k;
+-+    if (ui_page < ui_l1_first) ui_l1_first = ui_page;
+-+    if (ui_page >= ui_l1_first + VIS_ROWS) ui_l1_first = ui_page - VIS_ROWS + 1;
+++    int n = nav_page_count(), l1w = lum_l1w(), k, cur = nav_page_l1_pos(ui_page);
+++    if (cur < 0) cur = 0;
+++    if (cur < ui_l1_first) ui_l1_first = cur;
+++    if (cur >= ui_l1_first + VIS_ROWS) ui_l1_first = cur - VIS_ROWS + 1;
+ +    if (ui_l1_first < 0) ui_l1_first = 0;
+ +    g_fill(l1w, HDR_H, 1, SCR_H - HDR_H, U_LINE);
+ +    if (ui_focus_zone == 2) {                 /* list focus: bars only */
+ +        for (k = 0; k < VIS_ROWS; k++) {
+-+            int p = ui_l1_first + k, y = LIST_Y + k * ROW_H;
+-+            if (p >= n) break;
+-+            g_fill(l1w / 2 - 2, y + 13, 4, ROW_H - 26, (p == ui_page) ? accent() : U_LINE_STRONG);
+++            int pos = ui_l1_first + k, y = LIST_Y + k * ROW_H;
+++            if (pos >= n) break;
+++            g_fill(l1w / 2 - 2, y + 13, 4, ROW_H - 26,
+++                   (nav_page_l1(pos) == ui_page) ? accent() : U_LINE_STRONG);
+ +        }
+ +        return;
+ +    }
+ +    for (k = 0; k < VIS_ROWS; k++) {
+-+        int p = ui_l1_first + k, y = LIST_Y + k * ROW_H;
+++        int pos = ui_l1_first + k, page = nav_page_l1(pos), y = LIST_Y + k * ROW_H;
+ +        const char *t;
+-+        if (p >= n) break;
+-+        t = nav_page_title(p);
+-+        if (p == ui_page) {
+++        if (page < 0) break;
+++        t = nav_page_title(page);
+++        if (page == ui_page) {
+ +            if (ui_focus_zone == 0) {
+ +                g_fill(10, y, l1w - 20, ROW_H, accent());
+ +                g_fill(20, y + 13, 4, ROW_H - 26, U_DARK);
+@@ -2543,32 +2701,44 @@
+ +    }
+ +}
+ +
+++/* one L2 rail entry: the same four focus looks for a row and for a group's sub-page title */
+++static void lum_l2_entry(int l2x, int y, const char *t, int sel)
+++{
+++    if (sel) {
+++        if (ui_focus_zone == 1) {
+++            g_fill(l2x + 10, y, L2_W - 20, ROW_H, accent());
+++            g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_DARK);
+++            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_DARK, 0, L2_W - 44);
+++        } else if (ui_focus_zone == 2) {
+++            g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+++            g_fill(l2x + 20, y + 13, 4, ROW_H - 26, accent());
+++            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_TEXT, 0, L2_W - 44);
+++        } else {
+++            g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+++            g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_LINE_STRONG);
+++            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_TEXT, 0, L2_W - 44);
+++        }
+++    } else {
+++        g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, t, U_DIM, 0, L2_W - 44);
+++    }
+++}
+++
+ +static void lum_l2(void)
+ +{
+-+    int l2x = lum_l2x(), k;
+++    int l2x = lum_l2x(), k, subs = nav_page_subs(ui_page);
+ +    g_fill(l2x + L2_W, HDR_H, 1, SCR_H - HDR_H, U_LINE);
+++    if (subs > 0) {                       /* navv7: the group's second level */
+++        for (k = 0; k < subs && k < VIS_ROWS; k++) {
+++            int page = nav_page_sub_page(ui_page, k);
+++            if (page < 0) break;
+++            lum_l2_entry(l2x, LIST_Y + k * ROW_H, nav_page_title(page), k == ui_sub);
+++        }
+++        return;
+++    }
+ +    for (k = 0; k < VIS_ROWS; k++) {
+-+        int i = ui_first + k, y = LIST_Y + k * ROW_H;
+-+        const item *it;
+++        int i = ui_first + k;
+ +        if (i >= PG.n) break;
+-+        it = &PG.items[i];
+-+        if (i == SEL) {
+-+            if (ui_focus_zone == 1) {
+-+                g_fill(l2x + 10, y, L2_W - 20, ROW_H, accent());
+-+                g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_DARK);
+-+                g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_DARK, 0, L2_W - 44);
+-+            } else if (ui_focus_zone == 2) {
+-+                g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+-+                g_fill(l2x + 20, y + 13, 4, ROW_H - 26, accent());
+-+                g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_TEXT, 0, L2_W - 44);
+-+            } else {
+-+                g_fill(l2x + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+-+                g_fill(l2x + 20, y + 13, 4, ROW_H - 26, U_LINE_STRONG);
+-+                g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_TEXT, 0, L2_W - 44);
+-+            }
+-+        } else {
+-+            g_textb_fit(&F_ROW, l2x + 34, y + ROW_H / 2 + 8, it->label, U_DIM, 0, L2_W - 44);
+-+        }
+++        lum_l2_entry(l2x, LIST_Y + k * ROW_H, PG.items[i].label, i == SEL);
+ +    }
+ +}
+ +
+@@ -2636,7 +2806,7 @@
+          x += gap;
+      }
+  }
+-@@ -402,20 +525,23 @@
++@@ -402,20 +590,23 @@
+  void ui_draw_page(void)
+  {
+      ensure();
+@@ -2668,7 +2838,7 @@
+  typedef struct { const font *f; const char *s; } twitem;
+  static const twitem TW[] = {
+      { &F_LG,  "Interface" },
+-@@ -425,16 +551,12 @@
++@@ -425,16 +616,12 @@
+      { &F_ROW, "Menu style" },
+      { &F_ROW, "S9 menu guide line" },
+      { &F_ROW, "Accent colour" },
+@@ -2687,7 +2857,7 @@
+      { &F_SM,  "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English" },
+      { &F_XS,  "LANGUAGE" },
+      { &F_XS,  "<>" },
+-@@ -450,14 +572,14 @@
++@@ -450,14 +637,14 @@
+  };
+  #define NTW ((int)(sizeof TW / sizeof TW[0]))
+  
+@@ -2700,11 +2870,11 @@
+      unsigned n = 0;
+      int i, k;
+ -    n += (unsigned)g_text_w(&F_LG, PG.title);
+-+    n += (unsigned)g_text_w(&F_ROW, PG.title);     /* the header draws the live title in F_ROW */
+++    n += (unsigned)g_text_w(&F_LG, PG.title);      /* the header draws the live title in F_LG */
+      n += (unsigned)g_text_w(&F_XS, "NOVA");
+      n += (unsigned)g_text_w(&F_MDB, PAGE_CLOCK);
+      for (i = 0; i < PG.n; i++) {
+-@@ -486,7 +608,7 @@
++@@ -486,7 +673,7 @@
+  {
+      unsigned n = 0;
+      ensure();
+@@ -2713,7 +2883,7 @@
+      for (int i = 0; i < NTW; i++) n += (unsigned)g_text_w(TW[i].f, TW[i].s);
+      return n;
+  }
+-@@ -510,24 +632,20 @@
++@@ -510,24 +697,20 @@
+  
+  void ui_draw_row(int i)
+  {
+@@ -2747,7 +2917,7 @@
+  }
+  
+  /* ---- navanav EDIT: the value and preview interface the SET/EDIT mode drives --------------------
+-@@ -570,13 +688,35 @@
++@@ -570,13 +753,35 @@
+      return v;
+  }
+  
+@@ -2849,7 +3019,7 @@
+  unsigned ui_text_width_sum(void);
+  
+  /* Which row is highlighted (0-based), the row count and the page title, for the log line. */
+-@@ -38,21 +52,29 @@
++@@ -38,21 +52,38 @@
+  int ui_row_count(void);
+  const char *ui_title(void);
+  
+@@ -2858,13 +3028,15 @@
+ - * reads a value); ui_set_page()/ui_page_next()/ui_page_prev() REPLACE title, rows and card at once,
+ - * so the caller must recompose the page (a page flip is not a row repaint).  The selection is kept
+ - * per page.  ui_page_index() returns the LIVE page (0..3). */
+-+/* ---- navv3 A / navv4 / navv6: the page model (navv4/nav_pages_v4.c) ---------------------------
+-+ * Eleven pages, 48 rows, 402 values.  navv6 (2026-12-13) puts the LUT page first (index 0, the page
+-+ * the menu opens on); the Interface page is index 1.
+++/* ---- navv3 A / navv4 / navv6 / navv7: the page model (navv4/nav_pages_v4.c) -------------------
+++ * Twelve DATA pages, 48 rows, 402 values, but the L1 rail shows SEVEN entries: navv6 puts LUT first
+++ * (index 0, the page the menu opens on), navv7 groups Overlays / Looks / Tone tuner / Colour mixer /
+++ * Hue per colour under "Colour" (data index 11).  ui_set_page() takes an L1 POSITION; the row/value
+++ * accessors address the live DATA page (ui_page_index()).
+ + * ui_init() builds the first page once (entry calls it before anything reads a value);
+ + * ui_set_page()/ui_page_next()/ui_page_prev() REPLACE title, rows and card at once, so the caller
+-+ * must recompose the page (a page flip is not a row repaint).  The selection is kept per page.
+-+ * ui_page_index() returns the LIVE page (0..10). */
+++ * must recompose the page (a page flip is not a row repaint).  The selection is kept per DATA page.
+++ * ui_page_index() returns the LIVE data page (0..11). */
+ +/* navv4: forget every static (ui_ready/ui_page/SEL/PG) so the next ui_init() really rebuilds.
+ + * Required at entry(): the camera's soft power-off keeps RAM, and a stale PG composed as a
+ + * blank page (2026-12-11 white screen). */
+@@ -2872,16 +3044,27 @@
+ +
+  void ui_init(void);
+ -int ui_page_count(void);                    /* 4: nav_pages.c:170 (Interface, Image Quality, ...) */
+-+int ui_page_count(void);                    /* 11: LUT, Interface, ..., Tools, About            */
+- int ui_page_index(void);                    /* current page, 0..ui_page_count()-1 */
+- int ui_set_page(int p);                     /* 1 = the page changed (caller recomposes) */
++-int ui_page_index(void);                    /* current page, 0..ui_page_count()-1 */
++-int ui_set_page(int p);                     /* 1 = the page changed (caller recomposes) */
+ -int ui_page_next(void);                     /* wraps: the last page's next is page 0 */
+-+int ui_page_next(void);                     /* wraps; the CALLER (nav_page_step) clamps the rail */
+- int ui_page_prev(void);
+- 
++-int ui_page_prev(void);
++-
+ -/* The accent colour in force, as pages.c:254-255 defines the four of them.  On page 0 it is the
+ - * value of the Accent colour row (ui_value_get(3)); on pages 1..3 that row is a camera row, so the
+ - * setting stays pinned to the page that owns it and the menu keeps its colour across pages. */
+++int ui_page_count(void);                    /* 7: the L1 rail (LUT, Interface, ..., About)       */
+++int ui_page_index(void);                    /* live DATA page, 0..11 (group children included)   */
+++int ui_set_page(int p);                     /* p = L1 position; 1 = the page changed (recompose) */
+++int ui_page_next(void);                     /* clamps at the last rail entry (no wrap)          */
+++int ui_page_prev(void);                     /* clamps at the first rail entry                   */
+++
+++/* navv7: a group's second level.  ui_sub_count() > 0 means the live page is a group; L2 then shows
+++ * the sub-page titles and the list shows the selected sub-page's rows.  ui_sub_step() clamps and
+++ * returns 1 when the sub-page changed (caller recomposes); each sub-page keeps its own row. */
+++int ui_sub_count(void);
+++int ui_sub_index(void);
+++int ui_sub_step(int delta);
+++
+ +/* The accent colour in force, as pages.c:254-255 defines the four of them.  On the Interface page it
+ + * is the value of the Accent colour row (ui_value_get(3)); on every other page that row is a content
+ + * row, so the setting stays pinned to the page that owns it and the menu keeps its colour across
+@@ -3075,7 +3258,7 @@
+      /* pages.c:229 */
+      { "Menu style", "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu",
+        NA(V_MSTYLE), 0, V_MSTYLE },
+-@@ -117,51 +239,250 @@
++@@ -117,57 +239,304 @@
+      { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
+  };
+  
+@@ -3129,8 +3312,14 @@
+ +static const nav_row R_OVER[] = {
+ +    { "Outside the frame", 0, NA(V_DIM), 0, V_DIM },               /* pages.c:203; values pages.c:199 */
+ +    { "Safe area", 0, NA(V_SAFE), 0, V_SAFE },                     /* pages.c:204; values pages.c:200 */
+-+};
+-+
++ };
++ 
++-/* page 3 */
++-static const nav_row R_FOCUS[] = {
++-    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
++-    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
++-    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
++-    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+ +/* page 6: NOVA's Looks tab (pages.c:269), rows in upstream order.  it_looks[] has 21 entries
+ + * (pages.c:152-172); this page carries the 8 that a row of this menu can express:
+ + *   not rows       : "Photo Styles" (:153), "Looks" (:156), "Grain and texture" (:166),
+@@ -3201,14 +3390,8 @@
+ +    { "Blues", "Skies", NA(V_MIX_100), 0, V_MIX_100 },
+ +    { "Violets", 0, NA(V_MIX_100), 0, V_MIX_100 },
+ +    { "Magentas", 0, NA(V_MIX_100), 0, V_MIX_100 },
+- };
+- 
+--/* page 3 */
+--static const nav_row R_FOCUS[] = {
+--    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
+--    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
+--    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
+--    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+++};
+++
+ +/* page 9: NOVA's "Hue per colour" sub-page (pages.c:134 pg_mixh), rows it_mixh[] pages.c:133, in
+ + * upstream order.  All eight rows are the same HUE() row shape (pages.c:132): the same help string,
+ + * the same range, so they share one value table -- the row index, not the table, names the band. */
+@@ -3307,38 +3490,60 @@
+  };
+  
+  /* ================================================================== pages */
+- typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
++-typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
+++typedef struct {
+++    const char *title;
+++    int n;
+++    const nav_row *rows;
+++    const int *subs;        /* non-0: this page is a GROUP of sub-pages (index 12 only) */
+++    int nsub;
+++} nav_page_t;
+++
+++/* navv7 (2026-12-13): the "Colour" group.  The five colour/monitoring pages keep their indices and
+++ * their data exactly as they were; the group only changes where the L1 rail shows them.  A group
+++ * page has no rows of its own: ui.c draws the sub-page titles in L2 and the selected sub-page's
+++ * rows in the list (third level). */
+++static const int COLOUR_SUBS[] = { 4, 5, 6, 7, 8 };   /* Overlays, Looks, Tone, Mix, Hue */
+  
+  static const nav_page_t PAGES[] = {
+ +    /* navv6 (2026-12-13): NOVA's LUT page, moved to the front -- it is the feature this build
+ +     * exists for, so the menu opens on it and it is the first entry of the L1 rail. */
+-+    { "LUT", NA(R_LUT), R_LUT },
+++    { "LUT", NA(R_LUT), R_LUT, 0, 0 },
+      /* pages.c:274  pg_disp = {"Interface", ...} */
+-     { "Interface", NA(R_IFACE), R_IFACE },
++-    { "Interface", NA(R_IFACE), R_IFACE },
+++    { "Interface", NA(R_IFACE), R_IFACE, 0, 0 },
+      /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+-     { "Image Quality", NA(R_IQ), R_IQ },
++-    { "Image Quality", NA(R_IQ), R_IQ },
+ -    /* pages.c:271  pg_expo = {"Exposure", ...} */
+ -    { "Exposure", NA(R_EXPO), R_EXPO },
+ -    /* pages.c:272  pg_focus = {"Focus", ...} */
+ -    { "Focus", NA(R_FOCUS), R_FOCUS },
+++    { "Image Quality", NA(R_IQ), R_IQ, 0, 0 },
+ +    /* navv4: pages.c:270  pg_video = {"Video", ...} */
+-+    { "Video", NA(R_VIDEO), R_VIDEO },
+++    { "Video", NA(R_VIDEO), R_VIDEO, 0, 0 },
+ +    /* navv4: pages.c:273  pg_over = {"Overlays", ...} */
+-+    { "Overlays", NA(R_OVER), R_OVER },
+++    { "Overlays", NA(R_OVER), R_OVER, 0, 0 },
+ +    /* navv5: pages.c:269  pg_looks = {"Looks", ...} */
+-+    { "Looks", NA(R_LOOKS), R_LOOKS },
+++    { "Looks", NA(R_LOOKS), R_LOOKS, 0, 0 },
+ +    /* navv5: pages.c:118  pg_tone = {"Tone tuner", ...} (upstream: Looks > "Tone tuner") */
+-+    { "Tone tuner", NA(R_TONE), R_TONE },
+++    { "Tone tuner", NA(R_TONE), R_TONE, 0, 0 },
+ +    /* navv5: pages.c:137  pg_mix = {"Colour mixer", ...} (upstream: Looks > "Colour mixer") */
+-+    { "Colour mixer", NA(R_MIX), R_MIX },
+++    { "Colour mixer", NA(R_MIX), R_MIX, 0, 0 },
+ +    /* navv5: pages.c:134  pg_mixh = {"Hue per colour", ...} (upstream: Colour mixer > that row) */
+-+    { "Hue per colour", NA(R_HUE), R_HUE },
+++    { "Hue per colour", NA(R_HUE), R_HUE, 0, 0 },
+ +    /* navv5: pages.c:275  pg_tools = {"Tools", ...} */
+-+    { "Tools", NA(R_TOOLS), R_TOOLS },
+++    { "Tools", NA(R_TOOLS), R_TOOLS, 0, 0 },
+ +    /* navv5: pages.c:276  pg_about = {"About", ...} */
+-+    { "About", NA(R_ABOUT), R_ABOUT },
+++    { "About", NA(R_ABOUT), R_ABOUT, 0, 0 },
+++    /* navv7: the Colour group (12th entry, index 11).  "Colour" is an exact en.txt line (line
+++     * 1410); zh.txt carries 色彩调节 for it.  The rail shows this one entry instead of 4..8. */
+++    { "Colour", 0, 0, COLOUR_SUBS, NA(COLOUR_SUBS) },
+  };
+  
+++/* navv7: the L1 rail.  A group is one entry at its group page's index; its children are reachable
+++ * only through it.  Order: LUT / Interface / Image Quality / Video / Colour / Tools / About. */
+++static const int L1_ORDER[] = { 0, 1, 2, 3, 11, 9, 10 };
+++
+  /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+  static const nav_page_info INFO[] = {
+ -    { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+@@ -3346,10 +3551,46 @@
+ +    /* navv5 pages, GX9-trimmed: Looks 8->6 (the two Photo Style toggles are native GX9) */
+ +    { "Looks", 6 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+ +    { "Tools", 2 }, { "About", 1 },
+++    /* navv7: the group has no rows of its own */
+++    { "Colour", 0 },
+  };
+  
+  #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+-@@ -197,12 +518,18 @@
+++#define NL1    ((int)(sizeof L1_ORDER / sizeof L1_ORDER[0]))
++ 
++ /* ================================================================== accessors */
++-int nav_page_count(void) { return NPAGES; }
+++/* navv7: the L1 rail has its own index space.  nav_page_count() is the rail's length; the pages
+++ * themselves are still addressed by their data index (0..11), so every row accessor is unchanged. */
+++int nav_page_count(void) { return NL1; }
+++
+++int nav_page_l1(int pos)
+++{
+++    return (pos >= 0 && pos < NL1) ? L1_ORDER[pos] : -1;
+++}
+++
+++int nav_page_l1_pos(int page)
+++{
+++    int i;
+++    for (i = 0; i < NL1; i++) if (L1_ORDER[i] == page) return i;
+++    return -1;
+++}
+++
+++int nav_page_subs(int page)
+++{
+++    const nav_page_t *pg = (page >= 0 && page < NPAGES) ? &PAGES[page] : 0;
+++    return pg ? pg->nsub : 0;
+++}
+++
+++int nav_page_sub_page(int page, int sub)
+++{
+++    const nav_page_t *pg = (page >= 0 && page < NPAGES) ? &PAGES[page] : 0;
+++    return (pg && pg->subs && sub >= 0 && sub < pg->nsub) ? pg->subs[sub] : -1;
+++}
++ 
++ static const nav_page_t *page_at(int p) { return (p >= 0 && p < NPAGES) ? &PAGES[p] : 0; }
++ static const nav_row *row_at(int p, int r)
++@@ -197,12 +566,18 @@
+  int nav_page_row_choices(int page, int row)
+  {
+      const nav_row *rw = row_at(page, row);
+@@ -3388,7 +3629,7 @@
+   *
+   * Where the strings come from (all paths under repo/developer/src/, read-only copy of upstream):
+   *   page model        pages.c:269-294   (the `page` table of NOVA's own tabs)
+-@@ -23,11 +26,19 @@
++@@ -23,11 +26,23 @@
+  #ifndef NAV_PAGES_H
+  #define NAV_PAGES_H
+  
+@@ -3396,8 +3637,12 @@
+ +/* navv5 GX9-trimmed (2026-12-09): Interface / Image Quality / Video / Overlays /
+ + * Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 10.  The GX9-native
+ + * Exposure and Focus pages were dropped, as were the camera rows the GX9 already has.
+-+ * ui.c sizes its per-page selection and value tables with this, so it must be the real page count. */
+-+#define NAV_MAX_PAGES 11
+++ * navv7 (2026-12-13) appends the "Colour" group (index 11) and turns the L1 rail into 7 entries:
+++ * LUT / Interface / Image Quality / Video / Colour / Tools / About.  ui.c sizes its per-page
+++ * selection and value tables with NAV_MAX_PAGES, so it must cover every data index (12). */
+++#define NAV_MAX_PAGES 12
+++/* the largest group in the rail (the Colour group has five sub-pages) */
+++#define NAV_MAX_SUBS  5
+ +/* navv6: the LUT page is page 0 (front of the rail; the menu opens on it).  Exported so navanav.c
+ + * can name it when it commits the row's value into nav_store's LUT_IDX without hard-coding the
+ + * index in two places. */
+@@ -3406,11 +3651,26 @@
+  typedef struct { const char *title; int rows; } nav_page_info;
+  
+ -int nav_page_count(void);                       /* 4: page 0 = Interface, then the 3 new pages     */
+-+int nav_page_count(void);                       /* 11: page 0 = LUT, then 10 content pages        */
+++int nav_page_count(void);                       /* 7: the L1 rail (LUT first), groups included     */
+  const char *nav_page_title(int page);
+  int nav_page_rows(int page);
+  const char *nav_page_row_label(int page, int row);
+-@@ -40,8 +51,9 @@
++@@ -35,13 +50,24 @@
++ const char *nav_page_row_value(int page, int row, int idx);
++ const char *nav_page_row_help(int page, int row);   /* 0 when upstream has no English help text    */
++ 
+++/* ---- navv7: the rail and the groups ---------------------------------------------------------- */
+++/* L1 position -> data page index (-1 out of range).  nav_page_count() is the rail length, while the
+++ * pages keep their data indices (the accessors above still take a data index). */
+++int nav_page_l1(int pos);
+++/* data page index -> L1 position (-1 when the page is not on the rail, e.g. a group child). */
+++int nav_page_l1_pos(int page);
+++/* number of sub-pages of a group (0 for an ordinary page) and their data indices. */
+++int nav_page_subs(int page);
+++int nav_page_sub_page(int page, int sub);
+++
++ /* ---- additive helpers: not part of the fixed 8-call contract above ------------------------- */
++ /* title/row count of a page in one call (0 when page is out of range); used to build the page
+   * list without calling nav_page_title()/nav_page_rows() twice per page */
+  const nav_page_info *nav_page_get(int page);
+  /* index of the value the row currently shows, 0..nav_page_row_choices()-1, -1 when out of range.
