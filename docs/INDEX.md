@@ -11,12 +11,13 @@
 | 顺序 | 文档 | 为什么 |
 |---|---|---|
 | 0 | [PROJECT-MAP.md](PROJECT-MAP.md) | **四个项目的关系（本体/兄弟/同类型/上游父项目）、引用规则、当前值快照** |
-| 0.5 | [OPEN-ISSUES.md](OPEN-ISSUES.md) | **当前未解问题 + 判据**（O1..O12 / 已关闭 C1..C6）——「现在还卡在哪」只看这份 |
+| 0.5 | [OPEN-ISSUES.md](OPEN-ISSUES.md) | **当前未解问题 + 判据**（O1..O17 / B1..B6 / 已关闭 C1..C7）——「现在还卡在哪」只看这份 |
 | 1 | [README.md](../README.md) | 项目是什么、当前状态、快速开始 |
-| 2 | [PROGRESS.md](../PROGRESS.md) | 只记事实的当前进度与待办 |
-| 3 | [rescue/POSTMORTEM-2026-12-11.md](rescue/POSTMORTEM-2026-12-11.md) | 最近一次事故的完整复盘：时间线、根因、决策树 |
-| 4 | [analysis/GX9-地址表-v0.md](analysis/GX9-地址表-v0.md) | 所有地址的字节级证据 |
-| 5 | [status/GX9-交接文档-当前状态.md](status/GX9-交接文档-当前状态.md) | 接手要看的历史 + 现状 |
+| 2 | [PROGRESS.md](../PROGRESS.md) | 只记事实的当前进度与待办（顶部有 2026-12-14 摘要） |
+| 3 | 三篇现行总览 | [Luminol 移植](analysis/Luminol移植-总览-2026-12-14.md) · [OpenVG 路线](analysis/OpenVG路线-总览-2026-12-14.md) · [LUT 浮窗](analysis/LUT浮窗-总览-2026-12-14.md) |
+| 4 | [rescue/POSTMORTEM-2026-12-11.md](rescue/POSTMORTEM-2026-12-11.md) | 最近一次事故的完整复盘：时间线、根因、决策树 |
+| 5 | [analysis/GX9-地址表-v0.md](analysis/GX9-地址表-v0.md) | 所有地址的字节级证据 |
+| 6 | [status/GX9-交接文档-当前状态.md](status/GX9-交接文档-当前状态.md) | 接手要看的历史 + 现状（顶部有 2026-12-14 指针） |
 
 > 刷机前必读：[flash/GX9-刷机路径与更正.md](flash/GX9-刷机路径与更正.md)；
 > 事故与救回：[rescue/](rescue/README.md)。
@@ -65,17 +66,16 @@
 
 | 文档 | 角色 | 状态 |
 |---|---|---|
-| [GX9-总纲.md](analysis/GX9-总纲.md) | 全局判断、目标、路线 | **现行** |
+| [Luminol移植-总览-2026-12-14.md](analysis/Luminol移植-总览-2026-12-14.md) | **Luminol 移植总览**：路线、已落地、六模式、依赖/缺口、风险、下一步 | **现行** |
+| [OpenVG路线-总览-2026-12-14.md](analysis/OpenVG路线-总览-2026-12-14.md) | **OpenVG 路线总览**：证据链、地址摘要、P1–P4、FHOOK、FDL、判据 | **现行** |
+| [LUT浮窗-总览-2026-12-14.md](analysis/LUT浮窗-总览-2026-12-14.md) | **LUT 浮窗总览**：需求、A 路线存档、B 路线、LUT 数据链、当前飞行 | **现行** |
+| [GX9-总纲.md](analysis/GX9-总纲.md) | 全局判断、目标、路线（含历史更正） | 参考 |
 | [GX9-地址表-v0.md](analysis/GX9-地址表-v0.md) | 地址 + 原始字节 + 可信度 | **现行参考** |
-| [S5L-17x17x17-2026-12-13.md](analysis/S5L-17x17x17-2026-12-13.md) | S5L 17³ → GX9 9³：切换卡顿修复、GX9-delta 烘焙、工具与载荷 | **现行（真机已确认）** |
-| [Luminol-UI-2026-12-13.md](analysis/Luminol-UI-2026-12-13.md) | Luminol 风 UI 切换（0019–0022）；0023–0028 的后续见 `PROGRESS.md` §34–§37 | **现行** |
-| [Luminol上游精读与GX9对照-2026-12-14.md](analysis/Luminol上游精读与GX9对照-2026-12-14.md) | **第二轮上游精读**：6 个实现模式、对照矩阵、J1–J3（闪烁换挂点 / FDL 缺口 / P2 状态清单） | **现行** |
-| [OpenVG-present挂点-静态确认-2026-12-14.md](analysis/OpenVG-present挂点-静态确认-2026-12-14.md) | present 前两处 BL 的字节/可链式/距离/跳板余量（A1） | **现行（静态）** |
-| [FDL-GX9接口逆向-2026-12-14.md](analysis/FDL-GX9接口逆向-2026-12-14.md) | FDL layout/draw 参数、槽引擎、三个全局角色（J2） | **现行（静态）** |
-| [FHOOK-FDLPROBE-飞行说明-2026-12-14.md](analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md) | 下一次飞行的配置 A/B/C、判读表、回退（FHOOK/FDLPROBE/A2） | **现行（飞行入口）** |
-| [LUT-浮窗-启动报告-2026-12-13.md](analysis/LUT-浮窗-启动报告-2026-12-13.md) | **LUT 浮窗专项启动报告**：现状、显示架构、P0 探针、P2 方案与判据（项目区根目录有同名工作副本） | **现行（下一阶段入口）** |
-| [LUT-静态加固-2026-12-13.md](analysis/LUT-静态加固-2026-12-13.md) | LUT 静态收口（0018）：失败关闭、缓存、重试、`.cube` 4 槽 | **现行** |
-| [GX9-SD卡hook方案-交付说明.md](analysis/GX9-SD卡hook方案-交付说明.md) | 早期 SD hook 方案 | 历史 |
+| [OpenVG-GX9地址表-2026-12-13.md](analysis/OpenVG-GX9地址表-2026-12-13.md) | VG 26/26、EGL 4/4、FDL 6 + 全局、挂点 | **现行参考** |
+| [FDL-GX9接口逆向-2026-12-14.md](analysis/FDL-GX9接口逆向-2026-12-14.md) | FDL layout/draw、槽引擎、三个全局 | **现行细节** |
+| [OpenVG-present挂点-静态确认-2026-12-14.md](analysis/OpenVG-present挂点-静态确认-2026-12-14.md) | 两站点、跳板、余量 | **现行细节** |
+| [FHOOK-FDLPROBE-飞行说明-2026-12-14.md](analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md) | 下一次飞行的配置 A/B/C、判读、回退 | **现行（飞行入口）** |
+| 旧篇（Luminol 7 篇 / OpenVG 5 篇 / LUT 4 篇） | 已合并；每篇开头有状态横幅 | 历史/证据 |
 
 ### status · 交接与当前状态
 

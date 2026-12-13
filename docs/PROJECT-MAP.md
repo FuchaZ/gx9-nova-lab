@@ -33,21 +33,23 @@
 
 ---
 
-### 1.1 为什么载荷源码没有搬进本仓库
+### 1.1 载荷源码在哪里（2026-12-14 更正）
 
-不是"懒得搬"，是**搬不动**：`port/gx9/navv4/` 的构建输入是参考树里的其他目录 ——
+**载荷源码已经在本仓库**：`port/gx9/`（2026-12-13 从 `gx9-nova-menu` @ `26ae31f` +
+navv23/luminol 工作树**整体迁入**，路径结构不变；记录见
+[`analysis/代码迁入与仓库关系-2026-12-13.md`](analysis/代码迁入与仓库关系-2026-12-13.md)）。
+`gx9-nova-menu` 此后降为**只读参考**，不再在那里开发。
 
-- `navv3/`（本目录的 diff 基线：`v4-edits.patch` 就是"navv3 + 补丁 = navv4"，逐字节验证）；
-- `navv2/ novahold/ novanav/ hookdraw/`（只读输入，回归套件跑在它们上面）；
-- `repo/developer/src/`（上游 NOVA 快照，**开源许可但不在任何仓库里**，本地克隆）；
-- `out/protected-before.txt`（642 文件的保护清单，构建前后各校验一次）。
+构建输入也在本仓库：
 
-也就是说，"我们的载荷"在物理上是一个**参考树的派生**，而不是一个独立源码树。
-硬搬要连上面四类输入一起搬，会把一个 5 MB 的仓库变成 40 MB 的源码副本，
-还要重新做一遍许可标注 —— 收益只是"目录在自家"，不划算。
+- `port/gx9/navv3/`（`v4-edits.patch` 的 diff 基线）、`navv2/ novahold/ novanav/ hookdraw/`
+  （只读输入与回归套件）；
+- `repo/developer/src/`（上游 NOVA 快照，本地、按许可不入库）；
+- `port/gx9/navv4/out/protected-before.txt`（保护清单，构建前后各校验一次）。
 
-因此采用**参考克隆 + 补丁**的结构：源码在克隆里演进，差异在 `patches/` 版本化，
-任何一台机器上的重建步骤见 [`../README.md`](../README.md) §5.1（`NOVA_SRC` 指克隆位置）。
+所以 **2026-12-13 之前**的“参考克隆 + 补丁”结构已经结束；现在是
+**本仓库源码 + 参考克隆只读对照 + `patches/` 历史**。构建脚本里的 `NOVA_SRC` 现在指本仓库根，
+重建步骤见 [`../README.md`](../README.md) §5.1。
 
 ---
 
@@ -88,10 +90,11 @@
 | 本线源码 | **本仓库 `port/gx9/`**（唯一开发基线；2026-12-13 从 `gx9-nova-menu` @ `26ae31f` + navv23/luminol 工作树整体迁入，路径结构不变）。上游参考克隆 `angelevil-code/gx9-nova-menu` 降为**只读对照** |
 | 交付补丁 | `patches/gx9-nova-menu/0001..0028`（`0015` = 12-12 修复集，`0016` = rbad/cfgover，`0017` = 新开机守卫，`0018` = LUT 静态加固，`0019` = Luminol 风 UI，`0020` = 864 全宽 + 三级焦点，`0021` = LUT 页第一 + 导轨逻辑，`0022` = 色彩调节组，`0023` = 行分组 + Luminol 激活，`0024` = QUIET + SETTLE 1000，`0025` = 唤起诊断，`0026` = LUT 持久化 + LUT 页两态，`0027` = S5L 17³ + 4 槽，`0028` = Fn2 退出 + 冷启动排障） |
 | 当前卡载荷 | **`00a8b62f…`（244,528 B，`0028`）+ `NOVALANG d9b59638…`（67,536 B）+ GR-HI `b80f55fa…` + `LUT00..03.S5L`（各 22,660 B）**（2026-12-13 晚写卡）；`NOVAHOLD.CFG` = `QUIET=1 SETTLE=1000 PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2 LUTKEEP=1`；`NOVAUI.LUT` = `LUTSTR=3` + `LUTSEL=5`；`NOVAUI.CFG` 仍 `LUT_IDX=1`（O17）；回滚本机 `_backups/_card_pre_cold2_20261213/` = `1c3d2bc6…` + 4 个 S5L + 旧 `NOVAUI.LUT` |
+| 仓库镜像（未写卡） | navv25 **255,592 B / sha256 `fd9b44a9…`**：A2 状态括号（`nav_vg_state`）+ FHOOK（present 前跳板）+ FDLPROBE；默认 `FHOOK=0 FHDRAW=0 FDLPROBE=0`。飞行说明见 [`analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md`](analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md) |
 | 上一版（回滚） | `1c3d2bc6…`（244,112 B，0028 写卡前的卡上版本），备份本机 `_backups/_card_pre_cold2_20261213/`；更早的 12-13 备份：`_card_pre_fn2wd_20261213/` = `545e603f…`（0027）、`_card_pre_s5l_20261213/` = `94814b0a…`（0026）、`_card_pre_lutfix_20261213/` = `339ff6ed…`（navv10）、`_card_pre_nav10_20261213/` = `bf64cd22…`（navv9）、`_card_pre_nav9_20261213/` = `d200fac7…`（navv8）、`_card_pre_nav8_20261213/` = `1edb5d58…`（0022） |
 | 兄弟上游 | `origin/main` @ **`d7ad69a`（navv51 / stage 2）**；我们 fork 后 **本线 61 / 上游 68** 个提交，零共享。上游最新报告（**据其报告，未在本机复验**）：真机菜单可用、reset loop 由 boot guard + RAM fuse 解决、864 三栏 + Fn2、OSD 平面整场关闭（`osd0=0x10001C40`） |
 | 固件 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 分支 | **本体只有 `main`**（`origin/main` 同步）。兄弟工作树的工作分支是 `f2b-lut-apply-hook`（工作树有未提交的 `0026`–`0028` 改动）；它的 `main` 是**上游、只读**，我们永远不在上面开发 |
+| 分支 | 本仓库当前工作分支 **`feat/luminol-route`**（领先 `main`；最新提交 `7227606`，工作树干净）。`gx9-nova-menu` 的 `main` 是上游、只读；其工作分支 `f2b-lut-apply-hook` 只作历史参考 |
 | 归档 tag（兄弟工作树，本地） | `archive/away-linger-2026-12-09`、`archive/lut3d-static-2026-12-10`、`archive/main-stale-2026-12-09`（旧分支已删，提交可从这里取回） |
 
 ---

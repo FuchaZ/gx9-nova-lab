@@ -35,15 +35,21 @@
 | 项 | 当前值 |
 |---|---|
 | 固件基线 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 卡载荷 | `00a8b62f…`（244,528 B）+ `NOVALANG d9b59638…` + GR-HI `b80f55fa…` + `LUT00..03.S5L` |
+| 卡载荷（卡上） | `00a8b62f…`（244,528 B，`0028`）+ `NOVALANG d9b59638…` + GR-HI `b80f55fa…` + `LUT00..03.S5L` |
+| 仓库镜像（未写卡） | navv25：**255,592 B / sha256 `fd9b44a9…`** —— A2 状态括号 + FHOOK（present 前跳板）+ FDLPROBE，默认全关 |
 | 启动方式 | `QUIET=1` 静默加载；长按 `AF/AE` 约 0.5 s 唤起菜单，`Fn2` 退出 |
-| 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；首次插卡冷启动无法唤起 ❌（热启动后才行） |
+| 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；首次插卡冷启动无法唤起 ❌（热启动后才行）；B 路线“可见但未稳”（P1 闪烁） |
 
 **已验证要点**：菜单与三级导航；LUT 冷启动生效；LUT 强度实时落盘；S5L 四槽切换；选择持久化；
-Fn2 退出不再弹 Q.MENU；菜单内重启白屏已修复；FUSE / SAFE / IDGATE 安全闸门。
+Fn2 退出不再弹 Q.MENU；菜单内重启白屏已修复；FUSE / SAFE / IDGATE 安全闸门；VG 可调、像素上屏。
 
-**已知问题**：首次插卡冷启动无法唤起（热启动后才行，O16）；`NOVAUI.CFG` 的 store 写入失败
-（LUT 选择改由 `NOVAUI.LUT` 保存，O17）；串键已定位并修复、待真机复核（O2）。完整清单与判据见
+**B 路线（OpenVG）**：VG 可调、像素上屏已证；A2 状态括号、present 前跳板（`FHOOK`）与
+FDL 只读探针（`FDLPROBE`）已实现并过门禁（541/0、FHOOK 20/0），**待飞**。闪烁（P1）、
+`querySurface`（P3）、alpha（P4）未解。详见
+[`docs/analysis/OpenVG路线-总览-2026-12-14.md`](docs/analysis/OpenVG路线-总览-2026-12-14.md)。
+
+**已知问题**：首次插卡冷启动无法唤起（O16）；`NOVAUI.CFG` 的 store 写入失败（O17）；串键待复核（O2）；
+完整构建的 `test_navv4_pages.py` 仍是旧 11 页平面模型（测试债）。完整清单与判据见
 [`docs/OPEN-ISSUES.md`](docs/OPEN-ISSUES.md)。
 
 > 逐次构建、真机日志与时间线在 [`PROGRESS.md`](PROGRESS.md)（开发记录），不在本页展开。
@@ -74,6 +80,10 @@ Fn2 退出不再弹 Q.MENU；菜单内重启白屏已修复；FUSE / SAFE / IDGA
   **待真机复核**。
 - 触摸后 AF 框、AWAY 日常化、`0x8407D030` 刷写、camset、EEPROM 等仍未验证；单台国行 GX9，
   不保证其他区域/批次。
+- **B 路线（OpenVG）未收口**：闪烁（P1）、`eglQuerySurface` 返回 0/0（P3）、alpha<255（P4）
+  未解；present 前跳板与 FDL 探针**待飞**。
+- **完整构建的测试债**：`test_navv4_pages.py` 仍按旧 11 页平面模型断言，与当前 7-rail +
+  Colour 子页不符；日常用 `FAST=1` 门禁。
 
 > 参考实现 `angelevil-code/gx9-nova-menu` 已推进到 navv51 / stage 2（boot guard + RAM fuse、864 三栏、
 > OSD 平面整场关闭）；**据其报告，未在本机复验**，只作参考。
@@ -166,9 +176,9 @@ LUT 卡再加 `NOVALUTS.BIN`、`NOVAUI.CFG`（`LUT_IDX`）与 `LUT00..03.S5L`。
 - **P/取景插卡**，等 3–10 秒接管显示；`QUIET=1` 下开机不弹菜单，长按 `AF/AE` 约 0.5 s 唤起；
   `←/→` 翻页、`↑/↓` 选行、`MENU/SET` 激活、`Fn2` 退出。
 - 当前卡包、CFG 与回滚位置见 §2；实验卡在 `out/card-*`，不要日常使用（AWAY 卡会清相机 OSD 信息）。
-- 源码基线：兄弟工作树 `<兄弟工作树>` 分支 `f2b-lut-apply-hook` @ `26ae31f` + 未提交的 `0026`–`0028`；
-  补丁 `0001..0028`。上游 `origin/main` @ `d7ad69a`，与我们零共享，只做特性级互移
-  （见 `docs/PROJECT-MAP.md` §3）。
+- 源码基线：本仓库 `port/gx9/navv4/`（2026-12-13 迁入；`v4-edits.patch` 保证 `navv3 + 补丁 = navv4`）；
+  当前工作树含 `0026`–`0028` + A2/FHOOK/FDLPROBE 改动；补丁 `0001..0028`。上游 `origin/main` @ `d7ad69a`，
+  与我们零共享，只做特性级互移（见 `docs/PROJECT-MAP.md` §3）。
 
 ---
 
@@ -222,6 +232,14 @@ archive/                             历史归档
   [GX9-交接文档-当前状态.md](docs/status/GX9-交接文档-当前状态.md)
 - [PROGRESS.md](PROGRESS.md)（开发记录） · [docs/README.md](docs/README.md) ·
   [docs/INDEX.md](docs/INDEX.md) · [out/README.md](out/README.md)
+
+**现行总览**
+
+- [Luminol 移植总览](docs/analysis/Luminol移植-总览-2026-12-14.md) ·
+  [OpenVG 路线总览](docs/analysis/OpenVG路线-总览-2026-12-14.md) ·
+  [LUT 浮窗总览](docs/analysis/LUT浮窗-总览-2026-12-14.md)
+- [FHOOK / FDLPROBE 飞行说明](docs/analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md) ·
+  [OpenVG-GX9 地址表](docs/analysis/OpenVG-GX9地址表-2026-12-13.md)
 
 **关键分析**
 

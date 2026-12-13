@@ -26,6 +26,24 @@
 | **O11** | **卡卫生（环境，不是代码）** | exFAT 报 `Full Repair Needed` / 相机挂载卡死（写卡符号常转 + 画面冻结）已有先例（参考实现 12-12 20:15 记录） | 拔卡前**安全弹出**；卡在相机里重新格式化；卡死时 关机 → 拔电池 → 拔卡 | 环境 |
 | **O12** | 参考实现 navv41 的 CFG 截断 | **已闭环**：我们的缓冲 1024（可用 1023），卡上 370 B；`0016` 加了超长闸门 | — | 记录 |
 
+> O16 的调研归档：[`analysis/O16-首次插卡冷启动菜单调研.md`](analysis/O16-首次插卡冷启动菜单调研.md)
+> （结论：保留 O16，未闭环）。
+
+## B 路线（OpenVG）增补（2026-12-14）
+
+> 详见 [`analysis/OpenVG路线-总览-2026-12-14.md`](analysis/OpenVG路线-总览-2026-12-14.md) 与
+> [`analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md`](analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md)。
+> 以下为新增项；原 O1–O17 的状态不变。
+
+| ID | 问题 | 现状 | 下一步 / 判据 |
+|---|---|---|---|
+| **B1** | **闪烁（P1）** | 拷贝只存活于「funnel 返回 → 固件重绘 front」的窗口 | `FHOOK` 在 present 前写 front；配置 B 看顶部 48 行琥珀带是否稳定；仍闪转第二 OSD 平面 |
+| **B2** | **对焦框消失（P2）** | **已修，待飞**：`nav_vg_state` 补到 13 标量 + 4 矩阵 + 2 paint | 配置 A 看对焦框/触摸对焦是否恢复 |
+| **B3** | `eglQuerySurface` 返回 0/0（P3） | 未解；尺寸只能从 record/采样反推 | 不依赖 querySurface；用 record 的 w/h/stride |
+| **B4** | alpha<255 合成（P4） | 只在 alpha=255 验证 | `VGSOLID=1` 对照；或接受不透明卡片 |
+| **B5** | **测试债**：`test_navv4_pages.py` 旧模型 | 完整构建在 P2/oracle 处失败（当前 7-rail + Colour 子页） | 重写该测试；日常用 `FAST=1` 门禁 |
+| **B6** | FDL 接口 | layout/draw 已逆向，三个全局已定位；`FDLPROBE` 待飞 | 配置 A 读 `fg1/fg2/fg3`；再写 GX9 封装 |
+
 ## 已关闭（留档）
 
 | ID | 问题 | 关闭依据 |
