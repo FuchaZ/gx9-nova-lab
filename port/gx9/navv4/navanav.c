@@ -462,6 +462,9 @@ typedef struct {
     /* navv24: VGRECT's result.  vgstep: 0 not attempted, 1 called, 2 drew, 3 no paint.
      * vgret = vg_rect_try()'s return. */
     u32 vgstep, vgret;
+    /* navv24: GAPISURF's answers.  gsdmatch = 1 when eglGetCurrentSurface(EGL_DRAW) equals the
+     * record's surface -- i.e. the EGL state at this point belongs to the display we drew on. */
+    u32 gs_gerr, gs_draw, gs_read, gs_es, gs_vs, gs_ve, gs_esapi, gs_match;
 } hstate;
 
 typedef struct {
@@ -593,6 +596,15 @@ typedef struct {
      * 30-60 fps).  Long enough for the operator to see the rectangle, short enough that a
      * forgotten card does not hold the hook forever. */
     u32 gapdraw;
+    /* navv24: GAPISURF=1 -- the fourth level of the B-route probe, and the one that tells
+     * three failure modes apart:
+     *   a) eglGetCurrentSurface(EGL_DRAW) returns the record's surface -> the EGL state IS
+     *      readable here and only the CONTEXT field is odd (a handle, not a pointer)
+     *   b) it returns 0 or garbage -> this thread has no EGL state at all (wrong hook point)
+     *   c) the call itself faults -> the address is wrong
+     * It also reads the three runtime slots the static analysis could not produce
+     * (OpenVG-可行性 §Q4).  Read-only, one exchange, opt-in. */
+    u32 gapisurf;
 } cfg_t;
 
 static hstate st;
@@ -1693,6 +1705,29 @@ u32 hook_swap(u32 surface, u32 *idxp)
             st.gap_api = 0u;
             if (ctx >= 0x04000000u && ctx < 0x40000000u && (ctx & 3u) == 0u)
                 st.gap_api = p_peek32(ctx + 8u);
+            /* Level 4 (GAPISURF=1): is the EGL state here the one for OUR surface?
+             * eglGetCurrentSurface takes EGL_DRAW/EGL_READ (0x3059/0x305A).  A match with the
+             * record's surface means this task owns the EGL state we are reading, and only
+             * the CONTEXT field is odd (a handle, not a pointer).  A zero means no state at
+             * all -- i.e. the hook point is wrong, not the VG.
+             *
+             * The three slot reads are the ones the static analysis could not produce
+             * (OpenVG-可行性 §Q4).  They use the LOW alias (high VA - 0x80000000), the same
+             * convention as every other read in this payload (RO_SCR_LCD 0x07F98248).  They
+             * are range-checked before any dereference: a bogus slot must not become an
+             * unmapped load inside the display task. */
+            if (cfg.gapisurf) {
+                st.gs_gerr = s5_fw_egl_get_error();
+                st.gs_draw = s5_fw_egl_get_current_surf(S5_EGL_DRAW);
+                st.gs_read = s5_fw_egl_get_current_surf(S5_EGL_READ);
+                st.gs_match = (st.gs_draw && st.gs_draw == r.surf) ? 1u : 0u;
+                st.gs_es = p_peek32(0x07E67774u);
+                st.gs_vs = p_peek32(0x07E5BEE0u);
+                st.gs_ve = p_peek32(0x07E5FB34u);
+                st.gs_esapi = 0u;
+                if (st.gs_es >= 0x04000000u && st.gs_es < 0x40000000u && (st.gs_es & 3u) == 0u)
+                    st.gs_esapi = p_peek32(st.gs_es + 8u);
+            }
             st.gap_ready = (st.gap_api == S5_EGL_OPENVG_API) ? 1u : 0u;
             if (cfg.gapivg && st.gap_ready) {
                 st.gap_vgmode = (u32)s5_fw_vg_geti(S5_VG_MATRIX_MODE);
@@ -2435,6 +2470,17 @@ static void log_emit(u32 final)
     sb_s(&s, " vgrect="); sb_d(&s, cfg.vgrect);
     sb_s(&s, " vgstep="); sb_d(&s, st.vgstep);
     sb_s(&s, " vgret="); sb_d(&s, st.vgret);
+    /* navv24: GAPISURF's answers -- does the EGL state belong to OUR surface, and what do the
+     * three runtime slots hold?  gsdmatch=1 is the decisive one. */
+    sb_s(&s, " gsurf="); sb_d(&s, cfg.gapisurf);
+    sb_s(&s, " gsgerr=0x"); sb_x8(&s, st.gs_gerr);
+    sb_s(&s, " gsdraw=0x"); sb_x8(&s, st.gs_draw);
+    sb_s(&s, " gsread=0x"); sb_x8(&s, st.gs_read);
+    sb_s(&s, " gsdmatch="); sb_d(&s, st.gs_match);
+    sb_s(&s, " gses=0x"); sb_x8(&s, st.gs_es);
+    sb_s(&s, " gsvs=0x"); sb_x8(&s, st.gs_vs);
+    sb_s(&s, " gsve=0x"); sb_x8(&s, st.gs_ve);
+    sb_s(&s, " gsesapi=0x"); sb_x8(&s, st.gs_esapi);
     sb_s(&s, " lutidx="); sb_d(&s, cfg.lutidx);
     sb_s(&s, " lutwr="); sb_d(&s, nav_lut_img_writes());
     sb_s(&s, " lutrb=0x"); sb_x8(&s, nav_lut_img_mode_rb());
@@ -2753,6 +2799,7 @@ static void cfg_default(void)
     cfg.gapivg = 0u;
     cfg.vgrect = 0u;
     cfg.gapdraw = 120u;
+    cfg.gapisurf = 0u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -2974,6 +3021,9 @@ static int cfg_parse(int n)
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgrect)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "GAPDRAW")) != 0) {
             if (cfg_num(cfgbuf, i, k, 10u, 1800u, &cfg.gapdraw)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "GAPISURF")) != 0) {
+            /* navv24: read eglGetCurrentSurface + the three runtime slots (read-only). */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gapisurf)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;

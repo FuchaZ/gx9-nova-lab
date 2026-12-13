@@ -103,6 +103,11 @@ PLANE_FIELDS = [PLANE_TAB + o for o in (0x04, 0x08, 0x0C, 0x14, 0x18, 0x1C)]
 SCR_LCD = 0x07F98248
 SCR_REC = SCR_LCD + 0x2C
 DATA_READS = [PLANE_TAB, SCR_LCD, SCR_REC] + PLANE_FIELDS
+# navv24 GAPISURF: the three runtime slots the static analysis could not produce
+# (OpenVG-可行性 §Q4: EGL thread state / VG global struct / VG error code).
+# Evidence grade C -- they are ONLY read (never written), and every dereference is
+# range-checked first, so their whole purpose is to find out whether they hold anything.
+DATA_READS += [0x07E67774, 0x07E5BEE0, 0x07E5FB34]
 
 CARD_STRINGS = [b"a:\\NOVAHOLD.CFG", b"a:\\NOVAHOLD.LOG", b"a:\\HOOKDRAW.CFG"]
 VERDICT_STRINGS = [b"NOVANAV", b"HOOKED-THEN-RELEASED", b"PROBEONLY", b"REFUSE", b"QUIET-READY"]
