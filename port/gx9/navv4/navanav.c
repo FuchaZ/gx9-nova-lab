@@ -3520,7 +3520,7 @@ int entry(u32 status)
          * 2026-12-09 guard diagnostics: a single sample at t0+SETTLE can catch an unpainted
          * front buffer (recent inserts REFUSEd with 0x16 even in live view).  Retry for up to
          * 5 s and log the sample counters so the next run says why it failed. */
-        if (cfg.draw && !cfg.flt && !cfg.fprobe) {   /* navv23: the card never composes a page */
+        if (cfg.draw && !cfg.flt && !cfg.fprobe && !cfg.gapiprobe) {   /* navv23/24: none of these compose */
             u32 tries = 0;
             for (;;) {
                 pix = front_looks_like_pixels(r.front, r.stride);

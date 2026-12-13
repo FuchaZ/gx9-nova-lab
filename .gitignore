@@ -116,3 +116,8 @@ port/gx9/*/out/
 port/gx9/*/*/out/
 port/gx9/**/__pycache__/
 repo/**/out/
+
+# 2026-12-13: `out/gx9_dec/` 是官方固件解密后的分区（98 MiB，含 05_postboot1.bin）。
+# 它是 unicorn 测试的只读输入（test_novahold_unicorn.py 的 PB1_FILE），
+# 也是固件内容——不入库，与 out/mem/*.bin 同一条铁律。
+out/gx9_dec/
