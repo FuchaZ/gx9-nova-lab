@@ -272,7 +272,7 @@
      u32 waited;                  /* ms spent polling for the scan-out record */
      u32 idxflip;                 /* times the record's front index differed from the latched one */
      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
-@@ -268,14 +372,105 @@
+@@ -268,14 +372,106 @@
      /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
       * recompose and are counted apart from the two-row repaint -- the log has to be able to say
       * which of the three paths a key press took. */
@@ -377,10 +377,11 @@
 +    u32 px_b[6], px_a[6], px_fb, px_fa;
 +    /* the NEXT frame: did our band survive the swap, or did the firmware repaint? */
 +    u32 px_nf[6], px_nb[6];
++    u32 blit_rows;
  } hstate;
  
  typedef struct {
-@@ -287,12 +482,162 @@
+@@ -287,12 +483,168 @@
      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
      u32 key_prev, key_next, page0;
@@ -526,6 +527,12 @@
 +     *   VGSOLID   draw the same band with alpha = 255 instead of 0.60, which separates
 +     *             "the compositor dropped it" from "it never got there". */
 +    u32 gpxprobe, vgsolid;
++    /* navv24: VGMIX=1 -- VG draws into the EGL back buffer, then the band is COPIED to the
++     * record's front buffer.  The 2026-12-14 flight showed why this is needed: idxflips=0
++     * over 180 exchanges and pshown stays on front, so the back buffer is never scanned.
++     * Copying one band is the smallest thing that can turn "drawn" into "visible" and it
++     * answers whether the route has any value at all. */
++    u32 vgmix;
  } cfg_t;
  
  static hstate st;
@@ -544,7 +551,7 @@
  
  /* read-only probe of the resolved display sites (NOVAUI's list; all reads) */
  typedef struct { const char *name; u32 addr; } site;
-@@ -314,6 +659,8 @@
+@@ -314,6 +666,8 @@
   * ========================================================================= */
  static void mem_copy(u8 *d, const u8 *s, u32 n) { u32 i; for (i = 0; i < n; i++) d[i] = s[i]; }
  static u32 ro_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
@@ -553,7 +560,7 @@
  
  static int enc_bw(u32 at, u32 to, u8 out[4])
  {
-@@ -353,6 +700,8 @@
+@@ -353,6 +707,8 @@
   * surface record (reports/surface-hunt.md 2.1) -- READ ONLY
   * ========================================================================= */
  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
@@ -562,7 +569,7 @@
  
  static u32 rec_load(u32 scr, rec_t *r)
  {
-@@ -384,6 +733,22 @@
+@@ -384,6 +740,22 @@
      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
      r->back  = (r->idx == 1u) ? pb : pa;
@@ -585,7 +592,7 @@
      return 0;
  }
  
-@@ -399,12 +764,20 @@
+@@ -399,12 +771,20 @@
  
  /* 2048-sample guard on the buffer we are about to repaint: OSD word 0xRRGGBBAA, alpha in
   * {0,0xFF} for >= 90 %, not blank, not one constant. Same guard NOVAUI used on the camera. */
@@ -606,7 +613,7 @@
      first = p_peek32(base);
      for (i = 0; i < SAMPLES; i++) {
          u32 v = p_peek32(base + i * step);
-@@ -414,9 +787,15 @@
+@@ -414,9 +794,15 @@
          if (v == 0xFFFFFFFFu) ones++;
          if (v == first) uniform++;
      }
@@ -625,7 +632,7 @@
      return 0;
  }
  
-@@ -479,25 +858,31 @@
+@@ -479,25 +865,31 @@
  /* Compose and present ONE band, then remember what its bytes look like.  Band-level repair exists
   * because the damage we measured on hardware (intact=28/29) is small: re-composing the whole page
   * costs ~10x more than re-composing the band that was touched, so we can afford to sample more often. */
@@ -667,7 +674,7 @@
      st.hb_osd[band] = hash_fb_band(base, stride, band);
      return st.hb_osd[band];
  }
-@@ -536,7 +921,7 @@
+@@ -536,7 +928,7 @@
      /* one clean over the rows we touched: the same "flush everything I wrote" contract as
       * compose_band(), starting at a row boundary so the span stays 32 B aligned. */
      span = (u32)(y1 - y0 - 1) * stride + (u32)x1 * BYTES_PX;
@@ -676,7 +683,7 @@
  }
  
  /* Repaint rows `ra` and `rb` and nothing else.  Each band that the two rows cross is composed
-@@ -570,17 +955,16 @@
+@@ -570,17 +962,16 @@
      }
  }
  
@@ -701,7 +708,7 @@
      scrolled = ui_set_selected_row(nw);
      if (!st.composed) return;
      if (scrolled) {
-@@ -591,134 +975,171 @@
+@@ -591,134 +982,171 @@
      }
  }
  
@@ -968,7 +975,7 @@
      return 0u;
  }
  
-@@ -738,6 +1159,8 @@
+@@ -738,6 +1166,8 @@
          return;
      }
      st.keyword = p_peek32(cfg.keyaddr);
@@ -977,7 +984,7 @@
  }
  
  /* ===========================================================================
-@@ -745,6 +1168,8 @@
+@@ -745,6 +1175,8 @@
   * ========================================================================= */
  static void log_entry(void);
  static void log_final(void);
@@ -986,7 +993,7 @@
  
  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
-@@ -757,21 +1182,37 @@
+@@ -757,21 +1189,37 @@
  {
      const u8 *blob = stub_h_blob;
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
@@ -1029,7 +1036,7 @@
  }
  
  static void unhook(void)
-@@ -780,30 +1221,711 @@
+@@ -780,30 +1228,736 @@
      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
@@ -1363,6 +1370,26 @@
 + *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
 + *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
 + *   caller's chain stops first, so this can only run on a context that already answered. */
++/* navv24: copy one band of rows from src to dst (both scan-out buffers, stride in bytes).
++ * Used by VGMIX: VG can only draw into the EGL back buffer, and on this body that buffer is
++ * never scanned (idxflips=0 over 180 exchanges), so the pixels have to be moved to front.
++ * Same cache discipline as nav_float_blit: drop stale lines before reading, clean after
++ * writing -- the panel reads the uncached alias, so the writes must be complete. */
++static u32 vg_blit_band(u32 dst, u32 src, u32 stride, u32 y0, u32 h, u32 w)
++{
++    u32 y, x, rows = 0u;
++    u32 span = (w * 4u + 63u) & ~63u;
++    for (y = y0; y < y0 + h; y++) {
++        u32 so = src + y * stride;
++        u32 dof = dst + y * stride;
++        plat_dcache_clean_inv((void *)(so & ~63u), span);
++        for (x = 0u; x < w; x++) p_poke32(dof + x * 4u, p_peek32(so + x * 4u));
++        plat_flush((void *)(dof & ~63u), span);
++        rows++;
++    }
++    return rows;
++}
++
 +/* navv24: one framebuffer word, cache dropped first.
 + *
 + * D-cache clean/invalidate is NOT a GPU completion barrier -- it only makes the CPU see what
@@ -1688,6 +1715,11 @@
 +            st.vgstep = 1u;
 +            st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
 +            if (st.vgret == 0u) st.vgstep = 2u;
++            if (cfg.vgmix && st.vgret == 0u) {
++                /* the band sits in back at memory rows 0..239 (vgClear flips y against 720);
++                 * put it where the panel actually looks. */
++                st.blit_rows = vg_blit_band(r.front, r.back, r.stride, 0u, 240u, 864u);
++            }
 +            if (cfg.gpxprobe && first) {
 +                if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
 +                px_group(r.back, r.stride, st.px_a);
@@ -1744,7 +1776,7 @@
      }
      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
       * but *idxp is written back with the same value.  Count any deviation instead of silently
-@@ -812,11 +1934,33 @@
+@@ -812,11 +1966,33 @@
       * flip.) */
      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
@@ -1781,7 +1813,7 @@
          log_final();
          return 0u;
      }
-@@ -827,18 +1971,33 @@
+@@ -827,18 +2003,33 @@
       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
      if (cfg.keyaddr) {
          u32 kw = p_peek32(cfg.keyaddr);
@@ -1821,7 +1853,7 @@
          }
      }
  
-@@ -876,6 +2035,12 @@
+@@ -876,6 +2067,12 @@
      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
      st.eglw++;
      st.suppressed++;
@@ -1834,7 +1866,7 @@
      return 1u;
  }
  
-@@ -940,7 +2105,7 @@
+@@ -940,7 +2137,7 @@
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
      u32 hook_val = THUMB(hook_swap);
      u8 bw[4];
@@ -1843,7 +1875,7 @@
      u32 i;
      st.stub_len = blen;
      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
-@@ -978,30 +2143,39 @@
+@@ -978,30 +2175,39 @@
      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
@@ -1893,7 +1925,7 @@
          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
          return WHY_VERIFY;
      }
-@@ -1009,7 +2183,180 @@
+@@ -1009,7 +2215,180 @@
  }
  
  /* ===========================================================================
@@ -2075,7 +2107,7 @@
   * PAYLOAD-RULES 8 -- each write replaces the old content)
   * ========================================================================= */
  typedef struct { char *p; u32 n; } sbuf;
-@@ -1030,28 +2377,66 @@
+@@ -1030,28 +2409,66 @@
  
  static void log_emit(u32 final)
  {
@@ -2146,7 +2178,7 @@
      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
      sb_s(&s, " idx="); sb_d(&s, st.idx);
      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
-@@ -1060,7 +2445,14 @@
+@@ -1060,7 +2477,14 @@
      sb_s(&s, " stride="); sb_d(&s, st.stride);
      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
@@ -2161,7 +2193,7 @@
  
      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
-@@ -1075,6 +2467,14 @@
+@@ -1075,6 +2499,14 @@
      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
      sb_s(&s, " waited="); sb_d(&s, st.waited);
      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
@@ -2176,7 +2208,7 @@
      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
  
      sb_s(&s, "\nui="); sb_s(&s, ui_title());
-@@ -1100,17 +2500,312 @@
+@@ -1100,17 +2532,314 @@
      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
@@ -2312,6 +2344,8 @@
 +     * Same-index comparison only: pxb? vs pxa?. */
 +    sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
 +    sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
++    sb_s(&s, " vgmix="); sb_d(&s, cfg.vgmix);
++    sb_s(&s, " blitrows="); sb_d(&s, st.blit_rows);
 +    sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
 +    sb_s(&s, " gpxfa=0x"); sb_x8(&s, st.px_fa);
 +    /* next-frame readings: nf = front (did the band survive the swap?), nb = back */
@@ -2494,7 +2528,7 @@
      sb_s(&s, " m_up=0x"); sb_x8(&s, cfg.key_up);
      sb_s(&s, " m_down=0x"); sb_x8(&s, cfg.key_down);
      sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
-@@ -1177,7 +2872,18 @@
+@@ -1177,7 +2906,18 @@
          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
          if (d < 0) break;
@@ -2514,7 +2548,7 @@
          any = 1; i++;
      }
      *ok = (int)any;
-@@ -1201,9 +2907,75 @@
+@@ -1201,9 +2941,75 @@
       * here is a no-op because ui.c already starts on these indices. */
      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
@@ -2586,13 +2620,13 @@
 +    cfg.gapdraw = 120u;
 +    cfg.gapisurf = 0u;
 +    cfg.vgclear = 0u;
-+    cfg.gpxprobe = 0u; cfg.vgsolid = 0u;
++    cfg.gpxprobe = 0u; cfg.vgsolid = 0u; cfg.vgmix = 0u;
 +    cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
 +    cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
  }
  
  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
-@@ -1277,6 +3049,72 @@
+@@ -1277,6 +3083,72 @@
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
@@ -2665,7 +2699,7 @@
          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
-@@ -1287,6 +3125,86 @@
+@@ -1287,6 +3159,88 @@
              if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val2)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL3")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.val3)) { cfg.keys++; got = 1; }
@@ -2749,10 +2783,12 @@
 +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gpxprobe)) { cfg.keys++; got = 1; }
 +        } else if ((k = key_match(cfgbuf, i, "VGSOLID")) != 0) {
 +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgsolid)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "VGMIX")) != 0) {
++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgmix)) { cfg.keys++; got = 1; }
          }
          while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
          if (cfgbuf[i]) i++;
-@@ -1294,14 +3212,151 @@
+@@ -1294,14 +3248,151 @@
      return got;
  }
  
@@ -2906,7 +2942,7 @@
  }
  
  /* ===========================================================================
-@@ -1326,40 +3381,183 @@
+@@ -1326,40 +3417,183 @@
  __attribute__((section(".text.entry"), used))
  int entry(u32 status)
  {
@@ -3106,7 +3142,7 @@
  
      /* The payload runs from the card-mount callback, which is not ordered against display init, so
       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
-@@ -1392,6 +3590,16 @@
+@@ -1392,6 +3626,16 @@
       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
       *    another task may already be in hook_swap; with t0 == 0 that call would read
       *    `ticks - 0 >= HOLD` and release immediately. */
@@ -3123,7 +3159,7 @@
      st.t0 = p_ticks();
      iw = install();
      if (iw) {
-@@ -1403,13 +3611,134 @@
+@@ -1403,13 +3647,134 @@
      st.rr = cfg.rerender;
      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
  
@@ -3260,7 +3296,7 @@
              st.why = why;
              st.verdict = V_REFUSE;
              log_entry();
-@@ -1418,20 +3747,52 @@
+@@ -1418,20 +3783,52 @@
          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
  

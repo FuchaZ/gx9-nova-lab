@@ -471,6 +471,7 @@ typedef struct {
     u32 px_b[6], px_a[6], px_fb, px_fa;
     /* the NEXT frame: did our band survive the swap, or did the firmware repaint? */
     u32 px_nf[6], px_nb[6];
+    u32 blit_rows;
 } hstate;
 
 typedef struct {
@@ -624,6 +625,12 @@ typedef struct {
      *   VGSOLID   draw the same band with alpha = 255 instead of 0.60, which separates
      *             "the compositor dropped it" from "it never got there". */
     u32 gpxprobe, vgsolid;
+    /* navv24: VGMIX=1 -- VG draws into the EGL back buffer, then the band is COPIED to the
+     * record's front buffer.  The 2026-12-14 flight showed why this is needed: idxflips=0
+     * over 180 exchanges and pshown stays on front, so the back buffer is never scanned.
+     * Copying one band is the smallest thing that can turn "drawn" into "visible" and it
+     * answers whether the route has any value at all. */
+    u32 vgmix;
 } cfg_t;
 
 static hstate st;
@@ -1549,6 +1556,26 @@ static void gfx_probe_run(void)
  *   Returns 3 when vgCreatePaint gives no handle, 0 when the path was drawn.  Any earlier
  *   failure (no context, wrong API, vgGeti did not return) never reaches here -- the
  *   caller's chain stops first, so this can only run on a context that already answered. */
+/* navv24: copy one band of rows from src to dst (both scan-out buffers, stride in bytes).
+ * Used by VGMIX: VG can only draw into the EGL back buffer, and on this body that buffer is
+ * never scanned (idxflips=0 over 180 exchanges), so the pixels have to be moved to front.
+ * Same cache discipline as nav_float_blit: drop stale lines before reading, clean after
+ * writing -- the panel reads the uncached alias, so the writes must be complete. */
+static u32 vg_blit_band(u32 dst, u32 src, u32 stride, u32 y0, u32 h, u32 w)
+{
+    u32 y, x, rows = 0u;
+    u32 span = (w * 4u + 63u) & ~63u;
+    for (y = y0; y < y0 + h; y++) {
+        u32 so = src + y * stride;
+        u32 dof = dst + y * stride;
+        plat_dcache_clean_inv((void *)(so & ~63u), span);
+        for (x = 0u; x < w; x++) p_poke32(dof + x * 4u, p_peek32(so + x * 4u));
+        plat_flush((void *)(dof & ~63u), span);
+        rows++;
+    }
+    return rows;
+}
+
 /* navv24: one framebuffer word, cache dropped first.
  *
  * D-cache clean/invalidate is NOT a GPU completion barrier -- it only makes the CPU see what
@@ -1874,6 +1901,11 @@ u32 hook_swap(u32 surface, u32 *idxp)
             st.vgstep = 1u;
             st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
             if (st.vgret == 0u) st.vgstep = 2u;
+            if (cfg.vgmix && st.vgret == 0u) {
+                /* the band sits in back at memory rows 0..239 (vgClear flips y against 720);
+                 * put it where the panel actually looks. */
+                st.blit_rows = vg_blit_band(r.front, r.back, r.stride, 0u, 240u, 864u);
+            }
             if (cfg.gpxprobe && first) {
                 if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
                 px_group(r.back, r.stride, st.px_a);
@@ -2632,6 +2664,8 @@ static void log_emit(u32 final)
      * Same-index comparison only: pxb? vs pxa?. */
     sb_s(&s, " gpxp="); sb_d(&s, cfg.gpxprobe);
     sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
+    sb_s(&s, " vgmix="); sb_d(&s, cfg.vgmix);
+    sb_s(&s, " blitrows="); sb_d(&s, st.blit_rows);
     sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
     sb_s(&s, " gpxfa=0x"); sb_x8(&s, st.px_fa);
     /* next-frame readings: nf = front (did the band survive the swap?), nb = back */
@@ -2973,7 +3007,7 @@ static void cfg_default(void)
     cfg.gapdraw = 120u;
     cfg.gapisurf = 0u;
     cfg.vgclear = 0u;
-    cfg.gpxprobe = 0u; cfg.vgsolid = 0u;
+    cfg.gpxprobe = 0u; cfg.vgsolid = 0u; cfg.vgmix = 0u;
     cfg.safe = 1u;                   /* navv15: A:\GX9SAFE.TXT = zero hooks            */
     cfg.idgate = 1u;                 /* navv15: version/model/site identity gate       */
 }
@@ -3205,6 +3239,8 @@ static int cfg_parse(int n)
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.gpxprobe)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "VGSOLID")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgsolid)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "VGMIX")) != 0) {
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.vgmix)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;
