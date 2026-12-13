@@ -86,7 +86,7 @@
 |---|---|
 | 本线源码 | `<兄弟工作树>`（**参考克隆**，`angelevil-code/gx9-nova-menu`），工作分支 `f2b-lut-apply-hook` @ **`ab2931e`**（59 个提交尚未 push） |
 | 交付补丁 | `patches/gx9-nova-menu/0001..0022`（`0015` = 12-12 修复集，`0016` = rbad/cfgover，`0017` = 新开机守卫，`0018` = LUT 静态加固，`0019` = Luminol 风 UI，`0020` = 864 全宽 + 三级焦点，`0021` = LUT 页第一 + 导轨逻辑，`0022` = 色彩调节组） |
-| 当前卡载荷 | **`1edb5d58…`（240,376 B，色彩调节组，`0022`）+ `NOVALANG d303dbf6…`（63,860 B）+ GR-HI `b80f55fa…`**（2026-12-13 12:45 写卡）；CFG `LUTSEL=1`；回滚 `_pre_colourgroup_20261213/` = `03b9d428…` + `NOVALANG ff9575e7…`，`_pre_wideui_20261213/` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213/` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…` |
+| 当前卡载荷 | **`1edb5d58…`（240,376 B，色彩调节组，`0022`）+ `NOVALANG d303dbf6…`（63,860 B）+ GR-HI `b80f55fa…`**（2026-12-13 12:45 写卡，12:50 安全弹出；待真机验证）；CFG `LUTSEL=1`；回滚 `_pre_colourgroup_20261213/` = `03b9d428…` + `NOVALANG ff9575e7…`，`_pre_wideui_20261213/` = `617b78c9…`（720 第一版 UI），`_pre_luminol_ui_20261213/` = `fd2d2b8f…`（LUT 版），`_pre_lutcube_20261213/` = `f741f9e0…` |
 | 上一版（回滚） | `119daf95…`（236,912 B），备份在 `<卡>/_pre_staleguard_20261213/` |
 | 兄弟上游 | `origin/main` @ **`521a8b5`（navv41）**；我们 fork 后 **本线 59 / 上游 58** 个提交，零共享 |
 | 固件 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
