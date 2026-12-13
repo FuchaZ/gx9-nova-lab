@@ -3607,3 +3607,37 @@ Polaroid 全部 maxdiff=1、无一 >1（4 张真实 S5L 经载荷 C 解析器复
   项目区 `README.md` 均已改写；新增 `docs/analysis/代码迁入与仓库关系-2026-12-13.md`。
 - **遗留**：`gx9-nova-menu` 那 62 个 commit 的 git 历史未并入（文件字节相同，
   历史留在原 checkout）。如需完整历史，可用 `git bundle` / `git filter-repo` 再处理。
+
+## §41 2026-12-13 23:40–23:56：VGRECT 三级探针落地并写卡（B 路线首次上机准备）
+
+- **目标**：把"能不能在 GX9 上直接用固件 OpenVG 画东西"从推断变成一次上机可答的问题。
+- **实现**：`port/gx9/navv4/navanav.c` 的 `hook_swap` 里加三级链，逐级门控：
+  | 级别 | CFG | 动作 | 风险 |
+  |---|---|---|---|
+  | 1 | `GAPIPROBE=1` | 读 `eglGetCurrentContext()` + `[ctx+8]`，记 `gctx/gapi/gready` | **零**（图形栈每帧都在做） |
+  | 2 | `+GAPIVG=1` | 再调 `vgGeti(VG_MATRIX_MODE)` + `vgGetError()` | 小（全 payload 唯一进固件图形栈处，单独开关） |
+  | 3 | `+VGRECT=1` | 每帧画一个半透明琥珀矩形，持续 `GAPDRAW=180` 帧 | 中（第一次真写像素到取景） |
+  每帧 `return 0` 放行，不冻结、不耗预算；`GAPDRAW` 帧后 unhook + 写最终日志。
+- **绘图细节**：矩形是 VG 路径（MOVE_TO + 3×LINE_TO + CLOSE，S16 坐标，实心 paint），
+  用 `vg_draw_path_dmp`（Luminol 实际用的 DMP 变体）。颜色是 4 个 **float 位模式**
+  （payload 是 `-mfloat-abi=soft` 且不链 libgcc，`(float)v/255` 会拉进
+  `__aeabi_ui2f/__aeabi_fdiv`）—— 琥珀 240/173/20，60% alpha。
+  Y 按 480（实测面板高）翻转。
+- **本轮发现的三个真实缺陷**（都已修）：
+  1. **`187dd4b` 的探针日志加到了错误的 checkout**：一条 `cd A || cd B` 回落到了
+     `gx9-nova-menu`，导致那次提交的探针"读值但不输出"——比没有探针更糟。现在日志在
+     正确位置，含全部新字段。
+  2. **`entry()` 的全屏 compose 没排除 GAPIPROBE**：探针飞行会先画一屏冻结菜单，
+     把取景盖掉。已加 `!cfg.gapiprobe`。
+  3. **`out/gx9_dec/` 迁移时漏了**（98 MiB 解密分区，`test_navv4_store.py` 的输入）：
+     store 套件 `FileNotFoundError` → `set -e` 让脚本在 seal 前退出 → 卡上会留 12-10 的旧
+     BIN。已补入并加 `.gitignore`（固件内容，与 `out/mem/*.bin` 同规则）。
+- **卡上状态**（2026-12-13 23:55 写入）：
+  `GX9LDR.BIN` **251,020 B / sha256 `afed1607…`**；`NOVAHOLD.CFG` = `QUIET=0 SETTLE=1000
+  PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1 SWALLOW=0 LUTAPPLY=2 LUTKEEP=1 GAPIPROBE=1
+  GAPIVG=1 VGRECT=1 GAPDRAW=180`；新增 `VG-TEST.txt`（卡上测试说明与判读表）。
+  **`QUIET=0` 是刻意的**：`QUIET=1` 不装 swap hook，探针永远不会跑。
+- **备份**：`_backups/_card_pre_vg_20261213/`（写卡前全部根目录文件 + DCIM 文件清单；
+  DCIM 未复制，只记了 115 个文件的清单用于事后核对）。
+- **待做**：真机验证。判据见卡上 `VG-TEST.txt` 与
+  `docs/analysis/OpenVG-GX9地址表-2026-12-13.md` §8。
