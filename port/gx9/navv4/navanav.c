@@ -469,6 +469,8 @@ typedef struct {
     /* navv24: GPXPROBE's sample points: b0/f240 b1/f600 b2/k240 b3/k600 before,
      * a0..a3 the same four after.  Equal pairs mean the draw changed nothing we can see. */
     u32 px_b[6], px_a[6], px_fb, px_fa;
+    /* the NEXT frame: did our band survive the swap, or did the firmware repaint? */
+    u32 px_nf[6], px_nb[6];
 } hstate;
 
 typedef struct {
@@ -1853,12 +1855,21 @@ u32 hook_swap(u32 surface, u32 *idxp)
          * gap_ready was decided ONCE, above, on a context that already answered. */
         if ((cfg.vgrect || cfg.vgclear) && st.gap_ready && st.gap_frames < cfg.gapdraw) {
             int first = (st.gap_frames == 0u);
-            if (cfg.gpxprobe && first) {
+            int second = (st.gap_frames == 1u);
+            if (cfg.gpxprobe && (first || second)) {
                 /* drain the GPU first: a read racing an unfinished draw reports the old word
                  * and looks exactly like "the draw never happened". */
                 if (cfg.fwait) ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();
-                px_group(r.back, r.stride, st.px_b);
-                st.px_fb = px_sample(r.front, r.stride, 432, px_row[2]);
+                if (first) {
+                    px_group(r.back, r.stride, st.px_b);
+                    st.px_fb = px_sample(r.front, r.stride, 432, px_row[2]);
+                } else {
+                    /* second entry = the frame AFTER the draw.  This is the one that tells
+                     * "our band reached the panel" from "the firmware repainted over it":
+                     * if the band is in FRONT now, the swap worked and the band is on screen. */
+                    px_group(r.front, r.stride, st.px_nf);
+                    px_group(r.back,  r.stride, st.px_nb);
+                }
             }
             st.vgstep = 1u;
             st.vgret = cfg.vgclear ? vg_clear_try() : vg_rect_try();
@@ -2366,7 +2377,10 @@ static void sb_x8(sbuf *s, u32 v)
 
 static void log_emit(u32 final)
 {
-    static char log[4096];   /* AVPROBE added ~160 B; 2300 truncated the probe lines */
+    /* navv24: 4096 -> 8192.  GPXPROBE writes 24 sample words (6 back before/after, 6 front
+     * next-frame, 6 back next-frame) at ~20 B each; at 4096 the tail fields were dropped
+     * silently, which is exactly the kind of missing-evidence bug this probe exists to avoid. */
+    static char log[8192];
     sbuf s;
     u32 len, i;
     if (final == 1u) { if (st.logged_final) return; st.logged_final = 1u; }
@@ -2620,6 +2634,16 @@ static void log_emit(u32 final)
     sb_s(&s, " gvsolid="); sb_d(&s, cfg.vgsolid);
     sb_s(&s, " gpxfb=0x"); sb_x8(&s, st.px_fb);
     sb_s(&s, " gpxfa=0x"); sb_x8(&s, st.px_fa);
+    /* next-frame readings: nf = front (did the band survive the swap?), nb = back */
+    {
+        u32 gi;
+        for (gi = 0; gi < 6u; gi++) {
+            sb_s(&s, " gpxnf"); sb_d(&s, gi); sb_s(&s, "=0x"); sb_x8(&s, st.px_nf[gi]);
+        }
+        for (gi = 0; gi < 6u; gi++) {
+            sb_s(&s, " gpxnb"); sb_d(&s, gi); sb_s(&s, "=0x"); sb_x8(&s, st.px_nb[gi]);
+        }
+    }
     {
         u32 gi;
         for (gi = 0; gi < 6u; gi++) {
