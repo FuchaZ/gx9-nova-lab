@@ -1,9 +1,8 @@
-/* NOVAX9-Port v8.3 — Minimalist Chinese Touch Studio UI Renderer (864x480, Zero-FPU) */
+/* NOVAX9-Port v11.0 — Minimalist Chinese Touch Studio UI Renderer (864x480, Zero-FPU) */
 #include "gx9_ui.h"
 #include "gx9_font.h"
 #include "gx9_isp.h"
 #include "gx9_grain.h"
-#include "gx9_ovl.h"
 
 #define RGBA(r, g, b, a) (((u32)(r) << 24) | ((u32)(g) << 16) | ((u32)(b) << 8) | (u32)(a))
 
@@ -24,16 +23,16 @@
 #define C_MAG       RGBA(192, 106, 164, 255)
 #define C_ORANGE    RGBA(208, 134,  84, 255)
 
-/* Refined Low-Saturation Matte Metallic Studio Accents (Leica / Hasselblad / Lumix calm tones) */
+/* Luminous Refined Studio Accents (Brighter ~18% for crisp outdoor GX9 LCD clarity!) */
 static const u32 g_theme_colors[UI_THEME_COUNT] = {
-    RGBA(212, 174, 102, 255), /* 0: 松下金 Champagne Gold */
-    RGBA(196,  86,  82, 255), /* 1: 徕卡红 Muted Crimson */
-    RGBA( 90, 168, 178, 255), /* 2: 极光青 Slate Teal */
-    RGBA(206, 212, 222, 255), /* 3: 纯白极简 Warm Silver */
-    RGBA( 98, 166, 126, 255), /* 4: 富士绿 Sage Green */
-    RGBA(206, 134,  86, 255), /* 5: 柯达橙 Ochre Amber */
-    RGBA(104, 144, 204, 255), /* 6: 哈苏蓝 Steel Indigo */
-    RGBA(196, 134, 160, 255), /* 7: 樱花粉 Dusty Rose */
+    RGBA(242, 200, 114, 255), /* 0: 松下金 Luminous Champagne Gold */
+    RGBA(232,  98,  92, 255), /* 1: 徕卡红 Crisp Leica Crimson */
+    RGBA( 98, 204, 214, 255), /* 2: 极光青 Luminous Aurora Cyan */
+    RGBA(238, 242, 248, 255), /* 3: 纯白极简 Pure Studio White */
+    RGBA(108, 206, 148, 255), /* 4: 富士绿 Fresh Fuji Emerald */
+    RGBA(242, 156,  92, 255), /* 5: 柯达橙 Vibrant Kodak Amber */
+    RGBA(116, 172, 242, 255), /* 6: 哈苏蓝 Bright Hasselblad Cobalt */
+    RGBA(234, 152, 188, 255), /* 7: 樱花粉 Luminous Sakura Rose */
 };
 
 static inline int ui_is_en(const gx9_ui_state_t *st)
@@ -60,8 +59,6 @@ static const char * const g_tone_cn[GX9_TONE_PRESET_COUNT] = { "原厂", "电影
 static const char * const g_tone_en[GX9_TONE_PRESET_COUNT] = { "Stock", "Film S", "Deep", "Matte", "Mono", "Shadow", "Vivid", "V-Log" };
 static const char * const g_scale_names_cn[UI_SCALE_COUNT] = { "标准", "放大", "超大" };
 static const char * const g_scale_names_en[UI_SCALE_COUNT] = { "Std", "Large", "XL" };
-static const char * const g_ovl_cn[GX9_OVL_COUNT] = { "关闭", "简约水平", "双轴极简", "奥之心风格" };
-static const char * const g_ovl_en[GX9_OVL_COUNT] = { "Off", "Horizon", "Dual-Axis", "OM Style" };
 static const char * const g_wm_style_cn[WM_STYLE_COUNT] = { "极简白框", "居中白框", "暗黑极简", "极简角标", "复古日期" };
 static const char * const g_wm_style_en[WM_STYLE_COUNT] = { "Slim White", "Center Frame", "Dark Frame", "Corner", "Film Date" };
 static const char * const g_wm_pos_cn[WM_POS_COUNT] = { "右下角", "左下角", "底部居中" };
@@ -71,11 +68,13 @@ static const char * const g_wm_content_en[WM_CONTENT_COUNT] = { "GX9 + Film", "G
 static const char * const g_wm_size_cn[WM_SIZE_COUNT] = { "小", "中", "大" };
 static const char * const g_wm_size_en[WM_SIZE_COUNT] = { "S", "M", "L" };
 
-/* ---- 1. Resident NOVAUI.BIN v3 Asset Pack (13 Film-Matched Canisters + 4-bit AA CJK Fonts) ---- */
+/* ---- 1. Resident NOVAUI.BIN v4 Asset Pack (13 Canisters + 4-bit AA CJK + Futura WM + M43 Crest) ---- */
 typedef struct {
     const u8 *blob;
     u32       len;
     const u8 *font_ptr[3];
+    const u8 *font_wm_ptr;
+    const u8 *m43_ptr;
     const u8 *badge_ptr;
     const u8 *home_icon_ptr[3];
     const u8 *can_ptr[NOVAUI_CAN_COUNT];
@@ -93,10 +92,13 @@ static inline u32 rd32(const u8 *p)
 
 int gx9_ui_init_assets(const u8 *blob, u32 len)
 {
-    g_pack.ready = 0;
+    g_pack.ready       = 0;
+    g_pack.font_wm_ptr = (const u8 *)0;
+    g_pack.m43_ptr     = (const u8 *)0;
     if (!blob || len < 100u) return 0;
     if (rd32(blob + 0u) != NOVAUI_MAGIC) return 0;
-    if (rd32(blob + 4u) != NOVAUI_VER)   return 0;
+    u32 ver = rd32(blob + 4u);
+    if (ver != NOVAUI_VER && ver != 3u) return 0;
     u32 total = rd32(blob + 8u);
     if (total > len || total < 100u) return 0;
 
@@ -124,6 +126,13 @@ int gx9_ui_init_assets(const u8 *blob, u32 len)
         g_pack.can_ptr[i] = blob + off;
     }
     for (u32 i = cc; i < NOVAUI_CAN_COUNT; i++) g_pack.can_ptr[i] = g_pack.can_ptr[0];
+
+    if (ver >= 4u && len >= 108u) {
+        u32 wm_off  = rd32(blob + 100u);
+        u32 m43_off = rd32(blob + 104u);
+        if (wm_off  > 0u && wm_off  < len) g_pack.font_wm_ptr = blob + wm_off;
+        if (m43_off > 0u && m43_off < len) g_pack.m43_ptr     = blob + m43_off;
+    }
     g_pack.ready = 1;
     return 1;
 }
@@ -132,6 +141,17 @@ const u8 *gx9_ui_get_font_v2(u32 font_idx)
 {
     if (!g_pack.ready || font_idx >= 3u) return (const u8 *)0;
     return g_pack.font_ptr[font_idx];
+}
+
+const u8 *gx9_ui_get_font_wm(void)
+{
+    if (!g_pack.ready) return (const u8 *)0;
+    return g_pack.font_wm_ptr ? g_pack.font_wm_ptr : g_pack.font_ptr[2];
+}
+
+const u8 *gx9_ui_get_m43_mask(void)
+{
+    return (g_pack.ready && g_pack.m43_ptr) ? g_pack.m43_ptr : (const u8 *)0;
 }
 
 /* ---- 2. String & Localization Helpers ---- */
@@ -435,6 +455,90 @@ static void punch_transparent_rrect(cv_t *cv, int x, int y, int w, int h, int r)
         if (sx0 >= sx1) continue;
         u32 *row = cv->buf + (py - cv->ry) * cv->rw;
         for (int px = sx0; px < sx1; px++) row[px - cv->rx] = 0u;
+    }
+}
+
+/* Punch Live View cutout WITH real-time hardware alpha-blended radial vignette preview! */
+static void punch_vignette_rrect(cv_t *cv, int x, int y, int w, int h, int r, int vig)
+{
+    if (vig == 0) { punch_transparent_rrect(cv, x, y, w, h, r); return; }
+    if (r * 2 > h) r = h / 2;
+    if (r * 2 > w) r = w / 2;
+    int sy0 = y + cv->y_slide, sy1 = sy0 + h;
+    int cy0 = (sy0 < cv->ry) ? cv->ry : sy0;
+    int cy1 = (sy1 > cv->ry + cv->rh) ? (cv->ry + cv->rh) : sy1;
+    if (cy0 >= cy1) return;
+
+    int neg = (vig < 0) ? 1 : 0;
+    int av  = neg ? -vig : vig;
+    if (av > 9) av = 9;
+    int cx = x + (w >> 1), cy = sy0 + (h >> 1);
+    int hw = (w >> 1) > 1 ? (w >> 1) : 1;
+    int hh = (h >> 1) > 1 ? (h >> 1) : 1;
+    u32 base_rgb = neg ? 0x04050700u : 0xfafcff00u;
+
+    for (int py = cy0; py < cy1; py++) {
+        int dy = py - sy0;
+        int inset = 0;
+        if (dy < r) {
+            int k = r - 1 - dy;
+            int d2 = r * r - k * k;
+            int rt = 0; while ((rt + 1) * (rt + 1) <= d2) rt++;
+            inset = r - rt;
+        } else if (dy >= h - r) {
+            int k = dy - (h - r);
+            int d2 = r * r - k * k;
+            int rt = 0; while ((rt + 1) * (rt + 1) <= d2) rt++;
+            inset = r - rt;
+        }
+        int sx0 = x + inset, sx1 = x + w - inset;
+        if (sx0 < cv->rx) sx0 = cv->rx;
+        if (sx1 > cv->rx + cv->rw) sx1 = cv->rx + cv->rw;
+        if (sx0 >= sx1) continue;
+
+        int dyc = py - cy; if (dyc < 0) dyc = -dyc;
+        int ny = (dyc * 128) / hh; if (ny > 140) ny = 140;
+        int ny2 = (ny * ny) >> 7;
+        u32 *row = cv->buf + (py - cv->ry) * cv->rw;
+        for (int px = sx0; px < sx1; px++) {
+            int dxc = px - cx; if (dxc < 0) dxc = -dxc;
+            int nx = (dxc * 128) / hw; if (nx > 140) nx = 140;
+            int r2 = ((nx * nx) >> 7) + ny2;
+            int t = (r2 > 22) ? (r2 - 22) : 0;
+            if (t > 233) t = 233;
+            int a = (t * av * (neg ? 23 : 16)) / 233;
+            if (a > 215) a = 215;
+            row[px - cv->rx] = (a <= 2) ? 0u : (base_rgb | (u32)a);
+        }
+    }
+}
+
+/* Render a 4-bit smooth anti-aliased alpha mask (such as M43 crest) scaled cleanly onto UI canvas */
+static void blit_alpha_mask4_scaled(cv_t *cv, const u8 *mask, int x0, int y0, int dw, int dh, u32 col)
+{
+    if (!mask || dw <= 0 || dh <= 0) return;
+    int mw = (int)rd16(mask + 0u), mh = (int)rd16(mask + 2u);
+    if (mw < 8 || mh < 8) return;
+    int rb = (mw + 1) >> 1;
+    const u8 *data = mask + 8u;
+    int sy0 = y0 + cv->y_slide;
+    int py0 = (sy0 < cv->ry) ? cv->ry : sy0;
+    int py1 = (sy0 + dh > cv->ry + cv->rh) ? (cv->ry + cv->rh) : (sy0 + dh);
+    for (int py = py0; py < py1; py++) {
+        int my = ((py - sy0) * mh) / dh;
+        if (my < 0) my = 0; else if (my >= mh) my = mh - 1;
+        u32 *row = cv->buf + (py - cv->ry) * cv->rw;
+        for (int dx = 0; dx < dw; dx++) {
+            int px = x0 + dx;
+            if (px < cv->rx || px >= cv->rx + cv->rw) continue;
+            int mx = (dx * mw) / dw;
+            if (mx >= mw) mx = mw - 1;
+            u8 b = data[my * rb + (mx >> 1)];
+            u32 q = ((mx & 1) == 0) ? ((u32)b >> 4) : ((u32)b & 15u);
+            if (q == 0u) continue;
+            u32 a = q * 17u;
+            row[px - cv->rx] = blend_rgba(row[px - cv->rx], col, a);
+        }
     }
 }
 
@@ -1150,9 +1254,9 @@ static void draw_tone_curve(cv_t *cv, int x, int y, int w, int h, const gx9_ui_s
     int gx = x + 12, gy = y + pad_t, gw = w - 24, gh = h - pad_t - 10;
     draw_text(cv, fl, x + 10, y + 3, L(st, "胶片曲线", "Tone Curve"), C_TXT_SUB);
     if (!compact) {
-        if (st->rec.contrast != 0 || st->rec.exposure != 0 || st->rec.shadows != 0 || st->rec.highlights != 0) {
+        if (st->rec.ft_contrast != 0 || st->rec.ft_saturation != 0 || st->rec.warmth != 0 || st->rec.tint != 0) {
             char st_s[24]; char *p = st_s, *e = st_s + 22;
-            p = append_str(p, L(st, "反差 ", "Ctr "), e); p = append_int(p, st->rec.contrast, 1, e);
+            p = append_str(p, L(st, "微调 ", "FT "), e); p = append_int(p, st->rec.ft_contrast, 1, e);
             *p = '\0';
             draw_text_right(cv, fl, x + w - 12, y + 3, st_s, C_TXT_SUB);
         } else {
@@ -1445,9 +1549,11 @@ static void render_page_home(cv_t *cv, const gx9_ui_state_t *st)
     draw_text_wrap(cv, f_sm, rx + 20, ry + 45, rw - 40, big ? 28 : 23, 2, desc, C_TXT_SUB);
 
     fill_rect(cv, rx + 20, ry + 104, rw - 40, 1, C_BORDER);
+    int eff_c = (int)st->rec.contrast + (int)st->rec.ft_contrast;
+    int eff_s = (int)st->rec.saturation + (int)st->rec.ft_saturation;
     char info[64]; char *ip = info, *ie = info + 62;
-    ip = append_str(ip, L(st, "对比 ", "Ctr "), ie); ip = append_int(ip, st->rec.contrast, 1, ie);
-    ip = append_str(ip, L(st, " · 饱和 ", " · Sat "), ie); ip = append_int(ip, st->rec.saturation, 1, ie);
+    ip = append_str(ip, L(st, "对比 ", "Ctr "), ie); ip = append_int(ip, eff_c, 1, ie);
+    ip = append_str(ip, L(st, " · 饱和 ", " · Sat "), ie); ip = append_int(ip, eff_s, 1, ie);
     ip = append_str(ip, L(st, " · 暗角 ", " · Vig "), ie); ip = append_int(ip, st->rec.vignette, 1, ie);
     ip = append_str(ip, L(st, " · 颗粒 ", " · Grn "), ie);
     ip = append_str(ip, ui_is_en(st) ? g_grain_en[st->rec.grain_level % GX9_GRAIN_COUNT]
@@ -1708,15 +1814,15 @@ static void render_page_finetune(cv_t *cv, const gx9_ui_state_t *st)
         int ty_top = y + (sc >= 2 ? 0 : (big ? 2 : 6));
         int sy_bar = y + (sc >= 2 ? 43 : (big ? 40 : 37));
         if (row == 0u) {
-            draw_text(cv, f_md, rx + 14, ty_top, L(st, "对比度", "Contrast"), C_TXT);
-            append_int(val, st->rec.contrast, 1, val + 12)[0] = '\0';
+            draw_text(cv, f_md, rx + 14, ty_top, L(st, "微调对比度", "FT Contrast"), C_TXT);
+            append_int(val, st->rec.ft_contrast, 1, val + 12)[0] = '\0';
             draw_text_right(cv, f_md, rx + rw - 14, ty_top, val, foc ? cv->accent : C_TXT_SUB);
-            draw_slider_bar(cv, rx + 14, sy_bar, rw - 28, st->rec.contrast, -9, 9, 1, cv->accent, foc, big);
+            draw_slider_bar(cv, rx + 14, sy_bar, rw - 28, st->rec.ft_contrast, -9, 9, 1, cv->accent, foc, big);
         } else if (row == 1u) {
-            draw_text(cv, f_md, rx + 14, ty_top, L(st, "饱和度", "Saturation"), C_TXT);
-            append_int(val, st->rec.saturation, 1, val + 12)[0] = '\0';
+            draw_text(cv, f_md, rx + 14, ty_top, L(st, "微调饱和度", "FT Saturation"), C_TXT);
+            append_int(val, st->rec.ft_saturation, 1, val + 12)[0] = '\0';
             draw_text_right(cv, f_md, rx + rw - 14, ty_top, val, foc ? cv->accent : C_TXT_SUB);
-            draw_slider_bar(cv, rx + 14, sy_bar, rw - 28, st->rec.saturation, -9, 9, 1, cv->accent, foc, big);
+            draw_slider_bar(cv, rx + 14, sy_bar, rw - 28, st->rec.ft_saturation, -9, 9, 1, cv->accent, foc, big);
         } else if (row == 2u) {
             draw_text(cv, f_md, rx + 14, ty_top, L(st, "色温", "Warmth"), C_TXT);
             fmt_wb_ab(val, st->rec.warmth);
@@ -1769,9 +1875,9 @@ static void render_page_adjust(cv_t *cv, const gx9_ui_state_t *st)
     draw_tone_curve(cv,  18, 54, 198, 186, st, 1, big);
     draw_vectorscope(cv, 224, 54, 200, 186, st, cv->accent, 1, big, -1);
 
-    /* Bottom-Left 1/4: Hardware Alpha=0x00 Transparent Live View Window */
+    /* Bottom-Left 1/4: Hardware Transparent Live View Window + Live Translucent Radial Vignette Preview! */
     int lx = (int)ADJ_LV_X, ly = (int)ADJ_LV_Y, lw = (int)ADJ_LV_W, lh = (int)ADJ_LV_H;
-    punch_transparent_rrect(cv, lx + 2, ly + 2, lw - 4, lh - 4, 10);
+    punch_vignette_rrect(cv, lx + 2, ly + 2, lw - 4, lh - 4, 10, st->rec.vignette);
     stroke_rrect(cv, lx, ly, lw, lh, 12, 2, cv->accent);
 
     fill_rrect(cv, lx + 10, ly + 10, 106, 26, 13, RGBA(12, 14, 18, 195));
@@ -1937,18 +2043,50 @@ static void render_page_interface(cv_t *cv, const gx9_ui_state_t *st)
     fill_rrect(cv, lx, ly, lw, lh, 14, C_CARD);
     stroke_rrect(cv, lx, ly, lw, lh, 14, 1, C_BORDER);
 
-    /* Clean Live View LUT Icon Preview */
+    /* Live View / Custom 3:2 Minimalist HUD Miniature Preview */
     int mx = lx + 18, my = ly + 18, mw = lw - 36, mh = 148;
-    fill_rrect(cv, mx, my, mw, mh, 10, RGBA(10, 12, 16, 255));
-    fill_rect(cv, mx + 46, my + 8, mw - 92, mh - 16, RGBA(44, 52, 66, 255));
-    fill_rrect(cv, mx + 9, my + 10, 26, 22, 5, RGBA(176, 56, 56, 255));
-    draw_text_center(cv, 0u, mx + 22, my + 10 + (22 - font_lh(0u)) / 2, 24, "A", C_TXT);
-    if (st->prefs.lv_badge_on) {
-        fill_rrect(cv, mx + 4, my + 38, 38, 24, 6, RGBA(24, 26, 32, 255));
-        stroke_rrect(cv, mx + 4, my + 38, 38, 24, 6, 1, cv->accent);
-        draw_text_center(cv, 0u, mx + 23, my + 38 + (24 - font_lh(0u)) / 2, 36, "LUT", C_TXT);
+    fill_rrect(cv, mx, my, mw, mh, 10, RGBA(8, 10, 14, 255));
+    int vcx = mx + mw / 2;
+    if (st->prefs.custom_hud_on) {
+        /* 3:2 LCD with left/right pure black pillarboxes + uncropped 4:3 center */
+        int pb = 22;
+        int fx = mx + pb, fw = mw - pb * 2, fy = my + 6, fh = mh - 12;
+        fill_rect(cv, fx, fy, fw, fh, RGBA(40, 50, 64, 255));
+        /* Left bar: [A], [LUT], code ticks */
+        fill_rrect(cv, mx + 4, my + 8, 14, 13, 3, RGBA(242, 245, 250, 255));
+        fill_rrect(cv, mx + 4, my + 24, 14, 9, 2, cv->accent);
+        for (int k = 0; k < 4; k++)
+            fill_rect(cv, mx + 5, my + 44 + k * 14, 12, 3, RGBA(184, 192, 206, 255));
+        /* Right bar: Apple Green Circular Battery Ring + Vertical EV + Lowered Filter/Fn */
+        int rx_b = mx + mw - pb / 2;
+        stroke_circle(cv, rx_b, my + 18, 7, RGBA(48, 209, 88, 255));
+        fill_circle(cv, rx_b, my + 18, 3, RGBA(238, 242, 248, 255));
+        fill_rect(cv, rx_b - 1, my + 38, 2, 42, RGBA(140, 148, 164, 255));
+        fill_circle(cv, rx_b, my + 56, 3, RGBA(255, 114, 34, 255));
+        fill_rrect(cv, mx + mw - 18, my + 94, 14, 18, 3, RGBA(38, 42, 52, 255));
+        fill_rrect(cv, mx + mw - 18, my + 116, 14, 18, 3, RGBA(38, 42, 52, 255));
+        /* Bottom zero-box floating exposure + equal-height mini histogram */
+        fill_rect(cv, fx + 14, fy + fh - 16, 36, 4, RGBA(242, 245, 250, 230));
+        fill_rect(cv, fx + 60, fy + fh - 16, 28, 4, RGBA(242, 245, 250, 230));
+        fill_rect(cv, fx + 60, fy + fh - 10, 28, 2, RGBA(255, 114, 34, 255));
+        fill_rect(cv, fx + 98, fy + fh - 16, 32, 4, RGBA(210, 218, 230, 220));
+        static const u8 mh_bars[12] = { 3, 6, 10, 14, 16, 15, 12, 11, 13, 9, 5, 3 };
+        for (int b = 0; b < 12; b++) {
+            int bh = (int)mh_bars[b];
+            fill_rect(cv, fx + fw - 56 + b * 4, fy + fh - 6 - bh, 3, bh, RGBA(236, 240, 246, 225));
+        }
+        draw_text_center(cv, 0u, vcx, my + 48, fw - 12, L(st, "极简 3:2 HUD", "Minimal 3:2 HUD"), C_TXT);
+    } else {
+        fill_rect(cv, mx + 46, my + 8, mw - 92, mh - 16, RGBA(44, 52, 66, 255));
+        fill_rrect(cv, mx + 9, my + 10, 26, 22, 5, RGBA(176, 56, 56, 255));
+        draw_text_center(cv, 0u, mx + 22, my + 10 + (22 - font_lh(0u)) / 2, 24, "A", C_TXT);
+        if (st->prefs.lv_badge_on) {
+            fill_rrect(cv, mx + 4, my + 38, 38, 24, 6, RGBA(24, 26, 32, 255));
+            stroke_rrect(cv, mx + 4, my + 38, 38, 24, 6, 1, cv->accent);
+            draw_text_center(cv, 0u, mx + 23, my + 38 + (24 - font_lh(0u)) / 2, 36, "LUT", C_TXT);
+        }
+        draw_text_center(cv, f_sm, vcx, my + (mh - font_lh(f_sm)) / 2, mw - 98, L(st, "原厂 4:3 取景", "Stock 4:3 Live"), C_TXT_SUB);
     }
-    draw_text_center(cv, f_sm, mx + mw / 2, my + (mh - font_lh(f_sm)) / 2, mw - 98, L(st, "4:3 取景", "4:3 Live"), C_TXT_SUB);
 
     /* 8 Muted Theme Accent Swatches (2 rows x 4 cols — directly touchable!) */
     draw_text(cv, f_sm, lx + 20, ly + 178, L(st, "主题配色 (8 色)", "Themes (8)"), C_TXT_SUB);
@@ -1970,18 +2108,21 @@ static void render_page_interface(cv_t *cv, const gx9_ui_state_t *st)
                              : L(st, "关闭", "Off"),
               st->wm.enabled ? cv->accent : C_TXT_DIM);
 
-    /* Right Settings List (8 clean rows fit 100% without scroll: 8*44 + 7*4 = 380px!) */
-    int rx = 352, rw = 494, ry0 = 54, rh = 44, gap = 4;
-    static const char * const if_cn[8] = {
+    /* Right Settings List (9 spacious 51px scrollable rows: 7 visible + sleek accent scrollbar!) */
+    int rx = 352, rw = 486, ry0 = 54, rh = 51, gap = 4;
+    static const char * const if_cn[9] = {
         "语言", "主题配色", "界面大小", "操作导航",
-        "取景图标", "进入动画", "直出水印", "水印编辑"
+        "取景图标", "极简取景 HUD", "进入动画", "直出水印", "水印编辑"
     };
-    static const char * const if_en[8] = {
+    static const char * const if_en[9] = {
         "Language", "Theme", "UI Scale", "Nav Bar",
-        "LV Badge", "Animation", "Watermark", "WM Editor"
+        "LV Badge", "Minimal HUD", "Animation", "Watermark", "WM Editor"
     };
-    for (u32 row = 0u; row < 8u; row++) {
-        int y = ry0 + (int)row * (rh + gap);
+    u32 vis = 7u, isc = (st->iface_scroll > 2u) ? 2u : st->iface_scroll;
+    for (u32 vi = 0u; vi < vis; vi++) {
+        u32 row = isc + vi;
+        if (row >= 9u) break;
+        int y = ry0 + (int)vi * (rh + gap);
         int foc = (st->iface_row == row);
         fill_rrect(cv, rx, y, rw, rh, 10, foc ? C_CARD_HI : C_CARD);
         stroke_rrect(cv, rx, y, rw, rh, 10, foc ? 2 : 1, foc ? cv->accent : C_BORDER);
@@ -2010,16 +2151,25 @@ static void render_page_interface(cv_t *cv, const gx9_ui_state_t *st)
             draw_toggle(cv, rx + rw - (big ? 70 : 66), y + (rh - (big ? 28 : 26)) / 2,
                         st->prefs.lv_badge_on ? 1 : 0, cv->accent, big);
         } else if (row == 5u) {
+            draw_toggle(cv, rx + rw - (big ? 70 : 66), y + (rh - (big ? 28 : 26)) / 2,
+                        st->prefs.custom_hud_on ? 1 : 0, cv->accent, big);
+        } else if (row == 6u) {
             draw_text_right(cv, f_md, rx + rw - 18, ty_c,
                             st->prefs.anim_on ? L(st, "流畅", "Smooth") : L(st, "关闭", "Off"),
                             foc ? cv->accent : C_TXT_SUB);
-        } else if (row == 6u) {
+        } else if (row == 7u) {
             draw_toggle(cv, rx + rw - (big ? 70 : 66), y + (rh - (big ? 28 : 26)) / 2,
                         st->wm.enabled ? 1 : 0, cv->accent, big);
         } else {
             draw_text_right(cv, f_md, rx + rw - 18, ty_c, "▶", foc ? cv->accent : C_TXT_SUB);
         }
     }
+
+    int sb_x = rx + rw + 6, sb_y = ry0, sb_h = (int)vis * (rh + gap) - gap;
+    fill_rrect(cv, sb_x, sb_y, 4, sb_h, 2, RGBA(34, 38, 48, 255));
+    int thumb_h = (sb_h * (int)vis) / 9;
+    int thumb_y = sb_y + ((sb_h - thumb_h) * (int)isc) / 2;
+    fill_rrect(cv, sb_x, thumb_y, 4, thumb_h, 2, cv->accent);
 
     draw_nav_bar(cv, st,
                  "↑↓",    L(st, "选择", "Select"),
@@ -2047,15 +2197,14 @@ static void render_page_watermark(cv_t *cv, const gx9_ui_state_t *st)
     int is_dark  = (st->wm.enabled && st->wm.style == WM_STYLE_DARK_BAR);
     int is_bar   = (is_fuji || is_hassy || is_dark);
     int is_white = (is_fuji || is_hassy);
-    int pad = is_hassy ? ((st->wm.size == WM_SIZE_LARGE) ? 13 : ((st->wm.size == WM_SIZE_SMALL) ? 9 : 11))
-                       : ((st->wm.size == WM_SIZE_LARGE) ? 9  : ((st->wm.size == WM_SIZE_SMALL) ? 5 : 7));
-    int bh  = is_hassy ? ((st->wm.size == WM_SIZE_LARGE) ? 64 : ((st->wm.size == WM_SIZE_SMALL) ? 54 : 59))
-                       : ((st->wm.size == WM_SIZE_LARGE) ? 34 : ((st->wm.size == WM_SIZE_SMALL) ? 26 : 30));
+    int pad = is_hassy ? 8 : 6; /* Equal narrow Left = Right = Top border matching real 20MP JPEG! */
+    int bh  = is_hassy ? ((st->wm.size == WM_SIZE_LARGE) ? 62 : ((st->wm.size == WM_SIZE_SMALL) ? 52 : 57))
+                       : ((st->wm.size == WM_SIZE_LARGE) ? 36 : ((st->wm.size == WM_SIZE_SMALL) ? 28 : 32));
 
-    /* Slim Equal 3-Side Border Preview (matches real 20MP GX9 Fuji & Hasselblad styles 1:1!) */
+    /* Equal 3-Side Narrow Frame Preview (pad_left == pad_right == pad_top, 1:1 with real output!) */
     int ix = fx0, iy = fy0, iw = fw0, ih = fh0;
     if (is_bar) {
-        u32 bgc = is_dark ? RGBA(18, 19, 24, 255) : (is_hassy ? RGBA(242, 242, 240, 255) : RGBA(248, 248, 248, 255));
+        u32 bgc = is_dark ? RGBA(18, 19, 24, 255) : (is_hassy ? RGBA(244, 244, 242, 255) : RGBA(248, 248, 248, 255));
         fill_rect(cv, fx0, fy0, fw0, fh0, bgc);
         ix = fx0 + pad;
         iy = fy0 + pad;
@@ -2098,20 +2247,22 @@ static void render_page_watermark(cv_t *cv, const gx9_ui_state_t *st)
 
     if (st->wm.enabled) {
         if (is_hassy) {
-            /* Miniature Ref Image 2: Hasselblad Centered Italic 'L' Emblem + 2 Centered Lines */
+            /* Miniature M43 Crest + Hasselblad Centered Architectural Layout! */
             int by = fy0 + fh0 - bh;
             int cx = fx0 + fw0 / 2;
-            fill_rect(cv, cx - 5, by + 5, 3, 10, RGBA(22, 24, 28, 255));
-            fill_rect(cv, cx - 7, by + 9, 8, 2, RGBA(22, 24, 28, 255));
-            fill_rect(cv, cx - 5, by + 13, 10, 2, RGBA(22, 24, 28, 255));
+            if (g_pack.m43_ptr) {
+                blit_alpha_mask4_scaled(cv, g_pack.m43_ptr, cx - 12, by + 3, 24, 14, RGBA(22, 24, 28, 255));
+            } else {
+                for (int b = 0; b < 4; b++) fill_rect(cv, cx - 10 + b * 6, by + 4, 3, 10, RGBA(22, 24, 28, 255));
+            }
             char ms[48]; char *mp = ms, *me = ms + 46;
             if (st->wm.content == WM_CONTENT_GX9_ONLY) mp = append_str(mp, "LUMIX DC-GX9", me);
             else if (st->wm.content == WM_CONTENT_FILM_ONLY) mp = append_str(mp, fname, me);
             else if (st->wm.content == WM_CONTENT_NOVA_FILM) { mp = append_str(mp, "NOVA , ", me); mp = append_str(mp, fname, me); }
             else { mp = append_str(mp, "DC-GX9 , ", me); mp = append_str(mp, fname, me); }
             *mp = '\0';
-            draw_text_center(cv, 0u, cx, by + 17, fw0 - 20, ms, RGBA(32, 34, 40, 255));
-            draw_text_center(cv, 0u, cx, by + 35, fw0 - 20,
+            draw_text_center(cv, 0u, cx, by + 18, fw0 - 20, ms, RGBA(32, 34, 40, 255));
+            draw_text_center(cv, 0u, cx, by + 36, fw0 - 20,
                              has_exif ? exif_s : "@LUMIX DC-GX9", RGBA(96, 102, 114, 255));
         } else if (is_bar) {
             /* Miniature Ref Image 1: Fuji Slim 3-Side + Left Bold Brand + Right Orange/Gold Dot + EXIF */
@@ -2159,8 +2310,8 @@ static void render_page_watermark(cv_t *cv, const gx9_ui_state_t *st)
     }
     stroke_rrect(cv, fx0, fy0, fw0, fh0, 4, 1, C_BORDER_HI);
     draw_text(cv, 0u, px + 18, py + 328,
-              is_bar ? L(st, "保留原图无裁切 · 仅写 JPEG", "Uncropped Frame · JPEG Only")
-                     : L(st, "仅写入 JPEG，RAW 保持无损", "JPEG Only · RAW Untouched"), C_TXT_DIM);
+              is_bar ? L(st, "三边等距窄框 · 自适应横竖拍 · 仅写 JPEG", "Equal 3-Side Frame · Auto Portrait · JPEG")
+                     : L(st, "自适应横竖拍 · 仅写 JPEG，RAW 无损", "Auto Portrait · JPEG Only · RAW Untouched"), C_TXT_DIM);
 
     /* Right 8-Row Scrollable Watermark Editor (7 visible + accent scrollbar!) */
     int rx = 424, rw = 414, ry0 = 54, rh = 51, gap = 4;
@@ -2310,26 +2461,24 @@ static void render_page_tools(cv_t *cv, const gx9_ui_state_t *st)
     *p = '\0';
     draw_text(cv, 0u, lx + 20, ly + 332, stat2, C_TXT_DIM);
 
-    /* Right 6-Item Clean Tool List */
-    int rx = 352, rw = 494, ry0 = 54, rh = 58, gap = 6;
-    static const char * const tl_cn[6] = {
-        "我的 LUT", "水平仪", "胶片颗粒",
-        "拍摄辅助", "配置备份", "临时关闭"
+    /* Right 5-Item Clean Tool List (Spirit Level removed!) */
+    int rx = 352, rw = 494, ry0 = 54, rh = 68, gap = 7;
+    static const char * const tl_cn[5] = {
+        "我的 LUT", "胶片颗粒", "拍摄辅助", "配置备份", "临时关闭"
     };
-    static const char * const tl_en[6] = {
-        "My LUTs", "Level Gauge", "Film Grain",
-        "Assist View", "Config", "Disable"
+    static const char * const tl_en[5] = {
+        "My LUTs", "Film Grain", "Assist View", "Config", "Disable"
     };
     static const char * const bak_cn[3] = { "备份", "恢复", "重置" };
     static const char * const bak_en[3] = { "Backup", "Restore", "Reset" };
 
-    for (u32 row = 0u; row < 6u; row++) {
+    for (u32 row = 0u; row < 5u; row++) {
         int y = ry0 + (int)row * (rh + gap);
         int foc = (st->tools_row == row);
         fill_rrect(cv, rx, y, rw, rh, 12, foc ? C_CARD_HI : C_CARD);
         stroke_rrect(cv, rx, y, rw, rh, 12, foc ? 2 : 1, foc ? cv->accent : C_BORDER);
         int ty_c = y + (rh - font_lh(f_md)) / 2;
-        draw_text(cv, f_md, rx + 20, ty_c, L(st, tl_cn[row], tl_en[row]), (row == 5u && foc) ? C_RED : C_TXT);
+        draw_text(cv, f_md, rx + 20, ty_c, L(st, tl_cn[row], tl_en[row]), (row == 4u && foc) ? C_RED : C_TXT);
 
         if (row == 0u) {
             char cb[48]; char *cp = cb;
@@ -2339,20 +2488,15 @@ static void render_page_tools(cv_t *cv, const gx9_ui_state_t *st)
             draw_text_right(cv, f_sm, rx + rw - 18, y + (rh - font_lh(f_sm)) / 2, cb, foc ? cv->accent : C_TXT_SUB);
         } else if (row == 1u) {
             draw_text_right(cv, f_md, rx + rw - 18, ty_c,
-                            ui_is_en(st) ? g_ovl_en[st->ovl_mode % GX9_OVL_COUNT]
-                                         : g_ovl_cn[st->ovl_mode % GX9_OVL_COUNT],
-                            foc ? cv->accent : C_TXT_SUB);
-        } else if (row == 2u) {
-            draw_text_right(cv, f_md, rx + rw - 18, ty_c,
                             ui_is_en(st) ? g_grain_en[st->rec.grain_level % GX9_GRAIN_COUNT]
                                          : g_grain_cn[st->rec.grain_level % GX9_GRAIN_COUNT],
                             foc ? cv->accent : C_TXT_SUB);
-        } else if (row == 3u) {
+        } else if (row == 2u) {
             draw_text_right(cv, f_md, rx + rw - 18, ty_c,
                             ui_is_en(st) ? g_assist_names_en[st->assist_mode % ASSIST_COUNT]
                                          : g_assist_names_cn[st->assist_mode % ASSIST_COUNT],
                             (st->assist_mode != ASSIST_OFF) ? C_RED : (foc ? cv->accent : C_TXT_SUB));
-        } else if (row == 4u) {
+        } else if (row == 3u) {
             draw_text_right(cv, f_md, rx + rw - 18, ty_c,
                             ui_is_en(st) ? bak_en[st->tools_bak_op % 3u] : bak_cn[st->tools_bak_op % 3u],
                             foc ? cv->accent : C_TXT_SUB);
@@ -2520,9 +2664,12 @@ int gx9_ui_hit_test(const gx9_ui_state_t *st, int tx, int ty, gx9_ui_hit_t *out)
                 out->kind = UI_HIT_THEME_SWATCH; out->param = i; return 1;
             }
         }
-        for (u32 row = 0u; row < 8u; row++) {
-            int y = 54 + (int)row * 48;
-            if (in_rect(tx, ty, 352, y, 494, 44)) { out->kind = UI_HIT_ROW; out->param = row; return 1; }
+        u32 isc = (st->iface_scroll > 2u) ? 2u : st->iface_scroll;
+        for (u32 vi = 0u; vi < 7u; vi++) {
+            u32 row = isc + vi;
+            if (row >= 9u) break;
+            int y = 54 + (int)vi * 55;
+            if (in_rect(tx, ty, 352, y, 486, 51)) { out->kind = UI_HIT_ROW; out->param = row; return 1; }
         }
         return 0;
     }
@@ -2539,9 +2686,9 @@ int gx9_ui_hit_test(const gx9_ui_state_t *st, int tx, int ty, gx9_ui_hit_t *out)
     }
 
     if (st->page == UI_PAGE_TOOLS) {
-        for (u32 row = 0u; row < 6u; row++) {
-            int y = 54 + (int)row * 64;
-            if (in_rect(tx, ty, 352, y, 494, 58)) { out->kind = UI_HIT_ROW; out->param = row; return 1; }
+        for (u32 row = 0u; row < 5u; row++) {
+            int y = 54 + (int)row * 75;
+            if (in_rect(tx, ty, 352, y, 494, 68)) { out->kind = UI_HIT_ROW; out->param = row; return 1; }
         }
         return 0;
     }
@@ -2636,18 +2783,85 @@ void gx9_osd_blit_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, const u3
 #endif
 }
 
-void gx9_osd_clear_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, u32 *zero_row)
+/* Smooth aspect-preserving EVF/HDMI scaled band blitter (Zero-FPU, crisp 2-tap horizontal linear filter!) */
+void gx9_osd_blit_scaled_cached(u32 fb_cached, u32 disp_stride_b,
+                                u32 dst_ox, u32 dst_oy, u32 dst_w, u32 dst_h,
+                                u32 src_w, u32 src_h, u32 src_y0, u32 band_h,
+                                const u32 *src_band, u32 src_stride_px)
 {
 #ifndef GX9_HOST_TEST
+    if (dst_w == 0u || dst_h == 0u || src_w == 0u || src_h == 0u || band_h == 0u) return;
+    u32 dy0 = (src_y0 * dst_h) / src_h;
+    u32 dy1 = ((src_y0 + band_h) * dst_h + src_h - 1u) / src_h;
+    if (dy1 > dst_h) dy1 = dst_h;
+    u32 x_step_q16 = (src_w << 16) / dst_w;
+
+    for (u32 dy = dy0; dy < dy1; dy++) {
+        u32 sy = (dy * src_h) / dst_h;
+        if (sy < src_y0 || sy >= src_y0 + band_h) continue;
+        const u32 *srow = src_band + (sy - src_y0) * src_stride_px;
+        u32 *dst = (u32 *)(fb_cached + (dst_oy + dy) * disp_stride_b + dst_ox * 4u);
+        u32 sx_q16 = 0u;
+        for (u32 dx = 0u; dx < dst_w; dx++) {
+            u32 sx = sx_q16 >> 16;
+            if (sx + 1u < src_w) {
+                u32 f = (sx_q16 >> 8) & 255u;
+                u32 p0 = srow[sx], p1 = srow[sx + 1u];
+                if (p0 == p1 || f < 16u) {
+                    dst[dx] = p0;
+                } else if (f > 240u) {
+                    dst[dx] = p1;
+                } else {
+                    u32 inv = 256u - f;
+                    u32 r = (((p0 >> 24) & 255u) * inv + ((p1 >> 24) & 255u) * f) >> 8;
+                    u32 g = (((p0 >> 16) & 255u) * inv + ((p1 >> 16) & 255u) * f) >> 8;
+                    u32 b = (((p0 >>  8) & 255u) * inv + ((p1 >>  8) & 255u) * f) >> 8;
+                    u32 a = (( p0        & 255u) * inv + ( p1        & 255u) * f) >> 8;
+                    dst[dx] = (r << 24) | (g << 16) | (b << 8) | a;
+                }
+            } else {
+                dst[dx] = srow[src_w - 1u];
+            }
+            sx_q16 += x_step_q16;
+        }
+        u32 lo = (u32)dst & ~31u;
+        u32 hi = ((u32)dst + dst_w * 4u + 31u) & ~31u;
+        dcache_clean_invalidate((void *)lo, hi - lo);
+    }
+    __asm__ volatile("dsb sy" ::: "memory");
+#else
+    (void)fb_cached; (void)disp_stride_b; (void)dst_ox; (void)dst_oy;
+    (void)dst_w; (void)dst_h; (void)src_w; (void)src_h; (void)src_y0;
+    (void)band_h; (void)src_band; (void)src_stride_px;
+#endif
+}
+
+void gx9_osd_clear_stride_cached(u32 fb_cached, u32 disp_stride_b, u32 bx, u32 by, u32 bw, u32 bh, u32 *zero_row)
+{
+#ifndef GX9_HOST_TEST
+    if (bw == 0u || bh == 0u) return;
+    if (disp_stride_b < 1024u || disp_stride_b > 16384u) disp_stride_b = GX9_OSD_STRIDE;
     for (u32 r = 0u; r < bh; r++) {
-        u32 *dst = (u32 *)(fb_cached + (by + r) * GX9_OSD_STRIDE + bx * 4u);
-        fw_memcpy(dst, zero_row, bw * 4u);
+        u32 *dst = (u32 *)(fb_cached + (by + r) * disp_stride_b + bx * 4u);
+        u32 rem = bw;
+        u32 *p = dst;
+        while (rem > 0u) {
+            u32 chunk = (rem > UI_SCR_W) ? UI_SCR_W : rem;
+            fw_memcpy(p, zero_row, chunk * 4u);
+            p += chunk;
+            rem -= chunk;
+        }
         u32 lo = (u32)dst & ~31u;
         u32 hi = ((u32)dst + bw * 4u + 31u) & ~31u;
         dcache_clean_invalidate((void *)lo, hi - lo);
     }
     __asm__ volatile("dsb sy" ::: "memory");
 #else
-    (void)fb_cached; (void)bx; (void)by; (void)bw; (void)bh; (void)zero_row;
+    (void)fb_cached; (void)disp_stride_b; (void)bx; (void)by; (void)bw; (void)bh; (void)zero_row;
 #endif
+}
+
+void gx9_osd_clear_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, u32 *zero_row)
+{
+    gx9_osd_clear_stride_cached(fb_cached, GX9_OSD_STRIDE, bx, by, bw, bh, zero_row);
 }

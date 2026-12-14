@@ -96,6 +96,46 @@ const char *gx9_tone_preset_name(u32 preset)
     return (preset < GX9_TONE_PRESET_COUNT) ? g_tone_names[preset] : "STOCK ";
 }
 
+/* Exact 28-segment Venus Engine relative gamma evaluator: y_out = g_preset(g_stock^-1(y_in)) in Q14 [0..16384].
+ * Notice all 8 records share identical 28-segment x-widths, so for any segment k where g_stock covers
+ * [s0, s1] and g_preset covers [p0, p1], linear interpolation inside segment k maps y directly to p! */
+int gx9_isp_eval_tone_q14(u32 preset, int y_q14)
+{
+    if (y_q14 <= 0) return 0;
+    if (y_q14 >= 16384) return 16384;
+    if (preset == 0u || preset >= GX9_TONE_PRESET_COUNT) return y_q14;
+
+    const u8 *srec = g_tone_recs[0];
+    const u8 *prec = g_tone_recs[preset];
+    u32 s_tot = 0u, p_tot = 0u;
+    for (u32 i = 0u; i < 28u; i++) {
+        s_tot += (u32)srec[14u + i];
+        p_tot += (u32)prec[14u + i];
+    }
+    if (s_tot == 0u || p_tot == 0u) return y_q14;
+
+    /* Target cumulative stock sum in Q14 scaled units */
+    u32 target = ((u32)y_q14 * s_tot);
+    u32 s_acc = 0u, p_acc = 0u;
+    for (u32 i = 0u; i < 28u; i++) {
+        u32 si = (u32)srec[14u + i];
+        u32 pi = (u32)prec[14u + i];
+        u32 s_next = s_acc + si;
+        if (target <= (s_next << 14) || i == 27u) {
+            u32 frac_q14 = (si > 0u) ? ((target - (s_acc << 14)) / si) : 0u;
+            if (frac_q14 > 16384u) frac_q14 = 16384u;
+            u32 p_val_q14 = (p_acc << 14) + pi * frac_q14;
+            int out = (int)((p_val_q14 + (p_tot >> 1)) / p_tot);
+            if (out < 0) out = 0;
+            if (out > 16384) out = 16384;
+            return out;
+        }
+        s_acc = s_next;
+        p_acc += pi;
+    }
+    return y_q14;
+}
+
 void gx9_isp_reset_cache(void)
 {
     g_chroma_valid = 0u;

@@ -37,9 +37,9 @@
 #define ADJ_LV_H       184u
 
 #define NOVAUI_MAGIC     0x4955564eu /* "NVUI" */
-#define NOVAUI_VER       3u
+#define NOVAUI_VER       4u
 #define NOVAUI_CAN_COUNT 13u
-#define NOVAUI_MAX_SZ    319488u     /* 312 KiB RAM ceiling for A:\NOVAUI.BIN v3 (4-bit AA CJK + 13x 68x90 canisters!) */
+#define NOVAUI_MAX_SZ    323584u     /* 316 KiB RAM ceiling for A:\NOVAUI.BIN v4 (Futura WM font + M43 crest + 13 canisters!) */
 
 enum {
     UI_PAGE_HOME      = 0u, /* 大主菜单 */
@@ -145,7 +145,7 @@ typedef struct {
     u8 anim_on;
     u8 touch_on;   /* 1 = enable touch interaction (when hardware touch hook ready) */
     u8 lang;       /* 0 = 简体中文, 1 = English (reuses old pad[0] -> 100% CFG binary compatible!) */
-    u8 pad;
+    u8 custom_hud_on; /* 0 = 原厂界面, 1 = 极简 3:2 哈苏风取景 HUD (reuses old pad -> 100% CFG binary compatible!) */
 } gx9_ui_prefs_t;
 
 typedef struct {
@@ -184,13 +184,13 @@ typedef struct {
     u32 hsl_band;
     u32 hsl_row;
     u32 iface_row;
+    u32 iface_scroll;
     u32 wm_row;
     u32 wm_scroll;
     u32 tools_row;
     u32 tools_bak_op;
 
     /* Active settings & diagnostics */
-    u32 ovl_mode;
     u32 cube_count;
     u32 total_luts;
     u32 grain_shots;
@@ -222,6 +222,8 @@ typedef struct {
 
 int gx9_ui_init_assets(const u8 *blob, u32 len);
 const u8 *gx9_ui_get_font_v2(u32 font_idx);
+const u8 *gx9_ui_get_font_wm(void);
+const u8 *gx9_ui_get_m43_mask(void);
 
 u32 gx9_ui_pick_canister(const char *cat_name, const char *film_name, int is_custom_cube);
 const char *gx9_ui_cat_cn(const char *raw_cat);
@@ -243,4 +245,9 @@ void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf
 void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_640x42);
 
 void gx9_osd_blit_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, const u32 *src, u32 src_stride_px);
+void gx9_osd_blit_scaled_cached(u32 fb_cached, u32 disp_stride_b,
+                                u32 dst_ox, u32 dst_oy, u32 dst_w, u32 dst_h,
+                                u32 src_w, u32 src_h, u32 src_y0, u32 band_h,
+                                const u32 *src_band, u32 src_stride_px);
 void gx9_osd_clear_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, u32 *zero_row);
+void gx9_osd_clear_stride_cached(u32 fb_cached, u32 disp_stride_b, u32 bx, u32 by, u32 bw, u32 bh, u32 *zero_row);

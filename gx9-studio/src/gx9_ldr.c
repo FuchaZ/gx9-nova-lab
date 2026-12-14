@@ -15,7 +15,7 @@
 #include "../sdk/gx9.h"
 #include "gx9_isp.h"
 #include "gx9_cube.h"
-#include "gx9_ovl.h"
+#include "gx9_hud.h"
 #include "gx9_grain.h"
 #include "gx9_grade.h"
 #include "gx9_post.h"
@@ -59,7 +59,8 @@
 #define CFG_PATH_SD     "A:\\GX9CFG.BIN"
 #define CFG_BAK_PATH_SD "A:\\GX9CFG.BAK"
 #define RUN_PATH_SD     "A:\\GX9BOOT.RUN"
-#define DIAG_LOG_SD     "A:\\GX9DIAG8.LOG"
+#define DIAG_LOG_SD     "A:\\GX9DIAG15.LOG"
+#define DIFF_LOG_SD     "A:\\GX9DIFF4.LOG"
 #define SHOT_LOG_SD     "A:\\GX9SHOT.LOG"
 #define WAKE_LOG_SD     "A:\\GX9WAKE.LOG"
 
@@ -83,6 +84,7 @@
 extern void gx9_key_tramp(void);
 extern void gx9_touch_tramp(void);
 extern void gx9_hud_tramp(void);
+extern void gx9_vis_tramp(void);
 extern void gx9_lut_tramp(void);
 extern void gx9_isp_tramp(void);
 extern void gx9_grain_tramp(void);
@@ -125,7 +127,7 @@ typedef struct {
     u16 active_slot;
     u16 active_cat;
     u8  lut_enabled;
-    u8  ovl_mode;
+    u8  reserved_ovl; /* legacy slot kept for 100% GX9CFG.BIN binary compatibility */
     u16 fav_count;
     gx9_ui_prefs_t prefs;
     gx9_wm_cfg_t   wm;
@@ -166,7 +168,7 @@ typedef struct {
     u32 fav_count;
     u32 cfg_saves;
     u32 cube_count;
-    u32 ovl_mode;
+    u32 vis_hook_ok;      /* 1 = Hardware Plane A/B/C blocker @ 0x0407f9aa active */
     u32 pack_fmt;         /* 0=none, 1=GX9L, 2=NLUT */
     u32 ui_assets_ok;     /* 1 = A:\NOVAUI.BIN v3 loaded */
     u32 last_alive_tick;  /* live tick updated every loop -> rejects stale warm-DRAM TCBs! */
@@ -227,28 +229,43 @@ static volatile u32   g_ui_animating;
 static volatile u32   g_lv_badge_ready;
 static volatile u32   g_ui_force_repaint;
 
-/* 12-Point UNCACHED DRAM Full-Screen Sentinel Grid (kills half-screen live-view tear & L1 stale hits!) */
-#define UI_SENT_N 12u
-static const u16 g_sent_x[UI_SENT_N] = {
-       6, 432, 856, /* top header bar (y=6) */
-       6, 432, 856, /* upper band (y=110) */
-     432, 856,      /* middle-right (y=240; skips ADJ_LV cutout on left!) */
-     432, 856,      /* lower-right (y=360; skips ADJ_LV cutout on left!) */
-      10, 854       /* bottom bar / footer (y=460) */
-};
-static const u16 g_sent_y[UI_SENT_N] = {
-       6,   6,   6,
-     110, 110, 110,
-     240, 240,
-     360, 360,
-     460, 460
-};
+/* 48-Point UNCACHED DRAM Full-Screen Sentinel Grid (8x6 — catches EVERY native AF box, level bar & EV popup!) */
+#define UI_SENT_N 48u
 static volatile u32 g_sent_want[UI_SENT_N];
 static volatile u32 g_sent_valid;
 
+/* Live Display Geometry (Rear LCD 864x480 vs EVF / HDMI active scanout from GX9_VOU_DISP_GEOM = 0x05f8d8a0!) */
+typedef struct {
+    u32 w;
+    u32 h;
+    u32 stride_b;
+    u32 dst_ox;
+    u32 dst_oy;
+    u32 dst_w;
+    u32 dst_h;
+    int is_1to1;
+} gx9_disp_geom_t;
+
+static gx9_disp_geom_t g_disp_cur;
+static u32 g_disp_last_w, g_disp_last_h, g_disp_last_stride;
+
+/* Live Real-Time 3-Axis Accelerometer & Orientation State (for Adaptive Portrait Watermark!) */
+static volatile int g_live_roll10;      /* tenths of degree (-1800..+1800) */
+static volatile int g_live_pitch10;     /* tenths of degree (-900..+900) */
+static volatile u32 g_live_orient;      /* WM_ORIENT_LANDSCAPE / PORTRAIT_CW / PORTRAIT_CCW */
+static volatile u32 g_live_accel_ok;
+static volatile u32 g_shot_orient;      /* snapshotted at shutter moment for Adaptive Portrait Watermark! */
+
+/* Custom 3:2 Minimalist Hasselblad Live View HUD state & PIC1 histogram cache */
+static gx9_hud_state_t g_hud_st;
+static u32             g_hud_pic1_addr;
+static u32             g_hud_pic1_desc;
+static volatile u32    g_last_hud_swap_tick;
+static volatile u32    g_vis_masked_cnt;
+
 /* 10 KiB main stack + 6 KiB dedicated resurrect stack = SAME 16 KiB total (zero extra BSS, zero stack aliasing!) */
-static u32 g_task_stack[2560];
-static u32 g_resurrect_stack[1536];
+static u32 g_task_stack[1536];      /* 6.0 KiB (max frame < 1.4 KiB -> >4.5 KiB headroom) */
+static u32 g_resurrect_stack[1280]; /* 5.0 KiB warm Eco-Sleep resurrection stack */
 static volatile u32 g_last_resurrect_tick;
 static volatile u32 g_resurrect_busy;
 static volatile u32 g_wake_nudges;
@@ -373,7 +390,8 @@ static void init_default_prefs(void)
     g_prefs.lv_badge_on = 1u;
     g_prefs.anim_on     = 1u;
     g_prefs.touch_on    = 1u;
-    g_prefs.lang        = UI_LANG_CN;
+    g_prefs.lang          = UI_LANG_CN;
+    g_prefs.custom_hud_on = 0u;
 
     g_wm.enabled = 0u;
     g_wm.style   = WM_STYLE_WHITE_BAR;
@@ -419,8 +437,21 @@ static void gx9_sample_live_exif(gx9_live_exif_t *out, const u8 *req)
             g_last_shot_fl100 = r_fl;
         }
     } else {
-        if (g_last_shot_iso >= 50u && g_last_shot_iso <= 51200u) iso = g_last_shot_iso;
-        if (g_last_shot_fl100 >= 400u && g_last_shot_fl100 <= 80000u) fl100 = g_last_shot_fl100;
+        /* Live ISO from the AE ISO-table result @ 0x05f800b0 (AE+0xc4 is TV/shutter, not ISO!) */
+        u32 lv_iso = *(const volatile u32 *)GX9_LIVE_ISO_ADDR;
+        if (lv_iso >= 50u && lv_iso <= 51200u) iso = lv_iso;
+        else if (g_last_shot_iso >= 50u && g_last_shot_iso <= 51200u) iso = g_last_shot_iso;
+
+        /* Live attached lens focal length (GX9_LENS_PTR_ADDR + 0x08 = wide_mm, GX9DIAG7 verified 20mm!) */
+        if (g_last_shot_fl100 >= 400u && g_last_shot_fl100 <= 80000u) {
+            fl100 = g_last_shot_fl100;
+        } else {
+            u32 lp = *(const volatile u32 *)GX9_LENS_PTR_ADDR;
+            if (lp >= 0x05000000u && lp < 0x08000000u && (lp & 3u) == 0u) {
+                u16 wmm = *(const volatile u16 *)(lp + 8u);
+                if (wmm >= 4u && wmm <= 800u) fl100 = (u32)wmm * 100u;
+            }
+        }
     }
     if (iso != 0u) {
         out->iso = iso;
@@ -601,10 +632,10 @@ static u32 g_touch_hold;
 static u16 g_touch_dbg[6];
 static u32 g_touch_dbg_ok;
 
-int gx9_touch_after(int r, const volatile void *t_ptr)
+int gx9_touch_after(int r, volatile void *t_ptr)
 {
     if (!t_ptr || g_ldr.disabled_session) return r;
-    const volatile gx9_touch_t *t = (const volatile gx9_touch_t *)t_ptr;
+    volatile gx9_touch_t *t = (volatile gx9_touch_t *)t_ptr;
     if (r && !g_touch_dbg_ok && t->st != 0u) {
         g_touch_dbg[0] = t->x;  g_touch_dbg[1] = t->y;
         g_touch_dbg[2] = t->xn; g_touch_dbg[3] = t->yn;
@@ -613,7 +644,10 @@ int gx9_touch_after(int r, const volatile void *t_ptr)
     }
     int mine = (g_ldr.open && g_prefs.touch_on && !g_ldr.disabled_session) ? 1 : 0;
     if (g_touch_fw_down || (!mine && !g_touch_hold)) {
-        if (r) g_touch_fw_down = (t->st == 1u || t->st == 3u) ? 1u : 0u;
+        if (r) {
+            /* v12.0: Panasonic's 3 native right-edge Fn touch tabs stay 100% untouched in factory positions -> zero remap! */
+            g_touch_fw_down = (t->st == 1u || t->st == 3u) ? 1u : 0u;
+        }
         return r;
     }
     if (r) {
@@ -714,6 +748,12 @@ static void gx9_build_graded_lut(void)
     }
     gx9_eval_lut_curve(g_raw_lut.nodes, g_ui.raw_curve_q14);
     gx9_eval_lut_curve(dst->nodes,      g_ui.lut_curve_q14);
+    /* Compose hardware 28-segment Base Tone Curve preset (基础曲线) onto live white curve! */
+    if (g_ldr.assist_mode == ASSIST_OFF && g_cur_rec.tone_preset != 0u) {
+        for (u32 i = 0u; i < GX9_CURVE_PTS; i++) {
+            g_ui.lut_curve_q14[i] = (u16)gx9_isp_eval_tone_q14(g_cur_rec.tone_preset, (int)g_ui.lut_curve_q14[i]);
+        }
+    }
     g_ui.curve_valid = 1u;
 
     u32 ser = ++g_lut_serial;
@@ -789,9 +829,9 @@ static int gx9_save_cfg_path(const char *path)
     io->version     = CFG_VER;
     io->active_slot = (u16)g_ldr.active_slot;
     io->active_cat  = (u16)g_ldr.active_cat;
-    io->lut_enabled = (u8)(g_ldr.lut_enabled ? 1u : 0u);
-    io->ovl_mode    = (u8)(g_ldr.ovl_mode < GX9_OVL_COUNT ? g_ldr.ovl_mode : 0u);
-    io->fav_count   = (u16)g_ldr.fav_count;
+    io->lut_enabled  = (u8)(g_ldr.lut_enabled ? 1u : 0u);
+    io->reserved_ovl = 0u;
+    io->fav_count    = (u16)g_ldr.fav_count;
     io->prefs       = g_prefs;
     io->wm          = g_wm;
     for (u32 i = 0u; i < g_ldr.fav_count && i < MAX_FAVS; i++) io->favs[i] = g_favs[i];
@@ -841,6 +881,7 @@ static int gx9_load_cfg_path(const char *path)
         if (g_prefs.ui_scale >= UI_SCALE_COUNT) g_prefs.ui_scale = UI_SCALE_LARGE;
         if (g_prefs.nav_mode >= UI_NAV_COUNT) g_prefs.nav_mode = UI_NAV_FULL;
         if (g_prefs.lang >= UI_LANG_COUNT) g_prefs.lang = UI_LANG_CN;
+        g_prefs.custom_hud_on = (g_prefs.custom_hud_on == 1u) ? 1u : 0u;
         g_wm = io->wm;
         if (migrated_v9) {
             if (g_wm.ap_idx == 0u && g_wm.tv_idx == 0u && g_wm.iso_idx == 0u) {
@@ -862,7 +903,6 @@ static int gx9_load_cfg_path(const char *path)
         if (g_wm.tv_idx >= WM_TV_COUNT) g_wm.tv_idx = WM_EXIF_AUTO;
         if (g_wm.iso_idx >= WM_ISO_COUNT) g_wm.iso_idx = WM_EXIF_AUTO;
 
-        g_ldr.ovl_mode = (io->ovl_mode < GX9_OVL_COUNT) ? io->ovl_mode : 0u;
         u32 slot = io->active_slot;
         u32 cat  = io->active_cat;
         u32 en   = io->lut_enabled ? 1u : 0u;
@@ -895,7 +935,6 @@ static void gx9_ui_refresh_state(void)
     g_ui.cat_count   = g_ldr.cat_count;
     g_ui.active_cat  = cid;
     g_ui.fav_count   = g_ldr.fav_count;
-    g_ui.ovl_mode    = g_ldr.ovl_mode;
     g_ui.cube_count  = g_ldr.cube_count;
     g_ui.total_luts  = g_ldr.lut_count;
     g_ui.grain_shots = g_ldr.grain_shots;
@@ -1004,90 +1043,586 @@ static void gx9_ui_refresh_state(void)
     g_lv_badge_ready = (g_ldr.lut_enabled && g_prefs.lv_badge_on && !g_ldr.disabled_session) ? 1u : 0u;
 }
 
-static void gx9_paint_rect_both_locked(u32 rx, u32 ry, u32 rw, u32 rh, int y_slide)
+/* Read live VOU active display geometry (Rear LCD 864x480 vs EVF / HDMI from 0x05f8d8a0!) */
+static void gx9_get_disp_geom(gx9_disp_geom_t *out)
+{
+    u32 stride_b = (*(const volatile u32 *)(GX9_VOU_DISP_GEOM + 4u)) << 6;
+    u32 dw       = *(const volatile u32 *)(GX9_VOU_DISP_GEOM + 8u);
+    u32 dh       = *(const volatile u32 *)(GX9_VOU_DISP_GEOM + 12u);
+
+    if (stride_b < 1024u || stride_b > 16384u ||
+        dw < 320u || dw > (stride_b >> 2) ||
+        dh < 200u || dh > 1080u || (dh * stride_b) > 0x3ffff0u) {
+        dw = UI_SCR_W;
+        dh = UI_SCR_H;
+        stride_b = GX9_OSD_STRIDE;
+    }
+
+    out->w        = dw;
+    out->h        = dh;
+    out->stride_b = stride_b;
+    if (dw == UI_SCR_W && dh == UI_SCR_H && stride_b == GX9_OSD_STRIDE) {
+        out->dst_ox  = 0u;
+        out->dst_oy  = 0u;
+        out->dst_w   = UI_SCR_W;
+        out->dst_h   = UI_SCR_H;
+        out->is_1to1 = 1;
+    } else {
+        /* Uniform aspect-preserving fit inside EVF / HDMI viewport -> ZERO clipping, ZERO distortion! */
+        u32 fw = dw;
+        u32 fh = (dw * UI_SCR_H) / UI_SCR_W;
+        if (fh > dh) {
+            fh = dh;
+            fw = (dh * UI_SCR_W) / UI_SCR_H;
+        }
+        out->dst_w   = fw;
+        out->dst_h   = fh;
+        out->dst_ox  = (dw - fw) >> 1;
+        out->dst_oy  = (dh - fh) >> 1;
+        out->is_1to1 = 0;
+    }
+}
+
+/* Read real-time 3-axis accelerometer Roll & Pitch (tenths of degree) via verified 0x04030edc!
+ * ONLY invoked from normal ThreadX task context (gx9_ldr_step), NEVER from ISR or hooks! */
+typedef struct {
+    u8  is_portrait;
+    u8  pad0;
+    i16 pitch_deg10;
+    i16 roll_deg10;
+    u16 pad1;
+    int raw_x, raw_y, raw_z;
+    i16 filt0, filt1;
+    u32 resv;
+    u32 valid;
+    u32 extra[8];
+} gx9_accel_rec_t;
+
+/* Verified 28-byte lock-free leaf getter @ 0x04030edc (confirmed in GX9DIAG9.LOG:
+ *   04030edc: 497d = ldr r1,[pc,#500]; ...; 04030ef8: 4770 = bx lr)
+ * Safe to call BOTH at 10 Hz in gx9_ldr_step() AND directly at shutter moment in gx9_grain_on_req_158()! */
+static int gx9_accel_api_verified(void)
+{
+    return (*(const volatile u16 *)GX9_ACCEL_READ_FN == GX9_ACCEL_READ_PROLOG &&
+            *(const volatile u16 *)(GX9_ACCEL_READ_FN + 28u) == 0x4770u) ? 1 : 0;
+}
+
+static void gx9_poll_live_accel(void)
+{
+    int r10 = 0, p10 = 0, got = 0;
+    u8 ori_code = 0u;
+
+    if (gx9_accel_api_verified()) {
+        gx9_accel_rec_t rec;
+        for (u32 i = 0u; i < (u32)sizeof(rec); i++) ((u8 *)&rec)[i] = 0u;
+        typedef void (*accel_fn_t)(void *);
+        ((accel_fn_t)(GX9_ACCEL_READ_FN | 1u))(&rec);
+        if (rec.roll_deg10 >= -1800 && rec.roll_deg10 <= 1800 &&
+            rec.pitch_deg10 >= -1800 && rec.pitch_deg10 <= 1800 &&
+            (rec.roll_deg10 != 0 || rec.pitch_deg10 != 0 || rec.raw_x != 0 || rec.raw_y != 0 || rec.raw_z != 0 || rec.is_portrait != 0u)) {
+            r10 = (int)rec.roll_deg10;
+            p10 = (int)rec.pitch_deg10;
+            ori_code = rec.is_portrait;
+            got = 1;
+        }
+    }
+
+    if (got) {
+        g_live_roll10   = r10;
+        g_live_pitch10  = p10;
+        g_live_accel_ok = 1u;
+
+        /* Real-HW verified in GX9SHOT.LOG: rec.is_portrait (+0) IS exact Panasonic EXIF orientation:
+         *   1/3 = Landscape, 6 = Portrait CW (+90 deg), 8 = Portrait CCW (-90 deg, pitch_deg10 = -885)! */
+        if (ori_code == 6u) {
+            g_live_orient = WM_ORIENT_PORTRAIT_CW;
+        } else if (ori_code == 8u) {
+            g_live_orient = WM_ORIENT_PORTRAIT_CCW;
+        } else if (ori_code == 1u || ori_code == 3u) {
+            g_live_orient = WM_ORIENT_LANDSCAPE;
+        } else {
+            int ap = (p10 < 0) ? -p10 : p10;
+            if (ap >= 580 && ap <= 1220) {
+                g_live_orient = (p10 < 0) ? WM_ORIENT_PORTRAIT_CCW : WM_ORIENT_PORTRAIT_CW;
+            } else if (ap <= 420 || ap >= 1380) {
+                g_live_orient = WM_ORIENT_LANDSCAPE;
+            }
+        }
+    }
+}
+
+/* Smooth piecewise-linear 2S Li-Ion (DMW-BLG10 7.2V) voltage -> 1..100% mapping */
+static u8 gx9_bat_pct_from_hw(void)
+{
+    u16 mv10 = *(const volatile u16 *)GX9_ST_BAT_10MV;
+    if (mv10 < 600u || mv10 > 860u) mv10 = *(const volatile u16 *)GX9_ST_BAT_10MV_EEP;
+    if (mv10 >= 620u && mv10 <= 860u) {
+        /* 2S Li-Ion discharge curve under live-view load:
+         *   >=825 (8.25V) = 100%, 790 (7.90V) = 80%, 750 (7.50V) = 50%,
+         *   710 (7.10V) = 20% (Apple Red threshold!), 680 (6.80V) = 5%, <=660 = 1% */
+        int p;
+        if      (mv10 >= 825u) p = 100;
+        else if (mv10 >= 790u) p = 80 + ((int)(mv10 - 790u) * 20) / 35;
+        else if (mv10 >= 750u) p = 50 + ((int)(mv10 - 750u) * 30) / 40;
+        else if (mv10 >= 710u) p = 20 + ((int)(mv10 - 710u) * 30) / 40;
+        else if (mv10 >= 680u) p =  5 + ((int)(mv10 - 680u) * 15) / 30;
+        else if (mv10 >= 660u) p =  1 + ((int)(mv10 - 660u) *  4) / 20;
+        else                   p =  1;
+        if (p < 1) p = 1;
+        if (p > 100) p = 100;
+        return (u8)p;
+    }
+    u8 bc = *(const volatile u8 *)GX9_ST_BAT_CODE;
+    if      (bc == 1u) return 86u;
+    else if (bc == 2u) return 55u;
+    else if (bc == 3u) return 26u;
+    else if (bc == 4u) return 14u;
+    else if (bc == 5u) return 8u;
+    else if (bc == 6u) return 4u;
+    return 86u;
+}
+
+/* Refresh live state for v12.0 Authentic Hardware-Bound 3:2 Minimalist HUD (~12 Hz in Live View) */
+static void gx9_hud_refresh_state(void)
+{
+    gx9_update_rtc_strings();
+    gx9_sample_live_exif(&g_hud_st.exif, (const u8 *)0);
+    gx9_get_disp_geom(&g_disp_cur);
+
+    g_hud_st.lut_enabled   = (u8)(g_ldr.lut_enabled ? 1u : 0u);
+    g_hud_st.wm_enabled    = g_wm.enabled;
+    g_hud_st.vignette      = g_cur_rec.vignette;
+    g_hud_st.preserve_fn   = (u8)(g_disp_cur.is_1to1 ? 1u : 0u);
+    if (!g_disp_cur.is_1to1) g_hud_st.fn_drawer_open = 0u;
+    g_hud_st.is_mf         = 0u;
+    g_hud_st.flash_mode    = HUD_FLASH_OFF; /* Deferred per user request */
+    g_hud_st.meter_mode    = HUD_METER_MULTI;
+    g_hud_st.is_stabilized = 1u;
+    g_hud_st.iso_auto      = 0u;
+
+    /* Live Remaining Shots from GX9_ST_S2_SHOTS (0x06138174, GX9DIFF verified decrementing!) */
+    int sh = *(const volatile int *)GX9_ST_S2_SHOTS;
+    g_hud_st.shots_left = (sh > 0 && sh < 9999) ? (u32)sh : 9999u;
+
+    /* Live Active Shooting Mode from GX9_ST_S2_MODE (0x0613810c; GX9_KEY_NAME_TABLE @ 0x045563c0 verified!) */
+    u8 md = *(const volatile u8 *)GX9_ST_S2_MODE;
+    if (md == 0u) md = *(const volatile u8 *)(GX9_ST_KS_EVT + 0x3cu);
+    const char *ms = "A";
+    u8 mk = HUD_MODE_A;
+    if      (md == 0x0bu) { ms = "P";   mk = HUD_MODE_P; }
+    else if (md == 0x10u) { ms = "A";   mk = HUD_MODE_A; }
+    else if (md == 0x11u) { ms = "S";   mk = HUD_MODE_S; }
+    else if (md == 0x12u) { ms = "M";   mk = HUD_MODE_M; }
+    else if (md == 0x16u) { ms = "iA";  mk = HUD_MODE_IA; }
+    else if (md == 0x0du) { ms = "MOV"; mk = HUD_MODE_MOVIE; }
+    else if (md == 0x17u) { ms = "C1";  mk = HUD_MODE_C; }
+    else if (md == 0x18u) { ms = "C2";  mk = HUD_MODE_C; }
+    else if (md == 0x1au) { ms = "C3";  mk = HUD_MODE_C; }
+    else if (md == 0x13u) { ms = "SCN"; mk = HUD_MODE_P; }
+    else if (md == 0x1eu) { ms = "PAN"; mk = HUD_MODE_P; }
+    else if (md == 0x09u) { ms = "FLT"; mk = HUD_MODE_P; }
+    g_hud_st.mode_kind = mk;
+    u32 k = 0u; while (ms[k] && k < 3u) { g_hud_st.mode_str[k] = ms[k]; k++; } g_hud_st.mode_str[k] = '\0';
+
+    /* Live Picture Quality from GX9_ST_S2_QUAL (0x06138114: 0/1=JPG, 3=RAW, 4/5=R+J; GX9DIFF4 verified!) */
+    u8 q = *(const volatile u8 *)GX9_ST_S2_QUAL;
+    if      (q == 3u)            g_hud_st.qual_mode = HUD_QUAL_RAW;
+    else if (q == 4u || q == 5u) g_hud_st.qual_mode = HUD_QUAL_RAWJ;
+    else                         g_hud_st.qual_mode = HUD_QUAL_JPG;
+
+    /* Live White Balance Mode + Live Kelvin K1..K4 (0x06138111 + 0x0613b56c..72; 0x040180ce & 0x0401bd38 verified!) */
+    u8 wb = *(const volatile u8 *)GX9_ST_S2_WB;
+    if (wb >= 13u && wb <= 16u) {
+        u16 kelv = *(const volatile u16 *)(GX9_ST_S_WB_KELVIN + (u32)(wb - 13u) * 2u);
+        if (kelv >= 2000u && kelv <= 9999u) {
+            g_hud_st.wb_str[0] = (char)('0' + (kelv / 1000u) % 10u);
+            g_hud_st.wb_str[1] = (char)('0' + (kelv /  100u) % 10u);
+            g_hud_st.wb_str[2] = (char)('0' + (kelv /   10u) % 10u);
+            g_hud_st.wb_str[3] = (char)('0' + (kelv %   10u));
+            g_hud_st.wb_str[4] = 'K';
+            g_hud_st.wb_str[5] = '\0';
+        } else if (kelv == 10000u) {
+            g_hud_st.wb_str[0] = '1'; g_hud_st.wb_str[1] = '0'; g_hud_st.wb_str[2] = '0';
+            g_hud_st.wb_str[3] = '0'; g_hud_st.wb_str[4] = '0'; g_hud_st.wb_str[5] = '\0';
+        } else {
+            g_hud_st.wb_str[0] = 'K'; g_hud_st.wb_str[1] = (char)('1' + (wb - 13u)); g_hud_st.wb_str[2] = '\0';
+        }
+    } else {
+        const char *ws = "AWB";
+        if      (wb == 0u)  ws = "AWB";
+        else if (wb == 26u) ws = "AWBc";
+        else if (wb == 1u)  ws = "DAY";
+        else if (wb == 2u)  ws = "CLD";
+        else if (wb == 3u)  ws = "SHD";
+        else if (wb == 5u)  ws = "INC";
+        else if (wb == 8u)  ws = "FLS";
+        else if (wb == 9u)  ws = "WB1";
+        else if (wb == 10u) ws = "WB2";
+        else if (wb == 11u) ws = "WB3";
+        else if (wb == 12u) ws = "WB4";
+        k = 0u; while (ws[k] && k < 5u) { g_hud_st.wb_str[k] = ws[k]; k++; } g_hud_st.wb_str[k] = '\0';
+    }
+
+    /* Live Focus Mode (AFS/AFF/AFC/MF): effective byte @ 0x0613b8db / 0x0613c1f5 (0x042416fc verified!)
+     * with direct physical 3-position focus lever fallback (GX9_ST_KS_EVT+0x30 bits 23..25, GX9DIFF3/4 verified!) */
+    u8 fm = *(const volatile u8 *)GX9_LIVE_FOCUS_MODE;
+    if (fm < 3u || fm > 6u) fm = *(const volatile u8 *)GX9_LIVE_FOCUS_EFF;
+    const char *afs = "AFS";
+    if (fm == 3u) {
+        afs = "MF";  g_hud_st.is_mf = 1u;
+    } else if (fm == 4u) {
+        afs = "AFS"; g_hud_st.is_mf = 0u;
+    } else if (fm == 5u) {
+        afs = "AFC"; g_hud_st.is_mf = 0u;
+    } else if (fm == 6u) {
+        afs = "AFF"; g_hud_st.is_mf = 0u;
+    } else {
+        u32 lev = ((*(const volatile u32 *)(GX9_ST_KS_EVT + 0x30u)) >> 23) & 7u;
+        if      (lev == 2u) { afs = "MF";  g_hud_st.is_mf = 1u; }
+        else if (lev == 1u) { afs = "AFC"; g_hud_st.is_mf = 0u; }
+        else if (lev == 3u) { afs = "AFF"; g_hud_st.is_mf = 0u; }
+        else                { afs = "AFS"; g_hud_st.is_mf = 0u; }
+    }
+    k = 0u; while (afs[k] && k < 5u) { g_hud_st.af_str[k] = afs[k]; k++; } g_hud_st.af_str[k] = '\0';
+
+    /* Real 10mV Li-Ion Battery Percentage (smooth 1% Apple Ring, turns Apple Red <= 20%!) */
+    g_hud_st.bat_pct = gx9_bat_pct_from_hw();
+
+    /* Live Camera Exposure Compensation (-5.0..+5.0 EV in 1/3 stops):
+     *   Primary: physical EV dial @ GX9_ST_KS_EVT+0x39 (0x02..0x14 -> raw-11 = -9..+9 thirds; 0x045560b0 verified!)
+     *   Fallback (dial on C / menu): GX9_ST_S_EV_COMP (0x0613b76f, 0..30 -> idx-15 = -15..+15 thirds; 0x0414a674 verified!) */
+    u8 ev_raw = *(const volatile u8 *)(GX9_ST_KS_EVT + 0x39u);
+    int ev3 = 0;
+    if (ev_raw >= 0x02u && ev_raw <= 0x14u) {
+        ev3 = (int)ev_raw - 11;
+    } else {
+        u8 ev_idx = *(const volatile u8 *)GX9_ST_S_EV_COMP;
+        if (ev_idx <= 30u) ev3 = (int)ev_idx - 15;
+    }
+    if (ev3 >  15) ev3 =  15;
+    if (ev3 < -15) ev3 = -15;
+    g_hud_st.ev_thirds = (i8)ev3;
+    g_hud_st.ev_valid  = 1u;
+
+    const char *fn = (g_ldr.lut_count > 0u && g_ldr.active_slot < g_ldr.lut_count)
+                     ? g_lut_meta[g_ldr.active_slot].name : "";
+    k = 0u; while (fn[k] && k < 27u) { g_hud_st.film_name[k] = fn[k]; k++; } g_hud_st.film_name[k] = '\0';
+    k = 0u; while (g_ui.clock_str[k] && k < 7u) { g_hud_st.clock_str[k] = g_ui.clock_str[k]; k++; } g_hud_st.clock_str[k] = '\0';
+
+    int h_ok = gx9_hud_sample_live_hist(g_hud_st.hist, &g_hud_pic1_addr, &g_hud_pic1_desc);
+    g_hud_st.hist_valid = (u8)(h_ok ? 1u : 0u);
+}
+
+/* Called synchronously with IRQs off (lock 0x13) from gx9_vis_tramp @ 0x0407f9aa (VIS_APPLY).
+ * Suppresses Hardware Overlay Planes A/B/C (v[4..6]: native AF box, peaking, hardware level)
+ * ONLY while NOVA full-screen menu is open! Keeps Planes A/B/C 100% active in Live View! */
+void gx9_vis_before(u32 *v)
+{
+    if (!v || g_ldr.disabled_session) return;
+    if (g_ldr.open && !g_ui.peek && v[0] <= 1u && v[1] != 0u) {
+        if (v[4] | v[5] | v[6]) g_vis_masked_cnt++;
+        v[4] = 0u;
+        v[5] = 0u;
+        v[6] = 0u;
+    }
+}
+
+/* Blit rendered UI rect onto target_fb (0 = both OSD0 & OSD1, or single back buffer for tear-free swap!) */
+static void gx9_paint_rect_target_locked(u32 target_fb, u32 rx, u32 ry, u32 rw, u32 rh, int y_slide)
 {
     if (rw == 0u || rh == 0u) return;
+    gx9_get_disp_geom(&g_disp_cur);
+    int b0 = (target_fb == 0u || target_fb == GX9_OSD0);
+    int b1 = (target_fb == 0u || target_fb == GX9_OSD1);
+
+    if (!g_disp_cur.is_1to1) {
+        /* EVF / HDMI active: full-width aspect-preserving band scaling so NOTHING is ever clipped! */
+        u32 sy0 = ry & ~15u;
+        u32 sy1 = ry + rh;
+        if (sy1 > UI_SCR_H) sy1 = UI_SCR_H;
+        for (u32 y = sy0; y < sy1; y += UI_BAND_H) {
+            u32 sh = (sy1 - y < UI_BAND_H) ? (sy1 - y) : UI_BAND_H;
+            gx9_ui_render_rect(&g_ui, 0u, y, UI_SCR_W, sh, y_slide, &g_band_buf[0][0]);
+            if (b0) gx9_osd_blit_scaled_cached(GX9_OSD0, g_disp_cur.stride_b,
+                                               g_disp_cur.dst_ox, g_disp_cur.dst_oy, g_disp_cur.dst_w, g_disp_cur.dst_h,
+                                               UI_SCR_W, UI_SCR_H, y, sh, &g_band_buf[0][0], UI_SCR_W);
+            if (b1) gx9_osd_blit_scaled_cached(GX9_OSD1, g_disp_cur.stride_b,
+                                               g_disp_cur.dst_ox, g_disp_cur.dst_oy, g_disp_cur.dst_w, g_disp_cur.dst_h,
+                                               UI_SCR_W, UI_SCR_H, y, sh, &g_band_buf[0][0], UI_SCR_W);
+        }
+        return;
+    }
+
     u32 cap_px = UI_BAND_H * UI_SCR_W;
     u32 max_h  = cap_px / rw;
     if (max_h == 0u) return;
     for (u32 y = 0u; y < rh; y += max_h) {
         u32 sh = (rh - y < max_h) ? (rh - y) : max_h;
         gx9_ui_render_rect(&g_ui, rx, ry + y, rw, sh, y_slide, &g_band_buf[0][0]);
-        gx9_osd_blit_cached(GX9_OSD0, rx, ry + y, rw, sh, &g_band_buf[0][0], rw);
-        gx9_osd_blit_cached(GX9_OSD1, rx, ry + y, rw, sh, &g_band_buf[0][0], rw);
+        if (b0) gx9_osd_blit_cached(GX9_OSD0, rx, ry + y, rw, sh, &g_band_buf[0][0], rw);
+        if (b1) gx9_osd_blit_cached(GX9_OSD1, rx, ry + y, rw, sh, &g_band_buf[0][0], rw);
     }
 }
 
-/* Record exact 12-point reference pixels from UNCACHED DDR3 DRAM right after painting! */
-static void gx9_record_sentinels_locked(void)
+static void gx9_paint_rect_both_locked(u32 rx, u32 ry, u32 rw, u32 rh, int y_slide)
 {
-    u32 uc0 = GX9_OSD0 | GX9_OSD_UNCACHED_BIT;
+    gx9_paint_rect_target_locked(0u, rx, ry, rw, rh, y_slide);
+}
+
+/* Compute dense 48-point (8x6) grid coordinate inside active LCD/EVF viewport */
+static inline void sent_xy_vp(u32 idx, const gx9_disp_geom_t *dg, u32 *ox, u32 *oy)
+{
+    u32 col = idx & 7u;
+    u32 row = idx >> 3;
+    u32 lx = 16u + (col * (UI_SCR_W - 32u)) / 7u;
+    u32 ly = 12u + (row * (UI_SCR_H - 24u)) / 5u;
+    if (dg->is_1to1) {
+        *ox = lx; *oy = ly;
+    } else {
+        *ox = dg->dst_ox + (lx * dg->dst_w) / UI_SCR_W;
+        *oy = dg->dst_oy + (ly * dg->dst_h) / UI_SCR_H;
+    }
+}
+
+/* Record exact 48-point reference pixels from UNCACHED DDR3 DRAM right after painting! */
+static void gx9_record_sentinels_locked(u32 ref_fb)
+{
+    u32 uc = (ref_fb ? ref_fb : GX9_OSD0) | GX9_OSD_UNCACHED_BIT;
+    u32 sb = g_disp_cur.stride_b ? g_disp_cur.stride_b : GX9_OSD_STRIDE;
     for (u32 i = 0u; i < UI_SENT_N; i++) {
-        g_sent_want[i] = *(volatile u32 *)(uc0 + (u32)g_sent_y[i] * GX9_OSD_STRIDE + (u32)g_sent_x[i] * 4u);
+        u32 sx, sy;
+        sent_xy_vp(i, &g_disp_cur, &sx, &sy);
+        g_sent_want[i] = *(volatile u32 *)(uc + sy * sb + sx * 4u);
     }
     g_sent_valid = 1u;
 }
 
-static void gx9_paint_dirty(u32 dirty_mode)
+static int gx9_sentinels_clean_uc(u32 fb_cached)
+{
+    if (!g_sent_valid) return 0;
+    u32 uc = fb_cached | GX9_OSD_UNCACHED_BIT;
+    u32 sb = g_disp_cur.stride_b ? g_disp_cur.stride_b : GX9_OSD_STRIDE;
+    for (u32 i = 0u; i < UI_SENT_N; i++) {
+        u32 sx, sy;
+        sent_xy_vp(i, &g_disp_cur, &sx, &sy);
+        if (*(volatile u32 *)(uc + sy * sb + sx * 4u) != g_sent_want[i]) return 0;
+    }
+    return 1;
+}
+
+/* Ultra-fast (<2us) uncached detector for Panasonic's expanded right-edge Fn4..Fn8 / Touch-Menu drawer:
+ *   - Runs inside gx9_hud_before() on the freshly-rendered native `incoming` OSD buffer BEFORE Custom HUD overwrites it!
+ *   - Collapsed: x=778..808, y=108..186 is 100% transparent (alpha == 0) on native Live View.
+ *   - Expanded (Fn / < / Color tapped): Panasonic paints translucent grey panel (R/G/B >= 16, alpha >= 64) across x=766..863, y=0..479
+ *     and shifts the 3 tabs left to x=712..766, y=200..444. Checking RGB>=16 also avoids false positives from pure-black vignette! */
+static u8 gx9_detect_native_fn_drawer_uc(u32 incoming_fb)
+{
+    if (!g_disp_cur.is_1to1 || (incoming_fb != GX9_OSD0 && incoming_fb != GX9_OSD1)) return 0u;
+    u32 uc = incoming_fb | GX9_OSD_UNCACHED_BIT;
+    u32 sb = g_disp_cur.stride_b ? g_disp_cur.stride_b : GX9_OSD_STRIDE;
+
+    u32 hits_panel = 0u;
+    for (u32 y = 108u; y <= 186u; y += 26u) {
+        const volatile u32 *row = (const volatile u32 *)(uc + y * sb);
+        for (u32 x = 778u; x <= 808u; x += 10u) {
+            u32 p = row[x];
+            u32 a = p & 0xffu;
+            if (a >= 64u) {
+                u32 r = (p >> 24) & 0xffu;
+                u32 g = (p >> 16) & 0xffu;
+                u32 b = (p >>  8) & 0xffu;
+                if (r >= 16u || g >= 16u || b >= 16u) hits_panel++;
+            }
+        }
+    }
+    if (hits_panel >= 10u) return 1u;
+
+    u32 hits_tab = 0u;
+    for (u32 y = 406u; y <= 428u; y += 22u) {
+        const volatile u32 *row = (const volatile u32 *)(uc + y * sb);
+        for (u32 x = 724u; x <= 754u; x += 10u) {
+            u32 p = row[x];
+            u32 a = p & 0xffu;
+            if (a >= 96u) {
+                u32 r = (p >> 24) & 0xffu;
+                u32 g = (p >> 16) & 0xffu;
+                u32 b = (p >>  8) & 0xffu;
+                if (r >= 16u || g >= 16u || b >= 16u) hits_tab++;
+            }
+        }
+    }
+    return (hits_panel >= 6u && hits_tab >= 4u) ? 1u : 0u;
+}
+
+static void gx9_paint_custom_hud_target_locked(u32 target_fb)
+{
+    gx9_get_disp_geom(&g_disp_cur);
+    int b0 = (target_fb == 0u || target_fb == GX9_OSD0);
+    int b1 = (target_fb == 0u || target_fb == GX9_OSD1);
+
+    if (!g_disp_cur.is_1to1) {
+        for (u32 y = 0u; y < UI_SCR_H; y += UI_BAND_H) {
+            gx9_hud_render_band(&g_hud_st, y, UI_BAND_H, &g_band_buf[0][0]);
+            if (b0) gx9_osd_blit_scaled_cached(GX9_OSD0, g_disp_cur.stride_b,
+                                               g_disp_cur.dst_ox, g_disp_cur.dst_oy, g_disp_cur.dst_w, g_disp_cur.dst_h,
+                                               UI_SCR_W, UI_SCR_H, y, UI_BAND_H, &g_band_buf[0][0], UI_SCR_W);
+            if (b1) gx9_osd_blit_scaled_cached(GX9_OSD1, g_disp_cur.stride_b,
+                                               g_disp_cur.dst_ox, g_disp_cur.dst_oy, g_disp_cur.dst_w, g_disp_cur.dst_h,
+                                               UI_SCR_W, UI_SCR_H, y, UI_BAND_H, &g_band_buf[0][0], UI_SCR_W);
+        }
+        return;
+    }
+
+    int fn_open = (g_hud_st.fn_drawer_open != 0u);
+    for (u32 y = 0u; y < UI_SCR_H; y += UI_BAND_H) {
+        gx9_hud_render_band(&g_hud_st, y, UI_BAND_H, &g_band_buf[0][0]);
+        if (fn_open) {
+            /* Native Fn4..Fn8 / right touch drawer expanded: leave x=708..863 100% untouched across ALL 480 rows! */
+            const u32 *src = &g_band_buf[0][0];
+            if (b0) gx9_osd_blit_cached(GX9_OSD0, 0u, y, HUD_FN_OPEN_X0, UI_BAND_H, src, UI_SCR_W);
+            if (b1) gx9_osd_blit_cached(GX9_OSD1, 0u, y, HUD_FN_OPEN_X0, UI_BAND_H, src, UI_SCR_W);
+            continue;
+        }
+        /* Collapsed: preserve Panasonic's 3 native right-edge Fn touch tabs (x=800..863, y=200..439) 100% untouched! */
+        u32 ly = 0u;
+        while (ly < UI_BAND_H) {
+            u32 gy = y + ly;
+            int in_fn = (gy >= HUD_NATIVE_FN_Y0 && gy < HUD_NATIVE_FN_Y1);
+            u32 run = 1u;
+            while (ly + run < UI_BAND_H) {
+                u32 gy2 = y + ly + run;
+                int in2 = (gy2 >= HUD_NATIVE_FN_Y0 && gy2 < HUD_NATIVE_FN_Y1);
+                if (in2 != in_fn) break;
+                run++;
+            }
+            u32 bw = in_fn ? HUD_NATIVE_FN_X0 : UI_SCR_W;
+            const u32 *src = &g_band_buf[ly][0];
+            if (b0) gx9_osd_blit_cached(GX9_OSD0, 0u, gy, bw, run, src, UI_SCR_W);
+            if (b1) gx9_osd_blit_cached(GX9_OSD1, 0u, gy, bw, run, src, UI_SCR_W);
+            ly += run;
+        }
+    }
+}
+
+static void gx9_paint_lv_stock_target_locked(u32 target_fb)
+{
+    gx9_get_disp_geom(&g_disp_cur);
+    int b0 = (target_fb == 0u || target_fb == GX9_OSD0);
+    int b1 = (target_fb == 0u || target_fb == GX9_OSD1);
+
+    /* 1. Remove dark semi-transparent center box of Panasonic's native spirit level (<0.4ms cached) */
+    if (b0) gx9_hud_clean_native_level_box(GX9_OSD0, g_disp_cur.w, g_disp_cur.h, g_disp_cur.stride_b);
+    if (b1) gx9_hud_clean_native_level_box(GX9_OSD1, g_disp_cur.w, g_disp_cur.h, g_disp_cur.stride_b);
+
+    /* 2. Optional live radial optical vignette preview when user sets Vignette < 0 */
+    if (g_cur_rec.vignette < 0) {
+        if (b0) gx9_hud_overlay_vignette_fb(GX9_OSD0, g_disp_cur.w, g_disp_cur.h, g_disp_cur.stride_b, g_cur_rec.vignette);
+        if (b1) gx9_hud_overlay_vignette_fb(GX9_OSD1, g_disp_cur.w, g_disp_cur.h, g_disp_cur.stride_b, g_cur_rec.vignette);
+    }
+
+    /* 3. Lumix-style [LUT] badge under [A] */
+    if (g_lv_badge_ready) {
+        if (g_disp_cur.is_1to1) {
+            if (b0) gx9_osd_blit_cached(GX9_OSD0, LV_BADGE_X, LV_BADGE_Y, LV_BADGE_W, LV_BADGE_H,
+                                        &g_lv_badge_buf[0][0], LV_BADGE_W);
+            if (b1) gx9_osd_blit_cached(GX9_OSD1, LV_BADGE_X, LV_BADGE_Y, LV_BADGE_W, LV_BADGE_H,
+                                        &g_lv_badge_buf[0][0], LV_BADGE_W);
+        } else {
+            u32 bx = g_disp_cur.dst_ox + (LV_BADGE_X * g_disp_cur.dst_w) / UI_SCR_W;
+            u32 by = g_disp_cur.dst_oy + (LV_BADGE_Y * g_disp_cur.dst_h) / UI_SCR_H;
+            u32 bw = (LV_BADGE_W * g_disp_cur.dst_w) / UI_SCR_W;
+            u32 bh = (LV_BADGE_H * g_disp_cur.dst_h) / UI_SCR_H;
+            if (b0) gx9_osd_blit_scaled_cached(GX9_OSD0, g_disp_cur.stride_b, bx, by, bw, bh,
+                                               LV_BADGE_W, LV_BADGE_H, 0u, LV_BADGE_H, &g_lv_badge_buf[0][0], LV_BADGE_W);
+            if (b1) gx9_osd_blit_scaled_cached(GX9_OSD1, g_disp_cur.stride_b, bx, by, bw, bh,
+                                               LV_BADGE_W, LV_BADGE_H, 0u, LV_BADGE_H, &g_lv_badge_buf[0][0], LV_BADGE_W);
+        }
+    }
+}
+
+static void gx9_paint_lv_overlays_locked(void)
+{
+    if (g_prefs.custom_hud_on) {
+        gx9_hud_refresh_state();
+        gx9_paint_custom_hud_target_locked(0u);
+    } else {
+        gx9_paint_lv_stock_target_locked(0u);
+    }
+}
+
+static void gx9_paint_dirty_target(u32 dirty_mode, u32 target_fb)
 {
     if (gx9_st_ui_screen() != 0x1001) return;
     if (g_ui_draw_lock) return;
     g_ui_draw_lock = 1u;
 
+    gx9_get_disp_geom(&g_disp_cur);
     if (g_ldr.open) {
         if (g_ui.peek) {
             g_sent_valid = 0u;
-            /* Render 640x42 peek bar in two 21-row slices (53.7 KiB <= 54.0 KiB g_band_buf!) */
             for (u32 sy = 0u; sy < PEEK_H; sy += 21u) {
                 u32 sh = (PEEK_H - sy < 21u) ? (PEEK_H - sy) : 21u;
                 gx9_ui_render_peek_slice(&g_ui, sy, sh, &g_band_buf[0][0]);
-                gx9_osd_blit_cached(GX9_OSD0, PEEK_X, PEEK_Y + sy, PEEK_W, sh, &g_band_buf[0][0], PEEK_W);
-                gx9_osd_blit_cached(GX9_OSD1, PEEK_X, PEEK_Y + sy, PEEK_W, sh, &g_band_buf[0][0], PEEK_W);
+                if (g_disp_cur.is_1to1) {
+                    gx9_osd_blit_cached(GX9_OSD0, PEEK_X, PEEK_Y + sy, PEEK_W, sh, &g_band_buf[0][0], PEEK_W);
+                    gx9_osd_blit_cached(GX9_OSD1, PEEK_X, PEEK_Y + sy, PEEK_W, sh, &g_band_buf[0][0], PEEK_W);
+                } else {
+                    u32 px = g_disp_cur.dst_ox + (PEEK_X * g_disp_cur.dst_w) / UI_SCR_W;
+                    u32 py = g_disp_cur.dst_oy + (PEEK_Y * g_disp_cur.dst_h) / UI_SCR_H;
+                    u32 pw = (PEEK_W * g_disp_cur.dst_w) / UI_SCR_W;
+                    u32 ph = (PEEK_H * g_disp_cur.dst_h) / UI_SCR_H;
+                    gx9_osd_blit_scaled_cached(GX9_OSD0, g_disp_cur.stride_b, px, py, pw, ph,
+                                               PEEK_W, PEEK_H, sy, sh, &g_band_buf[0][0], PEEK_W);
+                    gx9_osd_blit_scaled_cached(GX9_OSD1, g_disp_cur.stride_b, px, py, pw, ph,
+                                               PEEK_W, PEEK_H, sy, sh, &g_band_buf[0][0], PEEK_W);
+                }
             }
-            if (g_ldr.ovl_mode != 0u) gx9_ovl_draw_both(g_ldr.ovl_mode);
-        } else if (dirty_mode == DIRTY_HOME_STR) {
-            gx9_paint_rect_both_locked(314u, 208u, 532u, 80u, 0);
-            gx9_record_sentinels_locked();
-        } else if (dirty_mode == DIRTY_ADJ_EDIT) {
-            /* Only repaint Scopes + Right Sliders — leave Live View cutout 100% untouched! */
-            gx9_paint_rect_both_locked(16u, 52u, 410u, 188u, 0);
-            gx9_paint_rect_both_locked(434u, 52u, 418u, 386u, 0);
-            gx9_record_sentinels_locked();
-        } else if (dirty_mode == DIRTY_FT_EDIT) {
-            gx9_paint_rect_both_locked(16u, 52u, 834u, 386u, 0);
-            gx9_record_sentinels_locked();
+        } else if (dirty_mode == DIRTY_HOME_STR && g_disp_cur.is_1to1) {
+            gx9_paint_rect_target_locked(target_fb, 314u, 208u, 532u, 80u, 0);
+            gx9_record_sentinels_locked(target_fb);
+        } else if (dirty_mode == DIRTY_ADJ_EDIT && g_disp_cur.is_1to1) {
+            gx9_paint_rect_target_locked(target_fb, 16u, 52u, 410u, 188u, 0);
+            gx9_paint_rect_target_locked(target_fb, 434u, 52u, 418u, 386u, 0);
+            gx9_record_sentinels_locked(target_fb);
+        } else if (dirty_mode == DIRTY_FT_EDIT && g_disp_cur.is_1to1) {
+            gx9_paint_rect_target_locked(target_fb, 16u, 52u, 834u, 386u, 0);
+            gx9_record_sentinels_locked(target_fb);
         } else {
-            gx9_paint_rect_both_locked(0u, 0u, UI_SCR_W, UI_SCR_H, 0);
-            gx9_record_sentinels_locked();
+            gx9_paint_rect_target_locked(target_fb, 0u, 0u, UI_SCR_W, UI_SCR_H, 0);
+            gx9_record_sentinels_locked(target_fb);
         }
         g_ui_force_repaint = 0u;
     } else {
         g_sent_valid = 0u;
-        if (g_lv_badge_ready) {
-            gx9_osd_blit_cached(GX9_OSD0, LV_BADGE_X, LV_BADGE_Y, LV_BADGE_W, LV_BADGE_H,
-                                &g_lv_badge_buf[0][0], LV_BADGE_W);
-            gx9_osd_blit_cached(GX9_OSD1, LV_BADGE_X, LV_BADGE_Y, LV_BADGE_W, LV_BADGE_H,
-                                &g_lv_badge_buf[0][0], LV_BADGE_W);
-        }
-        if (g_ldr.ovl_mode != 0u) gx9_ovl_draw_both(g_ldr.ovl_mode);
+        gx9_paint_lv_overlays_locked();
     }
 
     g_ui_draw_lock = 0u;
 }
 
-/* Silky 12-step (~200ms, ~60fps) progressive upward curtain reveal:
- * Renders ONLY the newly exposed horizontal strip per frame -> 1.0x total CPU work (~3ms/step)
- * instead of 4.0x full-screen redraws -> buttery smooth ease-out with zero stutter! */
+static void gx9_paint_dirty(u32 dirty_mode)
+{
+    gx9_paint_dirty_target(dirty_mode, 0u);
+}
+
+/* Silky 12-step (~200ms, ~60fps) progressive upward curtain reveal (LCD 1:1; instant clean paint on EVF!) */
 static void gx9_play_open_animation(void)
 {
-    if (!g_prefs.anim_on || gx9_st_ui_screen() != 0x1001) {
+    gx9_get_disp_geom(&g_disp_cur);
+    if (!g_prefs.anim_on || !g_disp_cur.is_1to1 || gx9_st_ui_screen() != 0x1001) {
+        if (!g_disp_cur.is_1to1) {
+            lock_scratch();
+            gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+            gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+            unlock_scratch();
+        }
         gx9_paint_dirty(DIRTY_FULL);
         return;
     }
     static const u16 reveal_y[12] = { 416, 354, 296, 242, 192, 146, 106, 72, 44, 22, 8, 0 };
     static const u32 edge_cols[UI_THEME_COUNT] = {
-        0xc4a25cffu, 0xc25450ffu, 0x52a6b6ffu, 0xc8ced8ffu,
-        0x52a074ffu, 0xcc8b4affu, 0x5e8ec0ffu, 0xc47e98ffu
+        0xf2c872ffu, 0xe8625cffu, 0x62ccd6ffu, 0xeef2f8ffu,
+        0x6cce94ffu, 0xf29c5cffu, 0x74acf2ffu, 0xea98bcffu
     };
     u32 edge_col = edge_cols[g_prefs.theme % UI_THEME_COUNT];
     g_sent_valid = 0u;
@@ -1110,7 +1645,7 @@ static void gx9_play_open_animation(void)
                 gx9_osd_blit_cached(GX9_OSD0, 0u, ry, UI_SCR_W, 2u, &g_band_buf[0][0], UI_SCR_W);
                 gx9_osd_blit_cached(GX9_OSD1, 0u, ry, UI_SCR_W, 2u, &g_band_buf[0][0], UI_SCR_W);
             } else {
-                gx9_record_sentinels_locked();
+                gx9_record_sentinels_locked(GX9_OSD0);
             }
             unlock_scratch();
         }
@@ -1129,17 +1664,19 @@ static void gx9_play_open_animation(void)
 static void gx9_clear_fullscreen_both(void)
 {
     lock_scratch();
+    gx9_get_disp_geom(&g_disp_cur);
     g_sent_valid = 0u;
-    gx9_osd_clear_cached(GX9_OSD0, 0u, 0u, UI_SCR_W, UI_SCR_H, g_zero_row);
-    gx9_osd_clear_cached(GX9_OSD1, 0u, 0u, UI_SCR_W, UI_SCR_H, g_zero_row);
+    gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+    gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
     unlock_scratch();
 }
 
-/* Called synchronously inside eglSwapBuffers (0x047f9e0c) right BEFORE hardware flip!
- * v8.4 ZERO-FLICKER FIX:
- *   - Reads ALL 12 sentinels (top / mid / bottom) via UNCACHED physical DDR3 alias (| 0x10000000)!
- *   - Immune to stale ARM L1/L2 cache lines & catches ANY partial/bottom-half OpenVG GPU clear!
- *   - Spin-waits up to 8ms if background task holds draw lock instead of dropping a frame! */
+/* Called synchronously inside eglSwapBuffers (0x047f9e0c) right BEFORE hardware flip (0x0483dec6)!
+ * v11.0 TRUE ZERO-FLICKER ENGINE (root cause proven in GX9DIAG9.LOG):
+ *   - GX9_VOU_DISP_GEOM (0x05f8d8a0) holds the ACTIVE FRONT buffer (e.g. 19a2c800 -> GX9_OSD0).
+ *   - GX9_VOU_SCAN_PTR0 (0x07f981a8) holds the INCOMING BACK buffer (e.g. 19db0800 -> GX9_OSD1) about to flip!
+ *   - Painting `incoming` BEFORE 0x0483dec6 flips it ensures the dirty camera back buffer NEVER hits the LCD!
+ *   - Combined with gx9_vis_tramp @ 0x0407f9aa zeroing Planes A/B/C while menu open -> 0% flicker, 0% bleed! */
 void gx9_hud_before(void)
 {
     if (g_ldr.disabled_session) return;
@@ -1148,53 +1685,56 @@ void gx9_hud_before(void)
     }
     if (g_ui_animating) return;
     if (gx9_st_ui_screen() != 0x1001) return;
-    if (!g_ldr.open && !g_lv_badge_ready && g_ldr.ovl_mode == 0u) return;
 
     if (g_ui_draw_lock) {
-        for (u32 w = 0u; w < 8u && g_ui_draw_lock; w++) dly_tsk(1u);
+        for (u32 w = 0u; w < 30u && g_ui_draw_lock; w++) dly_tsk(1u);
         if (g_ui_draw_lock) return;
     }
 
-    u32 uc0 = GX9_OSD0 | GX9_OSD_UNCACHED_BIT;
-    u32 uc1 = GX9_OSD1 | GX9_OSD_UNCACHED_BIT;
+    gx9_get_disp_geom(&g_disp_cur);
+    u32 front = (*(const volatile u32 *)GX9_VOU_DISP_GEOM) & ~0xf0000000u;
+    u32 incoming = (front == GX9_OSD0) ? GX9_OSD1 : ((front == GX9_OSD1) ? GX9_OSD0 : 0u);
 
-    if (g_ldr.open && !g_ui.peek && !g_ui_force_repaint && g_sent_valid) {
-        int clean = 1;
-        for (u32 i = 0u; i < UI_SENT_N; i++) {
-            u32 off = (u32)g_sent_y[i] * GX9_OSD_STRIDE + (u32)g_sent_x[i] * 4u;
-            u32 wv  = g_sent_want[i];
-            if (*(volatile u32 *)(uc0 + off) != wv || *(volatile u32 *)(uc1 + off) != wv) {
-                clean = 0;
-                break;
-            }
+    if (g_ldr.open && !g_ui.peek) {
+        /* ALWAYS paint incoming back buffer (or BOTH if front was dirtied or force_repaint set)! */
+        u32 target = 0u;
+        if (!g_ui_force_repaint && g_sent_valid && incoming != 0u && gx9_sentinels_clean_uc(front)) {
+            target = incoming;
         }
-        if (clean) {
-            g_ldr.hud_skips++;
-            return; /* < 1 us uncached check! Zero CPU waste when DRAM is genuinely intact! */
-        }
-    } else if (!g_ldr.open) {
-        int badge_ok = 1;
-        if (g_lv_badge_ready) {
-            u32 want = g_lv_badge_buf[18][42];
-            if (want != 0u) {
-                u32 off = (LV_BADGE_Y + 18u) * GX9_OSD_STRIDE + (LV_BADGE_X + 42u) * 4u;
-                if (*(volatile u32 *)(uc0 + off) != want || *(volatile u32 *)(uc1 + off) != want) {
-                    badge_ok = 0;
-                }
-            }
-        }
-        int ovl_ok = (g_ldr.ovl_mode == 0u) ? 1 : gx9_ovl_intact_uncached(g_ldr.ovl_mode);
-        if (badge_ok && ovl_ok) {
-            g_ldr.hud_skips++;
-            return;
-        }
+        gx9_paint_dirty_target(DIRTY_FULL, target);
+        g_ldr.hud_presents++;
+        return;
     }
 
-    gx9_paint_dirty(DIRTY_FULL);
+    if (g_ldr.open && g_ui.peek) {
+        gx9_paint_dirty_target(DIRTY_FULL, 0u);
+        g_ldr.hud_presents++;
+        return;
+    }
+
+    /* Live View with Custom 3:2 Minimalist Hasselblad HUD ON:
+     * Probe native `incoming` BEFORE overwriting to detect expanded Fn4..Fn8 drawer, then blit atomically! */
+    if (g_prefs.custom_hud_on) {
+        g_ui_draw_lock = 1u;
+        if (incoming != 0u) {
+            g_hud_st.fn_drawer_open = gx9_detect_native_fn_drawer_uc(incoming);
+        }
+        gx9_paint_custom_hud_target_locked(incoming);
+        g_last_hud_swap_tick = sys_ticks();
+        g_ui_draw_lock = 0u;
+        g_ldr.hud_presents++;
+        return;
+    }
+
+    /* Stock Live View (Custom HUD OFF):
+     * Clean native spirit level dark semi-transparent box + live optical vignette + LUT badge on incoming! */
+    g_ui_draw_lock = 1u;
+    gx9_paint_lv_stock_target_locked(incoming);
+    g_ui_draw_lock = 0u;
     g_ldr.hud_presents++;
 }
 
-/* ---- 6. Dynamic Thumb-2 BL Patcher ---- */
+/* ---- 6. Dynamic Thumb-2 BL & B.W Patcher ---- */
 static void patch_u32(u32 addr, u32 val)
 {
     u32 irq = irq_lock();
@@ -1203,7 +1743,7 @@ static void patch_u32(u32 addr, u32 val)
     irq_restore(irq);
 }
 
-static int encode_thumb2_bl(u32 site, u32 target, u32 *out_insn)
+static int encode_thumb2_branch(u32 site, u32 target, int is_link, u32 *out_insn)
 {
     u32 dst = target & ~1u;
     int off = (int)dst - (int)(site + 4u);
@@ -1216,9 +1756,19 @@ static int encode_thumb2_bl(u32 site, u32 target, u32 *out_insn)
     u32 j1 = (~(i1 ^ s)) & 1u;
     u32 j2 = (~(i2 ^ s)) & 1u;
     u16 h1 = (u16)(0xf000u | (s << 10) | ((uoff >> 12) & 0x3ffu));
-    u16 h2 = (u16)(0xd000u | (j1 << 13) | (j2 << 11) | ((uoff >> 1) & 0x7ffu));
+    u16 h2 = (u16)((is_link ? 0xd000u : 0x9000u) | (j1 << 13) | (j2 << 11) | ((uoff >> 1) & 0x7ffu));
     *out_insn = (u32)h1 | ((u32)h2 << 16);
     return 1;
+}
+
+static int encode_thumb2_bl(u32 site, u32 target, u32 *out_insn)
+{
+    return encode_thumb2_branch(site, target, 1, out_insn);
+}
+
+static int encode_thumb2_bw(u32 site, u32 target, u32 *out_insn)
+{
+    return encode_thumb2_branch(site, target, 0, out_insn);
 }
 
 static int gx9_site_is_orig_or_ours(u32 site, u32 orig, void (*tramp)(void))
@@ -1243,10 +1793,31 @@ static int gx9_ensure_hook(u32 site, u32 orig, void (*tramp)(void))
     return 0;
 }
 
+static int gx9_ensure_branch_hook(u32 site, u32 orig, void (*tramp)(void))
+{
+    u32 insn = 0u;
+    if (!encode_thumb2_bw(site, (u32)tramp, &insn)) return 0;
+    u32 cur = *(volatile u32 *)site;
+    if (cur == insn) return 1;
+    if (cur == orig) {
+        patch_u32(site, insn);
+        return 1;
+    }
+    return 0;
+}
+
 static void gx9_unpatch_site_if_ours(u32 site, u32 orig, void (*tramp)(void))
 {
     u32 insn = 0u;
     if (encode_thumb2_bl(site, (u32)tramp, &insn) && *(volatile u32 *)site == insn) {
+        patch_u32(site, orig);
+    }
+}
+
+static void gx9_unpatch_branch_if_ours(u32 site, u32 orig, void (*tramp)(void))
+{
+    u32 insn = 0u;
+    if (encode_thumb2_bw(site, (u32)tramp, &insn) && *(volatile u32 *)site == insn) {
         patch_u32(site, orig);
     }
 }
@@ -1274,6 +1845,7 @@ static void gx9_unpatch_all_if_ours(void)
     gx9_unpatch_site_if_ours(GX9_KEY_SITE,   GX9_KEY_SITE_ORIG,   gx9_key_tramp);
     gx9_unpatch_site_if_ours(GX9_TOUCH_SITE, GX9_TOUCH_SITE_ORIG, gx9_touch_tramp);
     gx9_unpatch_site_if_ours(GX9_HUD_SITE,   GX9_HUD_SITE_ORIG,   gx9_hud_tramp);
+    gx9_unpatch_branch_if_ours(GX9_OSD_PLANE_FN, GX9_OSD_PLANE_ORIG, gx9_vis_tramp);
     gx9_unpatch_site_if_ours(GX9_LUT_SITE,   GX9_LUT_SITE_ORIG,   gx9_lut_tramp);
     gx9_unpatch_site_if_ours(GX9_ISP_SITE,   GX9_ISP_SITE_ORIG,   gx9_isp_tramp);
     for (u32 i = 0u; i < 12u; i++) {
@@ -1286,6 +1858,7 @@ static int gx9_install_hooks(void)
     g_ldr.key_hook_ok   = (u32)gx9_ensure_hook(GX9_KEY_SITE,   GX9_KEY_SITE_ORIG,   gx9_key_tramp);
     g_ldr.touch_hook_ok = (u32)gx9_ensure_hook(GX9_TOUCH_SITE, GX9_TOUCH_SITE_ORIG, gx9_touch_tramp);
     g_ldr.hud_hook_ok   = (u32)gx9_ensure_hook(GX9_HUD_SITE,   GX9_HUD_SITE_ORIG,   gx9_hud_tramp);
+    g_ldr.vis_hook_ok   = (u32)gx9_ensure_branch_hook(GX9_OSD_PLANE_FN, GX9_OSD_PLANE_ORIG, gx9_vis_tramp);
     (void)gx9_ensure_hook(GX9_LUT_SITE, GX9_LUT_SITE_ORIG, gx9_lut_tramp);
     g_ldr.isp_hook_ok   = (u32)gx9_ensure_hook(GX9_ISP_SITE,   GX9_ISP_SITE_ORIG,   gx9_isp_tramp);
 
@@ -1322,7 +1895,9 @@ static void gx9_load_ui_assets_from_sd(void)
     fw_fclose(fp);
     if (gx9_ui_init_assets(g_nvui_mem, nr)) {
         g_ldr.ui_assets_ok = 1u;
-        gx9_post_set_aa_font(gx9_ui_get_font_v2(2u)); /* Bind crisp F24 Barlow font for JPEG watermarks! */
+        gx9_post_set_aa_font(gx9_ui_get_font_wm());    /* Bind Hasselblad-style Futura-Medium AA font! */
+        gx9_post_set_m43_mask(gx9_ui_get_m43_mask());  /* Bind user's Micro Four Thirds 4-bar crest! */
+        gx9_hud_set_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u), gx9_ui_get_font_wm());
     }
 }
 
@@ -1670,6 +2245,7 @@ static int gx9_load_luts_from_sd(void)
     gx9_load_cfg_path(CFG_PATH_SD);
     gx9_sync_isp_state();
     gx9_ui_refresh_state();
+    gx9_hud_refresh_state();
     return (int)g_ldr.lut_count;
 }
 
@@ -1750,7 +2326,8 @@ static inline int gx9_post_any_active(void)
 {
     if (g_ldr.disabled_session) return 0;
     if (g_wm.enabled) return 1;
-    if (g_ldr.lut_enabled && (g_cur_rec.grain_level >= 1u || g_cur_rec.vignette != 0)) return 1;
+    if (g_cur_rec.vignette != 0) return 1; /* Vignette works reliably whether or not a film LUT is toggled! */
+    if (g_ldr.lut_enabled && g_cur_rec.grain_level >= 1u) return 1;
     return 0;
 }
 
@@ -1781,6 +2358,8 @@ static void gx9_grain_stamp(u8 *req, u32 kind_off, u32 flag_off, u32 var_off)
 void gx9_grain_on_req(u8 *req)
 {
     gx9_sample_live_exif(&g_shot_exif, (const u8 *)0);
+    if (g_wm.enabled) gx9_poll_live_accel();
+    g_shot_orient = g_live_orient;
     gx9_grain_stamp(req, GX9_GRAIN_REQ_KIND_OFF, GX9_GRAIN_REQ_FLAG_OFF, GX9_GRAIN_REQ_VAR_OFF);
 }
 
@@ -1788,6 +2367,8 @@ void gx9_grain_on_req_158(u8 *req)
 {
     if (!req) return;
     gx9_sample_live_exif(&g_shot_exif, req);
+    if (g_wm.enabled) gx9_poll_live_accel();
+    g_shot_orient = g_live_orient;
     if (g_shot_diag.count < MAX_SHOT_DIAG && ((u32)req & 3u) == 0u) {
         shot_exif_rec_t *r = &g_shot_diag.recs[g_shot_diag.count];
         r->tick      = sys_ticks();
@@ -1801,15 +2382,18 @@ void gx9_grain_on_req_158(u8 *req)
         r->ae_wec    = *(const volatile u32 *)(GX9_AE_LIVE_BASE + 0x0ecu);
         r->ae_wf4    = *(const volatile u32 *)(GX9_AE_LIVE_BASE + 0x0f4u);
         r->ae_wf8    = *(const volatile u32 *)(GX9_AE_LIVE_BASE + 0x0f8u);
-        r->lens_w60  = *(const volatile u32 *)(GX9_LENS_INFO_BASE + 0x060u);
-        u32 ap = *(const volatile u32 *)GX9_ACCEL_PTR_LIT;
-        r->acc_ptr = ap;
-        if (ap >= 0x03e80000u && ap < 0x10000000u && (ap & 3u) == 0u) {
-            const volatile u32 *aw = (const volatile u32 *)ap;
-            for (u32 k = 0u; k < 4u; k++) r->acc_w[k] = aw[k];
-        } else {
-            for (u32 k = 0u; k < 4u; k++) r->acc_w[k] = 0u;
+        r->lens_w60  = g_shot_orient;
+        r->acc_ptr   = g_live_accel_ok;
+        r->acc_w[0]  = (u32)g_live_roll10;
+        r->acc_w[1]  = (u32)g_live_pitch10;
+        gx9_accel_rec_t snap;
+        for (u32 i = 0u; i < (u32)sizeof(snap); i++) ((u8 *)&snap)[i] = 0u;
+        if (gx9_accel_api_verified()) {
+            typedef void (*accel_fn_t)(void *);
+            ((accel_fn_t)(GX9_ACCEL_READ_FN | 1u))(&snap);
         }
+        r->acc_w[2]  = ((u32)snap.is_portrait << 24) | ((u32)(u16)snap.roll_deg10);
+        r->acc_w[3]  = (u32)snap.raw_x;
         r->band_cnt  = 0u;
         r->b0_ms     = 0u;
         r->b1_ms     = 0u;
@@ -1830,8 +2414,8 @@ static inline u8 *gx9_cpu_ptr(u32 a)
  * Returns pointer to full[0] (where full[1]==w, full[2]==H) or NULL if not found. */
 static const u32 *gx9_find_full_req(const u32 *rq, u32 w, u32 h)
 {
-    const u32 *scan_lo = rq - 128; /* -0x200 bytes */
-    const u32 *scan_hi = rq - 8;   /* -0x20 bytes */
+    const u32 *scan_lo = rq - 200; /* -0x320 bytes */
+    const u32 *scan_hi = rq - 4;   /* -0x10 bytes */
     for (const u32 *p = scan_hi; p >= scan_lo; p--) {
         if (p[1] == w) {
             u32 cand_h = p[2];
@@ -1914,24 +2498,56 @@ int gx9_grain_blend_hook(u32 *rq)
     }
     u32 cur_y = trk->band_y;
 
+    u32 orient = g_shot_orient;
+    if (orient > WM_ORIENT_PORTRAIT_CCW) orient = WM_ORIENT_LANDSCAPE;
+
     gx9_gallery_geom_t geom;
     geom.active = 0;
     int did_gallery = 0;
     if (g_wm.enabled &&
         (g_wm.style == WM_STYLE_FUJI_WHITE || g_wm.style == WM_STYLE_HASSY_WHITE || g_wm.style == WM_STYLE_DARK_BAR) &&
         ay != dy && ac != dc) {
-        /* Real-HW GX9SHOT.LOG proved 20MP GX9 splits into 2 exact half-frames (h=1944, full_h=3888)
-         * with separate non-overlapping ay/dy buffers! Use 100% self-contained band scaling! */
         if (trk->full_h == h) {
-            gx9_post_calc_gallery(w, trk->full_h, &g_wm, 0, 0, &geom);
+            /* Single-band image / thumbnail: 0.00% crop, exact 1:1 aspect! */
+            gx9_post_calc_gallery_orient(w, trk->full_h, &g_wm, 0, 0, orient, &geom);
             if (geom.active) {
                 did_gallery = gx9_post_render_gallery_band(ay, ac, stride, 0u, h,
                                                            dy, dc, fmt, w, h, stride,
                                                            0u, trk->full_h, &g_wm, &geom);
             }
+        } else if (orient != WM_ORIENT_LANDSCAPE && trk->full_h == h * 2u && (cur_y == 0u || cur_y == h)) {
+            /* Adaptive Portrait (竖拍) 20MP 2-band: pad_t == pad_b -> sy(half_h) == half_h EXACTLY!
+             * Zero cross-band reads, 0.00% crop, 0.00% distortion! */
+            gx9_post_calc_gallery_orient(w, trk->full_h, &g_wm, 0, 0, orient, &geom);
+            if (geom.active) {
+                did_gallery = gx9_post_render_gallery_band(ay, ac, stride, cur_y, h,
+                                                           dy, dc, fmt, w, h, stride,
+                                                           cur_y, trk->full_h, &g_wm, &geom);
+            }
+        } else if (trk->gallery_ok && trk->full_y && trk->full_c && trk->full_h == h * 2u && (cur_y == 0u || cur_y == h)) {
+            /* Landscape 20MP 2-band Primary Path (TRUE 0.00% crop, 0.00% seam, exact 1:1 aspect!):
+             *   - Band 0 (cur_y=0): full_y/full_c in DRAM is 100% untouched even if in_place=1 -> read full frame!
+             *   - Band 1 (cur_y=h): since bar_h >= pad_t, every needed sy >= h -> read Band 1's untouched ay/ac! */
+            gx9_post_calc_gallery_orient(w, trk->full_h, &g_wm, 0, 0, WM_ORIENT_LANDSCAPE, &geom);
+            if (geom.active) {
+                if (cur_y == 0u) {
+                    u32 full_ch = (fmt == 0u) ? trk->full_h : ((trk->full_h + 1u) >> 1);
+                    gx9_dcache_flush_aligned((void *)trk->full_y, trk->full_h * trk->full_stride);
+                    gx9_dcache_flush_aligned((void *)trk->full_c, full_ch * trk->full_stride);
+                    did_gallery = gx9_post_render_gallery_band(trk->full_y, trk->full_c, trk->full_stride,
+                                                               0u, trk->full_h,
+                                                               dy, dc, fmt, w, h, stride,
+                                                               0u, trk->full_h, &g_wm, &geom);
+                } else {
+                    did_gallery = gx9_post_render_gallery_band(ay, ac, stride, cur_y, h,
+                                                               dy, dc, fmt, w, h, stride,
+                                                               cur_y, trk->full_h, &g_wm, &geom);
+                }
+            }
         } else if (trk->full_h == h * 2u && (cur_y == 0u || cur_y == h)) {
-            gx9_post_calc_gallery(w, trk->full_h, &g_wm, 0, 1, &geom);
-            if (geom.active && geom.sym_two_band) {
+            /* 2-band uniform 1:1 zero-stretch gallery framing (anchored at half_h: 0.000% stretch, 0 seam!) */
+            gx9_post_calc_gallery_orient(w, trk->full_h, &g_wm, 0, 1, WM_ORIENT_LANDSCAPE, &geom);
+            if (geom.active) {
                 did_gallery = gx9_post_render_gallery_band(ay, ac, stride, cur_y, h,
                                                            dy, dc, fmt, w, h, stride,
                                                            cur_y, trk->full_h, &g_wm, &geom);
@@ -1965,22 +2581,23 @@ int gx9_grain_blend_hook(u32 *rq)
         }
     }
 
-    /* 2. True Radial Vignette (confined to inner photo if gallery frame active!) */
-    if (g_ldr.lut_enabled && g_cur_rec.vignette != 0) {
+    /* 2. Rich Optical Radial Vignette (confined to inner photo if gallery frame active; works even w/o LUT!) */
+    if (g_cur_rec.vignette != 0) {
         if (did_gallery && geom.active) {
             u32 y0 = (cur_y < geom.pad_t) ? geom.pad_t : cur_y;
             u32 y1 = (cur_y + h > geom.pad_t + geom.inner_h) ? (geom.pad_t + geom.inner_h) : (cur_y + h);
             if (y0 < y1) {
-                u8 *sub = dy + (y0 - cur_y) * stride + geom.pad_x;
-                gx9_post_apply_vignette(sub, geom.inner_w, y1 - y0, stride,
-                                        y0 - geom.pad_t, geom.inner_h, g_cur_rec.vignette);
+                u8 *sub_y = dy + (y0 - cur_y) * stride + geom.pad_x;
+                u8 *sub_c = dc ? (dc + ((fmt == 0u) ? (y0 - cur_y) : ((y0 - cur_y) >> 1)) * stride + (geom.pad_x & ~1u)) : (u8 *)0;
+                gx9_post_apply_vignette_yuv(sub_y, sub_c, fmt, geom.inner_w, y1 - y0, stride,
+                                            y0 - geom.pad_t, geom.inner_h, g_cur_rec.vignette);
             }
         } else {
-            gx9_post_apply_vignette(dy, w, h, stride, cur_y, trk->full_h, g_cur_rec.vignette);
+            gx9_post_apply_vignette_yuv(dy, dc, fmt, w, h, stride, cur_y, trk->full_h, g_cur_rec.vignette);
         }
     }
 
-    /* 3. Real-Time Camera Direct-Out Watermark (signed Venus Engine [Cb, Cr], Live Auto-EXIF!) */
+    /* 3. Real-Time Camera Direct-Out Watermark (M43 Crest + Hasselblad Font + Adaptive Portrait!) */
     if (g_wm.enabled) {
         const char *fname = (g_ldr.lut_count > 0u && g_ldr.active_slot < g_ldr.lut_count)
             ? g_lut_meta[g_ldr.active_slot].name : "STANDARD";
@@ -1988,9 +2605,9 @@ int gx9_grain_blend_hook(u32 *rq)
         if (!shot_ex.av_ok && !shot_ex.tv_ok && !shot_ex.iso_ok) {
             gx9_sample_live_exif(&shot_ex, (const u8 *)0);
         }
-        gx9_post_apply_watermark(dy, dc, fmt, w, h, stride, cur_y, trk->full_h,
-                                 &g_wm, did_gallery ? &geom : (const gx9_gallery_geom_t *)0,
-                                 fname, g_ui.date_str, &shot_ex);
+        gx9_post_apply_watermark_orient(dy, dc, fmt, w, h, stride, cur_y, trk->full_h,
+                                        &g_wm, did_gallery ? &geom : (const gx9_gallery_geom_t *)0,
+                                        fname, g_ui.date_str, &shot_ex, orient);
         if (!is_thumb && cur_y == 0u) g_ldr.wm_shots++;
     }
 
@@ -2081,8 +2698,7 @@ static void gx9_step_category(int delta)
 static void gx9_mark_recipe_edited(void)
 {
     g_ldr.lut_enabled = 1u;
-    if (g_ldr.sd_reads > 0u) gx9_build_graded_lut();
-    else gx9_sync_isp_state();
+    gx9_build_graded_lut();
     recipe_save_slot(g_ldr.active_slot);
     g_cfg_dirty = 1u;
     g_cfg_wait_ticks = 0u;
@@ -2195,10 +2811,10 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
         } else if (g_ui.page == UI_PAGE_FINETUNE) {
             g_ui.ft_row = hit.param;
             int v = clamp_i(((pct * 18 + 50) / 100) - 9, -9, 9);
-            if      (hit.param == 0u) g_cur_rec.contrast   = (i8)v;
-            else if (hit.param == 1u) g_cur_rec.saturation = (i8)v;
-            else if (hit.param == 2u) g_cur_rec.warmth     = (i8)v;
-            else if (hit.param == 3u) g_cur_rec.tint       = (i8)v;
+            if      (hit.param == 0u) g_cur_rec.ft_contrast   = (i8)v;
+            else if (hit.param == 1u) g_cur_rec.ft_saturation = (i8)v;
+            else if (hit.param == 2u) g_cur_rec.warmth        = (i8)v;
+            else if (hit.param == 3u) g_cur_rec.tint          = (i8)v;
             gx9_mark_recipe_edited();
             *dirty_out = DIRTY_FT_EDIT;
         } else if (g_ui.page == UI_PAGE_ADJUST) {
@@ -2240,9 +2856,9 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
             else set_toast_bi("保存失败 (SD忙)", "Save Failed (SD Busy)");
         } else {
             g_ui.ft_row = 6u;
-            gx9_recipe_reset(&g_cur_rec);
+            gx9_recipe_reset_finetune(&g_cur_rec);
             gx9_mark_recipe_edited();
-            set_toast_bi("已恢复默认", "Reset to Default");
+            set_toast_bi("已重置微调", "Fine-Tune Reset");
         }
         *dirty_out = DIRTY_FULL; return 1;
     }
@@ -2275,15 +2891,18 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
         }
         if (g_ui.page == UI_PAGE_INTERFACE) {
             g_ui.iface_row = hit.param;
+            if (g_ui.iface_row < g_ui.iface_scroll) g_ui.iface_scroll = g_ui.iface_row;
+            if (g_ui.iface_row >= g_ui.iface_scroll + 7u) g_ui.iface_scroll = g_ui.iface_row - 6u;
             switch (hit.param) {
                 case 0u: g_prefs.lang     = (u8)((g_prefs.lang     + 1u) % UI_LANG_COUNT); break;
                 case 1u: g_prefs.theme    = (u8)((g_prefs.theme    + 1u) % UI_THEME_COUNT); break;
                 case 2u: g_prefs.ui_scale = (u8)((g_prefs.ui_scale + 1u) % UI_SCALE_COUNT); break;
                 case 3u: g_prefs.nav_mode = (u8)((g_prefs.nav_mode + 1u) % UI_NAV_COUNT); break;
-                case 4u: g_prefs.lv_badge_on ^= 1u; break;
-                case 5u: g_prefs.anim_on     ^= 1u; break;
-                case 6u: g_wm.enabled        ^= 1u; break;
-                case 7u: g_ui.page = UI_PAGE_WATERMARK; break;
+                case 4u: g_prefs.lv_badge_on   ^= 1u; break;
+                case 5u: g_prefs.custom_hud_on ^= 1u; break;
+                case 6u: g_prefs.anim_on       ^= 1u; break;
+                case 7u: g_wm.enabled        ^= 1u; break;
+                case 8u: g_ui.page = UI_PAGE_WATERMARK; break;
             }
             g_cfg_dirty = 1u; g_cfg_wait_ticks = 0u;
             *dirty_out = DIRTY_FULL; return 1;
@@ -2318,17 +2937,12 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
                     g_ui.shelf_focus_cat = 0u;
                 } else set_toast_bi("未发现 .CUB (LUTS\\1.CUB)", "No .CUB in LUTS\\1.CUB");
             } else if (hit.param == 1u) {
-                u32 old_m = g_ldr.ovl_mode;
-                if (old_m != 0u) gx9_ovl_clear_both(old_m);
-                g_ldr.ovl_mode = (old_m + 1u) % GX9_OVL_COUNT;
-                g_cfg_dirty = 1u;
-            } else if (hit.param == 2u) {
                 g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
                 gx9_mark_recipe_edited();
-            } else if (hit.param == 3u) {
+            } else if (hit.param == 2u) {
                 g_ldr.assist_mode = (g_ldr.assist_mode + 1u) % ASSIST_COUNT;
                 gx9_build_graded_lut();
-            } else if (hit.param == 4u) {
+            } else if (hit.param == 3u) {
                 g_ui.tools_bak_op = (g_ui.tools_bak_op + 1u) % 3u;
             }
             *dirty_out = DIRTY_FULL; return 1;
@@ -2355,6 +2969,10 @@ static void gx9_bump_lut_signature(void)
     g_lut_buf[bi].sig_hi = 0x5800u | ((ser >> 24) & 0xffu);
     __asm__ volatile("dmb sy" ::: "memory");
 }
+
+#ifdef GX9_ENABLE_STAGE15_DIAG
+static void gx9_diff_poll(void);
+#endif
 
 static int gx9_ldr_step(void)
 {
@@ -2408,11 +3026,12 @@ static int gx9_ldr_step(void)
             s_no_scan_ticks = 0u;
         }
         if (cur_scr == 0x1001) {
-            if (*(volatile u32 *)GX9_KEY_SITE   == GX9_KEY_SITE_ORIG ||
-                *(volatile u32 *)GX9_TOUCH_SITE == GX9_TOUCH_SITE_ORIG ||
-                *(volatile u32 *)GX9_HUD_SITE   == GX9_HUD_SITE_ORIG ||
-                *(volatile u32 *)GX9_LUT_SITE   == GX9_LUT_SITE_ORIG ||
-                *(volatile u32 *)GX9_ISP_SITE   == GX9_ISP_SITE_ORIG) {
+            if (*(volatile u32 *)GX9_KEY_SITE     == GX9_KEY_SITE_ORIG ||
+                *(volatile u32 *)GX9_TOUCH_SITE   == GX9_TOUCH_SITE_ORIG ||
+                *(volatile u32 *)GX9_HUD_SITE     == GX9_HUD_SITE_ORIG ||
+                *(volatile u32 *)GX9_OSD_PLANE_FN == GX9_OSD_PLANE_ORIG ||
+                *(volatile u32 *)GX9_LUT_SITE     == GX9_LUT_SITE_ORIG ||
+                *(volatile u32 *)GX9_ISP_SITE     == GX9_ISP_SITE_ORIG) {
                 need_heal = 1;
             }
         }
@@ -2655,10 +3274,10 @@ static int gx9_ldr_step(void)
                 }
                 if (adj != 0) {
                     if (g_ui.ft_row == 0u) {
-                        g_cur_rec.contrast = (i8)clamp_i((int)g_cur_rec.contrast + adj, -9, 9);
+                        g_cur_rec.ft_contrast = (i8)clamp_i((int)g_cur_rec.ft_contrast + adj, -9, 9);
                         gx9_mark_recipe_edited();
                     } else if (g_ui.ft_row == 1u) {
-                        g_cur_rec.saturation = (i8)clamp_i((int)g_cur_rec.saturation + adj, -9, 9);
+                        g_cur_rec.ft_saturation = (i8)clamp_i((int)g_cur_rec.ft_saturation + adj, -9, 9);
                         gx9_mark_recipe_edited();
                     } else if (g_ui.ft_row == 2u) {
                         g_cur_rec.warmth = (i8)clamp_i((int)g_cur_rec.warmth + adj, -9, 9);
@@ -2685,16 +3304,16 @@ static int gx9_ldr_step(void)
                         else set_toast_bi("保存失败 (SD忙)", "Save Failed (SD Busy)");
                         dirty = DIRTY_FULL;
                     } else if (g_ui.ft_row == 6u) {
-                        gx9_recipe_reset(&g_cur_rec);
+                        gx9_recipe_reset_finetune(&g_cur_rec);
                         gx9_mark_recipe_edited();
-                        set_toast_bi("已恢复默认参数", "Reset to Default");
+                        set_toast_bi("已重置微调", "Fine-Tune Reset");
                         dirty = DIRTY_FULL;
                     }
                 }
                 if (btn_afae) {
-                    gx9_recipe_reset(&g_cur_rec);
+                    gx9_recipe_reset_finetune(&g_cur_rec);
                     gx9_mark_recipe_edited();
-                    set_toast_bi("已恢复默认参数", "Reset to Default");
+                    set_toast_bi("已重置微调", "Fine-Tune Reset");
                     dirty = DIRTY_FULL;
                 }
             }
@@ -2801,14 +3420,16 @@ static int gx9_ldr_step(void)
                 }
             }
 
-        /* === Page 5: DISPLAY SETTINGS (显示设置: 第1行 语言 简体中文/English!) === */
+        /* === Page 5: DISPLAY SETTINGS (显示设置: 9项滚动 + MF对焦风格 黄斑/裂像!) === */
         } else if (g_ui.page == UI_PAGE_INTERFACE) {
             if (btn_del) {
                 g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
             } else {
                 if (ud != 0) {
-                    int nr = ((int)g_ui.iface_row + ud) % 8; if (nr < 0) nr += 8;
+                    int nr = ((int)g_ui.iface_row + ud) % 9; if (nr < 0) nr += 9;
                     g_ui.iface_row = (u32)nr;
+                    if (g_ui.iface_row < g_ui.iface_scroll) g_ui.iface_scroll = g_ui.iface_row;
+                    if (g_ui.iface_row >= g_ui.iface_scroll + 7u) g_ui.iface_scroll = g_ui.iface_row - 6u;
                     dirty = DIRTY_FULL;
                 }
                 if (adj != 0 || btn_set) {
@@ -2838,10 +3459,11 @@ static int gx9_ldr_step(void)
                             g_prefs.nav_mode = (u8)n;
                             break;
                         }
-                        case 4u: g_prefs.lv_badge_on ^= 1u; break;
-                        case 5u: g_prefs.anim_on     ^= 1u; break;
-                        case 6u: g_wm.enabled        ^= 1u; break;
-                        case 7u:
+                        case 4u: g_prefs.lv_badge_on   ^= 1u; break;
+                        case 5u: g_prefs.custom_hud_on ^= 1u; break;
+                        case 6u: g_prefs.anim_on       ^= 1u; break;
+                        case 7u: g_wm.enabled        ^= 1u; break;
+                        case 8u:
                             if (btn_set || adj > 0) g_ui.page = UI_PAGE_WATERMARK;
                             break;
                     }
@@ -2905,35 +3527,28 @@ static int gx9_ldr_step(void)
                 }
             }
 
-        /* === Page 7: TOOLS (实用工具箱) === */
+        /* === Page 7: TOOLS (实用工具箱: 5项精简，已彻底移除水平仪!) === */
         } else if (g_ui.page == UI_PAGE_TOOLS) {
             if (btn_del) {
                 g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
             } else {
                 if (ud != 0) {
-                    int nr = ((int)g_ui.tools_row + ud) % 6; if (nr < 0) nr += 6;
+                    int nr = ((int)g_ui.tools_row + ud) % 5; if (nr < 0) nr += 5;
                     g_ui.tools_row = (u32)nr;
                     dirty = DIRTY_FULL;
                 }
                 if (adj != 0) {
                     if (g_ui.tools_row == 1u) {
-                        u32 old_m = g_ldr.ovl_mode;
-                        int nm = ((int)old_m + adj) % (int)GX9_OVL_COUNT;
-                        if (nm < 0) nm += (int)GX9_OVL_COUNT;
-                        if (old_m != 0u) gx9_ovl_clear_both(old_m);
-                        g_ldr.ovl_mode = (u32)nm;
-                        g_cfg_dirty = 1u;
-                    } else if (g_ui.tools_row == 2u) {
                         int ng = ((int)g_cur_rec.grain_level + adj) % (int)GX9_GRAIN_COUNT;
                         if (ng < 0) ng += (int)GX9_GRAIN_COUNT;
                         g_cur_rec.grain_level = (u8)ng;
                         gx9_mark_recipe_edited();
-                    } else if (g_ui.tools_row == 3u) {
+                    } else if (g_ui.tools_row == 2u) {
                         int na = ((int)g_ldr.assist_mode + adj) % (int)ASSIST_COUNT;
                         if (na < 0) na += (int)ASSIST_COUNT;
                         g_ldr.assist_mode = (u32)na;
                         gx9_build_graded_lut();
-                    } else if (g_ui.tools_row == 4u) {
+                    } else if (g_ui.tools_row == 3u) {
                         int no = ((int)g_ui.tools_bak_op + adj) % 3;
                         if (no < 0) no += 3;
                         g_ui.tools_bak_op = (u32)no;
@@ -2953,18 +3568,12 @@ static int gx9_ldr_step(void)
                             set_toast_bi("未发现 .CUB (LUTS\\1.CUB)", "No .CUB in LUTS\\1.CUB");
                         }
                     } else if (g_ui.tools_row == 1u) {
-                        u32 old_m = g_ldr.ovl_mode;
-                        if (old_m != 0u) gx9_ovl_clear_both(old_m);
-                        g_ldr.ovl_mode = (old_m + 1u) % GX9_OVL_COUNT;
-                        g_cfg_dirty = 1u;
-                        g_cfg_wait_ticks = 0u;
-                    } else if (g_ui.tools_row == 2u) {
                         g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
                         gx9_mark_recipe_edited();
-                    } else if (g_ui.tools_row == 3u) {
+                    } else if (g_ui.tools_row == 2u) {
                         g_ldr.assist_mode = (g_ldr.assist_mode + 1u) % ASSIST_COUNT;
                         gx9_build_graded_lut();
-                    } else if (g_ui.tools_row == 4u) {
+                    } else if (g_ui.tools_row == 3u) {
                         if (g_ui.tools_bak_op == 0u) {
                             if (gx9_save_cfg_path(CFG_BAK_PATH_SD) == 0) set_toast_bi("✓ 已备份至 GX9CFG.BAK", "✓ Backed up GX9CFG.BAK");
                             else set_toast_bi("备份失败 (SD忙)", "Backup Failed (SD Busy)");
@@ -2976,21 +3585,19 @@ static int gx9_ldr_step(void)
                             gx9_recipe_reset(&g_cur_rec);
                             init_default_prefs();
                             g_ldr.fav_count = 0u;
-                            g_ldr.ovl_mode = 0u;
                             g_ldr.assist_mode = ASSIST_OFF;
                             gx9_build_graded_lut();
                             g_cfg_dirty = 1u;
                             set_toast_bi("✓ 已恢复出厂默认", "✓ Factory Reset Done");
                         }
-                    } else if (g_ui.tools_row == 5u) {
+                    } else if (g_ui.tools_row == 4u) {
                         /* Clean session disable until next cold boot! */
                         g_ldr.open = 0u;
                         g_ui.peek  = 0u;
                         g_ldr.lut_enabled = 0u;
                         g_ldr.assist_mode = ASSIST_OFF;
                         g_wm.enabled = 0u;
-                        if (g_ldr.ovl_mode != 0u) gx9_ovl_clear_both(g_ldr.ovl_mode);
-                        g_ldr.ovl_mode = 0u;
+                        g_prefs.custom_hud_on = 0u;
                         g_ldr.disabled_session = 1u;
                         gx9_sync_isp_state();
                         gx9_clear_fullscreen_both();
@@ -3024,12 +3631,67 @@ static int gx9_ldr_step(void)
         }
     }
 
-    /* 50 Hz UNCACHED Spirit Level keep-alive in Live View (catches OpenVG frame-begin clears!) */
-    if (!g_ldr.open && g_ldr.ovl_mode != 0u && !g_ui_draw_lock && gx9_st_ui_screen() == 0x1001) {
-        if (!gx9_ovl_intact_uncached(g_ldr.ovl_mode)) {
-            gx9_ovl_draw_both(g_ldr.ovl_mode);
+    /* 1. Automatic EVF <-> Rear LCD Viewport Switch Detector (zero clipping when toggling LVF!) */
+    gx9_disp_geom_t dg;
+    gx9_get_disp_geom(&dg);
+    if (g_disp_last_w != 0u &&
+        (dg.w != g_disp_last_w || dg.h != g_disp_last_h || dg.stride_b != g_disp_last_stride)) {
+        u32 clr_w = (dg.w > g_disp_last_w) ? dg.w : g_disp_last_w;
+        u32 clr_h = (dg.h > g_disp_last_h) ? dg.h : g_disp_last_h;
+        u32 clr_s = (dg.stride_b > g_disp_last_stride) ? dg.stride_b : g_disp_last_stride;
+        lock_scratch();
+        g_sent_valid = 0u;
+        gx9_osd_clear_stride_cached(GX9_OSD0, clr_s, 0u, 0u, clr_w, clr_h, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, clr_s, 0u, 0u, clr_w, clr_h, g_zero_row);
+        unlock_scratch();
+        g_disp_last_w      = dg.w;
+        g_disp_last_h      = dg.h;
+        g_disp_last_stride = dg.stride_b;
+        g_ui_force_repaint = 1u;
+        gx9_paint_dirty(DIRTY_FULL);
+    } else if (g_disp_last_w == 0u) {
+        g_disp_last_w      = dg.w;
+        g_disp_last_h      = dg.h;
+        g_disp_last_stride = dg.stride_b;
+    }
+
+    /* 2. 50 Hz Anti-Bleed Front-Buffer Shield while NOVA full-screen menu is open:
+     *    Checks TRUE FRONT buffer (GX9_VOU_DISP_GEOM) so any stray native write heals immediately! */
+    if (g_ldr.open && !g_ui.peek && !g_ui_draw_lock && !g_ui_animating && g_sent_valid) {
+        u32 front = (*(const volatile u32 *)GX9_VOU_DISP_GEOM) & ~0xf0000000u;
+        if (front != GX9_OSD0 && front != GX9_OSD1) front = GX9_OSD0;
+        if (!gx9_sentinels_clean_uc(front)) {
+            g_ui_force_repaint = 1u;
+            gx9_paint_dirty(DIRTY_FULL);
         }
     }
+
+    /* 3. 10 Hz Orientation Sampler (ONLY when Watermark is enabled -> zero CPU waste otherwise!) */
+    static u32 s_accel_div;
+    if (g_wm.enabled && !g_ui_animating && ++s_accel_div >= 5u) {
+        s_accel_div = 0u;
+        gx9_poll_live_accel();
+    }
+
+    /* 4. ~12 Hz Custom 3:2 Minimalist Hasselblad Live View HUD Refresh (Real Histogram + Battery + EXIF!) */
+    static u32 s_hud_div;
+    if (!g_ldr.open && g_prefs.custom_hud_on && !g_ui_draw_lock && !g_ui_animating && ++s_hud_div >= 4u) {
+        s_hud_div = 0u;
+        gx9_hud_refresh_state();
+        /* If camera OpenVG hasn't flipped for >120ms (scene static), paint active front so live histogram stays fluid! */
+        if ((now - g_last_hud_swap_tick) >= 120u) {
+            u32 front = (*(const volatile u32 *)GX9_VOU_DISP_GEOM) & ~0xf0000000u;
+            if (front != GX9_OSD0 && front != GX9_OSD1) front = 0u;
+            g_ui_draw_lock = 1u;
+            gx9_paint_custom_hud_target_locked(front);
+            g_ui_draw_lock = 0u;
+        }
+    }
+
+#ifdef GX9_ENABLE_STAGE15_DIAG
+    /* 4b. Stage-15 Live Setting Diff Logger (disabled in final release builds!) */
+    gx9_diff_poll();
+#endif
 
     /* Debounced real-time background autosave (~800ms after last edit; ONLY in plain Live View so SD never blocks during Eco-Sleep!) */
     if (g_cfg_dirty && gx9_st_plain_liveview() && ++g_cfg_wait_ticks >= 40u) {
@@ -3068,7 +3730,7 @@ static int gx9_ldr_step(void)
         lock_scratch();
         char *buf = (char *)&g_band_buf[0][0];
         char *p = buf, *end = buf + 4000;
-        p = diag_puts(p, end, "GX9 v1.5 AUTO-EXIF & ACCEL MULTI-SHOT LOG v5\n");
+        p = diag_puts(p, end, "GX9 v1.5 AUTO-EXIF, ORIENT & ACCEL LOG v6\n");
         p = diag_puts(p, end, "TOUCH_DBG="); p = hex32(p, g_touch_dbg_ok); *p++ = ' ';
         for (u32 k = 0u; k < 6u; k++) { p = hex32(p, (u32)g_touch_dbg[k]); *p++ = (k == 5u) ? '\n' : ' '; }
         for (u32 i = 0u; i < n_snap && i < MAX_SHOT_DIAG && p + 256 < end; i++) {
@@ -3076,12 +3738,13 @@ static int gx9_ldr_step(void)
             p = diag_puts(p, end, "SHOT#"); *p++ = (char)('0' + i);
             p = diag_puts(p, end, " req_iso="); p = hex32(p, r->req_iso);
             p = diag_puts(p, end, " req_fl=");  p = hex32(p, r->req_11c);
+            p = diag_puts(p, end, " orient=");  p = hex32(p, r->lens_w60);
             p = diag_puts(p, end, " b0=");      p = hex32(p, r->b0_ms);
             p = diag_puts(p, end, " b1=");      p = hex32(p, r->b1_ms); *p++ = '\n';
             p = diag_puts(p, end, "  ae10=");   p = hex32(p, r->ae_w10);
             p = diag_puts(p, end, " ae18=");    p = hex32(p, r->ae_w18);
-            p = diag_puts(p, end, " acc_ptr="); p = hex32(p, r->acc_ptr); *p++ = '\n';
-            p = diag_puts(p, end, "  acc=");
+            p = diag_puts(p, end, " acc_ok=");  p = hex32(p, r->acc_ptr); *p++ = '\n';
+            p = diag_puts(p, end, "  roll10/pitch10/orec=");
             for (u32 k = 0u; k < 4u; k++) { p = hex32(p, r->acc_w[k]); *p++ = (k == 3u) ? '\n' : ' '; }
         }
         void *fp = fw_fopen(SHOT_LOG_SD, "w");
@@ -3259,42 +3922,284 @@ static u32 diag_find_xrefs(char **pp, char *end, u32 target, u32 lo, u32 hi, u32
     return found;
 }
 
-/* ---- 9b. Stage-8 Live Accelerometer Driver XREF Probe (A:\GX9DIAG8.LOG, Read-Only) ----
- *   Proven factory accelerometer EEPROM calibration addresses from Stage-7:
- *     - 0x03ef906e (3-axis 0g offsets & sensitivities in eep_adj)
- *     - 0x03ee4426 (secondary accel cal entry in eep_adj)
- *   Any live hardware 3-axis G-sensor driver MUST reference these calibration tables!
- *   Scanning program + postboot1 + postboot2 XREFs jumps straight into the live tilt driver! */
+/* ---- 9b. Stage-11 Fault-Free Read-Only Live State Discovery (A:\GX9DIAG11.LOG + A:\GX9DIFF.LOG) ---- */
+static inline u32 arm_ats1cpr(u32 va)
+{
+    u32 par = 1u;
+    __asm__ volatile(
+        "mcr p15, 0, %1, c7, c8, 0\n"
+        "isb\n"
+        "mrc p15, 0, %0, c7, c4, 0\n"
+        : "=r"(par) : "r"(va) : "memory");
+    return par;
+}
+
+static inline int va_readable(u32 va) { return (arm_ats1cpr(va) & 1u) == 0u; }
+
+static char *hex8(char *p, u8 v)
+{
+    static const char hx[16] = "0123456789abcdef";
+    *p++ = hx[(v >> 4) & 15u];
+    *p++ = hx[v & 15u];
+    return p;
+}
+
+static char *hex16(char *p, u16 v)
+{
+    static const char hx[16] = "0123456789abcdef";
+    *p++ = hx[(v >> 12) & 15u]; *p++ = hx[(v >> 8) & 15u];
+    *p++ = hx[(v >>  4) & 15u]; *p++ = hx[v & 15u];
+    return p;
+}
+
+/* Compact hex dump skipping all-zero 16-byte rows (keeps 44 KiB log ultra-dense & readable!) */
+static char *diag_dump_nz(char *p, char *end, u32 a0, u32 a1)
+{
+    a0 &= ~3u;
+    for (u32 da = a0; da + 16u <= a1 && p + 60 < end; da += 16u) {
+        u32 w0 = *(const volatile u32 *)(da +  0u);
+        u32 w1 = *(const volatile u32 *)(da +  4u);
+        u32 w2 = *(const volatile u32 *)(da +  8u);
+        u32 w3 = *(const volatile u32 *)(da + 12u);
+        if ((w0 | w1 | w2 | w3) == 0u) continue;
+        p = hex32(p, da); *p++ = ':'; *p++ = ' ';
+        p = hex32(p, w0); *p++ = ' '; p = hex32(p, w1); *p++ = ' ';
+        p = hex32(p, w2); *p++ = ' '; p = hex32(p, w3); *p++ = '\n';
+    }
+    return p;
+}
+
+static char *diag_find_str_xref(char *p, char *end, const char *kw_lo, u32 kw_len, u32 seg_lo, u32 seg_hi, const char *tag)
+{
+    if (!va_readable(seg_lo) || !va_readable(seg_hi - 4u)) return p;
+    u32 hits = 0u;
+    for (u32 a = seg_lo; a + kw_len < seg_hi && hits < 2u && p + 380 < end; a++) {
+        if ((a & 0x3ffffu) == 0u) g_ldr.heartbeat = 0u;
+        if (ascii_lower(*(const volatile u8 *)a) != (u8)kw_lo[0]) continue;
+        if (!mem_match_ci(a, kw_lo, kw_len)) continue;
+        u32 s0 = walk_str_start(a, seg_lo);
+        p = diag_puts(p, end, "STR["); p = diag_puts(p, end, tag); p = diag_puts(p, end, "] ");
+        p = hex32(p, s0); *p++ = ' ';
+        p = diag_put_cstr(p, end, s0, 48u); *p++ = '\n';
+        diag_find_xrefs(&p, end, s0, seg_lo, seg_hi, 1u, 1);
+        hits++;
+        a += kw_len + 16u;
+    }
+    return p;
+}
+
+/* Stage-15 Zero-Noise Live Change Diff Logger:
+ *   Watches ONLY settings/input structs (NO AE flicker!):
+ *     - ST_S2 settings: 0x06138100..0x0613816f (112 B: Mode, WB, Quality, Aspect, Drive)
+ *     - ST_S working:   0x0613b090..0x0613b68f (2048 B: S+0x400..0xbff; includes S+0x5b8, S+0x71d, S+0x851 and S+0xa1d focus candidates)
+ *     - KS raw:         0x062191a8..0x062191f7 (80 B: raw key scanner)
+ *     - KS packed:      0x062191f8..0x06219247 (80 B: held/pressed at +0/+4, mode/dials)
+ *     - EEPROM_A:       0x03ea0000..0x03ea027f (640 B: U_BASE settings!) */
+#define DIFF_S2_BASE  0x06138100u
+#define DIFF_S2_LEN   0x070u
+#define DIFF_SS_OFF   0x400u
+#define DIFF_SS_LEN   0x800u
+#define DIFF_KS_LEN   0x050u
+#define DIFF_EEP_LEN  0x280u
+
+#ifdef GX9_ENABLE_STAGE15_DIAG
+static u8  g_diff_s2[DIFF_S2_LEN];
+static u8  g_diff_ss[DIFF_SS_LEN];
+static u8  g_diff_ksr[DIFF_KS_LEN];
+static u8  g_diff_kse[DIFF_KS_LEN];
+static u8  g_diff_eep[DIFF_EEP_LEN];
+static u32 g_diff_ss_base;
+static u32 g_diff_active;
+static u32 g_diff_events;
+static u32 g_diff_div;
+
+static void diff_snap_region(u8 *dst, u32 src, u32 len)
+{
+    for (u32 i = 0u; i < len; i++) dst[i] = *(const volatile u8 *)(src + i);
+}
+
+static u32 diff_scan_region(const u8 *old_b, u32 addr, u32 len, char **pp, char *end, u32 *tot_chg)
+{
+    char *p = *pp;
+    u32 n = 0u;
+    for (u32 i = 0u; i < len; i++) {
+        /* Skip noisy KS_RAW ADC bounce at 0x062191ce..0x062191cf */
+        if (addr + i == 0x062191ceu || addr + i == 0x062191cfu) continue;
+        u8 cur = *(const volatile u8 *)(addr + i);
+        if (cur != old_b[i]) {
+            (*tot_chg)++;
+            if (p + 20 < end && n < 24u) {
+                *p++ = ' ';
+                p = hex32(p, addr + i);
+                *p++ = ':'; p = hex8(p, old_b[i]);
+                *p++ = '>'; p = hex8(p, cur);
+            }
+            n++;
+        }
+    }
+    *pp = p;
+    return n;
+}
+
+static void gx9_diff_poll(void)
+{
+    if (!g_diff_active || g_diff_events >= 80u) return;
+    if (g_ldr.open || !gx9_st_plain_liveview() || !gx9_nova_fs_ok() || gx9_st_card_protected()) return;
+    if (++g_diff_div < 18u) return; /* ~360ms cadence */
+    g_diff_div = 0u;
+
+    char line[512];
+    char *p = line, *end = line + sizeof(line) - 4u;
+    u32 tot = 0u;
+
+    p = diag_puts(p, end, "EV#");
+    *p++ = (char)('0' + ((g_diff_events + 1u) / 10u) % 10u);
+    *p++ = (char)('0' + ((g_diff_events + 1u) % 10u));
+    p = diag_puts(p, end, " t="); p = hex32(p, sys_ticks());
+    p = diag_puts(p, end, " iso="); p = hex16(p, (u16)*(const volatile u32 *)GX9_LIVE_ISO_ADDR);
+    p = diag_puts(p, end, " bmv="); p = hex16(p, *(const volatile u16 *)GX9_ST_BAT_10MV);
+    p = diag_puts(p, end, " ksh="); p = hex32(p, *(const volatile u32 *)(GX9_ST_KS_EVT + 0x00u));
+    p = diag_puts(p, end, " ksp="); p = hex32(p, *(const volatile u32 *)(GX9_ST_KS_EVT + 0x04u));
+    p = diag_puts(p, end, " bst="); p = hex32(p, *(const volatile u32 *)0x05ec692cu);
+    if (g_diff_ss_base) {
+        p = diag_puts(p, end, " f71d="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x71du));
+        p = diag_puts(p, end, " f851="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x851u));
+    }
+    p = diag_puts(p, end, " hv="); p = hex8(p, g_hud_st.hist_valid);
+    p = diag_puts(p, end, " hd="); p = hex32(p, g_hud_pic1_desc);
+    *p++ = ':';
+
+    char *mark = p;
+    diff_scan_region(g_diff_s2,  DIFF_S2_BASE,          DIFF_S2_LEN,  &p, end, &tot);
+    if (g_diff_ss_base) diff_scan_region(g_diff_ss, g_diff_ss_base, DIFF_SS_LEN, &p, end, &tot);
+    diff_scan_region(g_diff_ksr, GX9_ST_KS_RAW, DIFF_KS_LEN,  &p, end, &tot);
+    diff_scan_region(g_diff_kse, GX9_ST_KS_EVT, DIFF_KS_LEN,  &p, end, &tot);
+    diff_scan_region(g_diff_eep, GX9_EEPROM_MIRROR_A,   DIFF_EEP_LEN, &p, end, &tot);
+
+    if (tot == 0u) return;
+
+    diff_snap_region(g_diff_s2,  DIFF_S2_BASE,          DIFF_S2_LEN);
+    if (g_diff_ss_base) diff_snap_region(g_diff_ss, g_diff_ss_base, DIFF_SS_LEN);
+    diff_snap_region(g_diff_ksr, GX9_ST_KS_RAW, DIFF_KS_LEN);
+    diff_snap_region(g_diff_kse, GX9_ST_KS_EVT, DIFF_KS_LEN);
+    diff_snap_region(g_diff_eep, GX9_EEPROM_MIRROR_A,   DIFF_EEP_LEN);
+
+    if (tot > 64u || p == mark) return;
+    *p++ = '\n';
+
+    void *fp = fw_fopen(DIFF_LOG_SD, "r+");
+    if (fp) {
+        g_ldr.heartbeat = 0u;
+        fw_fseek(fp, 0, 4);
+        fw_fwrite(line, (u32)(p - line), fp);
+        fw_fclose(fp);
+        g_diff_events++;
+    }
+}
+
 static void gx9_probe_diag_readonly(void)
 {
     if (!gx9_nova_fs_ok() || gx9_st_card_protected()) return;
     void *chk = fw_fopen(DIAG_LOG_SD, "r");
     if (chk) { fw_fclose(chk); return; }
 
+    gx9_poll_live_accel();
+    gx9_hud_refresh_state();
+
     lock_scratch();
     char *buf = (char *)&g_band_buf[0][0];
-    char *p = buf, *end = buf + 28000;
+    char *p = buf, *end = buf + 44000;
 
-    p = diag_puts(p, end, "GX9 v1.5 STAGE-8 ACCEL CAL XREF PROBE\n");
-    p = diag_puts(p, end, "=== CAL TABLE 03ef9060..03ef9090 ===\n");
-    p = diag_dump_hex(p, end, 0x03ef9060u, 0x03ef9090u);
-    p = diag_puts(p, end, "=== CAL TABLE 03ee4410..03ee4440 ===\n");
-    p = diag_dump_hex(p, end, 0x03ee4410u, 0x03ee4440u);
+    p = diag_puts(p, end, "GX9 v1.5 STAGE-15 BATTERY/FOCUS/HIST PROBE (S=0613ac90 ISO=05f800b0)\n");
 
-    p = diag_puts(p, end, "=== XREFS 03ef906e (program / pb1 / pb2) ===\n");
-    diag_find_xrefs(&p, end, 0x03ef906eu, 0x03e80000u, 0x0474fe00u, 6u, 1);
-    diag_find_xrefs(&p, end, 0x03ef906eu, 0x047f0000u, 0x04c2fe00u, 6u, 1);
-    diag_find_xrefs(&p, end, 0x03ef906eu, 0x04c30000u, 0x0536fe00u, 6u, 1);
+    /* S1: Full non-zero dump of the corrected settings struct S (0x0613ac90..0x0613b590) */
+    p = diag_puts(p, end, "=== S1: ST_S 0613ac90..0613b590 ===\n");
+    if (va_readable(GX9_ST_S_BASE) && va_readable(GX9_ST_S_BASE + 0x8fcu)) p = diag_dump_nz(p, end, GX9_ST_S_BASE, GX9_ST_S_BASE + 0x900u);
 
-    p = diag_puts(p, end, "=== XREFS 03ef9068 (program / pb1 / pb2) ===\n");
-    diag_find_xrefs(&p, end, 0x03ef9068u, 0x03e80000u, 0x0474fe00u, 4u, 1);
-    diag_find_xrefs(&p, end, 0x03ef9068u, 0x047f0000u, 0x04c2fe00u, 4u, 1);
-    diag_find_xrefs(&p, end, 0x03ef9068u, 0x04c30000u, 0x0536fe00u, 4u, 1);
+    /* S2: Around AVIO_ChangeVFmt struct 0x05ec45dc (to find LCD DISPOBJ_PTR!) */
+    p = diag_puts(p, end, "=== S2: VFMT_BLK 05ec4500..05ec4680 ===\n");
+    p = diag_dump_nz(p, end, 0x05ec4500u, 0x05ec4680u);
+    /* Follow any RAM pointers in 05ec4500..05ec4680 and dump first 0x60 bytes */
+    for (u32 a = 0x05ec4500u; a < 0x05ec4680u && p + 320 < end; a += 4u) {
+        u32 ptr = *(const volatile u32 *)a;
+        if (ptr >= 0x05d00000u && ptr < 0x08000000u && (ptr & 3u) == 0u && va_readable(ptr) && va_readable(ptr + 0x5cu)) {
+            p = diag_puts(p, end, "  PTR @ "); p = hex32(p, a); p = diag_puts(p, end, " -> "); p = hex32(p, ptr); *p++ = '\n';
+            p = diag_dump_nz(p, end, ptr, ptr + 0x60u);
+        }
+    }
 
-    p = diag_puts(p, end, "=== XREFS 03ee4426 (program / pb1 / pb2) ===\n");
-    diag_find_xrefs(&p, end, 0x03ee4426u, 0x03e80000u, 0x0474fe00u, 6u, 1);
-    diag_find_xrefs(&p, end, 0x03ee4426u, 0x047f0000u, 0x04c2fe00u, 6u, 1);
-    diag_find_xrefs(&p, end, 0x03ee4426u, 0x04c30000u, 0x0536fe00u, 6u, 1);
+    /* S3: VOU table incl. 05f8d680..05f8dc00, plus PIC pointer sample */
+    p = diag_puts(p, end, "=== S3: VOU_PIC_TABLE 05f8d680..05f8dc00 & PIC SAMPLE ===\n");
+    p = diag_dump_nz(p, end, 0x05f8d680u, 0x05f8dc00u);
+    u32 pic_a = *(const volatile u32 *)0x05f8d7dcu;
+    p = diag_puts(p, end, "  05f8d7dc="); p = hex32(p, pic_a);
+    p = diag_puts(p, end, " PAR="); p = hex32(p, arm_ats1cpr(pic_a)); *p++ = '\n';
+    if (pic_a >= 0x80000000u && pic_a < 0x90000000u && va_readable(pic_a)) {
+        p = diag_dump_hex(p, end, pic_a, pic_a + 0x60u);
+        p = diag_dump_hex(p, end, pic_a + 0x10000u, pic_a + 0x10040u);
+    }
+
+    /* S4: PB5 getstate XML builder around 0x053b2700 & PB1 MakeYCParam 0x07feef68 */
+    p = diag_puts(p, end, "=== S4: PB5 053b26f0..053b2820 & 053b2a00..053b2bc0 ===\n");
+    if (va_readable(0x053b26f0u)) {
+        p = diag_dump_hex(p, end, 0x053b26f0u, 0x053b2820u);
+        p = diag_dump_nz(p, end, 0x053b2a00u, 0x053b2bc0u);
+    }
+    p = diag_puts(p, end, "=== S5: BATTERY / ISO / FOCUS / HIST SNAPSHOT ===\n");
+    p = diag_puts(p, end, "  bat_10mv="); p = hex16(p, *(const volatile u16 *)GX9_ST_BAT_10MV);
+    p = diag_puts(p, end, " eep_10mv="); p = hex16(p, *(const volatile u16 *)GX9_ST_BAT_10MV_EEP);
+    p = diag_puts(p, end, " shots="); p = hex32(p, *(const volatile u32 *)GX9_ST_S2_SHOTS);
+    p = diag_puts(p, end, " mode="); p = hex8(p, *(const volatile u8 *)GX9_ST_S2_MODE);
+    p = diag_puts(p, end, " wb="); p = hex8(p, *(const volatile u8 *)GX9_ST_S2_WB);
+    p = diag_puts(p, end, " qual="); p = hex8(p, *(const volatile u8 *)GX9_ST_S2_QUAL);
+    p = diag_puts(p, end, " iso="); p = hex32(p, *(const volatile u32 *)GX9_LIVE_ISO_ADDR);
+    p = diag_puts(p, end, " iso_c4="); p = hex16(p, (u16)*(const volatile u32 *)(GX9_AE_LIVE_BASE + GX9_AE_ISO_OFF));
+    p = diag_puts(p, end, " batc="); p = hex8(p, *(const volatile u8 *)GX9_ST_BAT_CODE);
+    p = diag_puts(p, end, " batpct="); p = hex8(p, g_hud_st.bat_pct);
+    p = diag_puts(p, end, " bst="); p = hex32(p, *(const volatile u32 *)0x05ec692cu);
+    if (va_readable(GX9_ST_S_BASE + 0x3ecu)) {
+        p = diag_puts(p, end, " f2b8="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x2b8u));
+        p = diag_puts(p, end, " f3ec="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x3ecu));
+    }
+    if (va_readable(GX9_ST_S_BASE + 0x5b8u)) {
+        p = diag_puts(p, end, " f5b8="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x5b8u));
+    }
+    if (va_readable(GX9_ST_S_BASE + 0x850u)) {
+        p = diag_puts(p, end, " f71d="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x71du));
+        p = diag_puts(p, end, " f850w="); p = hex32(p, *(const volatile u32 *)(GX9_ST_S_BASE + 0x850u));
+        p = diag_puts(p, end, " f83d="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0x83du));
+    }
+    if (va_readable(GX9_ST_S_BASE + 0xa1du)) {
+        p = diag_puts(p, end, " fa1d="); p = hex8(p, *(const volatile u8 *)(GX9_ST_S_BASE + 0xa1du));
+    }
+    p = diag_puts(p, end, " histv="); p = hex8(p, g_hud_st.hist_valid);
+    p = diag_puts(p, end, " histy="); p = hex32(p, g_hud_pic1_addr);
+    p = diag_puts(p, end, " histd="); p = hex32(p, g_hud_pic1_desc);
+    *p++ = '\n';
+
+    p = diag_puts(p, end, "=== S6: BAT_BLK 05ec6920..05ec6a00 ===\n");
+    p = diag_dump_hex(p, end, 0x05ec6920u, 0x05ec6a00u);
+    p = diag_puts(p, end, "=== S7: BAT_16BIT_SCAN 05ec4000..05ec6920 (600..900) ===\n");
+    u32 bn = 0u;
+    for (u32 a = 0x05ec4000u; a < 0x05ec6920u && p + 24 < end; a += 2u) {
+        u16 bv = *(const volatile u16 *)a;
+        if (bv >= 600u && bv <= 900u) {
+            p = hex32(p, a); *p++ = '='; p = hex16(p, bv); *p++ = ' ';
+            if (++bn >= 80u) break;
+        }
+    }
+    *p++ = '\n';
+    p = diag_puts(p, end, "=== S8: WIFI_STATE 089b4dcc ===\n");
+    if (va_readable(0x089b4dccu)) {
+        u32 wb = *(const volatile u32 *)(0x089b4dccu + 0x5cu);
+        u32 wf = *(const volatile u32 *)(0x089b4dccu + 0x40u);
+        p = diag_puts(p, end, "  wifibatt="); p = hex32(p, wb);
+        p = diag_puts(p, end, " focptr="); p = hex32(p, wf);
+        if (wf != 0u && va_readable(wf) && va_readable(wf + 3u)) {
+            p = diag_puts(p, end, " foc0="); p = hex32(p, *(const volatile u32 *)wf);
+        }
+        *p++ = '\n';
+    }
 
     void *fp = fw_fopen(DIAG_LOG_SD, "w");
     if (fp) {
@@ -3302,8 +4207,34 @@ static void gx9_probe_diag_readonly(void)
         fw_fwrite(buf, (u32)(p - buf), fp);
         fw_fclose(fp);
     }
+
+    /* Arm zero-noise Stage-15 live diff logger (A:\GX9DIFF4.LOG) */
+    g_diff_ss_base = 0u;
+    diff_snap_region(g_diff_s2,  DIFF_S2_BASE,          DIFF_S2_LEN);
+    if (va_readable(GX9_ST_S_BASE + DIFF_SS_OFF) &&
+        va_readable(GX9_ST_S_BASE + DIFF_SS_OFF + DIFF_SS_LEN - 4u)) {
+        g_diff_ss_base = GX9_ST_S_BASE + DIFF_SS_OFF;
+        diff_snap_region(g_diff_ss, g_diff_ss_base, DIFF_SS_LEN);
+    }
+    diff_snap_region(g_diff_ksr, GX9_ST_KS_RAW, DIFF_KS_LEN);
+    diff_snap_region(g_diff_kse, GX9_ST_KS_EVT, DIFF_KS_LEN);
+    diff_snap_region(g_diff_eep, GX9_EEPROM_MIRROR_A,   DIFF_EEP_LEN);
+    g_diff_events = 0u;
+    g_diff_div    = 0u;
+
+    void *dfp = fw_fopen(DIFF_LOG_SD, "w");
+    if (dfp) {
+        char hdr[96];
+        char *hp = hdr, *hend = hdr + sizeof(hdr) - 2u;
+        hp = diag_puts(hp, hend, "GX9 v1.5 STAGE-15 DIFF4 (S+400=0613b090 KSE0 KSRAW0 ISO=05f800b0)\n");
+        fw_fwrite(hdr, (u32)(hp - hdr), dfp);
+        fw_fclose(dfp);
+        g_diff_active = 1u;
+    }
+
     unlock_scratch();
 }
+#endif /* GX9_ENABLE_STAGE15_DIAG */
 
 /* ---- 10. Cold-Boot SD Entry, Crash-Loop Fuse & Safe Mode ---- */
 enum {
@@ -3466,6 +4397,7 @@ static void gx9_sd_boot_task(u32 exinf)
         gx9_sync_isp_state();
         if (g_ldr.lut_enabled && g_ldr.sd_reads > 0u) gx9_bump_lut_signature();
         gx9_ui_refresh_state();
+        gx9_hud_refresh_state();
         g_ui_force_repaint = 1u;
         g_ldr.running = 1u;
         g_boot.stage  = GB_READY;
@@ -3553,7 +4485,9 @@ static void gx9_sd_boot_task(u32 exinf)
                 g_boot.t_ready = now;
                 g_boot.stage = GB_READY;
                 ready_written = 1u;
+#ifdef GX9_ENABLE_STAGE15_DIAG
                 gx9_probe_diag_readonly();
+#endif
             }
         }
         dly_tsk(20u);

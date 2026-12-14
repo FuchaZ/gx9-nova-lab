@@ -35,6 +35,10 @@ extern volatile gx9_isp_cfg_t g_isp;
 /* Returns short 6-char preset name for HUD */
 const char *gx9_tone_preset_name(u32 preset);
 
+/* Evaluate relative display-referred tone curve of hardware 28-segment ISP preset (Q14: 0..16384).
+ * Computes g_preset(g_stock^-1(y_q14)) so the top-left film curve accurately tracks 基础曲线 changes! */
+int gx9_isp_eval_tone_q14(u32 preset, int y_q14);
+
 /* Reset fingerprint caches (call when switching presets/disabling) */
 void gx9_isp_reset_cache(void);
 

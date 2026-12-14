@@ -32,7 +32,9 @@ typedef struct {
     i8  hsl_s[GX9_HSL_BANDS]; /* -9..+9 Saturation */
     i8  hsl_l[GX9_HSL_BANDS]; /* -9..+9 Luminance */
     u8  used;            /* 1 = customized by user */
-    u8  pad[5];
+    i8  ft_contrast;     /* -9..+9 (Independent Film Fine-Tune contrast; reuses pad[0] -> 100% CFG compat!) */
+    i8  ft_saturation;   /* -9..+9 (Independent Film Fine-Tune saturation; reuses pad[1] -> 100% CFG compat!) */
+    u8  pad[3];
 } gx9_recipe_t;          /* 44 bytes exact */
 
 typedef struct {
@@ -44,6 +46,7 @@ typedef struct {
 } gx9_vscope_pt_t;
 
 void gx9_recipe_reset(gx9_recipe_t *r);
+void gx9_recipe_reset_finetune(gx9_recipe_t *r);
 int  gx9_recipe_is_modified(const gx9_recipe_t *r);
 int  gx9_recipe_curve_active(const gx9_recipe_t *r);
 int  gx9_recipe_hsl_active(const gx9_recipe_t *r);

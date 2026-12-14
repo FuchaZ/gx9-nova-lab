@@ -92,9 +92,20 @@ void gx9_recipe_reset(gx9_recipe_t *r)
     r->strength = 100u;
 }
 
+void gx9_recipe_reset_finetune(gx9_recipe_t *r)
+{
+    if (!r) return;
+    r->ft_contrast   = 0;
+    r->ft_saturation = 0;
+    r->warmth        = 0;
+    r->tint          = 0;
+    r->film_wb_off   = 0u;
+}
+
 int gx9_recipe_curve_active(const gx9_recipe_t *r)
 {
-    return (r->exposure || r->contrast || r->shadows || r->highlights || r->blacks || r->whites) ? 1 : 0;
+    return (r->exposure || r->contrast || r->ft_contrast ||
+            r->shadows || r->highlights || r->blacks || r->whites) ? 1 : 0;
 }
 
 int gx9_recipe_hsl_active(const gx9_recipe_t *r)
@@ -107,8 +118,9 @@ int gx9_recipe_hsl_active(const gx9_recipe_t *r)
 
 int gx9_recipe_is_modified(const gx9_recipe_t *r)
 {
-    if (r->strength != 100u || r->saturation != 0 || r->warmth != 0 || r->tint != 0 ||
-        r->vignette != 0 || r->tone_preset != 0u || r->film_wb_off != 0u || r->grain_level != 0u) return 1;
+    if (r->strength != 100u || r->saturation != 0 || r->ft_saturation != 0 ||
+        r->warmth != 0 || r->tint != 0 || r->vignette != 0 ||
+        r->tone_preset != 0u || r->film_wb_off != 0u || r->grain_level != 0u) return 1;
     return (gx9_recipe_curve_active(r) || gx9_recipe_hsl_active(r)) ? 1 : 0;
 }
 
@@ -129,9 +141,10 @@ int gx9_curve_eval_q14(const gx9_recipe_t *r, int y)
         n = 16384 - y;
     }
 
-    /* 2. Contrast (S-curve around pivot 0.45 = 7373) */
-    if (r->contrast) {
-        int c = (int)r->contrast * 5;
+    /* 2. Contrast (Independent Fine-Tune + Pro Adjust combined cleanly; S-curve around pivot 0.45 = 7373) */
+    int eff_c = clamp_i((int)r->contrast + (int)r->ft_contrast, -12, 12);
+    if (eff_c) {
+        int c = eff_c * 5;
         int s = ((((y - 7373) * y) >> 14) * n) >> 14;
         y += s * c * 3 / 50;
         y = clamp_i(y, 0, 16384);
@@ -252,7 +265,7 @@ void gx9_grade_build_hw_lut(const u32 *raw_nodes,
     int str    = (int)r->strength;
     int crv_on = gx9_recipe_curve_active(r);
     int hsl_on = gx9_recipe_hsl_active(r);
-    int g_sat  = (int)r->saturation;
+    int g_sat  = clamp_i((int)r->saturation + (int)r->ft_saturation, -12, 12);
     int sw_wrm = hw_wb_offload ? 0 : (int)r->warmth;
     int sw_tnt = hw_wb_offload ? 0 : (int)r->tint;
 
@@ -441,7 +454,8 @@ static void sample_lin_rgb_recipe(const u8 lin[729 * 3], const gx9_recipe_t *r,
         cbq = clamp_i(128 + (bcb_s * 124) / 128, 0, 252);
         crq = clamp_i(128 + (bcr_s * 124) / 128, 0, 252);
 
-        int sat_mul = 100 + (int)r->saturation * 9;
+        int eff_sat = clamp_i((int)r->saturation + (int)r->ft_saturation, -12, 12);
+        int sat_mul = 100 + eff_sat * 9;
         if (sat_mul < 0) sat_mul = 0;
         apply_recipe_q2(r, gx9_recipe_curve_active(r), gx9_recipe_hsl_active(r),
                         sat_mul, &yq, &cbq, &crq);

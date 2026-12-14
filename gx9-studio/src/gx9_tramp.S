@@ -49,6 +49,20 @@ gx9_hud_tramp:
 egl_present_fn:
     .word 0x0483dec7            @ GX9_EGL_PRESENT_FN | 1 (Thumb)
 
+    .global gx9_vis_tramp
+    .thumb_func
+gx9_vis_tramp:
+    @ Replaces "push {r4, lr}; sub sp, #312" (0xb0ceb510) at GX9_OSD_PLANE_FN (0x0407f9aa) via b.w!
+    @ Suppresses Hardware Overlay Planes A/B/C (v[4..6]: native AF frame, level, peaking) while NOVA menu is open!
+    push {r4, lr}
+    push {r0-r3}
+    bl gx9_vis_before
+    pop {r0-r3}
+    sub sp, #312
+    movw r12, #0xf9af
+    movt r12, #0x0407           @ 0x0407f9ae | 1 (Thumb continuation: mov r4, r0; ...)
+    bx r12
+
     .global gx9_lut_tramp
     .thumb_func
 gx9_lut_tramp:
