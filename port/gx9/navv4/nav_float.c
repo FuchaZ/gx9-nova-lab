@@ -27,7 +27,7 @@
 
 /* ---- palette (Luminol's card, lut17.c:5210-5211,5233,5262,5310-5333) ----
  * The renderer's word is 0xAARRGGBB, so every constant is RGBA() with the alpha first. */
-#define FL_GLASS    RGBA(0x0B, 0x0D, 0x12, 0xD4)   /* smoked dark glass, 83 % */
+#define FL_GLASS_A  148u                             /* 2026-12-14: 70 % of the old 0xD4 (212) */
 #define FL_EDGE     RGBA(0xFF, 0xFF, 0xFF, 0x32)   /* frosted 1 px border,  20 % */
 #define FL_AMBER    RGBA(0xF0, 0xAD, 0x14, 0xFF)   /* Lumix amber */
 #define FL_AMBER_BG RGBA(0xF0, 0xAD, 0x14, 0xF0)   /* selected row fill, 94 % */
@@ -52,6 +52,7 @@ static struct {
     int      probe;              /* 1 = FPROBE draws a rectangle instead of the card */
     fl_rect  prect;
     unsigned palpha;
+    unsigned glass;              /* smoked-glass alpha, 0..255 (default FL_GLASS_A) */
     unsigned frames, pixels, last_ms;
 } fl;
 
@@ -163,6 +164,17 @@ void nav_float_set_keys(unsigned up, unsigned down, unsigned set,
 }
 
 void nav_float_set_live(int on) { fl.live = on ? 1 : 0; }
+
+/* 2026-12-14: the smoked-glass alpha is a runtime knob (FGLASS=).  0 is refused (a fully
+ * transparent card is invisible); 255 is opaque glass. */
+void nav_float_set_glass(unsigned a)
+{
+    if (a == 0u) return;
+    if (a > 255u) a = 255u;
+    fl.glass = a;
+}
+
+unsigned nav_float_glass(void) { return fl.glass ? fl.glass : FL_GLASS_A; }
 
 void nav_float_set_probe(const fl_rect *r, unsigned alpha)
 {
@@ -308,7 +320,7 @@ static void fl_header(void)
     g_fill(FL_X + 16, FL_HEAD_Y, FL_W - 32, 1, FL_HAIR);
 }
 
-/* the six visible catalog rows (lut17.c:5256-5298) */
+/* the visible catalog rows (lut17.c:5256-5298); 8 rows of 34 px since 2026-12-14 */
 static void fl_rows(void)
 {
     int v, total = fl_total(), sel = fl_row();
@@ -323,12 +335,12 @@ static void fl_rows(void)
         tag = fl_tag(vi);
         if (is_sel) g_rrect(FL_X + 14, ry + 3, FL_W - 34, FL_ROW_H - 6, 7, FL_AMBER_BG);
         lcol = is_sel ? FL_DARK : (vi == 0 ? FL_MUTED : FL_WHITE);
-        g_textb_fit(&F_ROW, FL_X + 26, ry + 30, label, lcol, 0, FL_W - 122);
+        g_textb_fit(&F_SM, FL_X + 26, ry + 23, label, lcol, 0, FL_W - 122);
         tbg = is_sel ? FL_TAG_BGS : FL_TAG_BG;
         tcol = is_sel ? FL_DARK : FL_MUTED;
-        g_rrect(FL_X + FL_W - 86, ry + 8, 52, 25, 5, tbg);
+        g_rrect(FL_X + FL_W - 86, ry + 5, 52, 21, 5, tbg);
         tw = g_textb_w(&F_XS, tag, 0);
-        g_textb(&F_XS, FL_X + FL_W - 86 + fl_div(52 - tw, 2), ry + 25, tag, tcol, 0);
+        g_textb(&F_XS, FL_X + FL_W - 86 + fl_div(52 - tw, 2), ry + 20, tag, tcol, 0);
     }
 }
 
@@ -385,7 +397,7 @@ int nav_float_draw(int y0, int h)
     if (y0 >= FL_RECT_Y + FL_RECT_H || y0 + h <= FL_RECT_Y) return 0;
     fl_clear(y0, h, FL_RECT_X, FL_RECT_X + FL_RECT_W, FL_RECT_Y, FL_RECT_Y + FL_RECT_H);
     g_rrect(FL_RECT_X, FL_RECT_Y, FL_RECT_W, FL_RECT_H, 13, FL_EDGE);
-    g_rrect(FL_X, FL_Y, FL_W, FL_H, 12, FL_GLASS);
+    g_rrect(FL_X, FL_Y, FL_W, FL_H, 12, RGBA(0x0B, 0x0D, 0x12, nav_float_glass()));
     fl_header();
     fl_rows();
     fl_scrollbar();

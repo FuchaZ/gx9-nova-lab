@@ -131,6 +131,8 @@ clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
 clang $CF -fstack-usage -c keyfilter.c -o "$OUT/keyfilter.o"
 clang $CF -fstack-usage -c nav_float.c -o "$OUT/nav_float.o"
 clang $CF -fstack-usage -c ../luminol/s5_fw_api_gx9.c -o "$OUT/s5_fw_api_gx9.o"
+echo "build_navv4.sh: FDL GX9 draft ARM compile check (not linked; shapes await FDLPROBE)"
+clang $CF -I../luminol -fstack-usage -c ../luminol/s5_fw_fdl_gx9.c -o "$OUT/s5_fw_fdl_gx9.o"
 clang $CF -fstack-usage -c pix_guard.c -o "$OUT/pix_guard.o"
 clang $CF -fstack-usage -c keyhook.c -o "$OUT/keyhook.o"
 clang $CF -fstack-usage -c code_patch.c -o "$OUT/code_patch.o"
@@ -185,6 +187,14 @@ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) VGST_TEST="$VGST_TEST.exe" ;; esac
 clang -O1 -DNAV_VG_STATE_HOST -DS5_FW_HOST -I. -I../luminol test_nav_vg_state.c nav_vg_state.c ../luminol/s5_fw_api_gx9.c -o "$VGST_TEST"
 "$VGST_TEST"
 
+echo "build_navv4.sh: A3 float-card geometry host test (Luminol 0.85 scale, no renderer)"
+GEOM_TEST="$OUT/test_nav_float_geom"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) GEOM_TEST="$GEOM_TEST.exe" ;; esac
+clang -O1 -I. test_nav_float_geom.c nav_float_geom.c -o "$GEOM_TEST"
+"$GEOM_TEST"
+echo "build_navv4.sh: A3 geometry ARM compile check (freestanding, no libc/division helpers)"
+clang $CF -fstack-usage -c nav_float_geom.c -o "$OUT/nav_float_geom.o"
+
 echo "build_navv4.sh: LUT pack host test (parser / record mapping / cache / selection / strength)"
 LUT_TEST="$OUT/test_nav_lut_pack"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) LUT_TEST="$LUT_TEST.exe" ;; esac
@@ -202,6 +212,12 @@ S5L_TEST="$OUT/test_nav_lut_s5l"
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S5L_TEST="$S5L_TEST.exe" ;; esac
 clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_s5l.c nav_lut_s5l.c -o "$S5L_TEST"
 "$S5L_TEST"
+
+echo "build_navv4.sh: FDL GX9 draft host test (addresses / args / 50-byte cap / RAM-only probe)"
+FDL_TEST="$OUT/test_fdl_gx9"
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) FDL_TEST="$FDL_TEST.exe" ;; esac
+clang -O1 -DS5_FW_HOST -I../luminol ../luminol/test_fdl_gx9.c ../luminol/s5_fw_fdl_gx9.c -o "$FDL_TEST"
+"$FDL_TEST"
 
 echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
 ( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
@@ -233,11 +249,11 @@ else
   echo "  SKIP OSDOFF: out/ramdump/A1-liveview.BIN or out/loader_gx9.bin missing (never published)"
 fi
 
-echo "build_navv4.sh: regression -- novahold's own acceptance suites, KEYADDR=0, THIS binary"
+echo "build_navv4.sh: novahold non-pixel regression (repair + idxflip; the pixel oracle pins the pre-Luminol 720x480 page)"
 if [ "${SKIP_NOVAHOLD:-0}" = "1" ]; then
-  echo "  SKIP (SKIP_NOVAHOLD=1): the novahold pixel/band oracle pins the pre-Luminol page; the new UI is checked on hardware"
+  echo "  SKIP (SKIP_NOVAHOLD=1): neither page-agnostic suite runs"
 else
-  "$PY" -B ../novanav/test_novanav_regression.py --bin "$OUT/navv4.bin"
+  "$PY" -B test_navv4_novahold_nonpixel.py --bin "$OUT/navv4.bin"
 fi
 
 echo "build_navv4.sh: sealing the image with the 40 B GX9S trailer (payload_verify)"

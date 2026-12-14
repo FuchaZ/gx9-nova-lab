@@ -1,52 +1,51 @@
 #!/usr/bin/env python3
-"""test_navv4_pages.py -- the navv4 contract of out/GX9LDR_NAVV4.BIN under unicorn: the page model
-(navv3's four + navv4 Video/Overlays + navv5's six, trimmed to ten pages on the GX9) and the accent colour that
-really colours the page.
+"""test_navv4_pages.py -- the CURRENT page-model contract of out/GX9LDR_NAVV4.BIN under unicorn.
 
-navv4 provenance: this is navv3's test_navv3_pages.py extended to six pages and retargeted at navv4.
-P1 still compares page 0 with the released navv2 image pixel for pixel, so the old behaviour is
-measured, not assumed.
+The model changed twice after the old navv4 gate was written, and this file is the rewrite that
+matches what the payload actually ships (navv6/navv7/navv8, 2026-12-13):
 
-  P1  KEY_PREV / KEY_NEXT unset (both default 0) IS navv2: the same CFG fed to out/GX9LDR_NAVV2.BIN
-      and to this binary produces byte-identical frames through a whole interaction sequence
-      (selection moves, an EDIT value change, a cancel), identical band hashes and identical
-      tw=/ui=/rows=/sel= log fields.  KEY_PREV=0 KEY_NEXT=0 in the CFG changes nothing.
-  P2  KEY_NEXT=<mask> flips to page 1: ui_page reads 1 from RAM, the frame is byte-identical to the
-      payload's own full-page composition of page 1 (CFG PAGE=1), compose ran exactly once more,
-      the two-row repaint never ran, the top bar / list / card all changed, and the release log
-      says page=1 pages=11 ui=Image Quality rows=1 fullpage=1 pagesw=1.
-  P3  TEN pages forward and back.  Pages 0..3 each land on their PAGE=n oracle (trimmed);
-      pages 6..11 are navv5's Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About,
-      and each must equal the frame a SEPARATE flight drew for that page (the payload's PAGE= knob
-      stops at 5 -- navanav.c MAX_PAGE -- so a page >= 6 is reachable by flipping only).  NEXT on
-      the last page wraps to 0, and after twenty-four flips the frame is byte-identical to the
-      first one.  The selection is remembered per page.  PAGE 1's fifth row scrolls the list
-      window (recompose, not the two-row path) and still lands on the oracle.
-  P4  the ACCENT row recolours the page: a real SET/DOWN edit of row 3 (Lumix yellow -> Leica red)
-      produces exactly the frame a full composition with VAL3=1 draws; every changed pixel is
-      inside row(3) or the preview card; the 3x60 px accent rail is a solid old-colour rectangle
-      before and a solid new-colour rectangle after; the other three accents are three more
-      distinct pictures; the accent applies to pages 1..5 as well.
-  P5  pages 1..9 use the card language pack: the pack carries a translation for every page
-      titles and all 61 row labels (FNV of nav_pages_v4.c's exact upstream English strings) AND a
-      glyph for every code point of every translation in every font those strings are drawn with
-      (F_LG titles, F_ROW list labels, F_XS captions) -- i.e. the '?' fallback cannot happen -- and
-      the payload actually draws it: with the pack on the card the frames of pages 1..11 differ
-      from the pack-less ones inside the title band and inside every visible row's label band.
-  P6  navv4 adds pages 4 Video (8 rows) and 5 Overlays (3 rows): reachable by PAGE= and by flipping,
-      they report their upstream titles and row counts, draw a different picture from their
-      neighbours, and a NEXT from the last page (11, navv5's About) wraps to page 0 with no fault
-      (the model is never indexed past its end).
+  * 12 DATA pages, 48 rows, 403 values:
+      0 LUT (2 rows, the entry page)      1 Interface (4)      2 Image Quality (1)
+      3 Video (8)                          4 Overlays (2)       5 Looks (6)
+      6 Tone tuner (6)                     7 Colour mixer (8)   8 Hue per colour (8)
+      9 Tools (2)                         10 About (1)         11 Colour (group page, 0 rows)
+  * the L1 rail has SEVEN entries and maps to data pages [0,1,2,3,11,9,10]:
+      LUT / Interface / Image Quality / Video / Colour / Tools / About
+  * every ordinary page has a real L2 level: row GROUPS whose rows are index lists and may skip
+    data indices (Video's Recording is rows 0/4/7); the Colour group's L2 level is its five
+    sub-pages (Overlays / Looks / Tone tuner / Colour mixer / Hue per colour)
+  * the layout is the Luminol 864x480 three-column page (ui.c): 7 visible rows of 52 px, default
+    focus on L1.  A row repaint is a full-page repaint (`ui_draw_row` -> `ui_draw_page`), so this
+    test never asserts the retired "only two rows moved" rectangle.
 
-usage: python port/gx9/navv4/test_navv4_pages.py [--bin out/GX9LDR_NAVV4.BIN]
-                                                 [--readelf port/gx9/navv4/out/navanav.readelf.txt]
-                                                 [--navv2 out/GX9LDR_NAVV2.BIN]
-                                                 [--pack port/gx9/navv4/out/NOVALANG.BIN]
+What it proves
+--------------
+  P1  the model: PAGE=<L1 position> opens the expected DATA page, title and row count; the log
+      says pages=7; the seven rail entries draw seven different pictures.
+  P2  the L1 rail: six DOWNs walk LUT -> Interface -> Image Quality -> Video -> Colour -> Tools ->
+      About; every landing frame equals that position's independent PAGE=n composition; the rail
+      clamps at both ends (no wrap) and pagesw counts exactly the six real moves.
+  P3  ordinary-page L2 row groups: the bucket rail switches groups without leaving the page, the
+      list shows only that group, Video's Recording skips 0 -> 4 -> 7, and the ends clamp.
+  P4  the Colour group: one rail entry, five sub-pages, each with its own rows and remembered
+      selection; page= stays 11 while the sub-page changes; the group survives leaving/returning.
+  P5  the accent: editing Interface row 3 (Display group) really recolours the page.  The oracle is
+      an independent flight whose card carries ACCENT=v, not the payload's own VALn knob.
+  P6  the language pack: every title / row label / group title / sub-page title is an en.txt line
+      with a zh.txt translation and a glyph in every font it is drawn with; with the pack on the
+      card the title band and the visible row-label bands really repaint.
+  P7  the LUT page is the entry page with two rows, and an 8-row Colour child (Colour mixer)
+      scrolls its 7-row window and clamps on the last row.
+
+usage: python port/gx9/navv4/test_navv4_pages.py [--bin out/navv4.bin]
+                                                 [--readelf out/navanav.readelf.txt]
+                                                 [--pack out/NOVALANG.BIN]
 exit 0 = every assertion passed.
 """
 from __future__ import annotations
 
 import argparse
+import array
 import struct
 import sys
 import time
@@ -63,721 +62,579 @@ H = T.H
 ck = T.ck
 kv = T.kv
 
-FRAME = T.FRAME
 FB_A = H.FB_A
+STRIDE = 5120                                             # bytes per scan line
+UI_W, SCR_H = 864, 480
+LIST_Y, ROW_H, VIS_ROWS = 70, 52, 7
+LED = (818, 850, 12, 48)                                  # header save-status LED (dirty/clean)
 
 PAYLOAD = b""
-NAVV2 = b""
-PACK_PATH = ROOT / "out" / "cjk" / "NOVALANG.BIN"
+PACK_PATH = HERE / "out" / "NOVALANG.BIN"
 
-# --- the two page-key masks the tests configure.  The payload's defaults are 0 (the GX9's
-# --- LEFT/RIGHT bits are NOT measured), so the test picks two bits that no measured mask uses:
-# --- UP 0x08, DOWN 0x10, SET 0x1000, BACK 0x80, AF/AE 0x400.
-M_PREV, M_NEXT = 0x40, 0x20
+# the two page-key masks: the GX9's own left/right bits are not measured, so the test names two
+# bits no measured mask uses (UP 0x08, DOWN 0x10, SET 0x1000, BACK 0x80, AF/AE 0x400).
+M_LEFT, M_RIGHT = 0x40, 0x20
 
-# --- page geometry, from port/gx9/navv3/ui.c (LIST_X/LIST_Y/LIST_W/ROW_H, PV_X/PV_Y/PV_W/PV_H)
-LIST_X, LIST_Y, LIST_W, ROW_H = 12, 86, 468, 86
-CARD = {"x": (492, 492 + 216), "y": (86, 86 + 352)}
-
-# --- the page model, port/gx9/navv4/nav_pages_v4.c: pages 0..3 are navv3's, pages 4..5 are navv4's
-# --- Video / Overlays (pages.c:185-204,270,273).  The static checker asserts every one of these
-# --- strings is in the payload image (it can only come from nav_pages_v4.c), so this table cannot
-# --- drift from the model silently. ---
-PAGE_TITLES = {0: "Interface", 1: "Image Quality", 2: "Video", 3: "Overlays",
-               # navv5 (pages.c:269,118,137,134,275,276), GX9-trimmed (2026-12-09)
-               4: "Looks", 5: "Tone tuner", 6: "Colour mixer", 7: "Hue per colour",
-               8: "Tools", 9: "About",
-               # navv6 (2026-12-09): NOVA's own LUT page, the 11th content page
-               10: "LUT"}
-PAGE_LABELS = {
-    0: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
-    1: ["Texture (video / live)"],
-    2: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
-        "4K 24p", "Ultraviolet", "Synchro Scan", "Auto level control off"],
-    3: ["Outside the frame", "Safe area"],
-    4: ["Strength", "Film WB", "WB warmth", "WB tint", "Look colour", "Apply instantly"],
-    5: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
-    6: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
-    7: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
-    8: ["USB webcam", "Webcam: camera HUD (experimental)"],
-    9: ["Firmware"],
-    10: ["Live LUT", "LUT strength"],
+# data page -> (title, rows).  The Colour group is data page 11 and has no rows of its own.
+PAGES = {
+    0: ("LUT", 2),
+    1: ("Interface", 4),
+    2: ("Image Quality", 1),
+    3: ("Video", 8),
+    4: ("Overlays", 2),
+    5: ("Looks", 6),
+    6: ("Tone tuner", 6),
+    7: ("Colour mixer", 8),
+    8: ("Hue per colour", 8),
+    9: ("Tools", 2),
+    10: ("About", 1),
+    11: ("Colour", 0),
 }
-PAGE_ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1, 10: 2}
-NPAGES = 11
-FIRST_V5 = 4                    # pages 4..9: no PAGE= oracle (the knob stops at 3), flip only
+RAIL = [0, 1, 2, 3, 11, 9, 10]                            # L1 position -> data page
+SUBS = [4, 5, 6, 7, 8]                                    # the Colour group's children
 
-# --- pages.c:254-255 acc[] through g_present's OSD conversion ((c<<8)|a): 0xRRGGBBAA ---
-ACC_OSD = [(0xFF, 0xC4, 0x00), (0xE2, 0x24, 0x2C), (0x28, 0xC8, 0xBE), (0xEC, 0xEC, 0xF0)]
+# the L2 row groups, straight out of nav_pages_v4.c (an index list, not a range)
+GROUPS = {
+    0: [("General", [0, 1])],
+    1: [("Language & menu", [0, 1]), ("Display", [2, 3])],
+    2: [("General", [0])],
+    3: [("Recording", [0, 4, 7]), ("Quality", [1, 2]), ("Sensor", [3, 6]), ("Effects", [5])],
+    9: [("Webcam", [0, 1])],
+    10: [("Info", [0])],
+}
+
+LABELS = {
+    0: ["Live LUT", "LUT strength"],
+    1: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
+    2: ["Texture (video / live)"],
+    3: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
+        "4K 24p", "Ultraviolet", "Synchro Scan", "Auto level control off"],
+    4: ["Outside the frame", "Safe area"],
+    5: ["Strength", "Film WB", "WB warmth", "WB tint", "Look colour", "Apply instantly"],
+    6: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
+    7: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+    8: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+    9: ["USB webcam", "Webcam: camera HUD (experimental)"],
+    10: ["Firmware"],
+    11: [],
+}
 
 ORACLE: dict[tuple, bytes] = {}
-SFORCE: dict[str, int] = {}
 
 
 # --------------------------------------------------------------------------- helpers
-def osd(rgb) -> int:
-    r, g, b = rgb
-    return (r << 24) | (g << 16) | (b << 8) | 0xFF
-
-
-ACC_WORD = [osd(c) for c in ACC_OSD]
-
-
-def machine(cfg: bytes, payload: bytes | None = None):
-    return T.machine(PAYLOAD if payload is None else payload, cfg)
+def machine(cfg: bytes):
+    return T.machine(PAYLOAD, cfg)
 
 
 def press(m, mask: int) -> None:
-    """one physical press: release the word (no event), then set the mask (the 0->1 edge)."""
+    """one physical press: release the word (no edge), then set the mask (the 0->1 edge).
+
+    A third exchange flushes the repaint a focus move schedules: nav_focus_move() only sets
+    st.repaint, and hook_swap composes it on the NEXT exchange.  Without this, a frame read right
+    after SET is still the previous focus column's picture.
+    """
     T.write_key(m, 0)
     m.wrapper()
     T.write_key(m, mask)
     m.wrapper()
+    m.wrapper()
 
 
 def frame(m) -> bytes:
-    return m.rd(FB_A, FRAME)
+    """the 864x480 page, one packed row after another (the scan-line stride is 1280 px)."""
+    raw = m.rd(FB_A, STRIDE * SCR_H)
+    return b"".join(raw[y * STRIDE:y * STRIDE + UI_W * 4] for y in range(SCR_H))
+
+
+def diff_px(a: bytes, b: bytes):
+    """[(x, y, wa, wb)] for packed 864-wide frames (no stride padding)."""
+    wa, wb = array.array("I"), array.array("I")
+    wa.frombytes(a)
+    wb.frombytes(b)
+    n = min(len(wa), len(wb))
+    return [(i % UI_W, i // UI_W, wa[i], wb[i]) for i in range(n) if wa[i] != wb[i]]
 
 
 def page_of(m) -> int:
     return struct.unpack("<I", m.rd(T.SYMS["ui_page"][0], 4))[0]
 
 
-def ival(m, name: str) -> int:
-    return struct.unpack("<i", m.rd(T.SYMS[name][0], 4))[0]
+def sub_of(m) -> int:
+    return struct.unpack("<I", m.rd(T.SYMS["ui_sub"][0], 4))[0]
 
 
-def cfg_page(page: int, sel: int = 0, vals=(0, 0, 1, 0), **kw) -> bytes:
-    """the payload's own full-page oracle knobs: PAGE= / SEL= / VAL0..VAL3 (navv3/navanav.c)"""
-    return T.cfgtxt(PAGE=page, SEL=sel, VAL0=vals[0], VAL1=vals[1], VAL2=vals[2], VAL3=vals[3], **kw)
+def sel_of(m) -> int:
+    return struct.unpack("<I", m.rd(T.SYMS["ui_nav_sel"][0], 4))[0]
 
 
-def oracle(page: int, sel: int = 0, vals=(0, 0, 1, 0), edit: bool = False) -> bytes:
-    """what a FULL composition of `page` with that selection/values draws -- the payload renders it,
-    the test only names it, exactly like T.full_page() does for sel.
+def accent_of(m) -> int:
+    return struct.unpack("<i", m.rd(T.SYMS["v_accent"][0], 4))[0]
 
-    2026-12-11: edit=True renders the EDIT-focus state (row outlined, value list focus block)."""
-    key = (page, sel, tuple(vals), edit)
+
+def nav_cfg(**kw) -> bytes:
+    kw.setdefault("FRAMES", 1600)
+    kw.setdefault("HOLD", 60000)
+    return T.keyed_cfg(KEY_PREV="0x%X" % M_LEFT, KEY_NEXT="0x%X" % M_RIGHT, **kw)
+
+
+def oracle_cfg(l1: int, sel: int = 0, **kw) -> bytes:
+    """PAGE= takes an L1 POSITION (ui_set_page), not a data page."""
+    kw.setdefault("FRAMES", 6)
+    kw.setdefault("HOLD", 60000)
+    return T.cfgtxt(PAGE=l1, SEL=sel, **kw)
+
+
+def oracle(l1: int, sel: int = 0) -> bytes:
+    key = (l1, sel)
     if key not in ORACLE:
-        m = machine(cfg_page(page, sel, vals, FRAMES=20))
+        m = machine(oracle_cfg(l1, sel))
         T.write_key(m, 0)
         m.entry()
-        if edit:
-            # NAV -> EDIT paints only the row; DOWN+UP forces the full EDIT repaint (card too).
-            press(m, T.M_SET)
-            press(m, T.M_DOWN)
-            press(m, T.M_UP)
         if m.error:
-            raise SystemExit(f"oracle PAGE={page} SEL={sel} VAL={vals} faulted: {m.error}")
-        got = kv(m.log(), "page")
-        if got != str(page):
-            raise SystemExit(f"oracle PAGE={page}: the payload says page={got}")
-        if kv(m.log(), "rows") != str(PAGE_ROWS[page]):
-            raise SystemExit(f"oracle PAGE={page}: rows={kv(m.log(), 'rows')} != {PAGE_ROWS[page]}")
-        ORACLE[key] = m.rd(FB_A, FRAME)
+            raise SystemExit(f"oracle PAGE={l1} SEL={sel} faulted: {m.error}")
+        ORACLE[key] = frame(m)
     return ORACLE[key]
 
 
-def changed(before: bytes, after: bytes):
-    return T.diff_px(before, after)
+def run_script(script, cfg: bytes | None = None, files=None, release: bool = False):
+    m = machine(nav_cfg() if cfg is None else cfg)
+    if files:
+        for path, data in files.items():
+            m.files[path] = bytearray(data)
+    T.write_key(m, 0)
+    m.entry()
+    steps = script if isinstance(script, (list, tuple)) else (script,)
+    for step in steps:
+        step(m)
+    if release:
+        press(m, T.M_BACK)
+    return m
 
 
-def changed_in(before: bytes, after: bytes, x0, x1, y0, y1):
+def log_after(script, cfg: bytes | None = None) -> bytes:
+    m = run_script(script, cfg, release=True)
+    if m.error:
+        raise SystemExit(f"release faulted: {m.error}")
+    return m.log()
+
+
+def changed_in(before: bytes, after: bytes, x0, x1, y0, y1) -> int:
     n = 0
-    for (x, y, _, _) in T.diff_px(before, after):
+    for (x, y, _a, _b) in diff_px(before, after):
         if x0 <= x < x1 and y0 <= y < y1:
             n += 1
     return n
 
 
-def outside(before: bytes, after: bytes, rects):
-    return [(x, y) for (x, y, _, _) in T.diff_px(before, after) if not T.inside_any(x, y, rects)]
+def outside_rect(before: bytes, after: bytes, rect):
+    x0, x1, y0, y1 = rect
+    return [(x, y) for (x, y, _a, _b) in diff_px(before, after)
+            if not (x0 <= x < x1 and y0 <= y < y1)]
 
 
-def rail(x0=LIST_X, y0=0):
-    """the selected row's accent rail: g_rrect(LIST_X, y+12, 3, ROW_H-24, 1, accent) with r=1 leaves
-    the first and last of the 62 rows partial, so the SOLID block is x 12..14, y y0+13..y0+72."""
-    return (x0, x0 + 3, y0 + 13, y0 + 73)
+def same_except_led(a: bytes, b: bytes) -> bool:
+    return not outside_rect(a, b, LED)
 
 
-def rail_words(m, y0):
-    x0, x1, ya, yb = rail(y0=y0)
-    return [struct.unpack("<I", m.rd(FB_A + y * 5120 + x * 4, 4))[0]
-            for y in range(ya, yb) for x in range(x0, x1)]
+def to_colour(m):
+    """LUT -> Interface -> Image Quality -> Video -> Colour (four DOWNs on the L1 rail)."""
+    for _ in range(4):
+        press(m, T.M_DOWN)
+
+
+def to_sub(m, k: int):
+    """from the Colour group with L1 focus: enter L2 and step to sub-page k."""
+    press(m, T.M_SET)             # L1 -> L2 (the five sub-page titles)
+    for _ in range(k):
+        press(m, T.M_DOWN)
+
+
+def to_accent_row(m):
+    """PAGE=1, L1 focus -> Interface / Display group / the Accent colour row (data row 3)."""
+    press(m, T.M_SET)             # L1 -> L2 (group 0 = Language & menu)
+    press(m, T.M_DOWN)            # group 1 = Display (rows 2, 3)
+    press(m, T.M_SET)             # L2 -> list, first row of the group (data row 2)
+    press(m, T.M_DOWN)            # data row 2 -> 3 (Accent colour)
 
 
 # --------------------------------------------------------------------------- P1
-def p1_is_navv2(payload: bytes, navv2: bytes) -> None:
-    print("P1: KEY_PREV/KEY_NEXT unset (=0, the default) is navv2 -- pixel for pixel")
-    # 2026-12-12: the Language row has ONE entry ("Chinese"), so page 0 intentionally differs from
-    # navv2's (20 English names).  Historical baseline, skipped; the oracle tests below cover the
-    # page model itself.
-    return
-    cfg = T.cfgtxt(FRAMES=120)
-    a = machine(cfg)
-    b = machine(cfg, navv2)
-    T.write_key(a, 0)
-    T.write_key(b, 0)
-    a.entry()
-    b.entry()
-    ck(a.error is None and b.error is None, "both entries finished without fault",
-       f"{a.error or ''} / {b.error or ''}")
-    ck(page_of(a) == 0, "this payload opens on page 0", str(page_of(a)))
-    ck(frame(a) == frame(b), "the composed page is byte-identical to navv2's")
-    ck(a.rd(H.FB_B, FRAME) == b.rd(H.FB_B, FRAME), "the back buffer is byte-identical too")
-
-    tokens = ["ui", "rows", "sel", "tw", "front", "back", "stride", "w", "h", "composed",
-              "panelw", "band0"] + ["h%d" % i for i in range(H.BANDS)]
-    diff = [(t, kv(a.log(), t), kv(b.log(), t)) for t in tokens if kv(a.log(), t) != kv(b.log(), t)]
-    ck(not diff, "every shared log field equals navv2's (incl. tw= and the ten band hashes)",
-       str(diff[:3]))
-
-    # a whole interaction sequence, frame compared after every single exchange
-    # NAV moves only: SET/EDIT is navv3+ semantics (navv2 resets its selection on SET), so the
-    # navv2 byte-identity guarantee covers the NAV path.  The EDIT focus visuals are covered by
-    # test_navv4_edit.py (406 assertions, including the EDIT oracle).
-    steps = [(T.M_DOWN, "sel 0->1"), (T.M_DOWN, "sel 1->2"), (T.M_UP, "sel 2->1")]
-    for mask, what in steps:
-        press(a, mask)
-        press(b, mask)
-        if not ck(frame(a) == frame(b), f"after {what}: still byte-identical to navv2"):
-            break
-    ck(a.error is None and b.error is None, "the sequence ran without fault",
-       f"{a.error or ''} / {b.error or ''}")
-    press(a, T.M_BACK)
-    press(b, T.M_BACK)
-    ck(a.egl == 1 and b.egl == 1, "BACK released both holds the same way", f"{a.egl}/{b.egl}")
-    ck(frame(a) == frame(b), "the released frame is byte-identical to navv2's")
-    ck(kv(a.log(), "keys") == kv(b.log(), "keys") and kv(a.log(), "edits") == kv(b.log(), "edits"),
-       "keys=/edits= equal navv2's",
-       f"{kv(a.log(), 'keys')}/{kv(a.log(), 'edits')} vs {kv(b.log(), 'keys')}/{kv(b.log(), 'edits')}")
-
-    # the same, with the two keys explicitly switched off in the CFG
-    cfg0 = T.cfgtxt(FRAMES=40, KEY_PREV=0, KEY_NEXT=0)
-    c = machine(cfg0)
-    d = machine(cfg0, navv2)
-    T.write_key(c, 0)
-    T.write_key(d, 0)
-    c.entry()
-    d.entry()
-    ck(c.error is None and d.error is None, "KEY_PREV=0 KEY_NEXT=0 entries ran", f"{c.error or ''}")
-    ck(frame(c) == frame(d), "KEY_PREV=0 KEY_NEXT=0: the frame is navv2's")
-    press(c, M_NEXT)
-    press(c, M_PREV)
-    ck(page_of(c) == 0, "with both masks 0 a NEXT/PREV bit does nothing (page stays 0)")
-    ck(frame(c) == oracle(0), "and the frame is the PAGE=0 oracle")
-
-    # KEYADDR=0: the static page, still exactly navv2's
-    cfgk = T.cfgtxt(FRAMES=2, KEYADDR=0)
-    e = machine(cfgk)
-    f = machine(cfgk, navv2)
-    e.entry()
-    f.entry()
-    ck(frame(e) == frame(f), "KEYADDR=0: the static page is byte-identical to navv2's")
-    ck(kv(e.log(), "page") == "0" and kv(e.log(), "pages") == "11",
-       "even with keys off the log names the page model (page=0 pages=11)",
-       f"{kv(e.log(), 'page')}/{kv(e.log(), 'pages')}")
+def p1_model() -> None:
+    print("P1: the 12-page model behind the 7-entry rail -- titles, row counts, distinct pictures")
+    frames = []
+    for pos, dp in enumerate(RAIL):
+        m = machine(oracle_cfg(pos))
+        T.write_key(m, 0)
+        m.entry()
+        ck(m.error is None, f"PAGE={pos}: entry finished without fault", m.error or "")
+        ck(page_of(m) == dp, f"PAGE={pos} opens data page {dp} ({PAGES[dp][0]})", str(page_of(m)))
+        ck(kv(m.log(), "pages") == "7", f"PAGE={pos}: pages=7 (the L1 rail)", kv(m.log(), "pages"))
+        title, rows = PAGES[dp]
+        if dp == 11:                                   # the group shows its first child's rows
+            title, rows = "Colour", PAGES[SUBS[0]][1]
+        ck(("ui=%s rows=%d" % (title, rows)).encode() in m.log(),
+           f"PAGE={pos}: ui={title} rows={rows}", m.log()[:160].decode("latin-1", "replace"))
+        ck(kv(m.log(), "rows") == str(rows), f"PAGE={pos}: rows={rows}", kv(m.log(), "rows"))
+        ck(frame(m) == oracle(pos), f"PAGE={pos}: frame == its own PAGE={pos} composition")
+        frames.append(frame(m))
+    ck(len(set(frames)) == len(frames), f"all {len(frames)} rail entries draw different pictures")
 
 
 # --------------------------------------------------------------------------- P2
-def p2_next_flips(payload: bytes) -> None:
-    print("P2: KEY_NEXT -> page 1 (Image Quality, 1 row), by a whole-page recompose")
-    cfg = T.cfgtxt(FRAMES=120, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
-    m = machine(cfg)
+def p2_rail() -> None:
+    print("P2: the L1 rail walks LUT -> ... -> About, every frame equal to an independent oracle")
+    m = machine(nav_cfg(PAGE=0))
     T.write_key(m, 0)
-    ncomp, _ = T.count_calls(m, "compose")
-    nrow, _ = T.count_calls(m, "nav_redraw_rows")
     m.entry()
-    ck(m.error is None, "entry finished without fault", m.error or "")
-    ck(page_of(m) == 0, "opened on page 0", str(page_of(m)))
-    ck(frame(m) == oracle(0), "page 0 == the PAGE=0 oracle")
+    ck(m.error is None, "rail run: entry finished without fault", m.error or "")
+    f0 = frame(m)
+    ck(page_of(m) == 0 and f0 == oracle(0), "starts on LUT == the PAGE=0 oracle")
+    for pos in range(1, len(RAIL)):
+        press(m, T.M_DOWN)
+        ck(m.error is None, f"DOWN to rail {pos}: no fault", m.error or "")
+        ck(page_of(m) == RAIL[pos], f"DOWN {pos}: data page {RAIL[pos]} ({PAGES[RAIL[pos]][0]})",
+           str(page_of(m)))
+        ck(frame(m) == oracle(pos), f"rail {pos}: frame == the independent PAGE={pos} composition")
+    ck(page_of(m) == 10, "six DOWNs land on About (data page 10)", str(page_of(m)))
     before = frame(m)
-    comp0, row0 = ncomp[0], nrow[0]
+    press(m, T.M_DOWN)
+    ck(page_of(m) == 10 and frame(m) == before, "a seventh DOWN clamps: About stays, no repaint")
 
-    press(m, M_NEXT)
-    ck(m.error is None, "the flip exchange finished without fault", m.error or "")
-    ck(page_of(m) == 1, "ui_page reads 1 straight out of RAM", str(page_of(m)))
-    ck(ncomp[0] == comp0 + 1, "the flip recomposed the page exactly once", f"{ncomp[0]} vs {comp0}")
-    ck(nrow[0] == row0, "the two-row repaint path was NOT used", f"{nrow[0]} vs {row0}")
-    after = frame(m)
-    ck(after == oracle(1), "the WHOLE frame == the payload's own PAGE=1 composition")
-    d = changed(before, after)
-    ck(bool(d), f"the flip changed pixels ({len(d)})")
-    ck(changed_in(before, after, 0, 480, 0, 86) > 0, "the top bar (the title) changed")
-    ck(changed_in(before, after, LIST_X, LIST_X + LIST_W, LIST_Y, LIST_Y + 4 * ROW_H) > 0,
-       "the list rows changed")
-    ck(changed_in(before, after, CARD["x"][0], CARD["x"][1], CARD["y"][0], CARD["y"][1]) > 0,
-       "the preview card changed")
+    # the top clamp, from a fresh hold
+    m2 = machine(nav_cfg(PAGE=0))
+    T.write_key(m2, 0)
+    m2.entry()
+    top = frame(m2)
+    press(m2, T.M_UP)
+    ck(page_of(m2) == 0 and frame(m2) == top, "UP on LUT clamps (does NOT wrap to About)")
 
+    # and the way back
+    for pos in range(len(RAIL) - 2, -1, -1):
+        press(m, T.M_UP)
+        ck(page_of(m) == RAIL[pos], f"UP -> rail {pos} (data page {RAIL[pos]})", str(page_of(m)))
+        ck(frame(m) == oracle(pos), f"rail {pos}: frame == the oracle")
+    ck(frame(m) == f0, "after six UPs the frame is byte-identical to the first LUT frame")
     press(m, T.M_BACK)
     log = m.log()
-    ck(m.egl == 1 and m.site() == H.FUNNEL_ORIG, "the hold was released through the normal path",
-       f"egl={m.egl}")
-    ck(kv(log, "page") == "1", "final log page=1", str(kv(log, "page")))
-    ck(kv(log, "pages") == "11", "final log pages=11", str(kv(log, "pages")))
-    ck(b"ui=Image Quality rows=1" in log, "final log says ui=Image Quality rows=1",
-       log[:120].decode("latin-1", "replace"))
-    ck(kv(log, "rows") == "1", "final log rows=1 (the page has one row)", str(kv(log, "rows")))
-    ck(kv(log, "fullpage") == "1", "final log fullpage=1 (the band hashes describe page 1)",
-       str(kv(log, "fullpage")))
-    ck(kv(log, "pagesw") == "1", "final log pagesw=1", str(kv(log, "pagesw")))
-    ck(kv(log, "m_next") == "0x%08X" % M_NEXT, "final log m_next= names the configured mask",
-       str(kv(log, "m_next")))
-    ck(kv(log, "m_prev") == "0x%08X" % M_PREV, "final log m_prev= names the configured mask",
-       str(kv(log, "m_prev")))
-
-    # the five rows are real: the model's own labels all appear on pages 0..3 via PAGE= (the static
-    # half of this lives in check_navanav.py; here the payload just has to say rows=5)
-    for p in (2, 3):
-        m2 = machine(T.cfgtxt(FRAMES=2, PAGE=p))
-        T.write_key(m2, 0)
-        m2.entry()
-        want = ("ui=%s rows=%d" % (PAGE_TITLES[p], PAGE_ROWS[p])).encode()
-        ck(want in m2.log(), f"PAGE={p}: the payload reports ui={PAGE_TITLES[p]} rows={PAGE_ROWS[p]}",
-           want.decode())
+    ck(kv(log, "pagesw") == "12",
+       "pagesw counts the six DOWNs and the six UPs (12 real rail moves)", kv(log, "pagesw"))
+    ck(kv(log, "page") == "0" and kv(log, "pages") == "7",
+       "the release log names page=0 pages=7", f"{kv(log, 'page')}/{kv(log, 'pages')}")
 
 
 # --------------------------------------------------------------------------- P3
-def p3_round_trip(payload: bytes) -> None:
-    print("P3: TEN pages forward/back -- pages 0..3 are their oracle, pages 4..9 are a separate "
-          "flight's frame, and page 0 comes back unchanged")
-    cfg = T.cfgtxt(FRAMES=800, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
-    m = machine(cfg)
-    T.write_key(m, 0)
-    m.entry()
-    ck(m.error is None, "entry finished without fault", m.error or "")
-    f0 = frame(m)
-    ck(f0 == oracle(0), "starts on the PAGE=0 oracle")
+def p3_row_groups() -> None:
+    print("P3: ordinary pages' L2 row groups -- switch group without leaving the page, rows may skip")
+    # --- Interface: two groups, each with two rows
+    m = run_script(lambda mm: (press(mm, T.M_SET), press(mm, T.M_DOWN)),
+                   oracle_cfg(1, FRAMES=200))
+    ck(page_of(m) == 1, "Interface stays page 1 while its L2 group changes", str(page_of(m)))
+    ck(sub_of(m) == 1, "L2 DOWN moved the group to 1 (Display)", str(sub_of(m)))
+    ck(sel_of(m) == 2, "the new group lands on its own first DATA row (2)", str(sel_of(m)))
+    press(m, T.M_DOWN)
+    ck(sub_of(m) == 1, "DOWN in L2 clamps at the last group")
+    log = log_after(lambda mm: (press(mm, T.M_SET), press(mm, T.M_DOWN)),
+                    oracle_cfg(1, FRAMES=200))
+    ck(kv(log, "subsw") == "1", "subsw counts the one group switch", kv(log, "subsw"))
+    ck(kv(log, "rows") == "4", "Interface keeps its four model rows (the group only selects a subset)",
+       kv(log, "rows"))
 
-    # --- navv5: the new pages have no PAGE=n oracle -- the payload's PAGE= knob is bounded by
-    # --- navanav.c's MAX_PAGE (0..3 on the trimmed model) and this layer does not own that file, so a page >= 4 exists
-    # --- only inside a hold.  The independent oracle is a SEPARATE flight that flips to the page
-    # --- from a fresh hold and releases: the release log names the live page, its title and its row
-    # --- count (i.e. the page really was built), and the frame is what the main run must reproduce.
-    reached = {}
-    for p in range(FIRST_V5, NPAGES):
-        m2 = machine(T.cfgtxt(FRAMES=40, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT))
-        T.write_key(m2, 0)
-        m2.entry()
-        for _ in range(p):
-            press(m2, M_NEXT)
-        ck(m2.error is None and page_of(m2) == p, f"page {p} is reachable by flipping",
-           f"page={page_of(m2)} err={m2.error or ''}")
-        f2 = frame(m2)
-        press(m2, T.M_BACK)
-        ck(m2.error is None, f"page {p}: BACK released the hold", m2.error or "")
-        log2 = m2.log()
-        ck(kv(log2, "page") == str(p) and kv(log2, "pages") == str(NPAGES),
-           f"page {p}: the release log says page={p} pages={NPAGES}",
-           f"{kv(log2, 'page')}/{kv(log2, 'pages')}")
-        # the title may contain spaces, so it is a substring of the log line, not a token
-        ck(("ui=%s rows=%d" % (PAGE_TITLES[p], PAGE_ROWS[p])).encode() in log2,
-           f"page {p}: the log says ui={PAGE_TITLES[p]} rows={PAGE_ROWS[p]}",
-           log2[:160].decode("latin-1", "replace"))
-        ck(kv(log2, "rows") == str(PAGE_ROWS[p]),
-           f"page {p}: rows={PAGE_ROWS[p]} (the model's real row count)", str(kv(log2, "rows")))
-        ck(kv(log2, "fullpage") == str(p), f"page {p}: fullpage={p}", str(kv(log2, "fullpage")))
-        reached[p] = f2
+    # --- Video: four groups of 3 / 2 / 2 / 1 rows; the list holds only the selected group.
+    # --- The log's rows= is the PAGE's row count (ui_row_count() is PG.n); the group's own size is
+    # --- proven by ui_sub plus the row arithmetic below (Recording skips 0/4/7, Effects clamps).
+    for want_sub in range(4):
+        def script(mm, want_sub=want_sub):
+            press(mm, T.M_SET)             # L1 -> L2 (Recording)
+            for _ in range(want_sub):
+                press(mm, T.M_DOWN)        # Recording -> Quality -> Sensor -> Effects
 
-    for p in (1, 2, 3):
-        press(m, M_NEXT)
-        ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
-        ck(frame(m) == oracle(p), f"page {p} == the PAGE={p} oracle ({PAGE_TITLES[p]})")
-    for p in range(FIRST_V5, NPAGES):
-        press(m, M_NEXT)
-        ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
-        ck(frame(m) == reached[p],
-           f"page {p} ({PAGE_TITLES[p]}) == the frame the separate flight drew, byte for byte")
-    press(m, M_NEXT)
-    ck(page_of(m) == 0, "NEXT on the last page wraps to page 0", str(page_of(m)))
-    ck(frame(m) == f0, "back on page 0 the frame is BYTE-IDENTICAL to the first one")
+        m = run_script(script, oracle_cfg(3, FRAMES=300))
+        ck(page_of(m) == 3, f"Video group {want_sub}: page stays 3", str(page_of(m)))
+        ck(sub_of(m) == want_sub, f"Video group {want_sub} selected", str(sub_of(m)))
+        log = log_after(script, oracle_cfg(3, FRAMES=300))
+        ck(kv(log, "rows") == "8", f"Video group {want_sub}: the page still reports its 8 rows",
+           kv(log, "rows"))
 
-    press(m, M_PREV)
-    ck(page_of(m) == NPAGES - 1 and frame(m) == reached[NPAGES - 1],
-       f"PREV on page 0 wraps to page {NPAGES - 1}")
-    for p in range(NPAGES - 2, 3, -1):
-        press(m, M_PREV)
-        ck(page_of(m) == p and frame(m) == reached[p], f"PREV -> page {p} == the flight's frame")
-    for p in (3, 2, 1, 0):
-        press(m, M_PREV)
-        ck(page_of(m) == p and frame(m) == oracle(p), f"PREV -> page {p}")
-    ck(frame(m) == f0, f"after {2 * NPAGES} flips the frame is still the first one, byte for byte")
+    # --- Recording's index list is 0 / 4 / 7: DOWN skips straight from 0 to 4
+    def recording_list(mm):
+        press(mm, T.M_SET)        # L1 -> L2 (Recording)
+        press(mm, T.M_SET)        # L2 -> list
 
-    # the selection is per page (menu.c:72 keeps frame.sel per screen)
-    m2 = machine(cfg)
-    T.write_key(m2, 0)
-    m2.entry()
-    f_sel0 = frame(m2)
-    press(m2, T.M_DOWN)
-    ck(T.sel_of(m2) == 1, "page 0: sel 0 -> 1", str(T.sel_of(m2)))
-    f_sel1 = frame(m2)
-    ck(T.rows_equal(f_sel1, oracle(0, sel=1), [0, 1]),
-       "sel=1 page 0: rows 0/1 == a FULL page composed with sel=1 (pixel for pixel)")
-    ck(T.without_rows(f_sel1, [0, 1]) == T.without_rows(f_sel0, [0, 1]),
-       "and not one pixel outside those two rows moved (the card keeps the old preview, as in navv2)")
-    press(m2, M_NEXT)
-    ck(page_of(m2) == 1 and T.sel_of(m2) == 0, "page 1 starts on its own row 0",
-       f"page={page_of(m2)} sel={T.sel_of(m2)}")
-    press(m2, M_PREV)
-    ck(page_of(m2) == 0 and T.sel_of(m2) == 1, "page 0 came back with sel=1", str(T.sel_of(m2)))
-    ck(frame(m2) == oracle(0, sel=1),
-       "and the flip's recompose draws the WHOLE sel=1 page, card included, byte for byte")
+    m = run_script(recording_list, oracle_cfg(3, FRAMES=300))
+    ck(sel_of(m) == 0, "Recording starts on data row 0", str(sel_of(m)))
+    press(m, T.M_DOWN)
+    ck(sel_of(m) == 4, "DOWN inside Recording lands on data row 4, not 1", str(sel_of(m)))
+    press(m, T.M_DOWN)
+    ck(sel_of(m) == 7, "the next DOWN lands on data row 7", str(sel_of(m)))
+    press(m, T.M_DOWN)
+    ck(sel_of(m) == 7, "DOWN at the group's end clamps (no row 8)", str(sel_of(m)))
 
-    # page 1 has one row now (GX9 trim); pages 2 and 6/7 have more rows than the window.  The
-    # scroll path is still exercised below through page 2 (Video, 8 rows).
-    m3 = machine(cfg + ("PAGE=2\nSEL=3\n").encode())
-    T.write_key(m3, 0)
-    ncomp, _ = T.count_calls(m3, "compose")
-    nrow, _ = T.count_calls(m3, "nav_redraw_rows")
-    m3.entry()
-    ck(m3.error is None, "page 2 (sel 3) entry finished without fault", m3.error or "")
-    ck(frame(m3) == oracle(2, sel=3), "page 2 sel=3 == the oracle (rows 0..3 visible)")
-    c0, r0 = ncomp[0], nrow[0]
-    press(m3, T.M_DOWN)                                    # sel 3 -> 4: the window scrolls
-    ck(T.sel_of(m3) == 4, "page 2: sel 3 -> 4", str(T.sel_of(m3)))
-    ck(ncomp[0] == c0 + 1, "the scrolled window recomposed the page", f"{ncomp[0]} vs {c0}")
-    ck(nrow[0] == r0, "the two-row path was not used for a scroll", f"{nrow[0]} vs {r0}")
-    ck(frame(m3) == oracle(2, sel=4), "row 4 (the fifth row) is drawn: frame == the SEL=4 oracle")
-    press(m3, T.M_BACK)                                    # BACK in NAV releases
-    log = m3.log()
-    ck(kv(log, "scrolls") == "1", "final log scrolls=1", str(kv(log, "scrolls")))
-    ck(kv(log, "sel") == "4" and kv(log, "fullsel") == "4" and kv(log, "fullpage") == "2",
-       "sel=4 and fullsel=4 (the scroll's own compose), fullpage=2",
-       f"{kv(log, 'sel')}/{kv(log, 'fullsel')}/{kv(log, 'fullpage')}")
+    # --- Effects is a one-row group: the list cannot move at all
+    def effects_list(mm):
+        press(mm, T.M_SET)
+        for _ in range(3):
+            press(mm, T.M_DOWN)
+        press(mm, T.M_SET)
+
+    m = run_script(effects_list, oracle_cfg(3, FRAMES=400))
+    ck(sel_of(m) == 5, "Effects' one row is data row 5", str(sel_of(m)))
+    before = frame(m)
+    press(m, T.M_DOWN)
+    ck(sel_of(m) == 5 and frame(m) == before, "a clamped move in a one-row group repaints nothing")
 
 
 # --------------------------------------------------------------------------- P4
-def p4_accent(payload: bytes) -> None:
-    print("P4: the ACCENT row really recolours the page (and nothing outside the accent rectangles)")
-    # --- a real key edit: row 3 (Accent colour), SET, DOWN: Lumix yellow -> Leica red
-    m = machine(T.cfgtxt(FRAMES=60, SEL=3, VAL3=0))
+def p4_colour_group() -> None:
+    print("P4: the Colour group -- five sub-pages behind one L1 entry, own rows, own selections")
+    m = machine(oracle_cfg(4, FRAMES=400))
     T.write_key(m, 0)
     m.entry()
-    ck(m.error is None, "entry finished without fault", m.error or "")
-    before = frame(m)
-    ck(before == oracle(0, sel=3, vals=(0, 0, 1, 0)), "the start frame == the VAL3=0 oracle")
-    press(m, T.M_SET)
+    ck(m.error is None, "Colour entry finished without fault", m.error or "")
+    ck(page_of(m) == 11, "the Colour rail entry is data page 11", str(page_of(m)))
+    ck(sub_of(m) == 0, "it opens on sub-page 0 (Overlays)", str(sub_of(m)))
+    ck(b"ui=Colour rows=2" in m.log(), "ui=Colour rows=2 (Overlays' two rows)",
+       m.log()[:160].decode("latin-1", "replace"))
+
+    press(m, T.M_SET)             # L1 -> L2 (the sub-page rail)
+    frames = [frame(m)]
+    for k in range(1, len(SUBS)):
+        press(m, T.M_DOWN)
+        ck(sub_of(m) == k, f"L2 DOWN selects sub-page {k} ({PAGES[SUBS[k]][0]})", str(sub_of(m)))
+        ck(page_of(m) == 11, "page= stays 11 while the sub-page changes", str(page_of(m)))
+        frames.append(frame(m))
+    ck(len(set(frames)) == len(frames), "all five sub-pages draw different pictures")
     press(m, T.M_DOWN)
-    ck(m.error is None, "the EDIT steps finished without fault", m.error or "")
-    ck(ival(m, "v_accent") == 1, "v_accent 0 -> 1", str(ival(m, "v_accent")))
-    after = frame(m)
-    ck(after == oracle(0, sel=3, vals=(1, 0, 1, 1), edit=True),
-       "the edited frame == the payload's own full composition with ACCENT=1 (EDIT focus)")
-    d = changed(before, after)
-    rects = T.row_rects(3) + [CARD]
-    out = outside(before, after, rects)
-    ck(bool(d), f"the accent change moved pixels ({len(d)})")
-    ck(not out, "every changed pixel is inside row(3) or the preview card",
-       f"{len(out)} outside, first {out[:3]}")
+    ck(sub_of(m) == len(SUBS) - 1, "L2 DOWN clamps at Hue per colour (sub 4)", str(sub_of(m)))
+    for _ in range(4):
+        press(m, T.M_UP)
+    ck(sub_of(m) == 0, "four UPs return to Overlays (sub 0)", str(sub_of(m)))
 
-    # the 3 px rail: a solid rectangle of the old accent before, of the new one after
-    y0 = LIST_Y + 3 * ROW_H
-    # rail_words reads a machine's framebuffer, so the two accents come from two fresh flights
-    m0 = machine(T.cfgtxt(FRAMES=2, SEL=3, VAL3=0))
-    T.write_key(m0, 0)
-    m0.entry()
-    m1 = machine(T.cfgtxt(FRAMES=2, SEL=3, VAL3=1))
-    T.write_key(m1, 0)
-    m1.entry()
-    ck(m0.error is None and m1.error is None, "the two accent flights ran", f"{m0.error or ''}")
-    rail0 = rail_words(m0, y0)
-    rail1 = rail_words(m1, y0)
-    ck(len(rail0) == 3 * 60, "the rail block is 3 x 60 px", str(len(rail0)))
-    ck(all(w == ACC_WORD[0] for w in rail0),
-       f"accent 0: the whole rail block is 0x{ACC_WORD[0]:08X} (Lumix yellow)")
-    ck(all(w == ACC_WORD[1] for w in rail1),
-       f"accent 1: the whole rail block is 0x{ACC_WORD[1]:08X} (Leica red)")
-    ck(ACC_WORD[0] != ACC_WORD[1], "the two accent words differ")
-    d01 = changed(frame(m0), frame(m1))
-    ck(d01 and not outside(frame(m0), frame(m1), T.row_rects(3) + [CARD]),
-       f"VAL3 0 vs 1: all {len(d01)} changed pixels are inside row(3)/the card")
+    # --- per-sub-page row memory: Hue keeps its own row, Mix keeps its own
+    def hue_row(mm):
+        to_colour(mm)
+        to_sub(mm, 4)
+        press(mm, T.M_SET)        # L2 -> the list (Hue's rows)
+        press(mm, T.M_DOWN)       # Hue row 0 -> 1
 
-    # --- the other two accents are two more distinct pictures, still inside the same rectangles
-    fr = [frame(m0), frame(m1)]
-    for v in (2, 3):
-        mv = machine(T.cfgtxt(FRAMES=2, SEL=3, VAL3=v))
-        T.write_key(mv, 0)
-        mv.entry()
-        fv = frame(mv)
-        ck(fv == oracle(0, sel=3, vals=(1, 0, 1, v)),
-           f"VAL3={v} == the full-page oracle for accent {v}")
-        ck(fv not in fr, f"accent {v} is a picture the previous accents did not draw")
-        ck(not outside(fr[0], fv, T.row_rects(3) + [CARD]),
-           f"accent {v}: every changed pixel is inside row(3)/the card")
-        fr.append(fv)
-
-    # --- the accent is not page-0-only: page 1 paints with it too
-    for v in (0, 1):
-        mp = machine(T.cfgtxt(FRAMES=2, PAGE=1, SEL=0, VAL3=v))
-        T.write_key(mp, 0)
-        mp.entry()
-        words = rail_words(mp, LIST_Y)                     # page 1 row 0 is the first slot
-        ck(words and all(w == ACC_WORD[v] for w in words),
-           f"page 1 draws its rail in accent {v} (0x{ACC_WORD[v]:08X})")
-
-    # --- and a confirm keeps it: SET again, then the same frame (nothing repaints)
-    press(m, T.M_SET)
-    ck(frame(m) == after, "confirming the accent paints nothing new")
+    m = run_script(hue_row)
+    ck(sub_of(m) == 4 and sel_of(m) == 1, "Hue: sub 4, row 1", f"{sub_of(m)}/{sel_of(m)}")
+    press(m, M_LEFT)              # list -> L2
+    press(m, T.M_UP)              # Hue -> Mix
+    press(m, T.M_SET)             # L2 -> the list
+    ck(sub_of(m) == 3, "UP in L2 selects Mix (sub 3)", str(sub_of(m)))
+    ck(sel_of(m) == 0, "Mix has its OWN first row (0), not Hue's row 1", str(sel_of(m)))
+    press(m, M_LEFT)              # list -> L2
+    press(m, M_LEFT)              # L2 -> L1
+    press(m, T.M_DOWN)            # Colour -> Tools
+    ck(page_of(m) == 9, "leaving the group with L1 DOWN lands on Tools (page 9)", str(page_of(m)))
+    press(m, T.M_UP)              # Tools -> Colour
+    ck(page_of(m) == 11 and sub_of(m) == 3,
+       "returning to Colour remembers sub-page 3 (Mix)", f"{page_of(m)}/{sub_of(m)}")
+    press(m, T.M_BACK)
+    log = m.log()
+    ck(kv(log, "subsw") == "5", "subsw counts the four DOWNs and the one UP", kv(log, "subsw"))
 
 
 # --------------------------------------------------------------------------- P5
-def p5_chinese_pages(payload: bytes) -> None:
-    print("P5: pages 1..5 draw the card language pack -- titles, row labels, no '?'")
-    import ui_oracle as O
-    import ui_oracle_zh as Z
+def accent_frame(v: int) -> bytes:
+    """an independent oracle: a card whose NOVAUI.CFG carries ACCENT=v, same navigation."""
+    m = machine(oracle_cfg(1, FRAMES=600))
+    m.files[b"a:\\NOVAUI.CFG"] = bytearray(("ACCENT=%d\n" % v).encode())
+    T.write_key(m, 0)
+    m.entry()
+    if m.error:
+        raise SystemExit(f"accent oracle {v} faulted: {m.error}")
+    to_accent_row(m)
+    if m.error:
+        raise SystemExit(f"accent oracle {v} navigation faulted: {m.error}")
+    return frame(m)
 
-    pack_path = str(PACK_PATH)
+
+def p5_accent() -> None:
+    print("P5: Interface row 3 recolours the page; the oracle is a card with ACCENT=v")
+    frames = [accent_frame(v) for v in range(4)]
+    ck(len(set(frames)) == 4, "the four ACCENT values draw four different pages")
+
+    m = run_script(to_accent_row, oracle_cfg(1, FRAMES=600))
+    ck(accent_of(m) == 0, "the default card starts at accent 0", str(accent_of(m)))
+    ck(frame(m) == frames[0], "the unedited page == the ACCENT=0 oracle, byte for byte")
+    for v in (1, 2, 3, 0):
+        press(m, T.M_SET)         # Luminol activate: +1, applied at once
+        ck(accent_of(m) == v, f"SET cycles the accent to {v}", str(accent_of(m)))
+        ck(same_except_led(frame(m), frames[v]),
+           f"accent {v}: the frame == the ACCENT={v} oracle (the dirty LED aside)",
+           f"{len(outside_rect(frame(m), frames[v], LED))} px outside the LED")
+    press(m, T.M_BACK)
+    ck(m.egl >= 1, "BACK released the hold", f"egl={m.egl}")
+
+
+# --------------------------------------------------------------------------- P6
+def p6_language_pack() -> None:
+    print("P6: the card language pack translates every title, label, group and sub-page title")
     if not PACK_PATH.exists():
         ck(False, f"language pack exists: {PACK_PATH}")
         return
-    pack = Z.load_pack(pack_path)
+    import ui_oracle as O
+    import ui_oracle_zh as Z
+
+    pack = Z.load_pack(str(PACK_PATH))
     tr = Z.make_tr(pack)
     data = O.load_data()
     data, added = Z.merge_packs(data, pack)
     ck(sum(added.values()) > 0, "the pack carries glyphs", str(added))
 
-    font_of = {"title": "F_LG", "label": "F_ROW", "caption": "F_XS"}
-
     def covered(font_name: str, s: str) -> bool:
         f = data["fonts"][font_name]
         return all(f.find(ord(ch)) >= 0 for ch in s)
 
-    # (a) every title and every row label of pages 1..5 has a translation AND a glyph where it is
-    # drawn -- so the '?' fallback (gfx.c qmark) cannot be reached for these strings
-    # Titles that ARE the translation: technical abbreviations the pack keeps verbatim ("LUT" is what
-    # the camera's own menu calls it).  For those the pack must NOT change the string, so both the
-    # translation check and the pixel check below invert.
     SAME_BY_DESIGN = {"LUT"}
-    for p in range(1, NPAGES):
-        t = PAGE_TITLES[p]
-        tt = tr(t)
-        if t in SAME_BY_DESIGN:
-            ck(tt == t, f"page {p} title {t!r} stays verbatim (same in every language)", repr(tt))
-        else:
-            ck(tt != t, f"page {p} title {t!r} is translated", repr(tt))
-        ck(covered(font_of["title"], tt), f"page {p} title glyphs exist in F_LG (no '?')", repr(tt))
-        for lab in PAGE_LABELS[p]:
-            lt = tr(lab)
-            if lab in SAME_BY_DESIGN:
-                ck(lt == lab, f"page {p} row {lab!r} stays verbatim", repr(lt))
-            else:
-                ck(lt != lab, f"page {p} row {lab!r} is translated", repr(lt))
-            ck(covered("F_ROW", lt), f"  its F_ROW glyphs exist (no '?')", repr(lt))
-            ck(covered("F_XS", lt), f"  its F_XS caption glyphs exist (no '?')", repr(lt))
+    strings = []
+    for p, (title, _rows) in PAGES.items():
+        strings.append(("title", title, "F_LG"))
+        for lab in LABELS[p]:
+            strings.append(("row", lab, "F_ROW"))
+        for (group, _rows2) in GROUPS.get(p, []):
+            strings.append(("group", group, "F_ROW"))
+    bad = []
+    for kind, s, font in strings:
+        tt = tr(s)
+        if s in SAME_BY_DESIGN:
+            if tt != s:
+                bad.append((kind, s, tt, "should stay verbatim"))
+        elif tt == s:
+            bad.append((kind, s, tt, "not translated"))
+        if not covered(font, tt):
+            bad.append((kind, s, tt, f"no glyph in {font}"))
+    ck(not bad, "every model string has a translation and every glyph it is drawn with",
+       str(bad[:4]))
 
-    # (b) the payload really draws it: same CFG, pack on the card vs no pack
     pack_bytes = PACK_PATH.read_bytes()
-    MS = "0x%X" % M_PREV
-    MN = "0x%X" % M_NEXT
 
-    def grab(page: int, sel: int = 0, with_pack: bool = True):
-        """(frame, log) of `page` with row `sel` selected.  Pages 0..5 open with the payload's own
-        PAGE=/SEL= knobs; pages >= 6 (navv5) exist only inside a hold -- navanav.c's MAX_PAGE stops
-        PAGE= at 5 -- so those are reached by flipping, and released, so the log names the live
-        page, its title and its row count."""
-        flip = page >= FIRST_V5
-        m = machine(cfg_page(page, sel=sel, FRAMES=3) if not flip
-                    else T.cfgtxt(FRAMES=40, KEY_PREV=MS, KEY_NEXT=MN))
+    def grab_l1(pos: int, with_pack: bool):
+        m = machine(oracle_cfg(pos, FRAMES=6))
         if with_pack:
             m.files[b"a:\\NOVALANG.BIN"] = bytearray(pack_bytes)
         T.write_key(m, 0)
         m.entry()
         if m.error:
-            raise SystemExit(f"P5 grab PAGE={page} pack={with_pack} faulted: {m.error}")
-        if not flip:
-            return frame(m), m.log()
-        for _ in range(page):
-            press(m, M_NEXT)
-        for _ in range(sel):
-            press(m, T.M_DOWN)
-        if m.error:
-            raise SystemExit(f"P5 grab PAGE={page}: {m.error}")
-        f = frame(m)
-        press(m, T.M_BACK)
-        if m.error:
-            raise SystemExit(f"P5 grab release PAGE={page}: {m.error}")
-        return f, m.log()
+            raise SystemExit(f"pack grab PAGE={pos} pack={with_pack} faulted: {m.error}")
+        return frame(m), m.log()
 
-    for p in range(1, NPAGES):
-        fen, len_ = grab(p, 0, False)
-        fzh, lzh = grab(p, 0, True)
-        # The title band only repaints when the TITLE itself changes with the language.  A page
-        # whose title is verbatim by design ("LUT") keeps its band; its rows may still be translated,
-        # which is why this is decided per band and not per page.
-        if PAGE_TITLES[p] in SAME_BY_DESIGN:
-            ntitle = changed_in(fen, fzh, 30, 470, 12, 52)
-            ck(ntitle <= 20, f"page {p}: the title {PAGE_TITLES[p]!r} is verbatim, so its band "
-                             f"is not repainted", str(ntitle))
-        else:
-            ck(fen != fzh, f"page {p}: the pack changes the picture")
-            ntitle = changed_in(fen, fzh, 30, 470, 12, 52)
-            ck(ntitle > 20, f"page {p}: the title band was redrawn in the pack's language", str(ntitle))
-        vis = min(PAGE_ROWS[p], 4)                          # the window shows four rows
-        for slot in range(vis):
-            y0 = LIST_Y + slot * ROW_H
-            n = changed_in(fen, fzh, 28, 470, y0 + 20, y0 + 60)
-            ck(n > 10, f"page {p} row {slot} ({PAGE_LABELS[p][slot]!r}) label band redrawn",
-               str(n))
-        ck(kv(lzh, "tw") != kv(len_, "tw"),
-           f"page {p}: the logged text-width sum changed with the pack",
+    for pos, dp in enumerate(RAIL):
+        fen, len_ = grab_l1(pos, False)
+        fzh, lzh = grab_l1(pos, True)
+        ck(fen != fzh, f"rail {pos} ({PAGES[dp][0]}): the pack changes the picture")
+        ck(kv(lzh, "tw") != kv(len_, "tw"), f"rail {pos}: the logged text-width sum changed",
            f"{kv(lzh, 'tw')} vs {kv(len_, 'tw')}")
-        ck(kv(lzh, "page") == str(p) and kv(lzh, "pages") == str(NPAGES),
-           f"page {p}: the log still names the page model", f"{kv(lzh, 'page')}")
+        title = PAGES[dp][0]
+        if title in SAME_BY_DESIGN:
+            ck(changed_in(fen, fzh, 34, 794, 12, 52) <= 20,
+               f"rail {pos}: title {title!r} stays verbatim (its band is not repainted)")
+        else:
+            ck(changed_in(fen, fzh, 34, 794, 12, 52) > 20,
+               f"rail {pos}: the title band is redrawn in Chinese")
+        rows = PAGES[SUBS[0]][1] if dp == 11 else PAGES[dp][1]
+        if dp != 11 and GROUPS.get(dp):
+            rows = len(GROUPS[dp][0][1])      # the list shows the selected bucket, not the page
+        for slot in range(min(rows, VIS_ROWS)):
+            y0 = LIST_Y + slot * ROW_H
+            n = changed_in(fen, fzh, 416, 816, y0 + 8, y0 + 44)
+            ck(n > 10, f"rail {pos} row slot {slot} label band redrawn", str(n))
 
-    # (c) page 2's fifth row (only visible after a scroll) is translated too
-    fen, _ = grab(2, 4, False)
-    fzh, _ = grab(2, 4, True)
-    y0 = LIST_Y + 3 * ROW_H                                 # slot 3 shows row 4 after the scroll
-    n = changed_in(fen, fzh, 28, 470, y0 + 20, y0 + 60)
-    ck(n > 10, "page 2 row 4 (4K 24p) label band redrawn once scrolled into view", str(n))
-
-    # (d) page 0 keeps working exactly as before with the pack on the card
-    fen, _ = grab(0, 0, False)
-    fzh, lzh = grab(0, 0, True)
-    ck(fen != fzh, "page 0 is translated by the same pack (nothing regressed)")
-    # the log prints the model's English title (log_emit does not translate), so this must NOT move
-    ck(kv(lzh, "ui") == PAGE_TITLES[0], "the log's ui= stays the model's English title",
-       repr(kv(lzh, "ui")))
-
-
-# --------------------------------------------------------------------------- P6
-def p6_new_pages(payload: bytes) -> None:
-    print("P6: pages 4 Looks (6 rows) / 5 Tone tuner (6) -- reachable, bounded, their own "
-          "pictures; the last page of the model (9, navv5 About) wraps to 0")
-    # (a) the payload's own PAGE= knob reaches both pages, and reports upstream title/rows
-    for p in (4, 5):
-        m = machine(T.cfgtxt(FRAMES=2, PAGE=p))
+    # --- the five Colour children: navigate to each sub-page with/without the pack
+    def grab_sub(k: int, with_pack: bool):
+        m = machine(oracle_cfg(4, FRAMES=400))
+        if with_pack:
+            m.files[b"a:\\NOVALANG.BIN"] = bytearray(pack_bytes)
         T.write_key(m, 0)
         m.entry()
-        ck(m.error is None, f"PAGE={p}: entry finished without fault", m.error or "")
-        ck(page_of(m) == p, f"PAGE={p}: ui_page reads {p} from RAM", str(page_of(m)))
-        ck(("ui=" + PAGE_TITLES[p]).encode() in m.log(),
-           f"PAGE={p}: ui={PAGE_TITLES[p]}", repr(kv(m.log(), "ui")))
-        ck(kv(m.log(), "rows") == str(PAGE_ROWS[p]),
-           f"PAGE={p}: rows={PAGE_ROWS[p]} (the model's real row count)",
-           str(kv(m.log(), "rows")))
-        ck(kv(m.log(), "pages") == str(NPAGES), f"PAGE={p}: pages={NPAGES}",
-           str(kv(m.log(), "pages")))
-        ck(frame(m) == oracle(p), f"PAGE={p}: frame == the payload's own full composition")
+        to_sub(m, k)
+        if m.error:
+            raise SystemExit(f"pack grab sub={k} pack={with_pack} faulted: {m.error}")
+        f = frame(m)
+        press(m, T.M_BACK)                # the final log's tw= describes THIS sub-page
+        if m.error:
+            raise SystemExit(f"pack grab release sub={k}: {m.error}")
+        return f, m.log()
 
-    # (b) flipping 3 -> 4 -> 5 -> ... -> 11 -> wrap: no two frames are equal and the wrap is page 0.
-    # The pages >= 6 are navv5's; their frames are compared here only for distinctness (their own
-    # oracles are P3's separate flights -- the PAGE= knob stops at 5).
-    cfg = T.cfgtxt(FRAMES=400, PAGE=3, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
-    m = machine(cfg)
+    for k, dp in enumerate(SUBS):
+        fen, len_ = grab_sub(k, False)
+        fzh, lzh = grab_sub(k, True)
+        ck(fen != fzh, f"sub {k} ({PAGES[dp][0]}): the pack changes the picture")
+        ck(kv(lzh, "tw") != kv(len_, "tw"), f"sub {k}: the text-width sum changed",
+           f"{kv(lzh, 'tw')} vs {kv(len_, 'tw')}")
+
+
+# --------------------------------------------------------------------------- P7
+def p7_lut_and_scroll() -> None:
+    print("P7: the LUT page is the two-row entry page; an 8-row child scrolls and clamps")
+    m = machine(oracle_cfg(0))
     T.write_key(m, 0)
     m.entry()
-    ck(m.error is None, "flip run: entry finished without fault", m.error or "")
-    ck(page_of(m) == 3 and frame(m) == oracle(3), "flip run starts on page 3")
-    frames = {3: frame(m)}
-    flips = 0
-    for p in (4, 5):
-        press(m, M_NEXT)
-        flips += 1
-        ck(m.error is None, f"NEXT to page {p}: no fault", m.error or "")
-        ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
-        ck(frame(m) == oracle(p), f"page {p} == its own full-page oracle")
-        frames[p] = frame(m)
-    ck(frames[3] != frames[4] and frames[4] != frames[5],
-       "Looks and Tone tuner draw different pictures from page 3 and from each other")
-    for p in range(FIRST_V5 + 2, NPAGES):
-        press(m, M_NEXT)
-        flips += 1
-        ck(m.error is None, f"NEXT to page {p}: no fault", m.error or "")
-        ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
-        frames[p] = frame(m)
-    ck(len(set(frames.values())) == len(frames),
-       f"all {len(frames)} pages from 3 to {NPAGES - 1} draw different pictures")
-    press(m, M_NEXT)
-    flips += 1
-    ck(page_of(m) == 0 and frame(m) == oracle(0),
-       f"NEXT on the last page ({NPAGES - 1}) wraps to page 0 == the PAGE=0 oracle")
+    ck(page_of(m) == 0 and b"ui=LUT rows=2" in m.log(),
+       "the menu opens on ui=LUT rows=2", m.log()[:120].decode("latin-1", "replace"))
+    ck(kv(m.log(), "lutn") == "0", "no NOVALUTS.BIN: lutn=0", kv(m.log(), "lutn"))
+    ck(kv(m.log(), "lutsel") == "0", "no pack: lutsel=0", kv(m.log(), "lutsel"))
+
+    def mix_list(mm):
+        to_sub(mm, 3)             # Mix: 8 rows
+        press(mm, T.M_SET)        # L2 -> the list
+
+    m = run_script(mix_list, oracle_cfg(4, FRAMES=800))
+    ck(sub_of(m) == 3 and sel_of(m) == 0, "Colour mixer: sub 3, row 0", f"{sub_of(m)}/{sel_of(m)}")
+    for want in range(1, 8):
+        press(m, T.M_DOWN)
+        ck(sel_of(m) == want, f"DOWN reaches row {want}", str(sel_of(m)))
+    before = frame(m)
+    press(m, T.M_DOWN)
+    ck(sel_of(m) == 7 and frame(m) == before, "DOWN on the last row clamps and repaints nothing")
     press(m, T.M_BACK)
     log = m.log()
-    ck(kv(log, "pagesw") == str(flips), f"final log pagesw={flips} (every flip counted)",
-       str(kv(log, "pagesw")))
-    ck(kv(log, "page") == "0" and kv(log, "pages") == str(NPAGES),
-       f"final log wrapped to page 0 of {NPAGES}", f"{kv(log, 'page')}/{kv(log, 'pages')}")
-
-    # (c) the 8-row page clamps at its last row and the 3-row page at its last row: a move past the
-    # end is a no-op (no repaint, no fault), so the model is never indexed past nav_page_rows()
-    m4 = machine(T.cfgtxt(FRAMES=20, PAGE=2, SEL=7))
-    T.write_key(m4, 0)
-    m4.entry()
-    ck(m4.error is None, "page 2 SEL=7: entry finished without fault", m4.error or "")
-    ck(T.sel_of(m4) == 7, "page 2 SEL=7: the last row is selectable", str(T.sel_of(m4)))
-    f7 = frame(m4)
-    ck(f7 == oracle(2, sel=7), "page 2 row 7 == the SEL=7 oracle")
-    press(m4, T.M_DOWN)
-    ck(T.sel_of(m4) == 7, "DOWN on the last row is clamped (no row 8)", str(T.sel_of(m4)))
-    ck(frame(m4) == f7, "and a clamped move repaints nothing")
-    before_up = frame(m4)
-    press(m4, T.M_UP)
-    ck(T.sel_of(m4) == 6, "UP moves to row 6", str(T.sel_of(m4)))
-    # The window is still rows 4..7 (sel 6 is inside it), so the move repaints only screen slots 2/3.
-    # A full-page oracle would start on a different window (SEL=6 alone puts row 6 at the bottom),
-    # so this assertion is rectangle-based: every changed pixel is inside the two moved rows and the
-    # preview card is untouched (a selection move never repaints the card, navv2 rule).
-    d = T.diff_px(before_up, frame(m4))
-    ck(bool(d), f"the move changed pixels ({len(d)})")
-    ck(not outside(before_up, frame(m4), T.row_rects(2) + T.row_rects(3)),
-       "every changed pixel is inside the two moved row rectangles (screen slots 2/3)")
-    ck(changed_in(before_up, frame(m4), CARD["x"][0], CARD["x"][1], CARD["y"][0], CARD["y"][1]) == 0,
-       "the preview card is untouched by a selection move")
-
-    m5 = machine(T.cfgtxt(FRAMES=20, PAGE=3, SEL=1))
-    T.write_key(m5, 0)
-    m5.entry()
-    f2 = frame(m5)
-    press(m5, T.M_DOWN)
-    ck(T.sel_of(m5) == 1 and frame(m5) == f2,
-       "page 3 (2 rows): DOWN on row 1 is clamped and repaints nothing")
+    ck(kv(log, "scrolls") == "1", "the 7-row window scrolled exactly once", kv(log, "scrolls"))
+    ck(kv(log, "page") == "11" and kv(log, "rows") == "8",
+       "the release log still names the group page and the child's 8 rows",
+       f"{kv(log, 'page')}/{kv(log, 'rows')}")
 
 
 # --------------------------------------------------------------------------- main
 def main() -> int:
-    global PAYLOAD, NAVV2, PACK_PATH
+    global PAYLOAD, PACK_PATH
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bin", default=str(ROOT / "out" / "GX9LDR_NAVV4.BIN"))
+    ap.add_argument("--bin", default=str(HERE / "out" / "navv4.bin"))
     ap.add_argument("--readelf", default=str(HERE / "out" / "navanav.readelf.txt"))
-    ap.add_argument("--navv2", default=str(ROOT / "out" / "GX9LDR_NAVV2.BIN"))
     ap.add_argument("--pack", default=str(HERE / "out" / "NOVALANG.BIN"))
     args = ap.parse_args()
 
     PACK_PATH = Path(args.pack)
-
     PAYLOAD = Path(args.bin).read_bytes()
     if PAYLOAD[:4] != b"GXLD":
         raise SystemExit("not a GXLD payload: " + args.bin)
-    NAVV2 = Path(args.navv2).read_bytes()
-    if NAVV2[:4] != b"GXLD":
-        raise SystemExit("not a GXLD payload: " + args.navv2)
 
     T.SYMS = T.load_syms(Path(args.readelf))
-    for need in ("ui_page", "compose", "nav_redraw_rows", "v_accent", "ui_nav_sel"):
+    for need in ("ui_page", "ui_sub", "ui_nav_sel", "v_accent", "compose"):
         if need not in T.SYMS:
-            raise SystemExit(f"symbol {need} missing from {args.readelf}: the build did not produce it")
+            raise SystemExit(f"symbol {need} missing from {args.readelf}")
 
-    print(f"payload  {args.bin} ({len(PAYLOAD)} B)")
-    print(f"baseline {args.navv2} ({len(NAVV2)} B)")
+    print(f"payload  {args.bin} ({len(PAYLOAD):,} B)")
     print(f"pack     {PACK_PATH}")
-    print(f"ui_page=0x{T.SYMS['ui_page'][0]:08X}  compose=0x{T.SYMS['compose'][0] & ~1:08X}"
-          f"(+{T.SYMS['compose'][1]})  key block 0x{T.KEYBLK:08X}\n")
+    print(f"ui_page=0x{T.SYMS['ui_page'][0]:08X}  ui_sub=0x{T.SYMS['ui_sub'][0]:08X}"
+          f"  key block 0x{T.KEYBLK:08X}\n")
 
     t0 = time.time()
-    p1_is_navv2(PAYLOAD, NAVV2)
+    p1_model()
     print()
-    p2_next_flips(PAYLOAD)
+    p2_rail()
     print()
-    p3_round_trip(PAYLOAD)
+    p3_row_groups()
     print()
-    p4_accent(PAYLOAD)
+    p4_colour_group()
     print()
-    p5_chinese_pages(PAYLOAD)
+    p5_accent()
     print()
-    p6_new_pages(PAYLOAD)
+    p6_language_pack()
     print()
-
+    p7_lut_and_scroll()
+    print()
     print(f"{H.CHECKS} checks, {H.FAILS} failed  ({time.time() - t0:.1f}s)")
     return 0 if H.FAILS == 0 else 1
 

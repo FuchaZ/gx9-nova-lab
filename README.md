@@ -35,8 +35,9 @@
 | 项 | 当前值 |
 |---|---|
 | 固件基线 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 卡载荷（卡上） | `00a8b62f…`（244,528 B，`0028`）+ `NOVALANG d9b59638…` + GR-HI `b80f55fa…` + `LUT00..03.S5L` |
-| 仓库镜像（未写卡） | navv25：**255,592 B / sha256 `fd9b44a9…`** —— A2 状态括号 + FHOOK（present 前跳板）+ FDLPROBE，默认全关 |
+| 卡载荷（卡上） | `b160b608…`（255,736 B：**A 路线 LUT 浮窗真机可用**，8×34 版式 + `FGLASS`）+ `NOVALANG d9b59638…` + `NOVALUTS.BIN d036450f…`（8 条）+ `LUT00..03.S5L`（2026-12-14 写卡，`FLOAT=1 FTARGET=1`） |
+| 仓库镜像（未写卡） | `b160b608…`：255,736 B —— 浮窗 8 行 + 玻璃 alpha 可调；含 A2/FHOOK/FDLPROBE（默认全关） |
+| 构建/测试（2026-12-14） | 完整构建 `FAST` 未设 **EXIT=0**：pages 198/0 + navv5 114/0 + A3 71/0 + FDL 55/0 + novahold 非像素 2/2；镜像 hash 不变 |
 | 启动方式 | `QUIET=1` 静默加载；长按 `AF/AE` 约 0.5 s 唤起菜单，`Fn2` 退出 |
 | 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；首次插卡冷启动无法唤起 ❌（热启动后才行）；B 路线“可见但未稳”（P1 闪烁） |
 
@@ -49,7 +50,7 @@ FDL 只读探针（`FDLPROBE`）已实现并过门禁（541/0、FHOOK 20/0），
 [`docs/analysis/OpenVG路线-总览-2026-12-14.md`](docs/analysis/OpenVG路线-总览-2026-12-14.md)。
 
 **已知问题**：首次插卡冷启动无法唤起（O16）；`NOVAUI.CFG` 的 store 写入失败（O17）；串键待复核（O2）；
-完整构建的 `test_navv4_pages.py` 仍是旧 11 页平面模型（测试债）。完整清单与判据见
+页面测试债已于 2026-12-14 清零（pages 198/0、navv5 114/0），完整构建 EXIT=0。完整清单与判据见
 [`docs/OPEN-ISSUES.md`](docs/OPEN-ISSUES.md)。
 
 > 逐次构建、真机日志与时间线在 [`PROGRESS.md`](PROGRESS.md)（开发记录），不在本页展开。
@@ -82,8 +83,9 @@ FDL 只读探针（`FDLPROBE`）已实现并过门禁（541/0、FHOOK 20/0），
   不保证其他区域/批次。
 - **B 路线（OpenVG）未收口**：闪烁（P1）、`eglQuerySurface` 返回 0/0（P3）、alpha<255（P4）
   未解；present 前跳板与 FDL 探针**待飞**。
-- **完整构建的测试债**：`test_navv4_pages.py` 仍按旧 11 页平面模型断言，与当前 7-rail +
-  Colour 子页不符；日常用 `FAST=1` 门禁。
+- **novahold 的旧像素 oracle 不再作为 navv4 门禁**：`test_novahold_unicorn.py` 按 pre-Luminol
+  720×480 页面断言 title/rows/像素，与当前 864 全宽 Luminol UI 不符；navv4 完整构建改为跑
+  `test_navv4_novahold_nonpixel.py`（repair + idxflip，2/2 通过），旧 oracle 只作历史对照。
 
 > 参考实现 `angelevil-code/gx9-nova-menu` 已推进到 navv51 / stage 2（boot guard + RAM fuse、864 三栏、
 > OSD 平面整场关闭）；**据其报告，未在本机复验**，只作参考。
@@ -151,8 +153,11 @@ FAST=1 PY=py NOVA_CJK_FONT="$NOVA_SRC/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" \
 ```
 
 - `FAST=1` 跳过 `test_navv4_edit.py`、`test_navv4_pages.py`、`test_navv5_pages.py` 和 OSDOFF
-  四个单线程 Unicorn 套件，保留静态检查、`test_navv4_store.py` 与 novahold 回归；
-  实测 **约 32 秒**（全量约 10 分钟），产物与全量**逐字节一致**。
+  四个单线程 Unicorn 套件，保留静态检查、host 测试与 novahold 非像素回归；
+  实测 **约 32 秒**（全量约 3–4 分钟），产物与全量**逐字节一致**。
+- 完整构建（`FAST` 未设）现在包含：pages 198、navv5 114、A3 几何 71、FDL 草案 55、
+  edit/store/order/quiet/FHOOK，以及 novahold 非像素回归（repair + idxflip）；
+  OSDOFF 需要 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin`，缺失时明确 SKIP。
 - **出卡前**去掉 `FAST=1` 跑一次全量——这是唯一需要全量的情况。
 - **必须显式 `PY=py`**：本机没有 `python`，否则镜像 size-word/封尾步骤会失败，
   `out/GX9LDR_NAVV4.BIN` 可能还是上一次的旧文件（hash 看起来“对”，其实没重建）。

@@ -11,6 +11,10 @@
 - 构建：`sh port/gx9/navv4/build_navv4_local.sh`（本机；`NOVA_CJK_FONT` 指到 Noto Sans SC）
 - 证据：`port/gx9/navv4/out/build-info.txt`、`navanav.disasm.txt`、`navanav.readelf.txt`
 
+> **2026-12-14**：当前产物 **255,592 B / sha256 `fd9b44a9…`**，12 数据页 / 7 条 L1 rail /
+> 48 行 / 403 值；完整构建 EXIT=0（pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
+> 下面的 229,776 B 等数字是 2026-12-10 的历史构建记录。
+
 ## navv15 安全闸门移植（2026-12-10）
 
 以 `gx9-nova-menu` 的 `navv15` 为来源，把三道**装前闸门**和载荷自校验移植到本分支。
@@ -79,7 +83,7 @@ LUTPROBE 对 LUT 区 **0 写**。**LUTFLAGS=0x07 路径已于 2026-12-10 上机�
 |---|---|---|---|
 | A | `KEY_PREV`/`KEY_NEXT` 只在 NAV 生效；EDIT 下忽略并计数 `pageblocked=` | `navanav.c: nav_page_step()` | `test_navv4_edit.py` E13 |
 | B | 空卡首次加载把页面当前值 adopt 成 store 基线；SET 确认 commit；空卡不改值不写盘、SET→SET 写出页面值 | `navanav.c` 入口/`nav_confirm_edit()`、`nav_store_v4.c/h` | `test_navv4_store.py` S1–S8 |
-| C | 菜单 4 页 → 6 页、17 行 → 28 行、76 值 → 121 值（navv4 基线；navv5/navv6 追加后当前 **11 页 / 48 行 / 402 值**；LUT 页第 0 行的值表按卡上 `NOVALUTS.BIN` 在运行时生成） | `nav_pages_v4.c/h`、`ui.c`、`ui.h` | `test_navv4_pages.py` P1–P6 |
+| C | 菜单 4 页 → 6 页、17 行 → 28 行、76 值 → 121 值（navv4 基线；navv5/navv6 追加后当前 **12 数据页 / 7 条 L1 rail / 48 行 / 403 值**；LUT 页第 0 行的值表按卡上 `NOVALUTS.BIN` 在运行时生成） | `nav_pages_v4.c/h`、`ui.c`、`ui.h` | `test_navv4_pages.py` P1–P7 |
 | D | 新增 CFG `OSDOFF=0/1`（默认 0）：关掉相机 OSD 平面（AF 网格/四箭头），保留我们的画面 | `osd_off.c/h`、`stubv.S`、`osd_stub.ld`、`blobv.S`、`navanav.c` | `test_navv4_osdoff.py` O0–O4 |
 
 键位、hook、卡片契约、日志文件名、帧缓冲策略与 v3 完全一致；`KEY_PREV/KEY_NEXT` 默认仍为 0
@@ -87,7 +91,7 @@ LUTPROBE 对 LUT 区 **0 写**。**LUTFLAGS=0x07 路径已于 2026-12-10 上机�
 
 ## C. 新增的两页（全部有上游出处）
 
-当前页面顺序（navv6）：0 Interface / 1 Image Quality / 2 Video / 3 Overlays / 4 Looks / 5 Tone tuner / 6 Colour mixer / 7 Hue per colour / 8 Tools / 9 About / 10 LUT；下面保留 navv4 最初两页的说明。
+当前页面顺序（navv7/navv8）：0 LUT / 1 Interface / 2 Image Quality / 3 Video / 4 Overlays / 5 Looks / 6 Tone tuner / 7 Colour mixer / 8 Hue per colour / 9 Tools / 10 About / 11 Colour（组页，子页 4..8）；L1 rail 7 项：LUT / Interface / Image Quality / Video / Colour / Tools / About。下面保留 navv4 最初两页的说明。
 
 ### 页 4 `Video`（8 行）
 
@@ -117,7 +121,7 @@ LUTPROBE 对 LUT 区 **0 写**。**LUTFLAGS=0x07 路径已于 2026-12-10 上机�
 
 所有英文串必须与上游**逐字节相同**：语言包按 FNV-1a 哈希查表（`i18n.c:30`），改词即掉回英文。
 中文词条追加在 `port/gx9/cjk/lang/zh.txt` 末尾（新增 13 条，未改动任何已有行）；
-页面标题/行标签分别打包进 `F_LG` / `F_ROW F_XS`，`test_navv4_pages.py` P5 会验证
+页面标题/行标签分别打包进 `F_LG` / `F_ROW F_XS`，`test_navv4_pages.py` P6 会验证
 “每个标题/标签都有译文且每个码点在绘制字号里有字形”，P6 验证两页可达、可翻、越界被钳制。
 
 ## D. OSDOFF（相机 OSD 平面开关）
@@ -178,15 +182,18 @@ navlib/nav_pages.h --( 3)--> navv4/nav_pages_v4.h
 3. 编译上游 `gfx.c/assets.c`（哈希不变）、平台层、i18n、`ui.c`、`navanav.c`、
    `nav_pages_v4.c`、`nav_store_v4.c`、`osd_off.c`、两个 blob
 4. 链接 0x00A13000，GXLD 尺寸校验，第二次独立链接要求逐字节相同
-5. `check_navv4.py`：468 条静态检查（ABI、可加载性、page/EDIT/OSDOFF 接口、地址政策、
+5. `check_navv4.py`：541 条静态检查（ABI、可加载性、page/EDIT/OSDOFF 接口、地址政策、
    Thumb 位、red line、栈预算、卡片契约、CJK、provenance）
-6. 重新生成 `NOVALANG.BIN`（`port/gx9/cjk/mklang.py`，49,584 B，16 KB 余量）
-7. `test_navv4_edit.py` 406 条 + `test_navv4_store.py` 38 条 + `test_navv4_pages.py` 263 条 +
-   `test_navv4_osdoff.py` 38 条
-8. novahold 三个验收套件（KEYADDR=0）124 条回归
-9. 复制到 `out/GX9LDR_NAVV4.BIN`，写 `out/build-info.txt`
+6. host 测试：OpenVG 状态括号 + A3 几何 71 + LUT pack / cube / S5L + FDL 草案 55
+7. 重新生成 `NOVALANG.BIN`（`port/gx9/cjk/mklang.py`，当前 67,536 B，上限 81,920 B）
+8. Unicorn 套件：`test_navv4_edit.py` 19 + `test_navv4_store.py` 37 + `test_navv4_pages.py` 198 +
+   `test_navv5_pages.py` 114 + `test_navv4_order.py` 28 + `test_navv4_quiet.py` 19 +
+   `test_navv4_fhook.py` 20；OSDOFF 需要 `out/ramdump/A1-liveview.BIN`，缺失时 SKIP
+9. novahold 非像素回归：`test_navv4_novahold_nonpixel.py`（repair + idxflip，KEYADDR=0）
+10. 复制到 `out/GX9LDR_NAVV4.BIN`，写 `out/build-info.txt`
 
-合计 **1,541 条断言**（468 静态 + 348 edit + 38 store + 405 pages + 168 navv5 + 124 novahold）。
+当前（2026-12-14）完整构建 **EXIT=0**，镜像 **255,592 B / `fd9b44a9…`**。novahold 的
+unicorn 像素 oracle 固定 pre-Luminol 720×480 页面，不在 navv4 门禁内。
 
 ## 真机前注意
 
@@ -194,4 +201,4 @@ navlib/nav_pages.h --( 3)--> navv4/nav_pages_v4.h
   且我们的画面在；若画面变黑立即关机（说明假设错），上报后回退 `OSDOFF=0`。
 - navv4 尚未真机验证；建议先以 `OSDOFF=0` 跑一遍 v3 的已验证动线（翻页/改值/强调色/退出），
   再单独开 `OSDOFF=1` 验证网格。
-- 语言包必须使用本次生成的 `navv4/out/NOVALANG.BIN`（49,584 B）；旧包没有新增页面的译文。
+- 语言包必须使用本次生成的 `navv4/out/NOVALANG.BIN`（67,536 B）；旧包没有新增页面的译文。

@@ -3835,3 +3835,160 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
   写卡清单）；`docs/analysis/README.md`、`docs/INDEX.md` 已补。
 - **下一步（需要用户点头写卡）**：配置 A 验证 A2 对焦框 + FDL 三全局；配置 B 验证
   present 前写 front 是否无闪烁；配置 C 只计数基线。
+
+## §47 2026-12-14：离线收口——页面测试债清零，A3 几何层与 FDL 草案落地
+
+- **B5 测试债清零**：`test_navv4_pages.py` 按当前模型重写（12 数据页 / 7 条 L1 rail /
+  行组 / Colour 五子页），**198/0**；`test_navv5_pages.py` 重写（host 模型转储 + 子页交互），
+  **114/0**。旧的“KEY_NEXT 翻页 / 11 页平面 / 两行重绘”假设全部移除。
+- **完整构建**：`FAST` 未设 **EXIT=0**；静态 541/0，edit 19/0、store 37/0、order 28/0、
+  quiet 19/0、FHOOK 20/0；镜像 `out/GX9LDR_NAVV4.BIN` **255,592 B / sha256 `fd9b44a9…`** 未变，
+  受保护源码清单未变。OSDOFF 因缺 `out/ramdump/A1-liveview.BIN` 明确 SKIP。
+- **A3 几何层**：新增 `nav_float_geom.{c,h}`（卡片 / 6×41 行 / 滚动条 / 强度条 / band 裁剪的
+  纯整数几何），host **71/0**；ARM freestanding 编译通过（最大栈 16 B，无 libc/除法 helper），
+  未链接镜像。
+- **FDL 草案**：新增 `port/gx9/luminol/s5_fw_fdl_gx9.{c,h}`（layout/draw + 5 全局只读 probe，
+  50 B 上限，RAM 窗口 `0x04000000..0x0EFFFFFF`），host **55/0**；ARM 编译通过；
+  文件头标注 [C]，**未链接镜像**，等 FDLPROBE 飞行定型。
+- **门禁调整**：novahold 的 `test_novahold_unicorn.py` 固定 pre-Luminol 720×480 页面，
+  与当前 864 全宽 Luminol UI 不符；navv4 完整构建改跑 `test_navv4_novahold_nonpixel.py`
+  （repair + idxflip，KEYADDR=0，2/2）。旧 oracle 只作历史对照，不再阻塞门禁。
+- **未上机**：本轮全部离线；FHOOK / FDLPROBE 飞行、P1 闪烁、P2 对焦框、P3/P4 仍未验证。
+  下一步仍是飞行说明里的配置 A/B/C。
+
+## §48 2026-12-14：写卡 navv25（配置 A 待飞）
+
+- **卡上镜像**：`fd9b44a9…`（255,592 B，navv25：A2 状态括号 + FHOOK + FDLPROBE），
+  `NOVALANG d9b59638…` 未变，`LUT00..03.S5L` / `NOVALUTS.BIN` / `NOVAUI.*` 未动。
+- **卡上 CFG**：配置 A —— `QUIET=0 SETTLE=1000 PERSIST=1 KEYFILTER=1 PIXGUARD=1 OSDOFF=1
+  LUTAPPLY=2 LUTKEEP=1 GAPIPROBE=1 GAPIVG=1 GAPISURF=1 VGCLEAR=1 VGSOLID=1 GPXPROBE=1
+  VGMIX=1 GAPDRAW=180 FHOOK=0 FDLPROBE=1`。
+- **预置的另外两份 CFG**：`out/card-fhook-20261214/NOVAHOLD-C.cfg`（`FHOOK=1 FHDRAW=0`）、
+  `NOVAHOLD-B.cfg`（`FHOOK=1 FHDRAW=180`）。
+- **备份**：`_backups/_card_pre_fhook_20261214/`（原卡镜像 `c0358978…` 253,084 B + 原 CFG +
+  `NOVAUI.CFG`/`NOVAUI.LUT` + 4 个 S5L + `NOVALUTS.BIN`）。
+- **待飞**：配置 A（P2 对焦框 / `blitms` / FDL 三全局）→ 配置 C（钩子只计数）→ 配置 B
+  （present 前写 front）。结果回来前不下结论。
+
+## §49 2026-12-14：首轮上机（配置 A）结果——三条硬结论
+
+- **航次**：`LOG-A-1214-1225.txt`（存档 `out/card-fhook-20261214/`）。`frames=180`、
+  `held_ms=7961`、`seal=0`、`verdict=HOOKED-THEN-RELEASED`。CFG 为配置 A
+  （`GAPIPROBE=1 … VGMIX=1 FHOOK=0 FDLPROBE=1`）。
+- **菜单没出现，且这是配置使然**：`composed=0 suppressed=0`。`hook_swap()` 的
+  `cfg.gapiprobe` 分支每帧 `return 0` 放行、从不 compose，到 `GAPDRAW` 就 release。
+  所以这一趟**本来就不会弹菜单**；"黄色色带"是 `VGMIX` 的 240 行拷贝，不是菜单。
+  菜单回归必须用不带 `GAPIPROBE` 的配置（新 `NOVAHOLD-D-menu.cfg`）。
+- **闪烁有了量化答案**：`blitms=7`（拷贝 240 行 × 864 px），超过 5 ms 阈值 ⇒ **P1a（拷贝慢）**；
+  同时 `idxflips=0`、`gpxnf0=0` 仍成立（不交换、拷完即被固件重绘）。
+- **P2 不能归因**：这一趟没有"菜单打开期间"，且 `VGMIX` 每帧覆盖 240 行，AF 框可能只是被盖住。
+  需要分离变量：纯读（E）→ 加 VG 入口（F）→ 画但不拷（G）→ 拷（H）。
+- **FDL 三个全局的推断被否证**：`fg1=0x0000000A fg2=0x00060000 fg3=0x00000100`，
+  `fa58=1 fa00=1`——全是小整数，不是 RAM 指针。`0x07DF2A74/0x7DF29FC/0x7DF2A64` 更像是
+  结构体字段/配置值，不是"槽表/缓冲池/度量"指针。FDL 封装草案的参数形状仍是 **[C]**，
+  下一步要按"结构体首址 + 偏移"重新逆向，或另找真正的 context 指针。
+- **其它读数**：`gpxnb0=0xF0AD14FF`（VG 画进 back 成功）、`gpxa0=0xF0AD14FF`（拷贝后 front 有）、
+  `qw=0 qh=0`（P3 复现）、`gsdmatch=1`（surface 匹配）、`gvgm=0x1400 gvge=0`（VG 正常）、
+  `lutsel=3 lutn=5 apwrite=476`（LUT 正常）、`osdst=0`（OSDOFF 安装/恢复正常）。
+- **下一轮**：D（菜单回归，必做）→ E（纯读 P2 对照）→ 视 E 结果走 F/G → B2（菜单 + FHOOK）。
+
+## §50 2026-12-14：并行静态分析回报——P3 结案、P2 假设被否证、FHOOK 站点存疑
+
+- **并行会话**（`static-analysis`）：产出 `docs/analysis/静态分析-并行-2026-12-14.md`（700 行），
+  只读、只新增该文档，未改源码、未写卡。
+- **P3 结案（A 级）**：`0x847F8104` 不是 `eglQuerySurface`（2 参数、销毁类）；
+  真正 4 参数实现在 `0x847F818C`（`EGL_WIDTH 0x3057`→`[surf+0x30]`，`EGL_HEIGHT 0x3056`→`[surf+0x2c]`）。
+  两者都要求 `dpy ∈ {1,2}`，真机传 `dpy=0` 必然返回 0/0。修法：改地址 + `dpy=1`，或继续用 record 尺寸。
+- **P2 的 VG 假设被否证**：AF 框走 `0x847F2F3E`（浮点 2D 引擎 + `0x8480A3C6`），
+  反汇编里没有 EGL/VG 入口；`nav_vg_state` 的 13+4+2 与它看不到因果链。
+  新嫌疑：`OSDOFF=1` 关 OSD 平面、或 `VGMIX` 覆盖 240 行。需要 E/G/G2 分离。
+- **FHOOK 站点存疑**：present 在 `bl 0x847F420A`（flip 等待）之后还有两次 `bl 0x847F2ED6`
+  （`0x847F3468`、`0x847F34B8`），写同一 surface 的 `[surf+0x2c]`。挂在 `0x847F3454`
+  之前写 front 可能被覆盖；B2 用来验证，若被覆盖则移到 `0x847F34C8` 之后或钩 `0x847F2ED6` 调用点。
+- **O17 事实纠正**：12-14 日志是 `nsave=0 nfail=0 npend=0 nofile=1`（不是 12-13 的 `nfail=8`），
+  即一次写都没发生；`nofile=1` 是唯一异常，需按“读不到已被证明存在的文件”解释。
+- **D 趟真机判读（`LOG-D-1214-1245.txt`）**：菜单 ✅（`composed=1 suppressed=289 page=0 rows=2
+  lutsel=3 edits=1 keys=13`），键位/LUT/改值都工作。`osdst=255` 不是安装失败，而是
+  `nav_reopen()` 的既定行为（`reopen=2`、`khhit=2`、`khmax=500`）：**唤回路径故意不重装 OSDOFF**
+  （在按键任务里装会锁 0x13 死锁，见 navanav.c 2462-2468，即 O4）。首次插卡弹出的那一轮 OSDOFF
+  是装的，唤回两次后 `osdoff` 被清零并记 `osdst=0xFF`——所以“菜单中触摸对焦、原机按键生效”
+  是唤回后的已知状态，不是本轮回归。另：`KEYFILTER` 只改按键发布记录，**不覆盖触摸通道**；
+  默认掩码也只含 上/下/左/右/MENU/Fn2/AF-AE（`kfmask=0x14F8`），`Q.MENU`/`DISP`/`PLAY` 本就不屏蔽。
+  该趟 `kffired=1256 kfcleared=105` 证明过滤器在工作。
+- **P2 判读方法修正**：由于唤回不重装 OSDOFF，任何“菜单打开期间”的 AF 框观察都必须区分
+  **首次弹出**与**唤回后**。要验证 `OSDOFF` 是否就是 AF 框消失的元凶，下一趟 E/G2 必须
+  **一次弹出就观察，不要 Fn2 后再唤回**。
+- **飞行矩阵已改**：`out/card-fhook-20261214/` 的 E/G 改为 `OSDOFF=0`，新增
+  `NOVAHOLD-G2-osdoff-readonly.cfg`（`OSDOFF=1` 纯读对照）；`NOVAHOLD-B2-menu-fhook.cfg` 保留，
+  预期由“验证 P1”改为“同时验证站点是否被二次 blit 覆盖”。
+
+## §51 2026-12-14：按键屏蔽边界与 FHOOK 槽位冲突（静态确认）
+
+- **FHOOK 与 KEYFILTER 槽位完全重叠（A 级，阻塞 B2）**：
+  `sites.h:160 PRESENT_STUB = 0x03E9F0E4`（`stubp.S` 28 B）与
+  `keyfilter.h:66 KF_THUNK = 0x03E9F0E4`（8 B thunk）是同一地址。
+  entry 先 `fhook_install()`（navanav.c:3881）后 `keyfilter_install()`（:3896），
+  所以共同开启时 keyfilter 会覆盖 stubp 前 8 B，present 站点会跳进 `kf_entry`/`record_writer`。
+  **B2（菜单 + FHOOK=1）在修好前不能飞**；修法是为 FHOOK 找新槽（需 `holecheck`）或迁 keyfilter thunk，
+  并加互斥断言。
+- **按键仍被相机消费的边界（B8）**：`kf_filter()` 对 group A/C 清全掩码、group B 去拨盘位、
+  **group D（command keys）只清 Fn2**（keyfilter.c:113-119）。D 趟 `kffired=1256 kfcleared=105`
+  证明清位在发生；若 MENU/SET/方向的消费者读 group D，就仍响应。零成本判别：菜单里**只按方向键**
+  看相机是否还动；只在 MENU/SET 时动即为 group D 边界。
+- **触摸不是 KEYFILTER 的覆盖范围**：它只改按键发布记录；菜单中“触摸对焦仍工作”属于
+  OSDOFF/菜单遮挡层面的观察，不能用来判断 KEYFILTER。
+- **新增对照 CFG**：`out/card-fhook-20261214/NOVAHOLD-F-maskall.cfg`（`MUTE_MASK=0xFFFFFFFF`）、
+  `NOVAHOLD-F-swallow.cfg`（`SWALLOW=1`，静音 publisher）。两者都可能连电源/快门一起静音
+  （可能无法关机，需拔电池），只在确认消费者路径时短时使用。
+
+## §52 2026-12-14：A 路线 LUT 浮窗真机成功 + 8×34 版式 + 8 条 LUT
+
+- **A 路线真机成立**：`FLOAT=1` + `FTARGET=1` 下浮窗出现，操作者确认**完全不闪**、
+  `↑/↓` 切换 LUT、`SET` 烧录均正常。关键在 `FTARGET`：默认 `0` 画进 back，而 GX9 不交换
+  buffer（`idxflips=0`），back 是死缓冲——**这就是“按键有效但浮窗不见”的全部原因**，改为 `1`
+  画 front 即可见且不闪（固件没有在 present 前覆盖该区域）。
+- **版式改版（2026-12-14）**：`FL_ROWS 6→8`、`FL_ROW_H 41→34`、行标签 `F_ROW→F_SM`、
+  tag `52x25→52x21`、`FL_BAR_Y=FL_FOOT_Y+26`（412）。`FL_H` 仍 368，卡片矩形不变，
+  “矩形外零写入”契约与其测试不变。几何单测同步到 8×34（**71/0**）。
+- **玻璃透明度可调**：新增 `FGLASS=1..255`（默认 148 = 旧 0xD4/212 的 70%），
+  `nav_float_set_glass()/nav_float_glass()`，日志 `fglass=`。
+- **LUT 目录扩容**：`NOVALUTS.BIN` 由 1 条扩到 **8 条**（Flashback Gold / Fuji C200 / GOLD200 /
+  Kodak 5203 / Kodak 5207 / Leica M9 / Portra400 / RetroCINE，9³，17,704 B / `d036450f…`），
+  加 4 个 S5L 槽 = 13 行 catalog，正好验证 8 行窗口的滚动。
+- **构建**：完整构建 `EXIT=0`；镜像 `b160b608…`（255,736 B），`v4-edits.patch` 因
+  `navanav.c` 新增 FGLASS 重新生成（44/18/4/8/3 hunks）。
+- **卡上**：`GX9LDR.BIN=b160b608…`、`NOVALUTS.BIN=d036450f…`、`NOVAHOLD.CFG` = FLOAT 浮窗配置
+  （`FTARGET=1 FGLASS=148 MUTE_MASK=0x8BDF8 OSDOFF=0`）。
+
+## §53 2026-12-14：浮窗改为“长按 DISP 唤出”+ 全掩码按键隔离
+
+- **WAKEKEY（新 CFG，2026-12-14）**：长按召唤键与菜单的 AF/AE 功能分开。
+  `nav_keyhook_event()` 改用 `cfg.wakekey`（默认 `DEF_KEY_AFAE=0x400`），
+  `WAKEKEY=0x800` 即 DISP，菜单里的 AF/AE（`nav_activate(-1)`）不受影响。
+  日志新增 `wake=0x...`。
+- **插卡不自动弹**：`QUIET=1` 下 entry 不接管显示、不装 swap hook/filter，只装常驻键钩子；
+  长按 DISP ≥ `AFLHOLD=600` 走 `nav_reopen()` → `install()` → `nav_float_enter()`，
+  swap hook 进入 `float_frame` 分支。`nav_float_enter()` 幂等（重新读选择/清帧计数）。
+- **浮窗下方向键穿透机身**：`MUTE_MASK=0x8BDF8` 时 `kfcleared=39` 但相机仍响应方向键；
+  全掩码 `0xFFFFFFFF` 的上一轮已验证能完全屏蔽（`kfcleared=155`、操作者确认）。
+  浮窗配置改用全掩码；代价是浮窗打开期间快门半按也被屏蔽，`Fn2` 退出后 keyfilter 释放、相机恢复。
+- **透明度**：`FGLASS=148` 已生效（日志 `fglass=148`），但视觉效果仍偏“深色滤镜”；
+  操作者决定先放一放，不阻塞浮窗功能。
+- **构建**：`EXIT=0`；镜像 `23840416…`（255,824 B）。`v4-edits.patch` 因 WAKEKEY 重新生成，
+  `navanav.c` 的 hunk pin 44 → 43（`check_navv4.py` 同步）。
+- **卡上**：`GX9LDR.BIN=23840416…`、`NOVAHOLD.CFG` = `QUIET=1 FLOAT=1 FTARGET=1 FGLASS=148
+  WAKEKEY=0x800 AFLHOLD=600 MUTE_MASK=0xFFFFFFFF`；`NOVALUTS.BIN` 8 条 + 4 个 S5L 未动。
+
+## §54 2026-12-14：浮窗 3 秒自动关闭已修；DISP 短按副作用记录
+
+- **浮窗“几秒后自己消失”的根因（A 级）**：`nav_reopen()` 设 `st.open_t`，而 `hook_swap()` 的
+  navv9 看门狗 `if (st.open_t && !st.composed && now - open_t >= 3000)` 在浮窗分支（`float_frame`）
+  之前执行；浮窗按设计从不 compose，于是 3 秒后 `nav_release_all(); unhook()` 把卡片自己关掉。
+  **修复**：看门狗条件加 `&& !cfg.flt && !cfg.fprobe`，浮窗不再受“未合成”看门狗约束。
+- **DISP 短按副作用（已知限制）**：长按唤出是“事后拦截”——DISP 按下瞬间相机已经执行它自己的
+  显示切换。payload 无法在不吞掉正常 DISP 的前提下阻止这一次短按。可接受的替代：
+  ① 接受长按前的这一次显示切换；② 换回 AF/AE 长按（短按是锁焦，副作用更小）；
+  ③ 选一个相机短按无功能的键（需先实测键位）。
+- **构建**：`EXIT=0`；镜像 `dca5b2a8…`（255,836 B）；`v4-edits.patch` 重生成，`navanav.c` 仍 43 hunks。
+- **卡上**：`GX9LDR.BIN=dca5b2a8…`，其余（`NOVALUTS.BIN` 8 条、`NOVAHOLD.CFG` 的
+  `QUIET=1 FLOAT=1 FTARGET=1 FGLASS=148 WAKEKEY=0x800 MUTE_MASK=0xFFFFFFFF`）未变。

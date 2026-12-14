@@ -285,7 +285,7 @@
      u32 waited;                  /* ms spent polling for the scan-out record */
      u32 idxflip;                 /* times the record's front index differed from the latched one */
      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
-@@ -268,14 +377,109 @@
+@@ -268,31 +377,287 @@
      /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
       * recompose and are counted apart from the two-row repaint -- the log has to be able to say
       * which of the three paths a key press took. */
@@ -397,7 +397,12 @@
  } hstate;
  
  typedef struct {
-@@ -287,12 +491,173 @@
+     u32 hook, frames, hold_ms, settle_ms, wait_ms, panel_w, probe, draw, intact, pattern, inv, rerender, repair, keys, file;
+     /* novanav: the key word, its five masks, and the row the page starts on */
+-    u32 keyaddr, key_up, key_down, key_set, key_back, key_afae, sel0, keybad;
++    u32 keyaddr, key_up, key_down, key_set, key_back, key_afae, wakekey, sel0, keybad;
+     /* navanav: the four start values (the analogue of SEL=, and the full-page oracle knob) */
+     u32 val0, val1, val2, val3;
      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
      u32 key_prev, key_next, page0;
@@ -481,7 +486,7 @@
 +     * (return 0), so live view keeps running.  FPROBE=1 draws a solid rectangle instead, to
 +     * answer the three P0 questions of the kickoff report (target buffer, alpha, residue).
 +     * Both default 0: the shipped payload behaves exactly as navv22. */
-+    u32 flt, fprobe, ftarget, fblend, falpha, fwait, flive;
++    u32 flt, fprobe, ftarget, fblend, falpha, fwait, flive, fglass;
 +    u32 fkey_prev, fkey_next;
 +    u32 frectx, frecty, frectw, frecth;
 +    /* navv24 (2026-12-13): the OpenVG probe -- READ ONLY, not one byte written.  The B route
@@ -1057,7 +1062,7 @@
  }
  
  static void unhook(void)
-@@ -780,30 +1241,783 @@
+@@ -780,30 +1241,787 @@
      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
@@ -1659,8 +1664,12 @@
 +    /* navv9: a cold-boot re-summon can install the funnel while the display layer is not ready.
 +     * If no page ever composes, st.done stays 0 and the resident key hook swallows every later
 +     * AF/AE (the "second cold boot cannot summon until a hot restart" report).  Give the camera
-+     * back after 3 s so the next hold is a fresh summon; log rwd=1 for the flight. */
-+    if (st.open_t && !st.composed && (p_ticks() - st.open_t) >= 3000u) {
++     * back after 3 s so the next hold is a fresh summon; log rwd=1 for the flight.
++     * 2026-12-14: FLOAT/FPROBE never compose a page by design (they draw the card and let the
++     * exchange happen), so this watchdog must not apply to them -- otherwise the card closed
++     * itself three seconds after the summon.  Their own failure path is install()/float_enter(). */
++    if (st.open_t && !st.composed && !cfg.flt && !cfg.fprobe &&
++        (p_ticks() - st.open_t) >= 3000u) {
 +        st.open_wd++;
 +        st.open_t = 0u;
 +        nav_release_all();
@@ -1844,7 +1853,7 @@
      }
      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
       * but *idxp is written back with the same value.  Count any deviation instead of silently
-@@ -812,11 +2026,33 @@
+@@ -812,11 +2030,33 @@
       * flip.) */
      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
@@ -1881,7 +1890,7 @@
          log_final();
          return 0u;
      }
-@@ -827,18 +2063,33 @@
+@@ -827,18 +2067,33 @@
       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
      if (cfg.keyaddr) {
          u32 kw = p_peek32(cfg.keyaddr);
@@ -1921,7 +1930,7 @@
          }
      }
  
-@@ -876,6 +2127,12 @@
+@@ -876,6 +2131,12 @@
      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
      st.eglw++;
      st.suppressed++;
@@ -1934,7 +1943,7 @@
      return 1u;
  }
  
-@@ -940,7 +2197,7 @@
+@@ -940,7 +2201,7 @@
      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
      u32 hook_val = THUMB(hook_swap);
      u8 bw[4];
@@ -1943,7 +1952,7 @@
      u32 i;
      st.stub_len = blen;
      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
-@@ -978,30 +2235,39 @@
+@@ -978,30 +2239,39 @@
      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
@@ -1993,7 +2002,7 @@
          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
          return WHY_VERIFY;
      }
-@@ -1009,7 +2275,306 @@
+@@ -1009,7 +2279,306 @@
  }
  
  /* ===========================================================================
@@ -2267,7 +2276,7 @@
 +    }
 +    st.kh_kw = kw;                          /* PROBE-2: last non-zero word seen while done */
 +    if (!st.kh_armed) return;
-+    if (cfg.key_afae && (kw & cfg.key_afae)) {
++    if (cfg.wakekey && (kw & cfg.wakekey)) {
 +        u32 held;
 +        if (!st.kh_hold) { st.kh_t = p_ticks(); st.kh_af++; }   /* PROBE-2: a hold attempt */
 +        st.kh_hold++;
@@ -2301,7 +2310,7 @@
   * PAYLOAD-RULES 8 -- each write replaces the old content)
   * ========================================================================= */
  typedef struct { char *p; u32 n; } sbuf;
-@@ -1030,28 +2595,66 @@
+@@ -1030,28 +2599,66 @@
  
  static void log_emit(u32 final)
  {
@@ -2372,7 +2381,7 @@
      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
      sb_s(&s, " idx="); sb_d(&s, st.idx);
      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
-@@ -1060,7 +2663,14 @@
+@@ -1060,7 +2667,14 @@
      sb_s(&s, " stride="); sb_d(&s, st.stride);
      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
@@ -2387,7 +2396,7 @@
  
      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
-@@ -1075,6 +2685,14 @@
+@@ -1075,6 +2689,14 @@
      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
      sb_s(&s, " waited="); sb_d(&s, st.waited);
      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
@@ -2402,7 +2411,7 @@
      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
  
      sb_s(&s, "\nui="); sb_s(&s, ui_title());
-@@ -1100,17 +2718,336 @@
+@@ -1100,22 +2722,343 @@
      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
@@ -2479,6 +2488,7 @@
 +    sb_s(&s, " ftgt="); sb_d(&s, cfg.ftarget);
 +    sb_s(&s, " fblend="); sb_d(&s, cfg.fblend);
 +    sb_s(&s, " falpha="); sb_d(&s, cfg.falpha);
++    sb_s(&s, " fglass="); sb_d(&s, nav_float_glass());
 +    sb_s(&s, " fwait="); sb_d(&s, cfg.fwait);
 +    sb_s(&s, " fframes="); sb_d(&s, st.fl_frames);
 +    sb_s(&s, " fpx="); sb_d(&s, st.fl_px);
@@ -2744,7 +2754,13 @@
      sb_s(&s, " m_up=0x"); sb_x8(&s, cfg.key_up);
      sb_s(&s, " m_down=0x"); sb_x8(&s, cfg.key_down);
      sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
-@@ -1177,7 +3114,18 @@
+     sb_s(&s, " m_back=0x"); sb_x8(&s, cfg.key_back);
+     sb_s(&s, " m_afae=0x"); sb_x8(&s, cfg.key_afae);
++    sb_s(&s, " wake=0x"); sb_x8(&s, cfg.wakekey);
+     sb_s(&s, " m_prev=0x"); sb_x8(&s, cfg.key_prev);
+     sb_s(&s, " m_next=0x"); sb_x8(&s, cfg.key_next);
+ 
+@@ -1177,7 +3120,18 @@
          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
          if (d < 0) break;
@@ -2764,7 +2780,14 @@
          any = 1; i++;
      }
      *ok = (int)any;
-@@ -1201,9 +3149,77 @@
+@@ -1195,15 +3149,85 @@
+     cfg.keyaddr = DEF_KEYADDR;
+     cfg.key_up = DEF_KEY_UP; cfg.key_down = DEF_KEY_DOWN; cfg.key_set = DEF_KEY_SET;
+     cfg.key_back = DEF_KEY_BACK; cfg.key_afae = DEF_KEY_AFAE;
++    cfg.wakekey = DEF_KEY_AFAE;      /* 2026-12-14: WAKEKEY= overrides the long-press summon key */
+     cfg.sel0 = 0u; cfg.keybad = 0u;
+     /* navanav: the values the page starts on are pages.c's defaults (ui.c:61), so an empty card
+      * shows exactly the novahold screenshot; VAL0..VAL3 are the CFG knobs, VALn unchanged from
       * here is a no-op because ui.c already starts on these indices. */
      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
@@ -2822,6 +2845,7 @@
 +     * measured, so a wrong guess must not reach the full-screen menu. */
 +    cfg.flt = 0u; cfg.fprobe = 0u; cfg.ftarget = 0u; cfg.fblend = 1u;
 +    cfg.falpha = 128u; cfg.fwait = 1u; cfg.flive = 1u;
++    cfg.fglass = 148u;                /* 2026-12-14: smoked glass, 70 % of the old 0xD4 (212) */
 +    cfg.fkey_prev = 0x40u; cfg.fkey_next = 0x20u;      /* LEFT / RIGHT, keyfilter.h:22-23 */
 +    cfg.frectx = 40u; cfg.frecty = 40u; cfg.frectw = 280u; cfg.frecth = 160u;
 +    /* navv24: the OpenVG probe is opt-in and read-only (see cfg_t's note). */
@@ -2844,7 +2868,17 @@
  }
  
  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
-@@ -1277,6 +3293,72 @@
+@@ -1271,12 +3295,82 @@
+             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_back)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "KEY_AFAE")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_afae)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "WAKEKEY")) != 0) {
++            /* 2026-12-14: the long-press summon key (default = KEY_AFAE).  Separating it lets the
++             * card trigger the float/menu with DISP=0x800 while AF/AE keeps its menu function. */
++            if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.wakekey)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "KEY_PREV")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_prev)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "KEY_NEXT")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
@@ -2861,7 +2895,7 @@
 +        } else if ((k = key_match(cfgbuf, i, "LUTAPPLY")) != 0) {
 +            if (cfg_num(cfgbuf, i, k, 0u, 2u, &cfg.lutapply)) { cfg.keys++; got = 1; }
 +        } else if ((k = key_match(cfgbuf, i, "LUTFLAGS")) != 0) {
-+            if (cfg_num(cfgbuf, i, k, 0u, 0xFFu, &cfg.lutflags)) { cfg.keys++; got = 1; } 
++            if (cfg_num(cfgbuf, i, k, 0u, 0xFFu, &cfg.lutflags)) { cfg.keys++; got = 1; }
 +        } else if ((k = key_match(cfgbuf, i, "LUTPROBE")) != 0) {
 +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.lutprobe)) { cfg.keys++; got = 1; }
 +        } else if ((k = key_match(cfgbuf, i, "UIHOOK")) != 0) {
@@ -2917,7 +2951,7 @@
          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
-@@ -1287,6 +3369,95 @@
+@@ -1287,6 +3381,98 @@
              if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val2)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL3")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.val3)) { cfg.keys++; got = 1; }
@@ -2937,6 +2971,9 @@
 +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fblend)) { cfg.keys++; got = 1; }
 +        } else if ((k = key_match(cfgbuf, i, "FALPHA")) != 0) {
 +            if (cfg_num(cfgbuf, i, k, 0u, 255u, &cfg.falpha)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "FGLASS")) != 0) {
++            /* 2026-12-14: the card's smoked-glass alpha (1..255); 148 = 70 % of 0xD4 */
++            if (cfg_num(cfgbuf, i, k, 1u, 255u, &cfg.fglass)) { cfg.keys++; got = 1; }
 +        } else if ((k = key_match(cfgbuf, i, "FWAIT")) != 0) {
 +            /* 1 = drain the GPU queue before reading the target rows (report 3.3) */
 +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fwait)) { cfg.keys++; got = 1; }
@@ -3013,7 +3050,7 @@
          }
          while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
          if (cfgbuf[i]) i++;
-@@ -1294,14 +3465,151 @@
+@@ -1294,14 +3480,151 @@
      return got;
  }
  
@@ -3167,7 +3204,7 @@
  }
  
  /* ===========================================================================
-@@ -1326,40 +3634,185 @@
+@@ -1326,40 +3649,186 @@
  __attribute__((section(".text.entry"), used))
  int entry(u32 status)
  {
@@ -3291,6 +3328,7 @@
 +        nav_float_set_keys(cfg.key_up, cfg.key_down, cfg.key_set,
 +                           cfg.fkey_prev, cfg.fkey_next, cfg.key_afae, cfg.key_back);
 +        nav_float_set_live((int)cfg.flive);
++        nav_float_set_glass(cfg.fglass);
 +        fr.x = (int)cfg.frectx; fr.y = (int)cfg.frecty;
 +        fr.w = (int)cfg.frectw; fr.h = (int)cfg.frecth;
 +        nav_float_set_probe(cfg.fprobe ? &fr : 0, cfg.falpha);
@@ -3369,7 +3407,7 @@
  
      /* The payload runs from the card-mount callback, which is not ordered against display init, so
       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
-@@ -1392,6 +3845,16 @@
+@@ -1392,6 +3861,16 @@
       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
       *    another task may already be in hook_swap; with t0 == 0 that call would read
       *    `ticks - 0 >= HOLD` and release immediately. */
@@ -3386,7 +3424,7 @@
      st.t0 = p_ticks();
      iw = install();
      if (iw) {
-@@ -1403,13 +3866,137 @@
+@@ -1403,13 +3882,137 @@
      st.rr = cfg.rerender;
      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
  
@@ -3526,7 +3564,7 @@
              st.why = why;
              st.verdict = V_REFUSE;
              log_entry();
-@@ -1418,20 +4005,52 @@
+@@ -1418,20 +4021,52 @@
          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
  

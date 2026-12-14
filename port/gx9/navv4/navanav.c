@@ -485,7 +485,7 @@ typedef struct {
 typedef struct {
     u32 hook, frames, hold_ms, settle_ms, wait_ms, panel_w, probe, draw, intact, pattern, inv, rerender, repair, keys, file;
     /* novanav: the key word, its five masks, and the row the page starts on */
-    u32 keyaddr, key_up, key_down, key_set, key_back, key_afae, sel0, keybad;
+    u32 keyaddr, key_up, key_down, key_set, key_back, key_afae, wakekey, sel0, keybad;
     /* navanav: the four start values (the analogue of SEL=, and the full-page oracle knob) */
     u32 val0, val1, val2, val3;
     /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
@@ -571,7 +571,7 @@ typedef struct {
      * (return 0), so live view keeps running.  FPROBE=1 draws a solid rectangle instead, to
      * answer the three P0 questions of the kickoff report (target buffer, alpha, residue).
      * Both default 0: the shipped payload behaves exactly as navv22. */
-    u32 flt, fprobe, ftarget, fblend, falpha, fwait, flive;
+    u32 flt, fprobe, ftarget, fblend, falpha, fwait, flive, fglass;
     u32 fkey_prev, fkey_next;
     u32 frectx, frecty, frectw, frecth;
     /* navv24 (2026-12-13): the OpenVG probe -- READ ONLY, not one byte written.  The B route
@@ -1837,8 +1837,12 @@ u32 hook_swap(u32 surface, u32 *idxp)
     /* navv9: a cold-boot re-summon can install the funnel while the display layer is not ready.
      * If no page ever composes, st.done stays 0 and the resident key hook swallows every later
      * AF/AE (the "second cold boot cannot summon until a hot restart" report).  Give the camera
-     * back after 3 s so the next hold is a fresh summon; log rwd=1 for the flight. */
-    if (st.open_t && !st.composed && (p_ticks() - st.open_t) >= 3000u) {
+     * back after 3 s so the next hold is a fresh summon; log rwd=1 for the flight.
+     * 2026-12-14: FLOAT/FPROBE never compose a page by design (they draw the card and let the
+     * exchange happen), so this watchdog must not apply to them -- otherwise the card closed
+     * itself three seconds after the summon.  Their own failure path is install()/float_enter(). */
+    if (st.open_t && !st.composed && !cfg.flt && !cfg.fprobe &&
+        (p_ticks() - st.open_t) >= 3000u) {
         st.open_wd++;
         st.open_t = 0u;
         nav_release_all();
@@ -2544,7 +2548,7 @@ void nav_keyhook_event(u32 ks)
     }
     st.kh_kw = kw;                          /* PROBE-2: last non-zero word seen while done */
     if (!st.kh_armed) return;
-    if (cfg.key_afae && (kw & cfg.key_afae)) {
+    if (cfg.wakekey && (kw & cfg.wakekey)) {
         u32 held;
         if (!st.kh_hold) { st.kh_t = p_ticks(); st.kh_af++; }   /* PROBE-2: a hold attempt */
         st.kh_hold++;
@@ -2791,6 +2795,7 @@ static void log_emit(u32 final)
     sb_s(&s, " ftgt="); sb_d(&s, cfg.ftarget);
     sb_s(&s, " fblend="); sb_d(&s, cfg.fblend);
     sb_s(&s, " falpha="); sb_d(&s, cfg.falpha);
+    sb_s(&s, " fglass="); sb_d(&s, nav_float_glass());
     sb_s(&s, " fwait="); sb_d(&s, cfg.fwait);
     sb_s(&s, " fframes="); sb_d(&s, st.fl_frames);
     sb_s(&s, " fpx="); sb_d(&s, st.fl_px);
@@ -3053,6 +3058,7 @@ static void log_emit(u32 final)
     sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
     sb_s(&s, " m_back=0x"); sb_x8(&s, cfg.key_back);
     sb_s(&s, " m_afae=0x"); sb_x8(&s, cfg.key_afae);
+    sb_s(&s, " wake=0x"); sb_x8(&s, cfg.wakekey);
     sb_s(&s, " m_prev=0x"); sb_x8(&s, cfg.key_prev);
     sb_s(&s, " m_next=0x"); sb_x8(&s, cfg.key_next);
 
@@ -3143,6 +3149,7 @@ static void cfg_default(void)
     cfg.keyaddr = DEF_KEYADDR;
     cfg.key_up = DEF_KEY_UP; cfg.key_down = DEF_KEY_DOWN; cfg.key_set = DEF_KEY_SET;
     cfg.key_back = DEF_KEY_BACK; cfg.key_afae = DEF_KEY_AFAE;
+    cfg.wakekey = DEF_KEY_AFAE;      /* 2026-12-14: WAKEKEY= overrides the long-press summon key */
     cfg.sel0 = 0u; cfg.keybad = 0u;
     /* navanav: the values the page starts on are pages.c's defaults (ui.c:61), so an empty card
      * shows exactly the novahold screenshot; VAL0..VAL3 are the CFG knobs, VALn unchanged from
@@ -3201,6 +3208,7 @@ static void cfg_default(void)
      * measured, so a wrong guess must not reach the full-screen menu. */
     cfg.flt = 0u; cfg.fprobe = 0u; cfg.ftarget = 0u; cfg.fblend = 1u;
     cfg.falpha = 128u; cfg.fwait = 1u; cfg.flive = 1u;
+    cfg.fglass = 148u;                /* 2026-12-14: smoked glass, 70 % of the old 0xD4 (212) */
     cfg.fkey_prev = 0x40u; cfg.fkey_next = 0x20u;      /* LEFT / RIGHT, keyfilter.h:22-23 */
     cfg.frectx = 40u; cfg.frecty = 40u; cfg.frectw = 280u; cfg.frecth = 160u;
     /* navv24: the OpenVG probe is opt-in and read-only (see cfg_t's note). */
@@ -3287,6 +3295,10 @@ static int cfg_parse(int n)
             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_back)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "KEY_AFAE")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_afae)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "WAKEKEY")) != 0) {
+            /* 2026-12-14: the long-press summon key (default = KEY_AFAE).  Separating it lets the
+             * card trigger the float/menu with DISP=0x800 while AF/AE keeps its menu function. */
+            if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.wakekey)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "KEY_PREV")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_prev)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "KEY_NEXT")) != 0) {
@@ -3306,7 +3318,7 @@ static int cfg_parse(int n)
         } else if ((k = key_match(cfgbuf, i, "LUTAPPLY")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 2u, &cfg.lutapply)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "LUTFLAGS")) != 0) {
-            if (cfg_num(cfgbuf, i, k, 0u, 0xFFu, &cfg.lutflags)) { cfg.keys++; got = 1; } 
+            if (cfg_num(cfgbuf, i, k, 0u, 0xFFu, &cfg.lutflags)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "LUTPROBE")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.lutprobe)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "UIHOOK")) != 0) {
@@ -3385,6 +3397,9 @@ static int cfg_parse(int n)
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fblend)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "FALPHA")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 255u, &cfg.falpha)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "FGLASS")) != 0) {
+            /* 2026-12-14: the card's smoked-glass alpha (1..255); 148 = 70 % of 0xD4 */
+            if (cfg_num(cfgbuf, i, k, 1u, 255u, &cfg.fglass)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "FWAIT")) != 0) {
             /* 1 = drain the GPU queue before reading the target rows (report 3.3) */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fwait)) { cfg.keys++; got = 1; }
@@ -3749,6 +3764,7 @@ int entry(u32 status)
         nav_float_set_keys(cfg.key_up, cfg.key_down, cfg.key_set,
                            cfg.fkey_prev, cfg.fkey_next, cfg.key_afae, cfg.key_back);
         nav_float_set_live((int)cfg.flive);
+        nav_float_set_glass(cfg.fglass);
         fr.x = (int)cfg.frectx; fr.y = (int)cfg.frecty;
         fr.w = (int)cfg.frectw; fr.h = (int)cfg.frecth;
         nav_float_set_probe(cfg.fprobe ? &fr : 0, cfg.falpha);

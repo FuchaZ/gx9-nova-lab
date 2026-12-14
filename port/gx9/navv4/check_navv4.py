@@ -956,7 +956,8 @@ def main() -> int:
     # navv8 (2026-12-13): the activate model + L2 row groups replaced the modal EDIT.
     # navv9/navv10 (QUIET trigger, settle 1000, AFLHOLD, probe counters, MAGENTA, boot
     # breadcrumb + early key-hook neutralise): make_v4_patch.py recount: 44/18/4/8/3.
-    for name, base, nh in (("navanav.c", V3 / "navanav.c", 44),
+    # 2026-12-14: FGLASS (card glass alpha) folded the neighbouring hunks -> 43/18/4/8/3.
+    for name, base, nh in (("navanav.c", V3 / "navanav.c", 43),
                            ("ui.c", V3 / "ui.c", 18),
                            ("ui.h", V3 / "ui.h", 4),
                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 8),

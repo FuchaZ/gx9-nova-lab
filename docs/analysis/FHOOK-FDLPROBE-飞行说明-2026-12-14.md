@@ -27,7 +27,30 @@
 
 ---
 
-## 1. 配置 A：验证 A2 状态括号（P2 对焦框）＋ FDL 只读
+## 0. 2026-12-14 修订：现行飞行矩阵（取代下面的 A/B/C）
+
+首轮 A 趟结果（`out/card-fhook-20261214/LOG-A-1214-1225.txt`）与并行静态分析
+（`静态分析-并行-2026-12-14.md`）改变了三个前提，因此现行矩阵是：
+
+| 趟 | CFG 文件 | 目的 | 关键判据 |
+|---|---|---|---|
+| **D** | `NOVAHOLD-D-menu.cfg` | 菜单回归（无探针） | `composed>0`、菜单/键位/LUT 正常；**同时看 AF 框是否在**（`OSDOFF=1` 下） |
+| **E** | `NOVAHOLD-E-readonly.cfg` | **`OSDOFF=0`** + 纯读探针（`GAPIPROBE+GAPISURF`） | AF 框在 → 读取层无副作用；消失 → 读取/更底层 |
+| **G** | `NOVAHOLD-G-draw-nocopy.cfg` | **`OSDOFF=0`** + `GAPIVG+VGCLEAR+VGSOLID`，**不 VGMIX** | 消失 → VG 绘制/状态（P2 真凶）；正常 → 之前是覆盖 |
+| **G2** | `NOVAHOLD-G2-osdoff-readonly.cfg` | 纯读 + **`OSDOFF=1`** | 消失 → **OSDOFF 关掉了 AF 框**（配置使然，不是 bug） |
+| **B2** | `NOVAHOLD-B2-menu-fhook.cfg` | 菜单 + `FHOOK=1 FHDRAW=180` | 带稳定 → `[surf+0x2c]` 不是 front；带消失/闪 → present 的二次 blit 覆盖，站点需后移 |
+
+**两个已确认的事实**（写在这里，避免再按旧假设判读）：
+
+1. `GAPIPROBE=1` 的 `hook_swap()` 分支每帧 `return 0` 放行、从不 compose —— **探针配置下菜单不会出现**，
+   `composed=0` 是设计使然。要看菜单必须用 D/B2。
+2. 静态确认 present 在 flip 等待之后还有两次 `bl 0x847F2ED6`（`0x847F3468`/`0x847F34B8`），
+   写同一 surface 的 `[surf+0x2c]`。所以 B2 的带若闪/不出现，**先怀疑站点被覆盖，不要先怀疑钩子没执行**
+   （`fhf>0` 仍成立）。
+
+---
+
+## 1. 配置 A（历史）：验证 A2 状态括号（P2 对焦框）＋ FDL 只读
 
 `a:\NOVAHOLD.CFG`：
 
@@ -77,12 +100,13 @@ FHOOK=1
 FHDRAW=180
 ```
 
-**操作者判据**：
+**操作者判据**（2026-12-14 修订：静态已确认 present 在 flip 后有两次 `0x847F2ED6` blit）：
 
 1. **屏幕顶部 48 行是否出现一条稳定的琥珀带**（`0xF0AD14FF`）。
-   - 稳定显示、不闪 → **present 前写 front 是正确的窗口**，P1 的正解成立；
-   - 仍然闪烁 → present 内部还有一次 front 写，需要走第二 OSD 平面；
-   - 完全不出现 → present 钩子没有执行（看日志 `fhf=`），或 front 地址不对（看 `fhp=`）。
+   - 稳定显示、不闪 → present 前写 front 有效，且 `[surf+0x2c]` 不是 front；
+   - 仍然闪烁 / 不出现但 `fhf>0` → **优先怀疑被 present 内的二次 blit 覆盖**；
+     下一步把站点移到 `0x847F34C8` 之后，或直接钩 `0x847F2ED6` 的调用点；
+   - 完全不出现且 `fhf=0` → 钩子没执行（看 `fhst`/`fhp`）。
 2. 取景/菜单是否正常（present 必须继续执行；钩子是尾跳原 present）。
 3. 日志：
    - `fhook=1 fhst=0`（安装成功）；

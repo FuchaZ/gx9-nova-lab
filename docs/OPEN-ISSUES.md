@@ -37,12 +37,15 @@
 
 | ID | 问题 | 现状 | 下一步 / 判据 |
 |---|---|---|---|
-| **B1** | **闪烁（P1）** | 拷贝只存活于「funnel 返回 → 固件重绘 front」的窗口 | `FHOOK` 在 present 前写 front；配置 B 看顶部 48 行琥珀带是否稳定；仍闪转第二 OSD 平面 |
-| **B2** | **对焦框消失（P2）** | **已修，待飞**：`nav_vg_state` 补到 13 标量 + 4 矩阵 + 2 paint | 配置 A 看对焦框/触摸对焦是否恢复 |
-| **B3** | `eglQuerySurface` 返回 0/0（P3） | 未解；尺寸只能从 record/采样反推 | 不依赖 querySurface；用 record 的 w/h/stride |
+| **B1** | **闪烁（P1）** | **静态已定位一层**：present 在 flip 等待（`0x847F3454` 的 `bl 0x847F420A`）之后还有两次 `bl 0x847F2ED6`（`0x847F3468`、`0x847F34B8`），把行数据 blit 进同一 surface 的 `[surf+0x2c]`。挂在 `0x847F3454` 之前的 FHOOK 可能被这两次 blit 覆盖 | 下一趟 B2 既验证 P1，也验证这条静态结论：带稳定 → `[surf+0x2c]` 不是 front；带消失/闪 → 站点移到 `0x847F34C8` 之后，或钩 `0x847F2ED6` 调用点。另：`blitms=7` 已证 VGMIX 是慢拷贝 |
+| **B2** | **对焦框消失（P2）** | **静态否证“VG 状态”假设**：AF 框走 `0x847F2F3E`（浮点 2D 引擎 + `0x8480A3C6`），反汇编里**没有 EGL/VG 入口**；`nav_vg_state` 的 13+4+2 与它看不到因果链。新嫌疑：`OSDOFF=1`（关 OSD 平面）或 `VGMIX` 覆盖 240 行。**真机 12-14 D 趟**：菜单弹出 ✅，但操作者报告 OSDOFF 疑似失效、菜单内触摸对焦与原机按键仍生效——需 `osdst/osdarm/kfmask/kffired` 判读 | 先读 D 趟日志：`osdst=0 && osdoff=1` 说明装上了，失效是 applier 被固件重放覆盖；`osdst!=0` 是安装失败。按键若只涉及 Q.MENU/DISP/PLAY，属默认 `MUTE_MASK` 不覆盖（设计），不是回归 |
+| **B3** | `eglQuerySurface` 返回 0/0（P3） | ✅ **已解（静态，A 级）**：`0x847F8104` **不是** querySurface（2 参数、销毁类）；真正 4 参数实现在 **`0x847F818C`**（`EGL_WIDTH 0x3057`→`[surf+0x30]`，`EGL_HEIGHT 0x3056`→`[surf+0x2c]`）。两者都要求 `dpy ∈ {1,2}`，真机传 `dpy=0` 必然被拒 | 改用 `0x847F818C` + `dpy=1`；或继续用 record 的 `w/h/stride`（不阻塞） |
 | **B4** | alpha<255 合成（P4） | 只在 alpha=255 验证 | `VGSOLID=1` 对照；或接受不透明卡片 |
-| **B5** | **测试债**：`test_navv4_pages.py` 旧模型 | 完整构建在 P2/oracle 处失败（当前 7-rail + Colour 子页） | 重写该测试；日常用 `FAST=1` 门禁 |
-| **B6** | FDL 接口 | layout/draw 已逆向，三个全局已定位；`FDLPROBE` 待飞 | 配置 A 读 `fg1/fg2/fg3`；再写 GX9 封装 |
+| **B5** | **测试债**：页面测试旧模型 | ✅ **已清（2026-12-14）**：`test_navv4_pages.py` 重写为 12 数据页 / 7 rail / 行组 / Colour 子页，**198/0**；`test_navv5_pages.py` 重写，**114/0**；完整构建 **EXIT=0**。novahold 的 unicorn 像素 oracle 仍固定 pre-Luminol 720×480 页面，已从 navv4 门禁移出（新 `test_navv4_novahold_nonpixel.py` 只跑 repair/idxflip，2/2） | — |
+| **B6** | FDL 接口 | layout/draw 已逆向，三个全局已定位；**草案封装已写**：`port/gx9/luminol/s5_fw_fdl_gx9.{c,h}` + host **55/0**，50 B 上限、RAM-only probe（拒绝 `0x0F000000+`），**未链接镜像**；参数形状仍为 [C] | 配置 A 读 `fg1/fg2/fg3` 定型；再决定链接 |
+| **B7** | **FHOOK 与 KEYFILTER 槽位冲突（阻塞 B2）** | **A 级**：`PRESENT_STUB = 0x03E9F0E4`（28 B，`stubp.S`）与 `KF_THUNK = 0x03E9F0E4`（8 B，keyfilter）**完全重叠**；entry 安装顺序是 `fhook_install()`（3881）先、`keyfilter_install()`（3896）后，keyfilter 的 8 B 会覆盖 stubp 的前 8 B —— present 站点会跳进 `kf_entry`/`record_writer`，行为错乱。反过来 keyfilter 先装则被 28 B 覆盖 | **B2 在修好前不能飞**：给 FHOOK 找新槽（`sites.h` 提到 104 B 新槽，需 `holecheck`），或让 keyfilter thunk 迁址；两者必须互斥检查（安装前断言对方未占用） |
+| **B8** | **相机按键仍被消费（KEYFILTER 边界）** | **已用全掩码规避**：`kf_filter()` 对 group A/C 清全掩码、group B 去拨盘位、group D 只清 Fn2；实测“只按方向键相机也动”排除 group D 假设，而 `MUTE_MASK=0xFFFFFFFF` 能完全屏蔽（`kfcleared=155`，操作者确认）。浮窗配置已改用全掩码 | 代价：浮窗打开期间快门半按也被屏蔽（`Fn2` 退出后恢复）。若要精确最小掩码，需找出相机方向键消费者额外依赖的那一位（可能不在 `KF_K_*` 表里） |
+| **B9** | **浮窗触发键与 3 秒看门狗** | ✅ **3 秒自动关闭已修（2026-12-14）**：`hook_swap()` 的 navv9 看门狗排在 `float_frame` 之前，浮窗不 compose 就被误判为“未合成” → 3 秒后 `nav_release_all()`。条件已加 `!cfg.flt && !cfg.fprobe`。**DISP 短按副作用仍在**：长按是事后拦截，DISP 按下瞬间相机已执行自己的显示切换 | 可接受或换键：① 接受这次显示切换；② 换回 AF/AE 长按（短按锁焦，副作用更小）；③ 实测一个相机短按无功能的键再改 `WAKEKEY` |
 
 ## 已关闭（留档）
 

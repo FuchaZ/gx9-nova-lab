@@ -27,16 +27,19 @@
 #ifndef NAV_FLOAT_H
 #define NAV_FLOAT_H
 
-/* ---- geometry (Luminol: cw/ch/cx/cy/row_h/list_y at lut17.c:5203-5209,5224) ---- */
+/* ---- geometry (Luminol: cw/ch/cx/cy/row_h/list_y at lut17.c:5203-5209,5224) ----
+ * 2026-12-14: 6x41 -> 8x34 so one page shows more LUTs.  FL_H stays 368 (the card's own
+ * rectangle is unchanged, so the "nothing outside the card" contract and its test still hold):
+ *   list 109..381 (8 * 34), footer line 386, bar 412, knob 409..421, card bottom 424. */
 #define FL_X        20
 #define FL_Y        56
 #define FL_W        320
 #define FL_H        368
-#define FL_ROW_H    41
-#define FL_ROWS     6
+#define FL_ROW_H    34
+#define FL_ROWS     8
 #define FL_LIST_Y   (FL_Y + 53)          /* Luminol: cy + 62 */
 #define FL_FOOT_Y   (FL_LIST_Y + FL_ROWS * FL_ROW_H + 5)
-#define FL_BAR_Y    (FL_Y + 342)         /* Luminol: cy + 402, scaled 0.85 */
+#define FL_BAR_Y    (FL_FOOT_Y + 26)     /* Luminol: cy + 402, scaled 0.85 */
 #define FL_HEAD_Y   (FL_Y + 46)          /* header divider, Luminol: cy + 54 */
 
 /* the rectangle the card occupies, INCLUDING the 1 px frosted border (Luminol: cx-1/cy-1/cw+2) */
@@ -62,6 +65,9 @@ int  nav_float_key(unsigned press);
 void nav_float_set_keys(unsigned up, unsigned down, unsigned set,
                         unsigned prev, unsigned next, unsigned afae, unsigned back);
 void nav_float_set_live(int on);
+/* 2026-12-14: the smoked-glass alpha (0..255).  Default 148 = 70 % of the old 0xD4 (212). */
+void nav_float_set_glass(unsigned a);
+unsigned nav_float_glass(void);
 
 /* ---- probe (FPROBE): a solid rectangle that uses the same blend path as the card ---- */
 typedef struct { int x, y, w, h; } fl_rect;

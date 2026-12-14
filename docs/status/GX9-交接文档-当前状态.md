@@ -10,6 +10,7 @@
 > [`README.md`](../../README.md) §2、[`../PROJECT-MAP.md`](../PROJECT-MAP.md) §4 与三篇总览为准：
 > - 卡上仍是 `00a8b62f…`（`0028`）+ `NOVALANG d9b59638…` + `LUT00..03.S5L`；
 > - 仓库镜像已到 navv25（255,592 B / `fd9b44a9…`：A2 状态括号 + FHOOK + FDLPROBE，**未写卡**）；
+> - 2026-12-14 离线收口：页面测试债清零（pages 198/0、navv5 114/0），A3 几何与 FDL 草案 host 通过；完整构建 EXIT=0；
 > - 路线总览：[`../analysis/Luminol移植-总览-2026-12-14.md`](../analysis/Luminol移植-总览-2026-12-14.md)、
 >   [`../analysis/OpenVG路线-总览-2026-12-14.md`](../analysis/OpenVG路线-总览-2026-12-14.md)、
 >   [`../analysis/LUT浮窗-总览-2026-12-14.md`](../analysis/LUT浮窗-总览-2026-12-14.md)。
