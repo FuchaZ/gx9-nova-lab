@@ -13,7 +13,7 @@
 │  0x03E9F000 152 B stub                                       │
 ├─────────────────────────────────────────────────────────────┤
 │ 加载链                                                       │
-│  SD 卡 a:\GX9LDR.BIN → fs_read 到 0x84758000                  │
+│  SD 卡 a:\GX9LDR.BIN → fs_read 到 0x00A13000                  │
 │  GX9S trailer 校验（CRC）→ entry()                            │
 │  介质写事件（type 0/2）触发，时机由固件决定                     │
 ├─────────────────────────────────────────────────────────────┤
@@ -34,7 +34,7 @@ SD 卡根目录的配置与数据文件。
 | UPD 包 | `firmware/GX9__V15.bin` | 官方 1.5；解密后逐组件验 SHA-256 |
 | 项目固件 | `0x0154` | `0x8407D030` 改为卡钩子；`0x03E9F000` 放 152 B stub |
 | 触发 | 介质写事件 type 0/2 | 插卡后拍照/写卡才触发；不是每次开机都触发 |
-| loader | `0x84758000` | 读 `a:\GX9LDR.BIN`（1 MiB 上限），校验 `GX9S` trailer |
+| loader | `0x00A13000` | 读 `a:\GX9LDR.BIN`（1 MiB 上限），校验 `GX9S` trailer；`0x84758000` 是尾部 relay/跳板区 |
 | entry | 载荷 `.text` | `payload_verify()` → 闸门 → `install()`；失败静默 `return 0` |
 | 闸门 | `loader_status.user[]` | 同 build id + 同 CFG + 静默 `.bss` 存活 → repeat，不重复安装 |
 | 驻留 | `.bss` 约 1.1 MiB | 静默载荷常驻；`QUIET=1` 下不弹菜单，按键唤出 |

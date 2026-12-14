@@ -18,20 +18,26 @@
 
 ## 2. 现在（按优先级）
 
-### P0 · O18：Wi-Fi 连接复位
+### P0 · O18：Wi-Fi 连接卡死/复位
 
-目标：一刀切开“载荷/loader”与“固件/Wi-Fi 栈”。
+**状态（2026-12-15）**：根因已定位到 **payload 运行区**，不是 loader/keyhook 写法。同一条
+keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（无回调/无 BSS/同栈）就重启。
+`0x00A13000` 是 UPD 段表空洞，运行期（program BSS/堆、Wi-Fi/APU）归属未验证。完整矩阵见
+[`analysis/o18-payload-region.md`](analysis/o18-payload-region.md)。
 
-1. **脱载荷对照**：`GX9LDR.BIN` 改名（或拔卡）+ 拔电池 ≥10 s → 冷启动 → 连 Wi-Fi。
-   - 仍重启 → 与载荷无关（固件 1.54 / Wi-Fi 栈 / 卡本身）；
-   - 不重启 → 嫌疑收敛到 loader 的 `fs_read` 1 MiB。
-2. **navv30 `LDRONCE=1`**：entry 成功后把 `0x0407D030` 恢复 stock `bl 0x0407C8EE`，
-   媒体回调不再走 loader；载荷仍 RAM 常驻；日志读 `ldrdis=`。
-3. 若仍重启：读 `bprev=`（= 上一趟 `user[1]`）判断 repeat 闸门是否在 Wi-Fi 时命中；
-   再分别关 `PERSIST` / `KEYFILTER` / `HOOK` 做对照。
+后续路线（待选）：
 
-判据与已排除项见 [`open-issues.md`](open-issues.md) O18 与
-[`analysis/navv28-resident-payload.md`](analysis/navv28-resident-payload.md)。
+1. **A 根治：搬 payload 到 `0x04758000..0x047E0000` 尾区**。窗口 544 KiB；当前 image+BSS
+   717,752 B，需压 ≈161 KB（`band_buf` 165,888→55,296 省 ≈111 KB；S5L/langbuf 再压
+   ≈50–63 KB）。同时改 loader stub / 重刷最小固件、重链接、去掉 relay、更新门禁与回滚。
+2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
+   代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
+3. **C 先验证**：尾部 canary stub 读 payload 代码，Wi-Fi 后若被改写则冻结/标记；
+   把“覆盖”从 B 级推到 A 级。
+4. **D 外部路线**：xwx-maker/novax9 的 `0x04758000` 固件+载荷；ABI/安装链不兼容，
+   不保证保留现有 LUT/UI，不推荐直接切换。
+
+判据：修复后 **Wi-Fi 连接不卡死/不重启，且菜单/LUT 钩子仍可用**；每次只改一个维度。
 
 ### P1 · B 路线飞行准备
 

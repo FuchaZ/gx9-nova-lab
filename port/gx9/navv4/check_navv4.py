@@ -139,7 +139,10 @@ NAV_LOG_STRINGS = [b"keyaddr=0x", b"keybad=", b"keys=", b"sel=", b"fullsel=", b"
                    # navv27 diagnosis: which status alias arrived
                    b"when=boot-lo", b"when=boot-hi", b"when=boot-other",
                    # navv28: a payload_verify refusal names its verdict / read length / size word
-                   b"when=badseal"]
+                   b"when=badseal",
+                   # navv30: loader_disarm() result (0 not tried / 1 restored+read back / 2 read-back
+                   # failed / 3 already stock / 4 word not ours)
+                   b"ldrdis="]
 NAV_SYMBOLS = ["ui_draw_row", "ui_row_box", "ui_set_selected_row", "ui_nav_sel", "ui_row_count",
                "ui_selected_row", "ui_row_neighbor"]
 # navv8 (Luminol confirm model): the value interface, the live counters and the four values
@@ -1277,6 +1280,25 @@ def main() -> int:
        "navv29: a trailer-less first read is retried with one p_file_read of the card image")
     ck("vrc == PV_NO_TRAILER && avail == gx[1] + 40u" in gate_src,
        "navv29: only the trailer-missing shape (avail == size + 40) takes the re-read")
+    # navv30 (2026-12-14): LDRONCE=1 -- after ONE successful entry restore the flashed loader
+    # hook at 0x0407D030 (bl 0x03E9F000) to the stock bl 0x0407C8EE (0xFC5DF7FF).  The media
+    # callback (every card-writing event, incl. a Wi-Fi/Samba mount) then takes the stock path:
+    # no 1 MiB fs_read, no loader, no entry() call while the quiet payload stays resident.
+    # Fail-closed: only the exact hook word is replaced, and the word is read back.
+    ck('"LDRONCE"' in gate_src and "cfg.ldronce = 0u;" in gate_src,
+       "navv30: CFG key LDRONCE is parsed and defaults off (opt-in)")
+    ck("static void loader_disarm(void)" in gate_src and
+       "if (w == IDG_LOADER_STOCK) { st.ldrdis = 3u; return; }" in gate_src and
+       "if (w != IDG_LOADER_HOOK)  { st.ldrdis = 4u; return; }" in gate_src,
+       "navv30: loader_disarm only replaces the exact loader hook word (fail-closed)")
+    ck("p_poke32(IDG_LOADER_ADDR, IDG_LOADER_STOCK);" in gate_src and
+       "gx9_icache_sync_smp((void *)IDG_LOADER_ADDR, 4u);" in gate_src and
+       "st.ldrdis = (p_peek32(IDG_LOADER_ADDR) == IDG_LOADER_STOCK) ? 1u : 2u;" in gate_src,
+       "navv30: the disarm writes the stock word under irq_lock, syncs the I-cache and reads it back")
+    ck(gate_src.count("if (cfg.ldronce) loader_disarm();") == 2 and
+       gate_src.index("if (cfg.ldronce) loader_disarm();") > gate_src.index("keyhook_install()") and
+       gate_src.index("if (cfg.ldronce) loader_disarm();") < gate_src.index("return (int)V_QUIET;"),
+       "navv30: both entry exits (quiet / hooked) disarm the loader after the resident sites are in place")
     ck(gate_src.index("if (keyhook_armed()) keyhook_release();") < gate_src.index("init_mem();"),
        "the stale key hook is neutralised before init_mem (no garbage jumps from entry onward)")
     ck(gate_src.index("nav_lut_apply_retarget();") < gate_src.index("init_mem();"),

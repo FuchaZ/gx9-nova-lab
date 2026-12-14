@@ -486,6 +486,9 @@ typedef struct {
      * flashed loader increments on every 0x0407D030 hit (it survives a soft power-off).  Both are
      * evidence for the Wi-Fi reset: a photo/Wi-Fi/Samba card-writing event re-runs the loader. */
     u32 bg_prev, bg_tries;
+    /* navv30 (2026-12-14): loader_disarm() result when LDRONCE=1: 0 = not tried, 1 = restored the
+     * stock bl and read it back, 2 = read-back failed, 3 = already stock, 4 = word not ours. */
+    u32 ldrdis;
 } hstate;
 
 typedef struct {
@@ -650,6 +653,13 @@ typedef struct {
      * FHDRAW=N paints an amber band into the front buffer for the first N present calls;
      * 0 = count only.  Default 0: not one byte written. */
     u32 fhook, fhdraw;
+    /* navv30 (2026-12-14): LDRONCE=1 -- after a successful entry, restore the flashed loader
+     * hook at 0x0407D030 to the stock `bl 0x0407C8EE` (IDG_LOADER_STOCK).  One load per RAM
+     * lifetime: the media callback (0x0407D030, every card-writing event) then takes the stock
+     * path -- no 1 MiB fs_read, no entry() call -- while the payload stays resident (navv28).
+     * A battery pull (>10 s) reloads the flashed program and the hook is back.  Default 0 =
+     * exactly the old behaviour.  Experiment for the Wi-Fi reset (O18). */
+    u32 ldronce;
 } cfg_t;
 
 static hstate st;
@@ -2966,6 +2976,7 @@ static void log_emit(u32 final)
     sb_s(&s, " l3dhook="); sb_d(&s, cfg.l3dhook);
     sb_s(&s, " l3dst="); sb_d(&s, st.l3d_why);
     sb_s(&s, " l3drel="); sb_d(&s, st.l3d_rel);
+    sb_s(&s, " ldrdis="); sb_d(&s, st.ldrdis);
     sb_s(&s, " apst="); sb_d(&s, st.apst);
     sb_s(&s, " apprep="); sb_d(&s, (u32)nav_lut_apply_prep_err());
     /* 2026-12-13: store diagnostics.  nsave/nfail are nav_store_stats[2]/[3]; npend/nofile say
@@ -3242,6 +3253,7 @@ static void cfg_default(void)
     cfg.lutflags = 0x07u;            /* navv15: full 3D LUT (bit1 = Y from LUT) */
     cfg.lutprobe = 0u;               /* navv15: read-only slot probe is opt-in */
     cfg.l3dhook = 0u;                /* navv15: call-site hook is opt-in; LUTAPPLY path untouched */
+    cfg.ldronce = 0u;                /* navv30: disarm the loader hook after one entry: opt-in */
     cfg.uihook = 0u;                 /* navv6 N1: the UI-task hook is opt-in */
     cfg.uitest = 0u;                 /* navv6 N1: the no-op job probe is opt-in, too */
     cfg.persist = 0u;                /* N12: the resident key hook is opt-in (battery-cleared) */
@@ -3526,6 +3538,11 @@ static int cfg_parse(int n)
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fhook)) { cfg.keys++; got = 1; }
         } else if ((k = key_match(cfgbuf, i, "FHDRAW")) != 0) {
             if (cfg_num(cfgbuf, i, k, 0u, 60000u, &cfg.fhdraw)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "LDRONCE")) != 0) {
+            /* navv30: after ONE successful entry restore 0x0407D030 to the stock bl -- the
+             * media callback stops re-reading the card / re-entering entry() for the rest of
+             * this RAM lifetime (the quiet payload stays resident).  Battery pull resets it. */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.ldronce)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;
@@ -3825,6 +3842,28 @@ static void bootgate_commit(u32 status)
     ls->user[1] = 1u;
     ls->user[2] = now;
     ls->user[3] = image_build_id();        /* navv28: build identity, was "last seen tick" */
+}
+
+/* navv30 (2026-12-14): LDRONCE=1 -- restore the flashed loader hook at 0x0407D030 to the stock
+ * `bl 0x0407C8EE` after ONE successful entry.  The media callback (0x0407D030, every card-writing
+ * event -- a photo, a Wi-Fi/Samba mount, the Wi-Fi handshake) then takes the stock path again:
+ * no 1 MiB fs_read, no loader, no entry() call for the rest of this RAM lifetime.  The payload is
+ * RAM-resident (navv28) so nothing else needs the loader; a battery pull reloads the flashed
+ * program and the hook is back.  Fail-closed: only the exact hook word is replaced, and the
+ * write is read back.  gx9_icache_sync_smp cleans the D line and broadcasts the I-cache
+ * invalidate (the media task may run on either core). */
+static void loader_disarm(void)
+{
+    u32 w = p_peek32(IDG_LOADER_ADDR);
+    u32 irq;
+
+    if (w == IDG_LOADER_STOCK) { st.ldrdis = 3u; return; }      /* already stock   */
+    if (w != IDG_LOADER_HOOK)  { st.ldrdis = 4u; return; }      /* not our word    */
+    irq = irq_lock();
+    p_poke32(IDG_LOADER_ADDR, IDG_LOADER_STOCK);
+    gx9_icache_sync_smp((void *)IDG_LOADER_ADDR, 4u);
+    irq_restore(irq);
+    st.ldrdis = (p_peek32(IDG_LOADER_ADDR) == IDG_LOADER_STOCK) ? 1u : 2u;
 }
 
 /* ===========================================================================
@@ -4255,6 +4294,7 @@ int entry(u32 status)
         st.done = 1u;                  /* "menu closed": the key hook listens for the hold */
         st.quiet = 1u;
         st.verdict = V_QUIET;
+        if (cfg.ldronce) loader_disarm();      /* navv30: one load per RAM lifetime */
         log_entry();
         return (int)V_QUIET;
     }
@@ -4327,6 +4367,7 @@ int entry(u32 status)
         if ((cfg.flt || cfg.fprobe || cfg.gapiprobe) && cfg.fuse) (void)fuse_ready();
     }
 
+    if (cfg.ldronce) loader_disarm();         /* navv30: one load per RAM lifetime */
     if (!st.done) log_entry();                                /* keep a release log if we lost the race */
     return (int)V_HOOKED;
 }

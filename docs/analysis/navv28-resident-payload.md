@@ -7,6 +7,9 @@
 >
 > 上游文档：`docs/analysis/navv26-同boot-entry闸门-2026-12-14.md`（三趟实测现场）。
 
+> **2026-12-15 更新**：O18 已定位到 payload 运行区 `0x00A13000` 在 Wi-Fi 后不可安全执行；
+> 同代码在 `0x84758000` 尾部正常。后续路线见 [`o18-payload-region.md`](o18-payload-region.md)。
+
 ## 0. 一句话
 
 **不再去“找 entry 中段哪一处卡 I/O 崩”，而是让静默载荷（QUIET）一旦加载就 RAM 常驻：**

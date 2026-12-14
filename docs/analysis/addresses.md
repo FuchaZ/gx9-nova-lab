@@ -468,6 +468,10 @@ python usb/gx9_blobscan.py --full   # 逐 KiB 全读  ← 必须跑这个
 状态下是否同样保持空，没有验证——service mode 可能加载了更少的子系统。
 正式刷写前应在正常 P 模式再做一次等价检查。
 
+> **2026-12-15（O18）**：`0x00A13000`（UPD 段表空洞，payload 落点）的运行时 C 代码在
+> Wi-Fi 启动后会失效；同代码搬到 `0x84758000` 尾部正常。**不要把 service mode 全 FF
+> 当成运行期可用**。证据见 [`o18-payload-region.md`](o18-payload-region.md)。
+
 ---
 
 ### 6.0a 已被推翻的旧洞（保留作反面教材）

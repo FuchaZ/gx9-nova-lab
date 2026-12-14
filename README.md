@@ -23,14 +23,14 @@
 构建脚本、门禁、真机实验与文档全部在这里；`gx9-nova-menu`、`novax9`、`frxncyyy/nova`
 都是只读参考。
 
-## 2. 当前状态（2026-12-14）
+## 2. 当前状态（2026-12-15）
 
 | 项 | 值 |
 |---|---|
 | 固件 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 卡载荷 | **navv29 `9bac30be…`，259,008 B**；`QUIET=1` 静默加载，长按 AF/AE 唤出浮窗，`Fn2` 退出 |
+| 卡载荷 | **发布基线 navv29 `9bac30be…`，259,008 B**；`QUIET=1` 静默加载，长按 AF/AE 唤出浮窗，`Fn2` 退出。当前测试卡是 O18 诊断镜像（见 `docs/status.md` §2） |
 | 构建基线 | 完整构建 **EXIT=0**（静态 562/0、pages 198/0、navv5 114/0、gate 37/0、FHOOK 20/0 等） |
-| 真机 | 菜单 / LUT / S5L 切换 / A 路线浮窗 ✅；**冷启动唤起（O16）✅**；**Wi-Fi 连接复位（O18）❌** |
+| 真机 | 菜单 / LUT / S5L 切换 / A 路线浮窗 ✅；**冷启动唤起（O16）✅**；**Wi-Fi 连接复位（O18）：根因已定位，待搬迁/安全模式** |
 
 - 卡载荷是一套 **NOVA 菜单 + 实时 3D LUT**：7 个 L1 项 / 48 行 / 409 值，中文界面；
   LUT 4 个 S5L 17³ 槽、强度 0–100%（10% 一档）、选择与强度持久化。
@@ -79,7 +79,7 @@ FAST=1 PY=py NOVA_CJK_FONT="$PWD/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" \
 强度 11 档；S5L 四槽；A 路线浮窗；Fn2 退出不弹 Q.MENU；菜单内重启白屏修复；
 FUSE/SAFE/IDGATE 安全闸门；冷启动长按唤起。
 
-**已知限制**：Wi-Fi 连接复位（O18）；`NOVAUI.CFG` store 失败（O17）；串键待复核（O2）；
+**已知限制**：Wi-Fi 连接复位（O18，根因已定位到 payload 运行区，见 `docs/analysis/o18-payload-region.md`）；`NOVAUI.CFG` store 失败（O17）；串键待复核（O2）；
 B 路线 P1/P2/P4 与 FHOOK/KEYFILTER 槽位冲突（B7）；不含相机页 0/9 真读真写；
 唤回后不重装 OSDOFF；单台国行 GX9，不保证其他区域/批次。
 完整清单与判据见 [`docs/open-issues.md`](docs/open-issues.md)。

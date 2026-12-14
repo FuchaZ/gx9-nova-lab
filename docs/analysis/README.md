@@ -39,6 +39,7 @@
 |---|---|
 | [`flight-fhook.md`](flight-fhook.md) | FHOOK/FDLPROBE 飞行配置 A/B/C、判读表、回退、写卡清单 |
 | [`navv28-resident-payload.md`](navv28-resident-payload.md) | 静默载荷 RAM 常驻 + tick 无关闸门；O16 闭环、O18 判据 |
+| [`o18-payload-region.md`](o18-payload-region.md) | O18 根因定位：payload 运行区 `0x00A13000` 在 Wi-Fi 后不可安全执行；12 组受控对照与搬迁/安全模式路线 |
 
 ## 5. 已归档
 

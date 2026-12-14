@@ -4,6 +4,28 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-15
+
+### O18 根因定位：payload 运行区 `0x00A13000` 在 Wi-Fi 后不可安全执行
+
+- 受控真机对照（12 组）把变量收敛到唯一一个：同一条 keyhook 调用链放在 `0x04758040`
+  尾部汇编 stub 完全正常；放在 payload C 代码（即使禁用回调、去掉 BSS 访问、保持同栈）
+  就卡死/重启。
+- 排除：卡/文件系统、loader 读卡、entry 首次运行、keyhook 回调、payload 静态变量、
+  relay 地址（`0x04758030` / `0x03E9F0E4`）、额外 16 B 栈与嵌套调用。
+- 机制（B 级）：`0x00A13000` 按 UPD 段表选为空洞，只在 service mode 验过；正常/
+  Wi-Fi/APU 运行期归属未验证（`memplan.py` U1/U3、`addresses.md` §6.0）。很可能是
+  program 运行时 BSS/堆被 Wi-Fi 启动占用/覆盖。
+- 修复未实施；路线 A（搬 payload 到 `0x04758000` 尾区，需压 ≈161 KB + 改 loader/重刷）、
+  B（Wi-Fi 安全模式）、C（canary 验证）、D（外部 novax9/0x04758000 路线）见
+  [`docs/analysis/o18-payload-region.md`](docs/analysis/o18-payload-region.md)。
+- 正常 navv30 镜像 `4e6fd5e9…`；诊断镜像均只作本地证据，不随仓库提交。
+
+### navv30：LDRONCE 诊断
+
+- `entry()` 成功后把 `0x0407D030` 恢复原厂 `bl 0x0407C8EE`（日志 `ldrdis=`）。
+  该实验**没有**解决 O18，但排除了“loader 重入”：`ldrdis=1` 后 Wi-Fi 仍崩。
+
 ## 2026-12-14
 
 ### navv29：冷启动 trailer 重读，O16 闭环

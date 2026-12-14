@@ -1,6 +1,6 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-14 晚）。本文是“现在是什么状态”的唯一事实源。
+> 状态：**现行**（2026-12-15 更新 O18 定位）。本文是“现在是什么状态”的唯一事实源。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
 > 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
@@ -14,21 +14,23 @@
 | 卡钩子 | `0x8407D030`（原指令 `bl 0x8407C8EE`，改为卡加载调用） |
 | stub | `0x03E9F000`，152 B |
 | 触发 | 介质写事件 type 0/2（插卡后拍照/写卡才触发） |
-| 载荷落点 | `0x84758000`（≤1 MiB，`GX9S` trailer：size + CRC） |
+| 载荷落点 | `0x00A13000`（≤1 MiB，`GX9S` trailer：size + CRC）；`0x84758000` 是尾部 relay/跳板区 |
 
-## 2. 卡上状态（2026-12-14 21:08 写卡）
+## 2. 卡上状态（2026-12-15 诊断）
+
+当前卡上是 **O18 诊断镜像**，不是发布卡：
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | **navv29 `9bac30be…`，259,008 B**（冷启动首读丢 trailer → entry 内重读一次） |
-| `NOVAHOLD.CFG` | 189 B，`LUTAPPLY=2 LUTKEEP=1`（16 键） |
-| `NOVALANG.BIN` | 70,832 B（wght 450） |
-| `NOVALUTS.BIN` + `LUT00..03.S5L` | 未动（8 条记录 + 4 个 S5L 17³ 槽） |
-| `NOVAUI.*` | 未动；`NOVAUI.LUT` 仍 `LUTSTR=4` + `LUTSEL=5`（新固件按 100% 读） |
+| `GX9LDR.BIN` | **KHSTUB16 诊断镜像 `6bb3d819…`，259,252 B**（站点→relay→`0x04758040` 尾部汇编 stub→原厂 `key_scan`；Wi-Fi 正常，菜单不会唤出） |
+| `NOVAHOLD.CFG` | 106 B / `b420d484…`（`QUIET=1 HOOK=1 PERSIST=1 LDRONCE=1`，其余常驻功能全 0） |
+| `NOVALANG.BIN` / `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.*` | 当前测试卡未放（已备份在 `_backups/_card_pre_o18-*_20261215/`） |
 
-启动方式：`QUIET=1` 静默加载；长按 `AF/AE` 约 0.6 s 唤出 LUT 浮窗，`Fn2` 退出。
+正常发布基线仍是 navv29 `9bac30be…`（259,008 B）+ 189 B CFG（`LUTAPPLY=2 LUTKEEP=1`），
+现场见 `out/hwlogs/20261214-navv29-flight/`。诊断镜像与试飞备份只放在仓库外
+`../_backups/_o18-diag_20261215/`；O18 结论见 [`analysis/o18-payload-region.md`](analysis/o18-payload-region.md)。
 
-回滚备份在项目区 `_backups/`（卡包与 CFG 的逐版本副本，不入库）。
+当前诊断卡启动方式：`QUIET=1` 静默加载，但 stub 不执行 payload，**菜单不会唤出**（预期）。
 
 ## 3. 构建与测试基线（navv29，2026-12-14）
 
@@ -37,7 +39,7 @@
   FDL **55/0**、edit **19/0**、store **37/0**、order **28/0**、quiet **19/0**、
   gate **37/0**、FHOOK **20/0**、novahold 非像素 **2/2**。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
-- 仓库镜像：**259,008 B / `9bac30be…`**（与卡上一致）。
+- 仓库发布镜像：**259,008 B / `9bac30be…`**（navv29 基线；当前卡上是 O18 诊断镜像，见 §2）。
 
 ## 4. 已验证能力（本机真机）
 
@@ -60,7 +62,7 @@
 
 | 限制 | 说明 | 跟踪 |
 |---|---|---|
-| Wi-Fi 连接卡死/自动重启 | navv25–29 多趟仍复现；payload 未运行时也复现 → 与 entry/常驻钩子无关；剩 loader 1 MiB 读 / 固件 / Wi-Fi 栈 | **O18** |
+| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** 不是 loader/keyhook 写法/栈/relay 地址。详见 [`analysis/o18-payload-region.md`](analysis/o18-payload-region.md) | **O18** |
 | `NOVAUI.CFG` store 读写失败 | 界面四个设置暂无可靠持久化；LUT 选择靠 `NOVAUI.LUT` 保持 | **O17** |
 | 串键待复核 | 已修默认 `MUTE_MASK` 与组 B 拨盘位冲突；真机未复核 | **O2** |
 | B 路线闪烁（P1） | present 后有两次二次 blit；FHOOK 站点可能被覆盖 | **B1** |
