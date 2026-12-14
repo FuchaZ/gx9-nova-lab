@@ -4054,3 +4054,97 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
   交接文档指针、`LUT浮窗-总览` §5、`FHOOK-FDLPROBE-飞行说明` 加“现行 A 路线镜像”注记。
 - **提交/推送**：本轮改动分三次提交（`74a7fec` 浮窗 8 行/FGLASS/WAKEKEY/看门狗、`cf58bce` 长按重复、
   `4906f7b` 10% 强度档），随后一次文档同步提交；`git push origin feat/luminol-route`。
+
+## §59 2026-12-14：navv28 —— Wi-Fi 复位换方向：静默载荷 RAM 常驻 + tick 无关闸门
+
+- **为什么换方向**（详见 `docs/analysis/navv28-常驻静默载荷-tick无关闸门-2026-12-14.md`）：
+  1. navv26/27 的闸门把 `p_ticks()` 没倒退当作“同一次上电”，但 tick 字 `0x05ED1BF4` 是普通 RAM 字
+     （反汇编：`0x03F6FDF4` 清零、`0x0428EAAC` 可写），tick 倒退时闸门 **fail-open** →
+     在 Wi-Fi 握手中间跑完整 entry。
+  2. QUIET 下 `when=boot-lo` → `when=boot-lut` 之间**唯一静默 return** 是 `payload_verify()` 失败
+     （`avail=ls->bytes_read` 从未进日志 → loader 短读即可复现同一张 22 B 日志，且相机不崩）。
+  3. navv27 的 `when=repeat` 写卡在每次拍照（媒体写事件→repeat）都会截断日志，违反“repeat 不写卡”。
+- **新判据（tick 无关）**：`loader_status.user[0..3]` = magic / 计数 / tick / **build id**
+  （`image_build_id()` = GXLD size ^ GX9S trailer CRC）。`user[3]==image_build_id()` 且
+  `st.magic==NVNV && st.quiet==1` 且 `cfg_probe_stamp()==cfg_stamp`（卡上 CFG 未变）→ repeat：
+  不写卡、不 `init_mem`、不碰补丁。改 CFG / 换镜像 / 拔电池 → 完整 entry；非 QUIET 保留旧 tick 规则。
+  `payload_verify` 失败改写 `when=badseal v= av= sz= t=`；删除 `when=repeat` 写卡。
+- **离线**：新 `test_navv4_gate.py` **21/0**（G2 = tick 倒退仍 repeat 且不写卡）；静态 **556/0**；
+  `v4-edits.patch` 重生成（43/18/4/8/3 不变）；FAST 与全量构建 EXIT=0；镜像 **258,984 B /
+  `30f0a98622c79718ad3ddeda12705e4a099b1bc41f552ebf26d2a9110ee24f51`**（**未写卡**）。
+- **边界**：同镜像 + 同 CFG 的软关机重启不再重跑 entry（静默常驻；唤出走 keyhook → nav_reopen）；
+  换 `NOVALUTS.BIN`/S5L/`NOVAUI.CFG` 不会自动重读（闸门只比 `NOVAHOLD.CFG`）——要同时改 CFG/换 BIN
+  或拔电池。CFG-only 矩阵仍有效（改 CFG 即触发完整 entry）。
+- **下一趟上机判读**：不再复位 → 闭环；仍复位且 `when=badseal` → loader 短读；仍复位且停在
+  `when=boot-lo` → 闸门后仍被完整执行，剩 keyhook/keyfilter/Wi-Fi 栈（`PERSIST=0 KEYFILTER=0`/`HOOK=0` 对照）。
+
+## §60 2026-12-14：navv28b —— 常驻静默载荷的唤回修订（O16 × O18 同源）
+
+- **关系**：O18（Wi-Fi 复位）与 O16（冷启动→热重启一次才能唤起）同源——载荷唯一入口是媒体
+  type 0/2 写卡事件（`0x8407D030`，时机不可控），旧流程的“热重启一次”实际是靠 tick 归零让闸门
+  再跑一遍 `entry()`。navv28 改成静默载荷 RAM 常驻后，软关机热重启不再重跑 entry，所以必须让
+  常驻状态本身能唤起。
+- **navv28b 三处修订**（`navanav.c`）：
+  1. `nav_reopen()` 在 `install()` **之前**刷新 `st.t0/st.open_t/frames/composed/repaint/away/dead`
+     —— 软重启后这些还是上一趟的 tick，`hook_swap` 的 later-boot guard / 3 s 看门狗会在 install
+     后的窗口命中并 `unhook()`，把这次唤回静默取消（看起来就是“唤不起”）；install 失败清 `open_t`。
+  2. `nav_keyhook_event()` 按住计时在 tick 回退时重定基准（`if ((int)held < 0) { kh_t = tnow; held = 0; }`）。
+  3. 冷启动记录重试窗口 10 次/2.5 s → 100 次/10 s；tick 回退时清 `summon_pending`。
+- **覆盖范围**：能修“tick 回退/残留 tick 让唤回被 guard 取消”这一类 O16；修不了“冷启动后根本没
+  有写卡事件 → entry 从未运行”这一类（12-11 实测：插卡/普通开机不产生 type 0/2，拍照写卡才产生）
+  ——判据见 `docs/analysis/navv28-常驻静默载荷-tick无关闸门-2026-12-14.md` §5.4 的下一趟流程。
+- **离线**：`test_navv4_gate.py` 加 **G6**（tick 回退 + repeat 不重跑 entry → 唤回仍装钩并画进
+  前台）→ 31/0；静态 **559/0**（+3 条 navv28b 钉住）；hunks 仍 43/18/4/8/3；FAST 与全量 EXIT=0。
+  镜像 **258,996 B / `3f280ed22cb7dbcc3374c34d6c20c74bdc03a838624d0c672d5f1b597d5049e2`**。
+- **写卡（21:08）**：`F:\GX9LDR.BIN` = `3f280ed2…`（258,996 B，回读 sha256 一致）；`NOVAHOLD.CFG`（195 B）/ `NOVALANG.BIN`（70,832 B）/ `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.*` 未动；
+  备份 `../_backups/_card_pre_navv28b_20261214/`（原 navv27 `af0ec40b…` + CFG/LOG/GX9BOOT.RUN）。Eject 动词发出后卷仍在（同既往）→ **需手动安全弹出**。
+
+## §61 2026-12-14 21:09：navv28b 首趟上机 —— 冷启动唤起 ✅ / LUT 关着 / Wi-Fi 仍复位
+
+- **现场**：`out/hwlogs/20261214-navv28b-flight/`（`NOVAHOLD.LOG` 4,564 B `when=final`、CFG、GX9BOOT.RUN）。
+  日志读数：`bprev=0 btries=2 quiet=1 reopen=1 reopenf=0 rwd=0 stale=0 fframes=56 fpx=6665792
+  luton=0 lutapply=0 apwrite=0 lutsel=0`。
+- **冷启动唤起 ✅**：这趟就是冷启动直接长按唤起的（`reopen=1 fframes=56`）→ O16 的“残留 tick /
+  later-boot guard 取消唤回”这条被 navv28b 修掉；多组冷起复验后可按 O16 关闭条件销项。
+- **LUT 不生效 = CFG 被 navv27 诊断轮关掉**：卡上 CFG 是 12-14 15:29 的
+  `LUTAPPLY=0 LUT=0 LUTKEEP=0` 版（`out/hwlogs/20261214-wifi-reset/NOVAHOLD.CFG.v27-lutoff`），
+  日志 `luton=0 apcalls=0 apwrite=0` 与之一致。**已改回 `LUTAPPLY=2 LUTKEEP=1`**（189 B /
+  `13d53397…`），其余行未动。
+- **Wi-Fi 连接仍复位**：但卡上日志仍是 4,564 B 的 `when=final`（没有 `when=boot-lo`、也没有
+  `when=badseal`）→ 热重启后的 entry 都走了 navv28 的 repeat（不写卡），**崩点不在 entry 主体**。
+  剩余嫌疑：① loader 自身（`fs_read` 1 MiB）；② gate repeat 里的那一次 CFG 读
+  （`cfg_probe_stamp` 195 B）；③ 常驻 keyhook / Wi-Fi 栈本身。
+- **下一轮判据**：CFG 已改 → 下次 entry 是**完整 entry**，日志的 `bprev=` = 上一趟 `user[1]`：
+  `bprev≥2` → Wi-Fi 时 gate 的确被 repeat 命中过（entry 被拦后仍重启）；`bprev==1` → 上一趟没有
+  entry 被调用。另加脱载荷对照：`GX9LDR.BIN` 改名 + 拔电池 ≥10 s → 冷启动 → 连 Wi-Fi。
+
+## §62 2026-12-14 晚：navv29 —— 冷启动首读丢 trailer（`when=badseal v=1`）→ entry 内重读一次
+
+- **现场**：`out/hwlogs/20261214-navv28b-badseal/`（LOG 50 B `NOVA-GX9 when=badseal v=1 av=258996 sz=258956 t=1`、
+  CFG 189 B、GX9BOOT.RUN）。卡上 `GX9LDR.BIN`（`3f280ed2…`）逐字节完好；`av = sz + 40` 说明 loader 读到了全长、
+  size word 正确，但 `base+sz` 处不是 `"GX9S"` → **冷启动第一次读之后 trailer 40 B 不在 RAM 镜像里**。
+  entry 因此 `return 0`（原厂路径）、没装 keyhook → 冷启动唤不起；旧代码这条路径静默（`when=badseal` 是
+  navv28 才加的诊断），**这就是 O16「冷启动唤不起、热重启后才行」的直接原因**。
+- **重要旁证**：这轮 payload 没运行（没装任何钩子），用户仍报告 Wi-Fi 连接后重启 → **O18 与 entry 主体 /
+  常驻钩子无关**；只剩 loader 的 `fs_read` 1 MiB / 固件本身 / 相机 Wi-Fi 栈。下一轮「脱载荷对照」
+  （`GX9LDR.BIN` 改名 + 拔电池 ≥10 s → 冷启动 → 连 Wi-Fi）一刀切开。
+- **修复（navv29）**：`entry()` 在 `vrc == PV_NO_TRAILER && avail == gx[1] + 40` 时用
+  `p_file_read("a:\GX9LDR.BIN", (void *)gx, 0x00100000u)` **重读一次镜像**再 `payload_verify()`（CRC 仍要过整图，
+  只能救完好文件）；仍失败才写 `when=badseal` 并 `return 0`。
+- **离线**：`test_navv4_gate.py` 加 **G7**（抹掉内存 trailer：无卡文件 → control 写 `badseal v=1`；有卡文件 →
+  重读救回、跑完整 quiet entry）→ **37/0**；静态 **562/0**；FAST EXIT=0；
+  镜像 **259,008 B / `9bac30be3bfbb30ac41c1aad3516289448d7aca140dc5d028240a8faeb663ac6`**。
+- **卡上**：CFG 189 B（`LUTAPPLY=2 LUTKEEP=1`，不动）；`GX9LDR.BIN` 写 navv29。
+
+## §63 2026-12-14 晚：navv29 首趟上机 —— 冷启动即可唤起 ✅（O16 闭环）/ Wi-Fi 连接仍重启 ❌
+
+- **现场**：`out/hwlogs/20261214-navv29-flight/`（`NOVAHOLD.LOG` 4,537 B `when=install verdict=QUIET-READY`、CFG 189 B 16 键、
+  `GX9BOOT.RUN` 64 B）。读数：`bprev=0 btries=1 keyhook=0 kh_n=3 quiet=1 luton=1 lutsel=5 lutapply=2 apwrite=1 fl=1 ftgt=1`、`reopen=0 fframes=0`。
+- **冷启动即可唤起（O16 闭环）**：entry 完整执行（`verdict=QUIET-READY`），navv29 的 trailer 重读救回了冷启动首读
+  （本轮没有 `when=badseal`）；操作者确认冷启动后长按 AF/AE 即唤出 LUT 浮窗与菜单 → **O16 真机确认修复**。
+- **Wi-Fi 连接依旧重启（O18 未闭环）**：操作者确认手机点 Wi-Fi 连接后相机重启；日志停在 `when=install`
+  （没有 `when=final`）→ 重启发生在菜单关闭写 final 日志之前。`bprev=0`（拔电池冷启动）说明本趟 loader 只命中 1 次。
+  与 navv28b badseal 趟（payload 根本没运行、Wi-Fi 仍重启）合并看：**O18 与 entry 主体 / 常驻钩子无关**；
+  剩余嫌疑：loader 在每次媒体写卡事件上的 `fs_read` 1 MiB、刷入的 1.54 固件本身、相机 Wi-Fi 栈。
+- **下一趟（待做）**：navv30 `LDRONCE=1` —— entry 成功后把 `0x0407D030` 恢复 stock `bl 0x0407C8EE`，
+  媒体回调不再走 loader（无 1 MiB 读、无 entry 调用），载荷仍 RAM 常驻；日志 `ldrdis=` 判读。仍重启 → 与 loader 无关（配脱载荷对照）。
