@@ -480,6 +480,12 @@ typedef struct {
     /* navv25 FHOOK: present-before hook.  fhst = install code (0 = armed), fhf = present calls
      * seen, fhr = rows painted, fhfront/fhstride = the record pair the hook writes. */
     u32 fhst, fhf, fhr, fhfront, fhstride;
+    /* navv26 (2026-12-14): the loader's own counters, read BEFORE init_mem().  bprev = how many
+     * times entry() ran in the PREVIOUS power-on (the same-power-on gate's count; 1 = normal,
+     * 2+ = the media callback re-entered the payload); btries = loader_status.tries, which the
+     * flashed loader increments on every 0x0407D030 hit (it survives a soft power-off).  Both are
+     * evidence for the Wi-Fi reset: a photo/Wi-Fi/Samba card-writing event re-runs the loader. */
+    u32 bg_prev, bg_tries;
 } hstate;
 
 typedef struct {
@@ -2660,6 +2666,11 @@ static void log_emit(u32 final)
     sb_s(&s, " kfnw=0x"); sb_x8(&s, keyfilter_nextw());
     sb_s(&s, " fuse="); sb_d(&s, cfg.fuse);
     sb_s(&s, " boot="); sb_d(&s, cfg.fuse ? fuse_boot() : 0u);
+    /* navv26: what the loader saw.  bprev>=2 means entry() ran more than once in the PREVIOUS
+     * power-on (the media callback re-entered it); btries is the loader's cumulative 0x0407D030
+     * hit counter (it survives a soft power-off).  Both are read before init_mem(). */
+    sb_s(&s, " bprev="); sb_d(&s, st.bg_prev);
+    sb_s(&s, " btries="); sb_d(&s, st.bg_tries);
     sb_s(&s, " fail="); sb_d(&s, cfg.fuse ? fuse_fail() : 0u);
     sb_s(&s, " stage="); sb_d(&s, fuse_stage());
     sb_s(&s, " refuse="); sb_s(&s, refuse_name(st.why));
@@ -3651,6 +3662,88 @@ static const char *refuse_name(u32 w)
 }
 
 /* ===========================================================================
+ * navv26 (2026-12-14): the same-power-on entry gate
+ *
+ * WHY IT EXISTS
+ *   The flashed loader hangs on the firmware's media-volume callback (0x0407D030) and every time
+ *   that callback runs (media type 0/2: the camera writes the card -- a photo, a Wi-Fi/Samba
+ *   mount, the Wi-Fi connection handshake) it re-reads a:\GX9LDR.BIN and calls entry()
+ *   SYNCHRONOUSLY.  Neither half was idempotent: init_mem() zeroes .data/.bss (including every
+ *   "already ran" flag a naive gate would use), leftover_recover() restores the sites this build
+ *   just patched, and the second install() patches + composes again while the first flight's
+ *   hook_swap is still live in the GUI task.  On hardware that is the reported "Wi-Fi connect ->
+ *   hang -> auto restart", and it only reproduces on a boot where the payload was actually loaded
+ *   (the sibling project's "entry ran twice" finding, 2026-12-14).
+ *
+ * WHERE THE STATE LIVES
+ *   loader_status.user[0..3] (port/gx9/sdk/gx9.h:19: {open_rc, bytes_read, ret, tries, user[4]}),
+ *   NOT in .bss: init_mem() is exactly what a .bss gate would lose.  The loader writes only
+ *   +0x00..+0x0C, so +0x10..+0x1F is free; the camera's soft power-off does NOT clear RAM, and
+ *   sys_ticks() restarts from zero at every boot, which is how a repeat is told apart from the
+ *   next power-on.
+ *
+ * CONTRACT
+ *   bootgate_enter() 1 = this is the first entry of this power-on; 0 = repeat, the caller returns
+ *   0 (the stub's .Ldone -> the stock firmware path) without touching one byte of .bss, the card,
+ *   or a patch site.  It also returns the loader's tries counter and the previous power-on's
+ *   entry count for the log.
+ *   bootgate_commit() runs only AFTER payload_verify() accepted the image: a refused image must
+ *   stay retryable without a power cycle.
+ *   A repeat NEVER writes the card: card I/O on this path is one of the things being ruled out.
+ * ========================================================================= */
+#define BG_MAGIC 0x31304742u   /* "BG01" (bytes 42 47 30 31); below the pointer scanner's window */
+
+static loader_status *bootgate_ls(u32 status)
+{
+    /* The flashed loader passes r0 = 0x03E9F100 (loader_gx9.S:59 / LOADER_STATUS).  Accept the
+     * 0x83E9F100 high alias too: the program runs at 0x83E80000 and a caller may hand us the
+     * high view of the same 32-byte status block.  A wrong status is worse than no gate (it
+     * silently disables the whole check), so the breadcrumb logs which alias arrived.
+     * An offline test passes 0 or a fake pointer; neither may be dereferenced. */
+    if ((status & 0x7FFFFFFFu) != 0x03E9F100u) return 0;
+    return (loader_status *)status;
+}
+
+static u32 bootgate_enter(u32 status, u32 *prev_count, u32 *tries)
+{
+    loader_status *ls = bootgate_ls(status);
+    u32 now;
+
+    *prev_count = 0u;
+    *tries = 0u;
+    if (!ls) return 1u;                    /* not the loader's status: keep the old behaviour */
+    *tries = ls->tries;
+    now = p_ticks();
+    if (ls->user[0] == BG_MAGIC) {
+        if ((int)(now - ls->user[2]) >= 0) {   /* same power-on: sys_ticks never runs backwards */
+            if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
+            ls->user[3] = now;
+            /* navv27 DIAGNOSIS (2026-12-14): one 21-byte write so the card itself says the gate
+             * fired.  It is the only card I/O on this path and it exists to separate "the gate
+             * did not fire" from "the gate fired and the reset is in the loader/Wi-Fi stack".
+             * Remove this line once the flight has answered the question. */
+            (void)p_file_write(LOG_PATH, "NOVA-GX9 when=repeat\n", 21u);
+            return 0u;                     /* repeat: return to the stock path, touch nothing */
+        }
+        *prev_count = ls->user[1];         /* a new power-on: report how many entries it made */
+    }
+    return 1u;
+}
+
+static void bootgate_commit(u32 status)
+{
+    loader_status *ls = bootgate_ls(status);
+    u32 now;
+
+    if (!ls) return;
+    now = p_ticks();
+    ls->user[0] = BG_MAGIC;
+    ls->user[1] = 1u;
+    ls->user[2] = now;
+    ls->user[3] = now;
+}
+
+/* ===========================================================================
  * entry: the card loader calls 0x00A13008 (Thumb) with r0 = loader_status
  * ========================================================================= */
 extern u8 __bss_start[], __bss_end[], __data_start[], __data_end[], __data_load[];
@@ -3675,7 +3768,15 @@ int entry(u32 status)
     u32 why, iw, pix, quiet;
     u32 prev_stale, prev_open;     /* 2026-12-13: what the PREVIOUS flight left in RAM (read before init_mem) */
     u32 pkh_n = 0, pkh0 = 0, pkha = 0, pkhh = 0, pkh_rc = 0, pdone = 0;
+    u32 bg_prev = 0u, bg_tries = 0u;   /* navv26: loader counters, read before init_mem() */
     rec_t r;
+    /* navv26 (2026-12-14): the same-power-on gate, FIRST.  The loader runs from the media-volume
+     * callback (0x0407D030) and calls entry() synchronously on every card-writing media event --
+     * a photo, a Wi-Fi/Samba mount, the Wi-Fi connection handshake.  A repeat must not reach
+     * init_mem()/install()/compose() while the first flight's hook is live in the GUI task.
+     * Return 0 -> the stub's .Ldone -> the stock firmware path.  This path writes NO card and
+     * touches NO .bss: card I/O on the media callback is one of the things being ruled out. */
+    if (!bootgate_enter(status, &bg_prev, &bg_tries)) return 0;
     /* navv10 BOOT BREADCRUMB -- the very first thing entry does, before any check.
      * A boot that shows no menu and no log is otherwise undiagnosable ("did the loader even
      * jump here?"), so this one truncate-write makes the three outcomes readable from the card:
@@ -3683,7 +3784,17 @@ int entry(u32 status)
      *   the older content  -> the loader never jumped to us;
      *   a full entry log   -> entry completed and the failure is elsewhere.
      * PAYLOAD-RULES 8's budget grows to three truncate-writes: boot / entry / final. */
-    (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot\n", 19u);
+    /* navv27 DIAGNOSIS (2026-12-14): name the status alias in the breadcrumb.  A gate that
+     * silently receives the wrong pointer disables itself; the card then still says which
+     * address the flashed loader really passed (low 0x03E9F100 / high 0x83E9F100 / other). */
+    {
+        const char *bc = "NOVA-GX9 when=boot\n";
+        u32 bcl = 19u;
+        if (status == 0x03E9F100u) { bc = "NOVA-GX9 when=boot-lo\n"; bcl = 22u; }
+        else if (status == 0x83E9F100u) { bc = "NOVA-GX9 when=boot-hi\n"; bcl = 22u; }
+        else if (status) { bc = "NOVA-GX9 when=boot-other\n"; bcl = 25u; }
+        (void)p_file_write(LOG_PATH, bc, bcl);
+    }
     /* navv10: neutralise the stale resident key hook IMMEDIATELY.  A build change moves
      * keyhook_wrap inside the image, and the previous flight's relay literal (RAM survives
      * power-off) then makes every key scan jump into the middle of this image -- garbage
@@ -3710,6 +3821,9 @@ int entry(u32 status)
         u32 avail = (status && ls && ls->bytes_read) ? ls->bytes_read : gx[1];
         int vrc = payload_verify(gx, gx[1], avail);
         if (vrc != PV_OK && !(vrc == PV_NO_TRAILER && avail == gx[1])) return 0;
+        /* navv26: the image is ours and intact -- commit the same-power-on gate.  A refused image
+         * never commits, so fixing the card and letting the media callback retry still works. */
+        bootgate_commit(status);
         /* 2026-12-13: RAM still holds the PREVIOUS flight here; init_mem() zeroes it on the next
          * line.  Note whether that flight was still open when the camera went off, and whether
          * its leftover hooks have already given the camera back during this boot (bit0 = the
@@ -3726,6 +3840,9 @@ int entry(u32 status)
         }
         init_mem();
         nav_seal_rc = (u32)vrc;
+        /* navv26: the loader counters were read before init_mem() (which just zeroed st). */
+        st.bg_prev = bg_prev;
+        st.bg_tries = bg_tries;
     }
     fuse_reset();
     ui_reset();      /* drop every ui.c static first: RAM survives the soft power-off, and a stale

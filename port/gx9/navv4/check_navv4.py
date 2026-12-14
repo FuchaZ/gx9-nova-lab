@@ -131,7 +131,12 @@ NAV_LOG_STRINGS = [b"keyaddr=0x", b"keybad=", b"keys=", b"sel=", b"fullsel=", b"
                    b"quiet=",
                    # navv10: which screen record matched (LCD vs TV), the longest AFL hold seen,
                    # and the boot breadcrumb
-                   b"scr=0x", b"when=boot"]
+                   b"scr=0x", b"when=boot",
+                   # navv26: the loader's re-entry evidence (previous power-on's entry count,
+                   # cumulative 0x0407D030 hits)
+                   b"bprev=", b"btries=",
+                   # navv27 diagnosis: which status alias arrived, and whether the gate fired
+                   b"when=boot-lo", b"when=boot-hi", b"when=boot-other", b"when=repeat"]
 NAV_SYMBOLS = ["ui_draw_row", "ui_row_box", "ui_set_selected_row", "ui_nav_sel", "ui_row_count",
                "ui_selected_row", "ui_row_neighbor"]
 # navv8 (Luminol confirm model): the value interface, the live counters and the four values
@@ -1208,8 +1213,27 @@ def main() -> int:
        "the MAGENTA compose diagnostic is CFG-gated (solid fill instead of the menu)")
     ck("st.scr = r.scr" in gate_src,
        "the matched screen record (LCD vs TV) is latched for the log")
-    ck('p_file_write(LOG_PATH, "NOVA-GX9 when=boot\\n", 19u)' in gate_src,
+    ck('"NOVA-GX9 when=boot\\n"' in gate_src and "p_file_write(LOG_PATH" in gate_src,
        "entry writes a boot breadcrumb before any check (a silent boot is then diagnosable)")
+    # navv26/navv27: the loader re-enters entry() from the media-volume callback (0x0407D030) on
+    # every card-writing event.  The same-power-on gate must run BEFORE the breadcrumb, commit
+    # only after payload_verify(), and keep its state out of the .bss that init_mem() zeroes --
+    # the exact mistake the sibling project made with a task-created flag.  navv27 also names the
+    # status alias in the breadcrumb and writes a 21-byte when=repeat line, so one card read tells
+    # "gate did not fire" from "gate fired, reset is in the loader/Wi-Fi stack".
+    ck("bootgate_enter(status" in gate_src and
+       gate_src.index("bootgate_enter(status") <
+       gate_src.index('"NOVA-GX9 when=boot\\n"'),
+       "navv26: the same-power-on gate runs before the boot breadcrumb")
+    ck('p_file_write(LOG_PATH, "NOVA-GX9 when=repeat\\n", 21u)' in gate_src and
+       "when=repeat" in gate_src,
+       "navv27: a gate hit leaves a 21-byte when=repeat breadcrumb (diagnosis)")
+    ck("bootgate_commit(status)" in gate_src and
+       gate_src.index("bootgate_commit(status)") < gate_src.index("init_mem();"),
+       "navv26: the gate commits only after payload_verify and before init_mem")
+    ck("loader_status" in gate_src and "user[0]" in gate_src and "BG_MAGIC" in gate_src and
+       "(status & 0x7FFFFFFFu) != 0x03E9F100u" in gate_src,
+       "navv26/navv27: the gate lives in loader_status.user[] and accepts the 0x83 alias")
     ck(gate_src.index("if (keyhook_armed()) keyhook_release();") < gate_src.index("init_mem();"),
        "the stale key hook is neutralised before init_mem (no garbage jumps from entry onward)")
     ck(gate_src.index("nav_lut_apply_retarget();") < gate_src.index("init_mem();"),
