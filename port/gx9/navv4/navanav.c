@@ -152,6 +152,7 @@
 #include "keyswallow.h"          /* navv4: mute the camera's own key/touch consumers (CFG SWALLOW=)   */
 #include "native_gx9.h"         /* navv6 N1: run jobs in the firmware's UI task (CFG UIHOOK=)        */
 #include "keyhook.h"            /* N12: resident key hook at 0x041B5C12 (CFG PERSIST=)        */
+#include "canary.h"             /* navv31: O18 canary probe at the same site (CFG CANARY=)     */
 #include "fuse.h"                /* navv15: crash fuse A:\GX9BOOT.RUN (CFG FUSE=)              */
 #include "idgate.h"              /* navv15: pre-install identity gate (CFG IDGATE=)             */
 #include "payload_verify.h"      /* navv6: GX9S trailer self-check (payload_seal.py)            */
@@ -489,6 +490,10 @@ typedef struct {
     /* navv30 (2026-12-14): loader_disarm() result when LDRONCE=1: 0 = not tried, 1 = restored the
      * stock bl and read it back, 2 = read-back failed, 3 = already stock, 4 = word not ours. */
     u32 ldrdis;
+    /* navv31 (2026-12-15): CANARY=1 -- the O18 canary probe.  canary= install code (0 = armed),
+     * cn_calls/cn_chg/cn_state/cn_b0/cn_u0 = the PREVIOUS flight's record, read before
+     * init_mem().  See canary.h for what each number means. */
+    u32 canary, cn_calls, cn_chg, cn_state, cn_b0, cn_u0;
 } hstate;
 
 typedef struct {
@@ -660,6 +665,12 @@ typedef struct {
      * A battery pull (>10 s) reloads the flashed program and the hook is back.  Default 0 =
      * exactly the old behaviour.  Experiment for the Wi-Fi reset (O18). */
     u32 ldronce;
+    /* navv31 (2026-12-15): CANARY=1 -- install the O18 canary probe instead of the resident
+     * key hook: the tail stub (0x04758040) reads four payload words on every key scan and
+     * records whether they changed.  Coexists with PERSIST=1 + QUIET=1 (entry stays silent;
+     * the probe owns the key-scan site and calls the stock key_scan itself).  Default 0 =
+     * not one byte written. */
+    u32 canary;
 } cfg_t;
 
 static hstate st;
@@ -1387,8 +1398,10 @@ static u32 nav_release_all(void)
     if (cfg.uihook && !ui_site_ok()) bad++;                /* UI task recv site    */
     {
         /* PERSIST: the site is supposed to hold this build's BL after the release; anything
-         * else (foreign word, stale payload) is still a read-back failure. */
-        u32 kh_want = (cfg.persist && keyhook_armed()) ? keyhook_patch() : 0xFE48F7FFu;
+         * else (foreign word, stale payload) is still a read-back failure.
+         * navv31: with CANARY=1 the same site holds the canary stub's BL instead. */
+        u32 kh_want = cfg.canary ? (canary_armed() ? canary_patch() : 0xFE48F7FFu)
+                                 : ((cfg.persist && keyhook_armed()) ? keyhook_patch() : 0xFE48F7FFu);
         if (kh_site_word() != kh_want) bad++;              /* keyhook site         */
     }
     unhook();                              /* the funnel LAST */
@@ -2828,6 +2841,16 @@ static void log_emit(u32 final)
     sb_s(&s, " khhit="); sb_d(&s, st.kh_hits);
     sb_s(&s, " khrc="); sb_d(&s, st.kh_rc);
     sb_s(&s, " khmax="); sb_d(&s, st.kh_holdmax);   /* navv10: longest hold attempt, ms */
+    /* navv31 O18 canary: cnry= this flight's install code (0 = armed), cnryc/cnryg/cnryst=
+     * the PREVIOUS flight's record (scans, changed scans, state=1 means a read faulted), and
+     * cnryb0/cnryu0= the first base/current word pair.  All zero on a flight that never
+     * asked for CANARY=1. */
+    sb_s(&s, " cnry="); sb_d(&s, st.canary);
+    sb_s(&s, " cnryc="); sb_d(&s, st.cn_calls);
+    sb_s(&s, " cnryg="); sb_d(&s, st.cn_chg);
+    sb_s(&s, " cnryst="); sb_d(&s, st.cn_state);
+    sb_s(&s, " cnryb0=0x"); sb_x8(&s, st.cn_b0);
+    sb_s(&s, " cnryu0=0x"); sb_x8(&s, st.cn_u0);
     sb_s(&s, " reopen="); sb_d(&s, st.reopen_n);
     sb_s(&s, " reopenf="); sb_d(&s, st.reopenf);
     sb_s(&s, " rwd="); sb_d(&s, st.open_wd);
@@ -3543,6 +3566,9 @@ static int cfg_parse(int n)
              * media callback stops re-reading the card / re-entering entry() for the rest of
              * this RAM lifetime (the quiet payload stays resident).  Battery pull resets it. */
             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.ldronce)) { cfg.keys++; got = 1; }
+        } else if ((k = key_match(cfgbuf, i, "CANARY")) != 0) {
+            /* navv31: O18 canary probe -- install instead of the resident key hook. */
+            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.canary)) { cfg.keys++; got = 1; }
         }
         while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
         if (cfgbuf[i]) i++;
@@ -3892,6 +3918,7 @@ int entry(u32 status)
     u32 prev_stale, prev_open;     /* 2026-12-13: what the PREVIOUS flight left in RAM (read before init_mem) */
     u32 pkh_n = 0, pkh0 = 0, pkha = 0, pkhh = 0, pkh_rc = 0, pdone = 0;
     u32 bg_prev = 0u, bg_tries = 0u;   /* navv26: loader counters, read before init_mem() */
+    u32 cn_calls = 0u, cn_chg = 0u, cn_state = 0u, cn_b0 = 0u, cn_u0 = 0u;  /* navv31 canary */
     rec_t r;
     /* navv26 (2026-12-14): the same-power-on gate, FIRST.  The loader runs from the media-volume
      * callback (0x0407D030) and calls entry() synchronously on every card-writing media event --
@@ -3995,6 +4022,9 @@ int entry(u32 status)
             pkh_n = st.kh_n; pkh0 = st.kh_seen0; pkha = st.kh_armed;
             pkhh = st.kh_hits; pkh_rc = st.kh_rc; pdone = st.done;
         }
+        /* navv31: the O18 canary record lives in the tail (0x047580C0), outside .bss, so it
+         * still holds the PREVIOUS flight's numbers here.  Read them before init_mem(). */
+        canary_prev(&cn_calls, &cn_chg, &cn_state, &cn_b0, &cn_u0);
         init_mem();
         nav_seal_rc = (u32)vrc;
         /* navv26: the loader counters were read before init_mem() (which just zeroed st). */
@@ -4025,6 +4055,8 @@ int entry(u32 status)
     st.prev_stale = prev_stale; st.prev_open = prev_open;   /* 2026-12-13: what the previous flight left */
     st.prev_kh_n = pkh_n; st.prev_kh0 = pkh0; st.prev_kha = pkha;
     st.prev_khh = pkhh; st.prev_kh_rc = pkh_rc; st.prev_done = pdone;
+    st.cn_calls = cn_calls; st.cn_chg = cn_chg; st.cn_state = cn_state;
+    st.cn_b0 = cn_b0; st.cn_u0 = cn_u0;
     cfg_load();
     st.khreq = cfg.persist;
     st.keyhook = 0xFFu;                 /* not asked until the install block runs */
@@ -4033,7 +4065,10 @@ int entry(u32 status)
      * BL before any other patch.  With PERSIST=1 the IDGATE check below owns the decision (a
      * non-original key site is refused 0x35), and the refusal path releases it so a retry can
      * start from the original. */
-    if (!cfg.persist && keyhook_armed()) keyhook_release();
+    /* navv31: CANARY takes the same site, so a CANARY flight must also clear a resident key
+     * hook first; a non-CANARY flight clears a previous canary stub the same way. */
+    if ((!cfg.persist || cfg.canary) && keyhook_armed()) keyhook_release();
+    if (!cfg.canary && canary_armed()) canary_release();
     /* 2026-12-12: every OTHER site a previous flight may have left patched is restored before
      * the gates run, so a REFUSED flight leaves the camera exactly as stock (the gates then see
      * the original words, not our leftovers).  st.left is logged as left=. */
@@ -4119,7 +4154,7 @@ int entry(u32 status)
      * The FUSE is not armed on this path: its "success is the first menu frame" contract cannot
      * be written from the key-task summon path (no card I/O there), and the summon's install() is
      * the same fuse-less path as today's re-summon. */
-    quiet = (cfg.quiet && cfg.persist && cfg.hook && !st.reopening) ? 1u : 0u;
+    quiet = (cfg.quiet && (cfg.persist || cfg.canary) && cfg.hook && !st.reopening) ? 1u : 0u;
     if (cfg.quiet && !quiet) st.quiet = 2u;             /* asked but unusable -- logged quiet=2 */
     if (!quiet) {
     /* SETTLE is for the FIRST flight, where the display layer may still be initialising.  A
@@ -4276,7 +4311,15 @@ int entry(u32 status)
      * OSDOFF/SWALLOW/UIHOOK: a failure is logged (keyhook=<code>) and the menu still works, it
      * just cannot be re-summoned after a close.  PERSIST=0 writes not one byte. */
     st.khreq = cfg.persist;
-    st.keyhook = cfg.persist ? keyhook_install() : 0xFFu;
+    if (cfg.canary) {
+        /* navv31: CANARY owns the key-scan site -- install the tail probe instead of the key
+         * hook.  The probe calls the stock key_scan itself, so the camera's keys are unchanged;
+         * the menu simply has no re-summon in this flight (that is the point of a probe card). */
+        st.canary = canary_arm();
+        st.keyhook = 0xFFu;
+    } else {
+        st.keyhook = cfg.persist ? keyhook_install() : 0xFFu;
+    }
     st.kh_armed = 0u;
     /* navv9: on a CLEAN entry (no key held right now) arm immediately.  Waiting for a later
      * kw==0 sample lost the very first AF/AE hold on a first cold boot when the key scan had not

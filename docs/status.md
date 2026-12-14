@@ -32,14 +32,17 @@
 
 当前诊断卡启动方式：`QUIET=1` 静默加载，但 stub 不执行 payload，**菜单不会唤出**（预期）。
 
+> 2026-12-15 晚：**navv31 O18 canary 镜像 `cd50a9d1…`（260,656 B）已离线构建**（完整
+> EXIT=0、静态 569/0），卡上仍是 KHSTUB16 诊断镜像；canary 只需在卡上 CFG 写 `CANARY=1`，
+> **不刷机、不改 loader**。记录与判据见 `analysis/o18-payload-region.md` §3.C。
+
 ## 3. 构建与测试基线（navv29，2026-12-14）
 
-- 完整构建 **EXIT=0**；`FAST=1` 与全量产物逐字节一致。
-- 门禁：静态 **562/0**、pages **198/0**、navv5 **114/0**、A3 几何 **71/0**、
-  FDL **55/0**、edit **19/0**、store **37/0**、order **28/0**、quiet **19/0**、
-  gate **37/0**、FHOOK **20/0**、novahold 非像素 **2/2**。
+- 完整构建 **EXIT=0**（navv31，2026-12-15）：静态 **569/0**、pages 198/0、navv5 114/0、
+  gate 37/0、FHOOK 20/0、novahold 非像素 2/2。`FAST=1` 与全量产物逐字节一致。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
-- 仓库发布镜像：**259,008 B / `9bac30be…`**（navv29 基线；当前卡上是 O18 诊断镜像，见 §2）。
+- 仓库发布镜像：**navv29 `9bac30be…`**（发布基线）；**navv31 canary 诊断镜像
+  `cd50a9d1…`，260,656 B**（`CANARY` 默认 0，只作探针）。
 
 ## 4. 已验证能力（本机真机）
 
@@ -62,7 +65,7 @@
 
 | 限制 | 说明 | 跟踪 |
 |---|---|---|
-| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** 不是 loader/keyhook 写法/栈/relay 地址。详见 [`analysis/o18-payload-region.md`](analysis/o18-payload-region.md) | **O18** |
+| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** 不是 loader/keyhook 写法/栈/relay 地址。canary 探针已实现（navv31，`CANARY=1`，只改卡），待 1 趟把“覆盖 vs 读 fault”坐实。详见 [`analysis/o18-payload-region.md`](analysis/o18-payload-region.md) | **O18** |
 | `NOVAUI.CFG` store 读写失败 | 界面四个设置暂无可靠持久化；LUT 选择靠 `NOVAUI.LUT` 保持 | **O17** |
 | 串键待复核 | 已修默认 `MUTE_MASK` 与组 B 拨盘位冲突；真机未复核 | **O2** |
 | B 路线闪烁（P1） | present 后有两次二次 blit；FHOOK 站点可能被覆盖 | **B1** |

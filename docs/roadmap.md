@@ -32,8 +32,9 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
    ≈50–63 KB）。同时改 loader stub / 重刷最小固件、重链接、去掉 relay、更新门禁与回滚。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
-3. **C 先验证**：尾部 canary stub 读 payload 代码，Wi-Fi 后若被改写则冻结/标记；
-   把“覆盖”从 B 级推到 A 级。
+3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload
+   字并记录 `cnryc/cnryg/cnryst`。`cnryg>0` = 覆盖（机制升 A）；`cnryc>0 && cnryg=0` =
+   未被覆盖；`cnryst=1` = 读本身 fault。只改卡。
 4. **D 外部路线**：xwx-maker/novax9 的 `0x04758000` 固件+载荷；ABI/安装链不兼容，
    不保证保留现有 LUT/UI，不推荐直接切换。
 

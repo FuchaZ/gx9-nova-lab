@@ -769,6 +769,9 @@ def main() -> int:
     # the installer verifies their original words before writing).  The trampoline itself at
     # 0x03E9F0E4 is below this scanner window and needs no entry.
     allowed |= {0x047F3314, 0x047F3454}
+    # navv31 O18 canary: the tail slot 0x04758040 (stub) and 0x047580C0 (its RAM record) are
+    # the probe's own code/data in the same FF-tail window as the relays above; never flash.
+    allowed |= {0x04758040, 0x047580C0}
     # navv25 FDLPROBE: the five .data words the FDL reverse-engineering named.  The probe only
     # READS them (and dereferences a plausible pointer), never writes; entry task only.
     allowed |= {0x07DF2A74, 0x07DF29FC, 0x07DF2A64, 0x07DF2A58, 0x07DF2A00}
@@ -1199,8 +1202,11 @@ def main() -> int:
     ck('"QUIET"' in gate_src, "CFG key QUIET is parsed")
     ck("#define DEF_SETTLE_MS 1000u" in gate_src,
        "SETTLE default is 1000 ms (the WAIT poll and PIXGUARD are the real readiness gate)")
-    ck("quiet = (cfg.quiet && cfg.persist && cfg.hook && !st.reopening) ? 1u : 0u;" in gate_src,
-       "QUIET is opt-in, needs PERSIST (its summon path is the key hook), and never hijacks a re-summon")
+    ck("quiet = (cfg.quiet && (cfg.persist || cfg.canary) && cfg.hook && !st.reopening) ? 1u : 0u;" in gate_src,
+       "QUIET is opt-in, needs PERSIST (its summon path is the key hook) or CANARY (the probe), and never hijacks a re-summon")
+    ck('"CANARY"' in gate_src, "CFG key CANARY is parsed")
+    ck("st.canary = canary_arm();" in gate_src,
+       "entry() installs the O18 canary probe when CANARY=1 (instead of the key hook)")
     ck(gate_src.index("if (!quiet) {") < gate_src.index("dly_tsk(cfg.settle_ms)"),
        "the display takeover (settle sleep included) sits inside the !quiet wrap")
     ck(gate_src.index("if (quiet) {") > gate_src.index("keyhook_install()"),

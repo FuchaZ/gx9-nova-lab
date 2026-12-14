@@ -6,6 +6,20 @@
 
 ## 2026-12-15
 
+### navv31：O18 canary 探针（`CANARY=1`，只改卡）
+
+- 新增尾部诊断 stub `canary_stub.S`（116 B @ `0x04758040`）：每次 key scan 先调原厂
+  `key_scan`，再读 payload 区的四个字（`0x00A13000`、`+8`、`0x00A20000`、`0x00A40000`），
+  与 entry 在 Wi-Fi 前记录的 base 比较；读前写 `state=1`、读后清 0，让“读操作本身 fault”
+  与“读到被改写的值”可区分。
+- 记录在 `0x047580C0`（尾部 FF 区，不在 `.bss`，软关机保留）；下次开机 entry 在
+  `init_mem()` 前读，`NOVAHOLD.LOG` 新增 `cnry=/cnryc=/cnryg=/cnryst=/cnryb0=/cnryu0=`。
+- **只改卡**：`CANARY=1` 由卡上 CFG 打开，镜像仍由现有 loader 读入；不刷固件、不改 loader、
+  不碰 EEPROM。KHSTUB16 旧诊断 stub 留在同一槽时，站点已指向该槽即可安全刷新。
+- 判据：`cnryg>0` = 区被数据重写（机制升 A）；`cnryc>0 && cnryg=0` = 区未被覆盖；
+  `cnryst=1` = 读本身出错（比覆盖更强）。
+- 离线：完整构建 **EXIT=0**，静态 **569/0**，镜像 **260,656 B / `cd50a9d1…`**；未上机。
+
 ### O18 根因定位：payload 运行区 `0x00A13000` 在 Wi-Fi 后不可安全执行
 
 - 受控真机对照（12 组）把变量收敛到唯一一个：同一条 keyhook 调用链放在 `0x04758040`

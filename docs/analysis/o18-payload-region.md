@@ -117,10 +117,19 @@ relay 地址……这些都在同一个不可靠的代码地址区内执行。**
 - 已验证 #4（QUIET 无 PERSIST）Wi-Fi 正常；
 - 代价：菜单/AF-AE 唤回不可用；LUT apply 等常驻功能可能也要关闭；只能“连 Wi-Fi 前用菜单/LUT”。
 
-### C. 先做 canary 验证（1 趟）
+### C. canary 验证（已实现，navv31，待 1 趟）
 
-在尾部汇编 stub 中读取 payload 代码/数据的 canary；若 Wi-Fi 后 canary 改变则冻结或打出可见标记。
-可把“覆盖”从 B 级推到 A 级；但结论方向已足够明确，主要是为了给搬迁目标/边界提供硬证据。
+`CANARY=1`：entry 在 Wi-Fi 前把四个 payload 字（`0x00A13000`、`+8`、`0x00A20000`、
+`0x00A40000`）记为 base；尾部 stub（`0x04758040`，116 B）每次 key scan 调原厂 `key_scan`
+后读同四个字并与 base 比较，读前写 `state=1`、读后清 0。记录在 `0x047580C0`
+（不在 `.bss`，软关机保留），下次开机 entry 写 `cnryc/cnryg/cnryst/cnryb0/cnryu0`。
+
+- `cnryg>0`：区被数据重写（机制从 B 升 A，并留下被写入的值）；
+- `cnryc>0 && cnryg=0`：区未被覆盖，断点不在“写”；
+- `cnryst=1`：读操作本身 fault（比覆盖更强）。
+
+只改卡：镜像仍由现有 loader 读入，不刷固件、不改 loader（`build-info`：260,656 B /
+`cd50a9d1…`，静态 569/0）。
 
 ### D. 改走 xwx-maker / novax9 的 `0x04758000` 路线
 

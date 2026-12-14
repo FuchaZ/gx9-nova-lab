@@ -96,6 +96,10 @@ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c stubv.S -o "$OUT/stubv.
 ld.lld -T osd_stub.ld "$OUT/stubv.o" -o "$OUT/stubv.elf"
 llvm-objcopy -O binary --only-section=.stubv "$OUT/stubv.elf" "$OUT/stubv.bin"
 echo "build_navv4.sh: visibility stub bytes = $(wc -c < "$OUT/stubv.bin" | tr -d ' ') (slot has 104, swap stub 48)"
+echo "build_navv4.sh: assembling the O18 canary stub (copied to 0x04758040 at install)"
+clang --target=armv7a-none-eabi -march=armv7a -mthumb -c canary_stub.S -o "$OUT/canary_stub.o"
+llvm-objcopy -O binary --only-section=.canary_stub "$OUT/canary_stub.o" "$OUT/canary_stub.bin"
+echo "build_navv4.sh: canary stub bytes = $(wc -c < "$OUT/canary_stub.bin" | tr -d ' ') (slot has 128)"
 echo "build_navv4.sh: assembling the present trampoline at 0x03E9F0E4 (FHOOK)"
 clang --target=armv7a-none-eabi -march=armv7a -mthumb -c stubp.S -o "$OUT/stubp.o"
 ld.lld -T pr_stub.ld "$OUT/stubp.o" -o "$OUT/stubp.elf"
@@ -134,14 +138,16 @@ clang $CF -fstack-usage -c ../luminol/s5_fw_api_gx9.c -o "$OUT/s5_fw_api_gx9.o"
 echo "build_navv4.sh: FDL GX9 draft ARM compile check (not linked; shapes await FDLPROBE)"
 clang $CF -I../luminol -fstack-usage -c ../luminol/s5_fw_fdl_gx9.c -o "$OUT/s5_fw_fdl_gx9.o"
 clang $CF -fstack-usage -c pix_guard.c -o "$OUT/pix_guard.o"
+clang $CF -fstack-usage -c canary.c -o "$OUT/canary.o"
 clang $CF -fstack-usage -c keyhook.c -o "$OUT/keyhook.o"
 clang $CF -fstack-usage -c code_patch.c -o "$OUT/code_patch.o"
 clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
 clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobp.S -o "$OUT/blobp.o"
 clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
+clang --target=armv7a-none-eabi -march=armv7a -mthumb -c canary_blob.S -o "$OUT/canary_blob.o"
 
 echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/s5_fw_api_gx9.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" "$OUT/blobp.o" "$OUT/nav_vg_state.o" -o "$OUT/navv4.elf"
+ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/s5_fw_api_gx9.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" "$OUT/blobp.o" "$OUT/nav_vg_state.o" "$OUT/canary.o" "$OUT/canary_blob.o" -o "$OUT/navv4.elf"
 llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
 "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
 import struct, sys
@@ -157,7 +163,7 @@ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
 EOF
 echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
 echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/s5_fw_api_gx9.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" "$OUT/blobp.o" "$OUT/nav_vg_state.o" -o "$OUT/navv4-b.elf"
+ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/nav_float.o" "$OUT/s5_fw_api_gx9.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" "$OUT/blobp.o" "$OUT/nav_vg_state.o" "$OUT/canary.o" "$OUT/canary_blob.o" -o "$OUT/navv4-b.elf"
 llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
 "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
 import struct, sys
