@@ -169,7 +169,8 @@ static void *(* const fw_memcpy)(void *d, const void *s, u32 n)    = (void *(*)(
 #define GX9_KEY_DISPATCH_FN     0x041b4ee4u           /* Dispatches changed 0x54-byte key event to UI */
 #define GX9_KEY_PUB_ORIG        0xb085b530u           /* Original 4 bytes at 0x041b4ee4 (push {r4,r5,lr}; sub sp,#0x14) */
 #define GX9_KEY_PUB_MUTE        0x47702001u           /* Mute patch: movs r0, #1; bx lr (real-HW verified key mute) */
-#define GX9_OSD_PLANE_FN        0x0407f9aau           /* OSD plane control (v[8]=0 hides camera AF/arrow OSD plane) */
+#define GX9_OSD_PLANE_FN        0x0407f9aau           /* OSD plane control (v[4..6]=Planes A/B/C: AF box, native level, peaking) */
+#define GX9_OSD_PLANE_ORIG      0xb0ceb510u           /* Original 4 bytes at 0x0407f9aa (push {r4, lr}; sub sp, #312; GX9DIAG9 verified!) */
 #define GX9_COLD_SITE           0x041b5ca0u           /* Cold one-shot bootstrap site: bl #0x041b4ee4 (0 Hz when idle!) */
 #define GX9_COLD_SITE_ORIG      0xf920f7ffu           /* Original 32-bit Thumb-2 opcode at GX9_COLD_SITE */
 #define GX9_ST_KS_RAW           0x062191a8u           /* Raw hardware key/dial scan struct (GX80 equiv ST_KS) */
@@ -182,14 +183,39 @@ static void *(* const fw_memcpy)(void *d, const void *s, u32 n)    = (void *(*)(
 #define GX9_TOUCH_POLL_FN       0x041f8db4u           /* Hardware touch panel poll (returns non-zero on event) */
 #define GX9_TOUCH_REC_LIT       0x03f79664u           /* Task-14 literal pool word holding ST_TOUCH_REC pointer */
 
-/* ---- Verified Live Auto-EXIF & Accelerometer Landmarks (DC-GX9 v1.5, multi-shot real-HW verified!) ---- */
-#define GX9_AE_LIVE_BASE        0x05f7db14u           /* Live AE struct referenced by TV/ISO formatter @ 0x04002eac */
+/* ---- Verified Live Auto-EXIF, EVF Viewport & Accelerometer Landmarks (DC-GX9 v1.5 real-HW verified!) ---- */
+#define GX9_AE_LIVE_BASE        0x05f7db14u           /* Live AE struct referenced by TV formatter @ 0x04002eac */
 #define GX9_AE_TV_OFF           0x0010u               /* i16: Live Shutter APEX*256 (0x0581=1/50s, 0x0556=1/40s!) */
 #define GX9_AE_AV_OFF           0x0018u               /* i16: Live Aperture APEX*256 (0x0188=f/1.7, 0x0255=f/2.2!) */
+#define GX9_AE_ISO_OFF          0x00c4u               /* u32: formatted TV/shutter result; NOT ISO (static RE proof) */
+#define GX9_LIVE_ISO_ADDR       0x05f800b0u           /* u32: live ISO from AE ISO-table path (runtime verify pending) */
 #define GX9_REQ_ISO_OFF         0x008cu               /* u32: Exact captured photo ISO in req (400/500/640/1250!) */
 #define GX9_REQ_FL100_OFF       0x011cu               /* u32: Exact lens focal length x 100 in req (2000 = 20mm!) */
 #define GX9_LENS_INFO_BASE      0x05f62888u           /* Live lens & AE limits struct (referenced @ 0x04002ea0) */
-#define GX9_ACCEL_PTR_LIT       0x0492f358u           /* postboot1 "Accelerometer Data" literal holding live i16* G-sensor ptr */
+#define GX9_LENS_PTR_ADDR       0x06291cd8u           /* Live attached lens block pointer (+0x08=u16 wide_mm, +0x0a=tele_mm; GX9DIAG7 verified!) */
+#define GX9_ACCEL_PTR_LIT       0x0492f358u           /* postboot1 "Accelerometer Data" literal */
+#define GX9_ACCEL_READ_FN       0x04030edcu           /* Real-HW verified 28-byte leaf: void read_accel(gx9_accel_rec_t *out) (+0=ori,+2=pitch10,+4=roll10) */
+#define GX9_ACCEL_READ_PROLOG   0x497du               /* Verified first halfword of 0x04030edc (ldr r1, [pc, #500] @ 0x040310d4) */
+#define GX9_ACCEL_CALL_SITE     0x040ceb66u           /* Verified firmware call site "bl 0x04030ed8" (0xf762, 0xf9b7) */
+#define GX9_ORIENT_REC          0x062e7cacu           /* Firmware cached orientation struct (+0=portrait, +2=pitch10, +4=roll10, +0x1c=valid) */
+#define GX9_VOU_DISP_GEOM       0x05f8d8a0u           /* Live VOU active display geometry (LCD/EVF): +0=FRONT fb, +4=stride>>6, +8=w, +0xc=h */
+#define GX9_VOU_SCAN_PTR0       0x07f981a8u           /* Live EGL INCOMING BACK buffer pointer (about to be flipped by 0x0483dec6!) */
+#define GX9_VOU_SCAN_PTR1       0x07f981acu           /* Live EGL current FRONT buffer pointer (matches 0x05f8d8a0!) */
+#define GX9_LCD_DISPOBJ_PTR     0x05ec4648u           /* Pointer -> LCD Display Object (0x0634c83c: +0x30=uncached Live Y, +0x3c=stride, +0x44=w|h<<16; DIAG12/15+MMU verified!) */
+#define GX9_TV_DISPOBJ_PTR      0x05ec464cu           /* Pointer -> TV/HDMI Display Object (0x0634c9fc) */
+#define GX9_ST_BAT_CODE         0x05ec692cu           /* u8: battery code/live power word low byte (new battery 1, old low battery 3) */
+#define GX9_ST_BAT_10MV         0x05ec4b66u           /* u16: live battery voltage 10mV (new battery 0x034c/844; old low battery 0x02c2/706; battery-swap verified) */
+#define GX9_ST_BAT_10MV_EEP     0x03ea09feu           /* u16: stale boot EEPROM mirror (0x032c/812); fallback only */
+#define GX9_ST_S_BASE           0x0613b518u           /* Live working settings struct S (ST_S2+0x3888, mirror of U_BASE 0x03eaf000; DIAG15 + 0x04224e90 verified!) */
+#define GX9_ST_S_WB_KELVIN      (GX9_ST_S_BASE + 0x054u) /* u16[4]: Live WB Kelvin K1..K4 (0x0613b56c..72; DIAG15 verified 5700/5500/5500/5500 & 0x0401bd38!) */
+#define GX9_ST_S_EV_COMP        (GX9_ST_S_BASE + 0x257u) /* u8: Extended EV comp index 0..30 (15=0 EV, 1/3 steps; verified @ 0x0414a674 & 0x041fdffc!) */
+#define GX9_LIVE_FOCUS_MODE     (GX9_ST_S_BASE + 0x3c3u) /* u8: Effective Focus Mode (0x0613b8db: 3=MF, 4=AFS, 5=AFC, 6=AFF; verified @ 0x042416fc & 0x04143458!) */
+#define GX9_LIVE_FOCUS_EFF      0x0613c1f5u           /* u8: Mirror of effective Focus Mode (0x0613c1f0+5; written @ 0x0424171e) */
+#define GX9_ST_S2_MODE          (GX9_ST_S2 + 0x47cu)  /* u8: Active shooting mode (0x0b=P,0x10=A,0x11=S,0x12=M,0x16=iA,0x0d=MOV,0x17/18/1a=C1-3; GX9DIFF verified!) */
+#define GX9_ST_S2_WB            (GX9_ST_S2 + 0x481u)  /* u8: White balance mode (0=AWB,26=AWBc,1=DAY,2=CLD,3=SHD,5=INC,8=FLS,9-12=WB1-4,13-16=K1-4; 0x040180ce verified!) */
+#define GX9_ST_S2_QUAL          (GX9_ST_S2 + 0x484u)  /* u8: Picture quality (0/1=JPG, 3=RAW, 4/5=RAW+J; GX9DIFF4 verified 03->00!) */
+#define GX9_ST_S2_ASPECT        (GX9_ST_S2 + 0x48cu)  /* u16: Aspect ratio (0x100=4:3, 0x200=3:2, 0x300=16:9, 0x400=1:1; GX9DIAG11 verified 0x100!) */
+#define GX9_ST_S2_SHOTS         (GX9_ST_S2 + 0x4e4u)  /* s32: Live remaining shots (GX9DIFF verified decrementing 0x2bbc->0x2bbb!) */
 
 /* ---- Verified Shooting / Safety / UI State Flags (lock-free volatile loads) ---- */
 #define GX9_ST_S2               0x06137c90u           /* Main UI/camera working struct (858 refs; GX80 equiv ST_S2) */
