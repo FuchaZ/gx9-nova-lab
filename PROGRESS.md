@@ -3992,3 +3992,12 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
 - **构建**：`EXIT=0`；镜像 `dca5b2a8…`（255,836 B）；`v4-edits.patch` 重生成，`navanav.c` 仍 43 hunks。
 - **卡上**：`GX9LDR.BIN=dca5b2a8…`，其余（`NOVALUTS.BIN` 8 条、`NOVAHOLD.CFG` 的
   `QUIET=1 FLOAT=1 FTARGET=1 FGLASS=148 WAKEKEY=0x800 MUTE_MASK=0xFFFFFFFF`）未变。
+
+## §55 2026-12-14：唤醒键换回 AF/AE
+
+- **决定**：`WAKEKEY=0x800`（DISP）的代价是按下瞬间先执行相机自己的显示切换——长按是事后拦截，
+  无法在不吞掉正常 DISP 的前提下阻止。操作者选择换回 **`WAKEKEY=0x400`（AF/AE）**：
+  短按是锁焦，副作用比 DISP 小；浮窗内 AF/AE 仍是“LUT 开关切换”（`nav_float_key`），
+  长按唤出与短按功能不冲突。
+- **卡上**：`NOVAHOLD.CFG` 的 `WAKEKEY=0x800` → `0x400`，镜像仍是 `dca5b2a8…`（无需重建）。
+  配置备份 `out/card-fhook-20261214/NOVAHOLD-I-float-afae.cfg`。

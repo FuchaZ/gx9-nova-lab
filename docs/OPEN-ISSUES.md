@@ -45,7 +45,7 @@
 | **B6** | FDL 接口 | layout/draw 已逆向，三个全局已定位；**草案封装已写**：`port/gx9/luminol/s5_fw_fdl_gx9.{c,h}` + host **55/0**，50 B 上限、RAM-only probe（拒绝 `0x0F000000+`），**未链接镜像**；参数形状仍为 [C] | 配置 A 读 `fg1/fg2/fg3` 定型；再决定链接 |
 | **B7** | **FHOOK 与 KEYFILTER 槽位冲突（阻塞 B2）** | **A 级**：`PRESENT_STUB = 0x03E9F0E4`（28 B，`stubp.S`）与 `KF_THUNK = 0x03E9F0E4`（8 B，keyfilter）**完全重叠**；entry 安装顺序是 `fhook_install()`（3881）先、`keyfilter_install()`（3896）后，keyfilter 的 8 B 会覆盖 stubp 的前 8 B —— present 站点会跳进 `kf_entry`/`record_writer`，行为错乱。反过来 keyfilter 先装则被 28 B 覆盖 | **B2 在修好前不能飞**：给 FHOOK 找新槽（`sites.h` 提到 104 B 新槽，需 `holecheck`），或让 keyfilter thunk 迁址；两者必须互斥检查（安装前断言对方未占用） |
 | **B8** | **相机按键仍被消费（KEYFILTER 边界）** | **已用全掩码规避**：`kf_filter()` 对 group A/C 清全掩码、group B 去拨盘位、group D 只清 Fn2；实测“只按方向键相机也动”排除 group D 假设，而 `MUTE_MASK=0xFFFFFFFF` 能完全屏蔽（`kfcleared=155`，操作者确认）。浮窗配置已改用全掩码 | 代价：浮窗打开期间快门半按也被屏蔽（`Fn2` 退出后恢复）。若要精确最小掩码，需找出相机方向键消费者额外依赖的那一位（可能不在 `KF_K_*` 表里） |
-| **B9** | **浮窗触发键与 3 秒看门狗** | ✅ **3 秒自动关闭已修（2026-12-14）**：`hook_swap()` 的 navv9 看门狗排在 `float_frame` 之前，浮窗不 compose 就被误判为“未合成” → 3 秒后 `nav_release_all()`。条件已加 `!cfg.flt && !cfg.fprobe`。**DISP 短按副作用仍在**：长按是事后拦截，DISP 按下瞬间相机已执行自己的显示切换 | 可接受或换键：① 接受这次显示切换；② 换回 AF/AE 长按（短按锁焦，副作用更小）；③ 实测一个相机短按无功能的键再改 `WAKEKEY` |
+| **B9** | **浮窗触发键与 3 秒看门狗** | ✅ **两项均已处理（2026-12-14）**：① 3 秒自动关闭已修——`hook_swap()` 的 navv9 看门狗排在 `float_frame` 之前，浮窗不 compose 被误判为“未合成”，条件已加 `!cfg.flt && !cfg.fprobe`；② 触发键已换回 **AF/AE**（`WAKEKEY=0x400`）：DISP 短按会先执行相机显示切换，AF/AE 短按只是锁焦，副作用更小 | 浮窗内 AF/AE 仍是“LUT 开关切换”，与长按唤出不冲突。若以后要换键，先看日志 `khkw` 实测键位再改 `WAKEKEY` |
 
 ## 已关闭（留档）
 
