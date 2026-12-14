@@ -171,6 +171,8 @@ echo "build_navv4.sh: persistence suite (S1-S5 + defect B S6/S7/S8)"
 "$PY" -B test_navv4_store.py
 echo "build_navv4.sh: quiet trigger (navv9: silent load + AF/AE summon)"
 "$PY" -B test_navv4_quiet.py
+echo "build_navv4.sh: entry gate (navv28: RAM-resident quiet payload; tick-free repeat; CFG/image change -> full entry)"
+"$PY" -B test_navv4_gate.py
 echo "build_navv4.sh: pages + accent + six-page + CJK contract (P1-P6)"
 run_heavy "test_navv4_pages.py" "$PY" -B test_navv4_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
 run_heavy "test_navv5_pages.py" "$PY" -B test_navv5_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"

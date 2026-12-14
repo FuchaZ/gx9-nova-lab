@@ -2450,30 +2450,39 @@ static void fhook_remove(void)
 
 static u32 nav_reopen(void)
 {
-    u32 rc;
+    u32 rc, tnow;
 
     if (!cfg.persist || !st.done) return 0u;
+    /* navv28b (2026-12-14): the tick-derived state is refreshed BEFORE install() patches the
+     * funnel.  The quiet payload is RAM-resident now -- a soft power cycle no longer re-runs
+     * entry(), so st.t0 / st.open_t still carry the PREVIOUS power-on's ticks.  hook_swap's
+     * later-boot guard (p_ticks() < st.t0) and its 3 s watchdog (p_ticks() - st.open_t) read
+     * those the moment the funnel is patched; a swap that slips in between would silently
+     * unhook this summon.  Store the new epoch first, then install. */
+    tnow = p_ticks();
+    st.t0 = tnow;
+    st.open_t = tnow;
+    st.frames = 0u;
+    st.composed = 0u;
+    st.repaint = 1u;
+    st.away = 0u;
+    st.dead = 0u;
     st.reopening = 1u;                      /* skip SETTLE: the display is already initialised */
     rc = install();                         /* the full fail-closed ladder again */
     st.reopening = 0u;
     if (rc) {
+        st.open_t = 0u;                     /* nothing installed: no watchdog, no half state */
         st.reopenf++;
         st.why = rc;
         return rc;
     }
     st.done = 0u;
-    st.frames = 0u;
     st.rr = cfg.rerender;
-    st.t0 = p_ticks();
     st.verdict = V_HOOKED;
     pix_guard_reset();            /* re-summon: the display layer is already initialised */
     pix_guard_latch();
-    st.repaint = 1u;
-    st.composed = 0u;
     nav_edit = 0;                /* every summon starts in the selected (A) state */
     ui_set_edit(0);
-    st.away = 0u;
-    st.dead = 0u;
     st.why = 0u;
     st.keyword = cfg.keyaddr ? p_peek32(cfg.keyaddr) : 0u;
     st.kh_prev = st.keyword;
@@ -2491,7 +2500,8 @@ static u32 nav_reopen(void)
     st.kf_zero_t = 0u;
     st.summon_pending = 0u;
     st.summon_tries = 0u;
-    st.open_t = p_ticks();                 /* navv9 watchdog: no compose in 3 s -> give back */
+    /* navv28b: st.open_t (the navv9 watchdog's 3 s ceiling) was set together with st.t0 above,
+     * BEFORE install() -- the watchdog must never see the previous power-on's open_t. */
     /* 2026-12-11 tried to re-arm OSDOFF here so a re-summon kept the camera OSD off.  2026-12-12:
      * that is exactly what this function's own note above forbids -- osd_off_install() takes
      * spinlock 0x13 and calls the firmware's visibility builder, and nav_reopen() runs in the KEY
@@ -2550,13 +2560,17 @@ void nav_keyhook_event(u32 ks)
     if (!st.done) return;                   /* menu open: the swap hook consumes kh_press */
 
     /* navv9: the first cold-boot hold can arrive before the scan-out record is readable.  Rather
-     * than dropping it, retry the reopen when the record appears (bounded: 10 tries / 2.5 s).
-     * Read-only; the display task owns the record, we only sample it. */
+     * than dropping it, retry the reopen when the record appears.  navv28b: the window was 10
+     * tries / 2.5 s -- the first cold-boot summon can come while the camera is still bringing
+     * the display up, and a record that appears later than 2.5 s used to leave the hold lost;
+     * it is 100 tries / 10 s now (read-only sampling; the display task owns the record). */
     if (st.summon_pending && st.done) {
         u32 now = p_ticks();
-        if ((now - st.summon_t) >= 2500u) {
+        if ((int)(now - st.summon_t) < 0) {
+            st.summon_pending = 0u;             /* a later boot: the old hold is gone */
+        } else if ((now - st.summon_t) >= 10000u) {
             st.summon_pending = 0u;
-        } else if (st.summon_tries < 10u && (now - st.summon_last) >= 100u) {
+        } else if (st.summon_tries < 100u && (now - st.summon_last) >= 100u) {
             rec_t wr;
             st.summon_last = now;
             st.summon_tries++;
@@ -2578,10 +2592,15 @@ void nav_keyhook_event(u32 ks)
     st.kh_kw = kw;                          /* PROBE-2: last non-zero word seen while done */
     if (!st.kh_armed) return;
     if (cfg.wakekey && (kw & cfg.wakekey)) {
-        u32 held;
+        u32 held, tnow;
         if (!st.kh_hold) { st.kh_t = p_ticks(); st.kh_af++; }   /* PROBE-2: a hold attempt */
         st.kh_hold++;
-        held = p_ticks() - st.kh_t;
+        tnow = p_ticks();
+        held = tnow - st.kh_t;
+        /* navv28b: a hold in progress across a soft power cycle keeps a kh_t from the PREVIOUS
+         * power-on; p_ticks() restarts from zero, so the unsigned difference is huge and the
+         * hold would "reach" the threshold on its first sample.  Re-base instead. */
+        if ((int)held < 0) { st.kh_t = tnow; held = 0u; }
         if (held > st.kh_holdmax) st.kh_holdmax = held;   /* PROBE-2: the longest attempt seen */
         if (held >= cfg.aflhold) {                        /* navv10: AFLHOLD= (default 500 ms) */
             rec_t wr;
@@ -3529,15 +3548,39 @@ static void cfg_size_check(const char *path, int n)
     }
 }
 
+/* navv28 (2026-12-14): fingerprint of the CFG bytes the live flight was built from.
+ * bootgate_enter() re-reads the card CFG on a repeat and compares it with this stamp: the
+ * operator edits NOVAHOLD.CFG between flights, and a changed card must still get a FULL entry
+ * (which re-reads cfg/store/LUT) even though the resident quiet payload would otherwise just
+ * carry on.  FNV-1a folded with the length; 0 = "nothing readable on the card". */
+static u32 cfg_stamp;
+
+static u32 cfg_hash(const char *p, int n)
+{
+    u32 h = 0x811C9DC5u;
+    int i;
+    for (i = 0; i < n; i++) { h ^= (u8)p[i]; h *= 0x01000193u; }
+    return h ^ ((u32)n * 0x9E3779B1u);
+}
+
+/* 0 when the card holds no readable CFG (same meaning as "cfg_load read nothing"). */
+static u32 cfg_probe_stamp(void)
+{
+    int n = p_file_read(CFG_PATH, cfgbuf, (u32)sizeof cfgbuf - 1u);
+    if (n <= 0) n = p_file_read(CFG_ALT, cfgbuf, (u32)sizeof cfgbuf - 1u);
+    return (n > 0) ? cfg_hash(cfgbuf, n) : 0u;
+}
+
 static void cfg_load(void)
 {
     int n;
     cfg_default();
     cfg.cfg_over = 0u;
+    cfg_stamp = 0u;
     n = p_file_read(CFG_PATH, cfgbuf, (u32)sizeof cfgbuf - 1u);
-    if (n > 0) { cfg.file = 1u; cfg_size_check(CFG_PATH, n); cfg_parse(n); return; }
+    if (n > 0) { cfg.file = 1u; cfg_stamp = cfg_hash(cfgbuf, n); cfg_size_check(CFG_PATH, n); cfg_parse(n); return; }
     n = p_file_read(CFG_ALT, cfgbuf, (u32)sizeof cfgbuf - 1u);
-    if (n > 0) { cfg.file = 2u; cfg_size_check(CFG_ALT, n); cfg_parse(n); }
+    if (n > 0) { cfg.file = 2u; cfg_stamp = cfg_hash(cfgbuf, n); cfg_size_check(CFG_ALT, n); cfg_parse(n); }
 }
 
 /* ===========================================================================
@@ -3663,6 +3706,7 @@ static const char *refuse_name(u32 w)
 
 /* ===========================================================================
  * navv26 (2026-12-14): the same-power-on entry gate
+ * navv28 (2026-12-14): the gate no longer trusts p_ticks() alone
  *
  * WHY IT EXISTS
  *   The flashed loader hangs on the firmware's media-volume callback (0x0407D030) and every time
@@ -3671,25 +3715,44 @@ static const char *refuse_name(u32 w)
  *   SYNCHRONOUSLY.  Neither half was idempotent: init_mem() zeroes .data/.bss (including every
  *   "already ran" flag a naive gate would use), leftover_recover() restores the sites this build
  *   just patched, and the second install() patches + composes again while the first flight's
- *   hook_swap is still live in the GUI task.  On hardware that is the reported "Wi-Fi connect ->
- *   hang -> auto restart", and it only reproduces on a boot where the payload was actually loaded
- *   (the sibling project's "entry ran twice" finding, 2026-12-14).
+ *   hook_swap is still live in the GUI task.
+ *
+ * WHAT WAS WRONG WITH THE FIRST GATE (navv26/27)
+ *   It called an entry a repeat only when p_ticks() had NOT gone backwards -- tick monotonicity
+ *   was taken as proof of "same power-on".  The tick (0x05ED1BF4) is an ordinary RAM word: the
+ *   firmware zeroes it in its timer init (0x03F6FDF4) and has a setter for it (0x0428EAAC), so a
+ *   tick that went backwards is not proof of anything.  When the Wi-Fi handshake produced a
+ *   media event with the tick below the commit's, the gate failed OPEN and ran a FULL entry in
+ *   the middle of the handshake -- the one thing it existed to prevent.  That is the navv27
+ *   card: `when=boot-lo` (a first-entry breadcrumb) and no `when=repeat`.
+ *
+ * THE RULE NOW (tick-free for the quiet payload)
+ *   A call is a REPEAT when the image that just arrived is the SAME BUILD that owns this RAM
+ *   (loader_status.user[3] == image_build_id(): the GXLD size word folded with the GX9S trailer
+ *   CRC), the previous quiet flight's .bss state is still alive (st.magic, st.quiet == 1) and
+ *   the card's NOVAHOLD.CFG is exactly what that flight parsed (cfg_stamp).  Then the resident
+ *   payload simply carries on: no init_mem, no leftover_recover, no patch, no card write.
+ *   A changed CFG (same build, quiet and alive) or a different image id (any mode) falls through
+ *   to a full entry; a dead .bss (battery pull) is cold and gets one too.  The remaining
+ *   non-quiet repeat case (same build, no live quiet state, tick not backwards) keeps the old
+ *   navv26/27 tick-based rule.
  *
  * WHERE THE STATE LIVES
  *   loader_status.user[0..3] (port/gx9/sdk/gx9.h:19: {open_rc, bytes_read, ret, tries, user[4]}),
  *   NOT in .bss: init_mem() is exactly what a .bss gate would lose.  The loader writes only
- *   +0x00..+0x0C, so +0x10..+0x1F is free; the camera's soft power-off does NOT clear RAM, and
- *   sys_ticks() restarts from zero at every boot, which is how a repeat is told apart from the
- *   next power-on.
+ *   +0x00..+0x0C, so +0x10..+0x1F is free; the camera's soft power-off does NOT clear RAM.
+ *   user[0] = magic, user[1] = entry/repeat count, user[2] = tick of the last decision (for the
+ *   log and the old rule), user[3] = image_build_id() of the build that committed.
  *
  * CONTRACT
- *   bootgate_enter() 1 = this is the first entry of this power-on; 0 = repeat, the caller returns
- *   0 (the stub's .Ldone -> the stock firmware path) without touching one byte of .bss, the card,
- *   or a patch site.  It also returns the loader's tries counter and the previous power-on's
- *   entry count for the log.
+ *   bootgate_enter() 1 = run the full entry; 0 = repeat, the caller returns 0 (the stub's .Ldone
+ *   -> the stock firmware path) without touching one byte of .bss, writing the card, or touching
+ *   a patch site.  It also returns the loader's tries counter and the previous count for the log.
  *   bootgate_commit() runs only AFTER payload_verify() accepted the image: a refused image must
  *   stay retryable without a power cycle.
  *   A repeat NEVER writes the card: card I/O on this path is one of the things being ruled out.
+ *   (navv27 wrote a 21-byte when=repeat there for one flight; that line is gone -- on a real
+ *   card every photo would have replaced the entry log with it.)
  * ========================================================================= */
 #define BG_MAGIC 0x31304742u   /* "BG01" (bytes 42 47 30 31); below the pointer scanner's window */
 
@@ -3704,6 +3767,19 @@ static loader_status *bootgate_ls(u32 status)
     return (loader_status *)status;
 }
 
+/* navv28: the build identity of the image the loader just re-read off the card.  The GXLD size
+ * word alone could repeat between two builds; folded with the GX9S trailer's CRC it names the
+ * same image payload_verify() hashes.  Junk in the size word stays bounded (no read outside the
+ * payload window). */
+static u32 image_build_id(void)
+{
+    u32 sz = p_peek32(0x00A13000u + 4u);
+    u32 id = sz;
+    if (sz >= 12u && sz <= 0x000FFFF0u && p_peek32(0x00A13000u + sz) == 0x53395847u)  /* "GX9S" */
+        id ^= p_peek32(0x00A13000u + sz + 0x10u);                                    /* trailer crc */
+    return id;
+}
+
 static u32 bootgate_enter(u32 status, u32 *prev_count, u32 *tries)
 {
     loader_status *ls = bootgate_ls(status);
@@ -3715,17 +3791,25 @@ static u32 bootgate_enter(u32 status, u32 *prev_count, u32 *tries)
     *tries = ls->tries;
     now = p_ticks();
     if (ls->user[0] == BG_MAGIC) {
-        if ((int)(now - ls->user[2]) >= 0) {   /* same power-on: sys_ticks never runs backwards */
-            if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
-            ls->user[3] = now;
-            /* navv27 DIAGNOSIS (2026-12-14): one 21-byte write so the card itself says the gate
-             * fired.  It is the only card I/O on this path and it exists to separate "the gate
-             * did not fire" from "the gate fired and the reset is in the loader/Wi-Fi stack".
-             * Remove this line once the flight has answered the question. */
-            (void)p_file_write(LOG_PATH, "NOVA-GX9 when=repeat\n", 21u);
-            return 0u;                     /* repeat: return to the stock path, touch nothing */
+        if (ls->user[3] == image_build_id()) {
+            /* the same build owns this RAM (see the block comment). */
+            if (st.magic == 0x4E564E56u && st.quiet == 1u) {
+                /* quiet payload, .bss alive: repeat while the card CFG is unchanged.  No tick
+                 * in this test -- that is the navv28 fix. */
+                if (cfg_probe_stamp() == cfg_stamp) {
+                    if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
+                    ls->user[2] = now;
+                    return 0u;             /* repeat: stock path, no card write, no .bss */
+                }
+            } else if ((int)(now - ls->user[2]) >= 0) {
+                /* the navv26/27 rule, kept for the non-quiet flows: a same-boot repeat while
+                 * the tick has not gone backwards. */
+                if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
+                ls->user[2] = now;
+                return 0u;
+            }
         }
-        *prev_count = ls->user[1];         /* a new power-on: report how many entries it made */
+        *prev_count = ls->user[1];         /* a new flight: report how many entries it made */
     }
     return 1u;
 }
@@ -3740,7 +3824,7 @@ static void bootgate_commit(u32 status)
     ls->user[0] = BG_MAGIC;
     ls->user[1] = 1u;
     ls->user[2] = now;
-    ls->user[3] = now;
+    ls->user[3] = image_build_id();        /* navv28: build identity, was "last seen tick" */
 }
 
 /* ===========================================================================
@@ -3813,14 +3897,48 @@ int entry(u32 status)
      *
      * POLICY: rc==0 runs (sealed and intact); rc==1 runs only when the file really ENDS
      * at the size word (a genuine pre-trailer image); anything else returns to the stub's
-     * .Ldone = stock firmware, with no card write and no RAM patch.  A fake/zero
-     * loader_status in an offline test falls back to the exact-length rule. */
+     * .Ldone = stock firmware, with no RAM patch.  A fake/zero loader_status in an offline test
+     * falls back to the exact-length rule.
+     *
+     * navv28 (2026-12-14): this refusal is NOT silent any more.  Reaching here writes the same
+     * `when=boot-lo` line as a crash right after the boot breadcrumb, so the navv27 card
+     * (`when=boot-lo`, nothing after it) had two readings and only one had been considered: a
+     * short loader read leaves `avail < gx[1]` and payload_verify() returns PV_ERR_LENGTH -- an
+     * ordinary early return, not a crash in entry's middle.  One 75-byte line names the verdict,
+     * the bytes the loader really read and the image's own size word. */
     {
         const unsigned *gx = (const unsigned *)0x00A13000u;
         const loader_status *ls = (const loader_status *)status;
         u32 avail = (status && ls && ls->bytes_read) ? ls->bytes_read : gx[1];
         int vrc = payload_verify(gx, gx[1], avail);
-        if (vrc != PV_OK && !(vrc == PV_NO_TRAILER && avail == gx[1])) return 0;
+        /* navv29 (2026-12-14): THE COLD-BOOT FIRST READ.  The evening card wrote
+         * `when=badseal v=1 av=258996 sz=258956 t=1`: the loader had read the whole file
+         * (avail == size word + the 40-byte trailer) and the size word was right, yet the bytes
+         * at base+sz were not "GX9S" -- on a cold boot's FIRST read the trailer is not in the
+         * RAM image (the card file is intact: sha256 3f280ed2...).  payload_verify() then says
+         * PV_NO_TRAILER and entry returns silently -- that is the old "first cold boot cannot
+         * summon, a hot restart works".  Re-read the file once through the same p_file_read()
+         * path the loader used and verify again; the CRC still has to accept the whole image, so
+         * this can only rescue a genuinely intact file. */
+        if (vrc == PV_NO_TRAILER && avail == gx[1] + 40u) {
+            int rn = p_file_read("a:\\GX9LDR.BIN", (void *)gx, 0x00100000u);
+            if (rn > 0) {
+                avail = (u32)rn;
+                vrc = payload_verify(gx, gx[1], avail);
+            }
+        }
+        if (vrc != PV_OK && !(vrc == PV_NO_TRAILER && avail == gx[1])) {
+            char b[80];
+            sbuf s;
+            s.p = b; s.n = (u32)sizeof b;
+            sb_s(&s, "NOVA-GX9 when=badseal v="); sb_d(&s, (u32)vrc);
+            sb_s(&s, " av="); sb_d(&s, avail);
+            sb_s(&s, " sz="); sb_d(&s, gx[1]);
+            sb_s(&s, " t="); sb_d(&s, bg_tries);
+            sb_s(&s, "\n");
+            (void)p_file_write(LOG_PATH, b, (u32)sizeof b - s.n);
+            return 0;
+        }
         /* navv26: the image is ours and intact -- commit the same-power-on gate.  A refused image
          * never commits, so fixing the card and letting the media callback retry still works. */
         bootgate_commit(status);

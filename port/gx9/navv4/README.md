@@ -11,11 +11,11 @@
 - 构建：`sh port/gx9/navv4/build_navv4_local.sh`（本机；`NOVA_CJK_FONT` 指到 Noto Sans SC）
 - 证据：`port/gx9/navv4/out/build-info.txt`、`navanav.disasm.txt`、`navanav.readelf.txt`
 
-> **2026-12-14（navv27）**：当前产物 **258,692 B / sha256 `af0ec40b…`**，12 数据页 / 7 条 L1 rail /
-> 48 行 / 409 值；完整构建 EXIT=0（静态 551/0、pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
-> 本版在同 boot entry 闸门（navv26）上加了诊断 breadcrumb（status 别名 + `when=repeat`），
-> 用于 Wi-Fi 连接复位定位；见下节 [navv26](#navv26-同一次开机内的-entry-闸门2026-12-14)。
-> 下方 256,336 B / `09e691bd…` 等数字是 2026-12-14 早先（navv25）的构建记录。
+> **2026-12-14（navv29）**：当前产物 **259,008 B / sha256 `9bac30be…`**，12 数据页 /
+> 7 条 L1 rail / 48 行 / 409 值；完整构建 EXIT=0（静态 562/0、pages 198/0、navv5 114/0、
+> gate 37/0、A3 71/0、FDL 55/0）。本版把入口闸门改成 **tick 无关**（静默载荷 RAM 常驻；见下节
+> [navv28](#navv28-静默载荷-ram-常驻tick-无关入口闸门2026-12-14)），并把 `payload_verify` 失败写成
+> `when=badseal`；navv28b 补齐常驻后的唤回（`nav_reopen` 先刷新 tick 派生状态再 `install()` 等）。下方 256,336 B / `09e691bd…` 等数字是 2026-12-14 早先（navv25）的构建记录。
 
 ## navv15 安全闸门移植（2026-12-10）
 
@@ -64,6 +64,41 @@
 - **边界**：闸门只挡 `entry()` 重入；loader 仍会先读 1 MiB。本次现场有 `when=boot-lo`
   说明 loader 读卡成功，崩点更可能在 entry 中段的卡 I/O 与 Wi-Fi 的 SD 并发，或
   `FLOAT`/`PERSIST` 两个常驻入口。
+
+## navv28 静默载荷 RAM 常驻 + tick 无关入口闸门（2026-12-14）
+
+navv26/27 的闸门把 `p_ticks()` 没倒退当作“同一次上电”；但 tick 字 `0x05ED1BF4` 是普通 RAM 字
+（`0x03F6FDF4` 清零、`0x0428EAAC` 可写）→ tick 倒退时闸门 **fail-open**，在 Wi-Fi 握手里跑完整
+entry。另有两条修正：QUIET 下 `when=boot-lo` → `when=boot-lut` 之间唯一静默 return 是
+`payload_verify()` 失败（`avail=ls->bytes_read` 从未进日志）；navv27 的 `when=repeat` 写卡会在
+每次拍照时截断日志。
+
+- **新判据**（状态仍在 `loader_status.user[0..3]`）：`user[3]` = `image_build_id()`
+  （GXLD size word ^ GX9S trailer CRC）。`user[0]==BG_MAGIC && user[3]==image_build_id() &&
+  st.magic==NVNV && st.quiet==1 && cfg_probe_stamp()==cfg_stamp`（卡上 CFG 与这趟解析的 FNV 指纹
+  相同）→ **repeat**：计数 +1、更新 `user[2]`、return 0；**不写卡、不 `init_mem`、不碰补丁**。
+- **改 CFG / 换镜像 / 拔电池**（`user[3]` 不等或 `.bss` 死）→ 完整 entry。非 QUIET 流（`st.quiet!=1`）
+  保留 navv26/27 的 tick 规则。
+- `payload_verify()` 失败不再静默：写 75 B 级 `NOVA-GX9 when=badseal v=<vrc> av=<avail> sz=<gx[1]> t=<tries>`。
+- 删除 navv27 的 `when=repeat` 21 B 写卡（`when=boot-lo/hi/other` 保留）。
+- **慢读边界**：同镜像 + 同 CFG 的软关机重启不再重跑 entry（静默常驻；唤出走 keyhook→`nav_reopen`）；
+  换 `NOVALUTS.BIN`/S5L/`NOVAUI.CFG` 不会自动重读（闸门只比 `NOVAHOLD.CFG`）。
+- **navv28b（O16 同源修订）**：静默载荷常驻后，软关机热重启不再重跑 entry —— 所以常驻状态
+  必须自己能唤起：`nav_reopen()` 在 `install()` **之前**刷新 `st.t0/st.open_t/frames/composed/
+  repaint/away/dead`（否则软重启后 `hook_swap` 的 later-boot guard/3 s 看门狗会在 install 后的
+  窗口命中 → `unhook()` → 唤不起）；`nav_keyhook_event()` 按住计时 tick 回退时重定基准；
+  冷启动记录重试窗口 10 次/2.5 s → 100 次/10 s。
+- **navv29（2026-12-14 晚）**：冷启动第二趟现场 `when=badseal v=1 av=258996 sz=258956 t=1`
+  （卡文件完好、loader 读全长，但内存 trailer 不在）→ `vrc==PV_NO_TRAILER && avail==gx[1]+40`
+  时用 `p_file_read("a:\GX9LDR.BIN", gx, 1 MiB)` 重读一次镜像再 verify（CRC 仍过整图），
+  仍失败才写 badseal。
+- **离线**：`test_navv4_gate.py` 37/0（G2 = tick 倒退仍 repeat 且不写卡；G4 改 CFG→完整 entry；
+  G5 换 build id→完整 entry；**G6 = tick 回退 + repeat 后唤回仍装钩并画进前台**；
+  **G7 = 内存 trailer 被抹 → 有卡文件时重读救回**）；静态 562/0；
+  hunks 43/18/4/8/3 不变；栈 `entry` 帧 160 B。
+- **上机判读**：不再复位 → 闭环；仍复位且 `when=badseal` → loader 短读；仍复位且停在
+  `when=boot-lo` → 闸门后仍被完整执行，剩 keyhook/keyfilter/Wi-Fi 栈。
+- 文档：`docs/analysis/navv28-常驻静默载荷-tick无关闸门-2026-12-14.md`。
 
 ## 新开机守卫（2026-12-13）
 

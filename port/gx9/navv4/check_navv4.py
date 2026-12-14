@@ -109,7 +109,8 @@ DATA_READS = [PLANE_TAB, SCR_LCD, SCR_REC] + PLANE_FIELDS
 # range-checked first, so their whole purpose is to find out whether they hold anything.
 DATA_READS += [0x07E67774, 0x07E5BEE0, 0x07E5FB34]
 
-CARD_STRINGS = [b"a:\\NOVAHOLD.CFG", b"a:\\NOVAHOLD.LOG", b"a:\\HOOKDRAW.CFG"]
+CARD_STRINGS = [b"a:\\NOVAHOLD.CFG", b"a:\\NOVAHOLD.LOG", b"a:\\HOOKDRAW.CFG",
+                b"a:\\GX9LDR.BIN"]   # navv29: the trailer re-read path
 VERDICT_STRINGS = [b"NOVANAV", b"HOOKED-THEN-RELEASED", b"PROBEONLY", b"REFUSE", b"QUIET-READY"]
 
 # --- the interaction layer (novanav): its CFG key names, its log tokens, its interface symbols ---
@@ -135,8 +136,10 @@ NAV_LOG_STRINGS = [b"keyaddr=0x", b"keybad=", b"keys=", b"sel=", b"fullsel=", b"
                    # navv26: the loader's re-entry evidence (previous power-on's entry count,
                    # cumulative 0x0407D030 hits)
                    b"bprev=", b"btries=",
-                   # navv27 diagnosis: which status alias arrived, and whether the gate fired
-                   b"when=boot-lo", b"when=boot-hi", b"when=boot-other", b"when=repeat"]
+                   # navv27 diagnosis: which status alias arrived
+                   b"when=boot-lo", b"when=boot-hi", b"when=boot-other",
+                   # navv28: a payload_verify refusal names its verdict / read length / size word
+                   b"when=badseal"]
 NAV_SYMBOLS = ["ui_draw_row", "ui_row_box", "ui_set_selected_row", "ui_nav_sel", "ui_row_count",
                "ui_selected_row", "ui_row_neighbor"]
 # navv8 (Luminol confirm model): the value interface, the live counters and the four values
@@ -1209,6 +1212,19 @@ def main() -> int:
     ck("st.kh_seen0++" in gate_src and "st.kh_hits++" in gate_src and "st.kh_rc = nav_reopen();" in gate_src
        and "st.kh_holdmax" in gate_src,
        "the key-hook probe counters are wired (arm / hits / rc / holdmax)")
+    # navv28b (2026-12-14): a RAM-resident quiet payload (navv28: no entry re-run after a soft
+    # power cycle) must still be summonable: nav_reopen refreshes the tick-derived state BEFORE
+    # install() patches the funnel (hook_swap's later-boot guard / watchdog read it), the hold
+    # timer is re-based on a backwards tick, and the cold-boot record retry window is 10 s.
+    rn = gate_src[gate_src.index("static u32 nav_reopen(void)"):]
+    rn = rn[:rn.index("void nav_keyhook_event")]
+    ck("st.t0 = tnow;" in rn and "st.open_t = tnow;" in rn and
+       rn.index("st.t0 = tnow;") < rn.index("rc = install();"),
+       "navv28b: nav_reopen refreshes st.t0/st.open_t BEFORE install() patches the funnel")
+    ck("if ((int)held < 0) { st.kh_t = tnow; held = 0u; }" in gate_src,
+       "navv28b: the long-press timer re-bases when the tick goes backwards")
+    ck(">= 10000u" in gate_src and "st.summon_tries < 100u" in gate_src,
+       "navv28b: the cold-boot record retry window is 10 s (100 tries)")
     ck('"MAGENTA"' in gate_src and "cfg.magenta" in gate_src and "C_MAGENTA" in gate_src,
        "the MAGENTA compose diagnostic is CFG-gated (solid fill instead of the menu)")
     ck("st.scr = r.scr" in gate_src,
@@ -1219,21 +1235,48 @@ def main() -> int:
     # every card-writing event.  The same-power-on gate must run BEFORE the breadcrumb, commit
     # only after payload_verify(), and keep its state out of the .bss that init_mem() zeroes --
     # the exact mistake the sibling project made with a task-created flag.  navv27 also names the
-    # status alias in the breadcrumb and writes a 21-byte when=repeat line, so one card read tells
-    # "gate did not fire" from "gate fired, reset is in the loader/Wi-Fi stack".
+    # status alias in the breadcrumb.
     ck("bootgate_enter(status" in gate_src and
        gate_src.index("bootgate_enter(status") <
        gate_src.index('"NOVA-GX9 when=boot\\n"'),
        "navv26: the same-power-on gate runs before the boot breadcrumb")
-    ck('p_file_write(LOG_PATH, "NOVA-GX9 when=repeat\\n", 21u)' in gate_src and
-       "when=repeat" in gate_src,
-       "navv27: a gate hit leaves a 21-byte when=repeat breadcrumb (diagnosis)")
+    # navv28 (2026-12-14): the tick is an ordinary RAM word (0x03F6FDF4 zeroes it, 0x0428EAAC
+    # sets it), so a tick that went backwards is NOT proof of a new power-on.  The repeat test
+    # for the quiet payload is tick-free: same build id + live .bss (st.magic / st.quiet) + the
+    # same card CFG (cfg_stamp).  A repeat writes NO card (the navv27 when=repeat line is gone).
+    ck("image_build_id()" in gate_src and
+       gate_src.count("image_build_id()") >= 2 and
+       "0x53395847u" in gate_src,
+       "navv28: the build identity folds the GXLD size word with the GX9S trailer CRC")
+    ck("cfg_probe_stamp() == cfg_stamp" in gate_src and "cfg_stamp = cfg_hash(cfgbuf, n)" in gate_src,
+       "navv28: a repeat compares the card CFG against the stamp the live flight parsed")
+    ck("if (ls->user[3] == image_build_id()) {" in gate_src and
+       "if (st.magic == 0x4E564E56u && st.quiet == 1u) {" in gate_src,
+       "navv28: same build + live quiet .bss = the resident payload (tick-free repeat)")
+    ck("} else if ((int)(now - ls->user[2]) >= 0) {" in gate_src,
+       "navv28: the navv26/27 tick rule is kept only for the non-quiet flows")
+    ck('p_file_write(LOG_PATH, "NOVA-GX9 when=repeat' not in gate_src,
+       "navv28: a repeat writes NO card (the navv27 when=repeat diagnostic line is gone)")
     ck("bootgate_commit(status)" in gate_src and
        gate_src.index("bootgate_commit(status)") < gate_src.index("init_mem();"),
        "navv26: the gate commits only after payload_verify and before init_mem")
     ck("loader_status" in gate_src and "user[0]" in gate_src and "BG_MAGIC" in gate_src and
        "(status & 0x7FFFFFFFu) != 0x03E9F100u" in gate_src,
        "navv26/navv27: the gate lives in loader_status.user[] and accepts the 0x83 alias")
+    # navv28: a payload_verify refusal must not be silent -- it used to leave exactly the same
+    # `when=boot-lo` line as a crash right after the boot breadcrumb (a short loader read,
+    # avail < gx[1], returns PV_ERR_LENGTH here).
+    ck('"NOVA-GX9 when=badseal v="' in gate_src and
+       gate_src.index('"NOVA-GX9 when=badseal v="') > gate_src.index("int vrc = payload_verify(gx, gx[1], avail);"),
+       "navv28: a payload_verify refusal writes a when=badseal line (v=/av=/sz=/t=) instead of returning silently")
+    # navv29 (2026-12-14): a cold boot's first read can leave the 40-byte trailer out of the RAM
+    # image (av == size + 40, size word right, "GX9S" not there).  entry re-reads the card image
+    # once through p_file_read() before refusing.
+    ck('p_file_read("a:\\\\GX9LDR.BIN", (void *)gx, 0x00100000u)' in gate_src and
+       gate_src.index('p_file_read("a:\\\\GX9LDR.BIN"') < gate_src.index('"NOVA-GX9 when=badseal v="'),
+       "navv29: a trailer-less first read is retried with one p_file_read of the card image")
+    ck("vrc == PV_NO_TRAILER && avail == gx[1] + 40u" in gate_src,
+       "navv29: only the trailer-missing shape (avail == size + 40) takes the re-read")
     ck(gate_src.index("if (keyhook_armed()) keyhook_release();") < gate_src.index("init_mem();"),
        "the stale key hook is neutralised before init_mem (no garbage jumps from entry onward)")
     ck(gate_src.index("nav_lut_apply_retarget();") < gate_src.index("init_mem();"),

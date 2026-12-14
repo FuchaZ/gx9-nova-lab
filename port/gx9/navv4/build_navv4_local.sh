@@ -233,6 +233,8 @@ echo "build_navv4.sh: rail order (LUT first, both-end clamp, per-page row memory
 "$PY" -B test_navv4_order.py
 echo "build_navv4.sh: quiet trigger (navv9: silent load + AF/AE summon)"
 "$PY" -B test_navv4_quiet.py
+echo "build_navv4.sh: entry gate (navv28: RAM-resident quiet payload; tick-free repeat; CFG/image change -> full entry)"
+"$PY" -B test_navv4_gate.py
 echo "build_navv4.sh: present hook (FHOOK install / restore / refuse)"
 "$PY" -B test_navv4_fhook.py
 echo "build_navv4.sh: pages + accent + twelve-page + CJK contract (P1-P6)"

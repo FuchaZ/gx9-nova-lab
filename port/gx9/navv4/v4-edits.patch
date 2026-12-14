@@ -16,12 +16,13 @@
   * all: no load, no branch into it, pixel-identical output (novahold's own three suites prove it).
 - * check_navanav.py rebuilds this file from novanav.c by applying the documented hunks and compares
 - * bytes, so "novanav + EDIT, nothing else" is a hash, not a promise.
-+ * check_navv4.py rebuilds this file from navv3/navanav.c by applying v4-edits.patch and compares
-+ * bytes, so "navv3 + the four navv4 changes, nothing else" is a hash, not a promise.
-  *
+- *
 - * navv3 (this directory) adds two things on top of navv2, both data-driven and both OFF or inert by
 - * default, so navv2's behaviour -- and every test that pins it -- is the default:
 - *   A. PAGES.  ui.c's page model now comes from port/gx9/navlib/nav_pages.c (4 pages / 17 rows / 76
++ * check_navv4.py rebuilds this file from navv3/navanav.c by applying v4-edits.patch and compares
++ * bytes, so "navv3 + the four navv4 changes, nothing else" is a hash, not a promise.
++ *
 + * navv3 added two things on top of navv2, both data-driven and both OFF or inert by default, so
 + * navv2's behaviour -- and every test that pins it -- is the default:
 + *   A. PAGES.  ui.c's page model now comes from the navlib page model (4 pages / 17 rows / 76
@@ -34,8 +35,9 @@
   *      so the row really recolours the page instead of only changing the word it shows.
 - *   Both are logged: page= (live), pages= (total), pagesw= (flips), fullpage= (the page the band
 - *   hashes belong to), scrolls= (moves that scrolled the 4-row window of a 5-row page).
-  *
+- *
 - * WHY TWO MODES (and not upstream's left/right change):
++ *
 + * navv4 (this directory) = navv3 + four documented changes, recorded in v4-edits.patch and
 + * verified by check_navv4.py (base + patch == this file, byte for byte):
 + *   C. PAGE KEYS ARE FOCUS MOVES.  KEY_PREV/KEY_NEXT move the focus column (L1 -> L2 -> list);
@@ -590,15 +592,15 @@
  
  static int enc_bw(u32 at, u32 to, u8 out[4])
  {
-@@ -354,6 +727,8 @@
+@@ -353,6 +726,8 @@
+  * surface record (reports/surface-hunt.md 2.1) -- READ ONLY
   * ========================================================================= */
  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
- 
-+static u32 g_plane_fix, g_plane_shown;
 +
++static u32 g_plane_fix, g_plane_shown;
+ 
  static u32 rec_load(u32 scr, rec_t *r)
  {
-     u32 s, a, b, pa, pb, span;
 @@ -384,6 +759,22 @@
      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
@@ -738,7 +740,7 @@
      scrolled = ui_set_selected_row(nw);
      if (!st.composed) return;
      if (scrolled) {
-@@ -591,137 +1001,193 @@
+@@ -591,135 +1001,191 @@
      }
  }
  
@@ -886,6 +888,31 @@
  static void nav_persist(void)
  {
 -    if (nav_store_dirty()) (void)nav_store_save();
+-}
+-
+-static void nav_confirm_edit(void)
+-{
+-    /* navv3 A: only page 0's four rows are the persistent settings (nav_store owns LANG_IDX /
+-     * MENU_STYLE / S9_GUIDE / ACCENT).  Pages 1..3 are camera rows; writing row 2 of Image Quality
+-     * into S9_GUIDE would silently corrupt a setting, so a confirm there is memory-only. */
+-    if (ui_page_index() == 0 && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
+-        nav_store_set((unsigned)nav_edit_row, (unsigned)ui_value_get(nav_edit_row));
+-    nav_mode = MODE_NAV;
+-    nav_edit_row = -1;
+-}
+-
+-static void nav_cancel_edit(void)
+-{
+-    int r = nav_edit_row;
+-    if (nav_mode != MODE_EDIT) return;
+-    nav_mode = MODE_NAV;
+-    nav_edit_row = -1;
+-    if (r < 0 || ui_value_get(r) == nav_edit_orig) return;   /* nothing to put back */
+-    ui_value_set(r, nav_edit_orig);
+-    if (st.composed) nav_redraw_edit(r);       /* the card must show the value we went back to */
+-}
+-
+-/* one direction step: the mode decides what the same physical key does */
 +    if (nav_store_pending()) {
 +        /* 2026-12-13: one retry.  The card has no fsync; a short/stale read-back can fail the
 +         * first save while the next one succeeds.  nsave=/nfail= in the final log tell the two
@@ -900,37 +927,21 @@
 +    /* navv10: the save-status LED must not stay amber after a successful save (it was only
 +     * refreshed on the next activation, so a re-summon showed a stale "unsaved"). */
 +    ui_set_dirty(nav_store_pending() || st.lutstr_dirty ? 1 : 0);
- }
- 
--static void nav_confirm_edit(void)
++}
++
 +/* 2026-12-12: the LUT page's two rows describe the image side, not the static page seed.  The page
 + * model copies nav_page_row_current() once at ui_init(), and that table cannot change (it is a
 + * read-only navv3 input), so refresh the two value slots from the live selection/rung after the
 + * LUT install and after a confirm.  Without this, a persisted 50% still reads "100%" in the menu,
 + * and row 0 can read "Off" while the section is flags=0x07/mode=7. */
 +static void nav_lut_ui_sync(void)
- {
--    /* navv3 A: only page 0's four rows are the persistent settings (nav_store owns LANG_IDX /
--     * MENU_STYLE / S9_GUIDE / ACCENT).  Pages 1..3 are camera rows; writing row 2 of Image Quality
--     * into S9_GUIDE would silently corrupt a setting, so a confirm there is memory-only. */
--    if (ui_page_index() == 0 && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
--        nav_store_set((unsigned)nav_edit_row, (unsigned)ui_value_get(nav_edit_row));
--    nav_mode = MODE_NAV;
--    nav_edit_row = -1;
++{
 +    (void)ui_value_set_page(NAV_LUT_PAGE_IDX, 0, nav_lut_sel());
 +    (void)ui_value_set_page(NAV_LUT_PAGE_IDX, 1, (int)nav_lut_strength());
- }
- 
--static void nav_cancel_edit(void)
++}
++
 +static void nav_focus_move(int delta)
- {
--    int r = nav_edit_row;
--    if (nav_mode != MODE_EDIT) return;
--    nav_mode = MODE_NAV;
--    nav_edit_row = -1;
--    if (r < 0 || ui_value_get(r) == nav_edit_orig) return;   /* nothing to put back */
--    ui_value_set(r, nav_edit_orig);
--    if (st.composed) nav_redraw_edit(r);       /* the card must show the value we went back to */
++{
 +    int f;
 +    nav_edit_clear();
 +    f = nav_focus + delta;
@@ -940,9 +951,8 @@
 +    nav_focus = f;
 +    ui_set_focus(f);
 +    st.repaint = 1u;
- }
- 
--/* one direction step: the mode decides what the same physical key does */
++}
++
 +/* one direction step: the focus column decides what the same physical key does.  navv8: the L2
 + * rail is one bucket of rows per page -- a group page's sub-page or an ordinary page's row group --
 + * so UP/DOWN there switches the bucket instead of moving a row. */
@@ -985,17 +995,18 @@
      if (cfg.key_set && (press & cfg.key_set)) {
          st.keyev++;
 -        if (nav_mode == MODE_EDIT) nav_confirm_edit(); else nav_enter_edit();
+-    }
+-    if (cfg.key_afae && (press & cfg.key_afae)) { st.keyev++; }   /* AF/AE: counted, unused */
 +        if (nav_focus < FOCUS_LIST) nav_focus_move(1);
 +        else nav_activate(+1);
 +    }
 +    if (cfg.key_afae && (press & cfg.key_afae)) {
 +        st.keyev++;
 +        if (nav_focus == FOCUS_LIST) nav_activate(-1);   /* Luminol's DIAL_L: fine step back */
-     }
--    if (cfg.key_afae && (press & cfg.key_afae)) { st.keyev++; }   /* AF/AE: counted, unused */
++    }
      return 0u;
- }
- 
++}
++
 +/* 2026-12-14: UP/DOWN auto-repeat in the LIST focus.  A held key has no new 0->1 edge, so the
 + * edge decoder above steps once; this runs every suppressed exchange and steps again after a
 + * short delay.  L1/L2 keep single steps: a page flip or a group switch is a full recompose and
@@ -1013,11 +1024,9 @@
 +    if ((int)(now - nav_rep_next) < 0) return;
 +    nav_rep_next = now + NAV_REP_PERIOD;
 +    nav_step((kw & cfg.key_up) ? -1 : +1);
-+}
-+
+ }
+ 
  /* validate KEYADDR once, before the first load, and latch the idle word so a key that was already
-  * held when the payload installed is not decoded as a press. */
- static void key_setup(void)
 @@ -738,6 +1204,8 @@
          return;
      }
@@ -1876,6 +1885,8 @@
       * flip.) */
      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+-
+-    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real */
 +    st.scr = r.scr;                         /* navv10: which screen record matched (LCD vs TV) */
 +    /* PROBE-1: once we have painted, watch the plane source on every exchange.  A move
 +     * away from our buffer is exactly what would blank the screen while intact= stays
@@ -1887,8 +1898,7 @@
 +            st.pl0_mis++;
 +        }
 +    }
- 
--    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real */
++
 +    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
 +     * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
      if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
@@ -1945,7 +1955,8 @@
                      return 0u;                               /* this exchange runs for real */
                  }
 -            }
-         }
+-        }
++        }
 +        /* 2026-12-14: a held UP/DOWN repeats in the list. */
 +        nav_hold_repeat(kw);
      }
@@ -2023,7 +2034,7 @@
          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
          return WHY_VERIFY;
      }
-@@ -1009,7 +2308,306 @@
+@@ -1009,7 +2308,325 @@
  }
  
  /* ===========================================================================
@@ -2170,30 +2181,39 @@
 +
 +static u32 nav_reopen(void)
 +{
-+    u32 rc;
++    u32 rc, tnow;
 +
 +    if (!cfg.persist || !st.done) return 0u;
++    /* navv28b (2026-12-14): the tick-derived state is refreshed BEFORE install() patches the
++     * funnel.  The quiet payload is RAM-resident now -- a soft power cycle no longer re-runs
++     * entry(), so st.t0 / st.open_t still carry the PREVIOUS power-on's ticks.  hook_swap's
++     * later-boot guard (p_ticks() < st.t0) and its 3 s watchdog (p_ticks() - st.open_t) read
++     * those the moment the funnel is patched; a swap that slips in between would silently
++     * unhook this summon.  Store the new epoch first, then install. */
++    tnow = p_ticks();
++    st.t0 = tnow;
++    st.open_t = tnow;
++    st.frames = 0u;
++    st.composed = 0u;
++    st.repaint = 1u;
++    st.away = 0u;
++    st.dead = 0u;
 +    st.reopening = 1u;                      /* skip SETTLE: the display is already initialised */
 +    rc = install();                         /* the full fail-closed ladder again */
 +    st.reopening = 0u;
 +    if (rc) {
++        st.open_t = 0u;                     /* nothing installed: no watchdog, no half state */
 +        st.reopenf++;
 +        st.why = rc;
 +        return rc;
 +    }
 +    st.done = 0u;
-+    st.frames = 0u;
 +    st.rr = cfg.rerender;
-+    st.t0 = p_ticks();
 +    st.verdict = V_HOOKED;
 +    pix_guard_reset();            /* re-summon: the display layer is already initialised */
 +    pix_guard_latch();
-+    st.repaint = 1u;
-+    st.composed = 0u;
 +    nav_edit = 0;                /* every summon starts in the selected (A) state */
 +    ui_set_edit(0);
-+    st.away = 0u;
-+    st.dead = 0u;
 +    st.why = 0u;
 +    st.keyword = cfg.keyaddr ? p_peek32(cfg.keyaddr) : 0u;
 +    st.kh_prev = st.keyword;
@@ -2211,7 +2231,8 @@
 +    st.kf_zero_t = 0u;
 +    st.summon_pending = 0u;
 +    st.summon_tries = 0u;
-+    st.open_t = p_ticks();                 /* navv9 watchdog: no compose in 3 s -> give back */
++    /* navv28b: st.open_t (the navv9 watchdog's 3 s ceiling) was set together with st.t0 above,
++     * BEFORE install() -- the watchdog must never see the previous power-on's open_t. */
 +    /* 2026-12-11 tried to re-arm OSDOFF here so a re-summon kept the camera OSD off.  2026-12-12:
 +     * that is exactly what this function's own note above forbids -- osd_off_install() takes
 +     * spinlock 0x13 and calls the firmware's visibility builder, and nav_reopen() runs in the KEY
@@ -2270,13 +2291,17 @@
 +    if (!st.done) return;                   /* menu open: the swap hook consumes kh_press */
 +
 +    /* navv9: the first cold-boot hold can arrive before the scan-out record is readable.  Rather
-+     * than dropping it, retry the reopen when the record appears (bounded: 10 tries / 2.5 s).
-+     * Read-only; the display task owns the record, we only sample it. */
++     * than dropping it, retry the reopen when the record appears.  navv28b: the window was 10
++     * tries / 2.5 s -- the first cold-boot summon can come while the camera is still bringing
++     * the display up, and a record that appears later than 2.5 s used to leave the hold lost;
++     * it is 100 tries / 10 s now (read-only sampling; the display task owns the record). */
 +    if (st.summon_pending && st.done) {
 +        u32 now = p_ticks();
-+        if ((now - st.summon_t) >= 2500u) {
++        if ((int)(now - st.summon_t) < 0) {
++            st.summon_pending = 0u;             /* a later boot: the old hold is gone */
++        } else if ((now - st.summon_t) >= 10000u) {
 +            st.summon_pending = 0u;
-+        } else if (st.summon_tries < 10u && (now - st.summon_last) >= 100u) {
++        } else if (st.summon_tries < 100u && (now - st.summon_last) >= 100u) {
 +            rec_t wr;
 +            st.summon_last = now;
 +            st.summon_tries++;
@@ -2298,10 +2323,15 @@
 +    st.kh_kw = kw;                          /* PROBE-2: last non-zero word seen while done */
 +    if (!st.kh_armed) return;
 +    if (cfg.wakekey && (kw & cfg.wakekey)) {
-+        u32 held;
++        u32 held, tnow;
 +        if (!st.kh_hold) { st.kh_t = p_ticks(); st.kh_af++; }   /* PROBE-2: a hold attempt */
 +        st.kh_hold++;
-+        held = p_ticks() - st.kh_t;
++        tnow = p_ticks();
++        held = tnow - st.kh_t;
++        /* navv28b: a hold in progress across a soft power cycle keeps a kh_t from the PREVIOUS
++         * power-on; p_ticks() restarts from zero, so the unsigned difference is huge and the
++         * hold would "reach" the threshold on its first sample.  Re-base instead. */
++        if ((int)held < 0) { st.kh_t = tnow; held = 0u; }
 +        if (held > st.kh_holdmax) st.kh_holdmax = held;   /* PROBE-2: the longest attempt seen */
 +        if (held >= cfg.aflhold) {                        /* navv10: AFLHOLD= (default 500 ms) */
 +            rec_t wr;
@@ -2331,7 +2361,7 @@
   * PAYLOAD-RULES 8 -- each write replaces the old content)
   * ========================================================================= */
  typedef struct { char *p; u32 n; } sbuf;
-@@ -1030,28 +2628,71 @@
+@@ -1030,28 +2647,71 @@
  
  static void log_emit(u32 final)
  {
@@ -2407,7 +2437,7 @@
      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
      sb_s(&s, " idx="); sb_d(&s, st.idx);
      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
-@@ -1060,7 +2701,14 @@
+@@ -1060,7 +2720,14 @@
      sb_s(&s, " stride="); sb_d(&s, st.stride);
      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
@@ -2422,7 +2452,7 @@
  
      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
-@@ -1075,6 +2723,14 @@
+@@ -1075,6 +2742,14 @@
      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
      sb_s(&s, " waited="); sb_d(&s, st.waited);
      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
@@ -2437,7 +2467,7 @@
      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
  
      sb_s(&s, "\nui="); sb_s(&s, ui_title());
-@@ -1100,22 +2756,343 @@
+@@ -1100,22 +2775,343 @@
      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
@@ -2786,7 +2816,7 @@
      sb_s(&s, " m_prev=0x"); sb_x8(&s, cfg.key_prev);
      sb_s(&s, " m_next=0x"); sb_x8(&s, cfg.key_next);
  
-@@ -1177,7 +3154,18 @@
+@@ -1177,7 +3173,18 @@
          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
          if (d < 0) break;
@@ -2806,7 +2836,7 @@
          any = 1; i++;
      }
      *ok = (int)any;
-@@ -1195,15 +3183,85 @@
+@@ -1195,15 +3202,85 @@
      cfg.keyaddr = DEF_KEYADDR;
      cfg.key_up = DEF_KEY_UP; cfg.key_down = DEF_KEY_DOWN; cfg.key_set = DEF_KEY_SET;
      cfg.key_back = DEF_KEY_BACK; cfg.key_afae = DEF_KEY_AFAE;
@@ -2894,7 +2924,7 @@
  }
  
  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
-@@ -1271,12 +3329,82 @@
+@@ -1271,12 +3348,82 @@
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_back)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "KEY_AFAE")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_afae)) { cfg.keys++; got = 1; }
@@ -2977,7 +3007,7 @@
          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
-@@ -1287,6 +3415,98 @@
+@@ -1287,6 +3434,98 @@
              if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val2)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL3")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.val3)) { cfg.keys++; got = 1; }
@@ -3076,7 +3106,7 @@
          }
          while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
          if (cfgbuf[i]) i++;
-@@ -1294,14 +3514,233 @@
+@@ -1294,14 +3533,298 @@
      return got;
  }
  
@@ -3095,17 +3125,41 @@
 +    }
 +}
 +
++/* navv28 (2026-12-14): fingerprint of the CFG bytes the live flight was built from.
++ * bootgate_enter() re-reads the card CFG on a repeat and compares it with this stamp: the
++ * operator edits NOVAHOLD.CFG between flights, and a changed card must still get a FULL entry
++ * (which re-reads cfg/store/LUT) even though the resident quiet payload would otherwise just
++ * carry on.  FNV-1a folded with the length; 0 = "nothing readable on the card". */
++static u32 cfg_stamp;
++
++static u32 cfg_hash(const char *p, int n)
++{
++    u32 h = 0x811C9DC5u;
++    int i;
++    for (i = 0; i < n; i++) { h ^= (u8)p[i]; h *= 0x01000193u; }
++    return h ^ ((u32)n * 0x9E3779B1u);
++}
++
++/* 0 when the card holds no readable CFG (same meaning as "cfg_load read nothing"). */
++static u32 cfg_probe_stamp(void)
++{
++    int n = p_file_read(CFG_PATH, cfgbuf, (u32)sizeof cfgbuf - 1u);
++    if (n <= 0) n = p_file_read(CFG_ALT, cfgbuf, (u32)sizeof cfgbuf - 1u);
++    return (n > 0) ? cfg_hash(cfgbuf, n) : 0u;
++}
++
  static void cfg_load(void)
  {
      int n;
      cfg_default();
 +    cfg.cfg_over = 0u;
++    cfg_stamp = 0u;
      n = p_file_read(CFG_PATH, cfgbuf, (u32)sizeof cfgbuf - 1u);
 -    if (n > 0) { cfg.file = 1u; cfg_parse(n); return; }
-+    if (n > 0) { cfg.file = 1u; cfg_size_check(CFG_PATH, n); cfg_parse(n); return; }
++    if (n > 0) { cfg.file = 1u; cfg_stamp = cfg_hash(cfgbuf, n); cfg_size_check(CFG_PATH, n); cfg_parse(n); return; }
      n = p_file_read(CFG_ALT, cfgbuf, (u32)sizeof cfgbuf - 1u);
 -    if (n > 0) { cfg.file = 2u; cfg_parse(n); }
-+    if (n > 0) { cfg.file = 2u; cfg_size_check(CFG_ALT, n); cfg_parse(n); }
++    if (n > 0) { cfg.file = 2u; cfg_stamp = cfg_hash(cfgbuf, n); cfg_size_check(CFG_ALT, n); cfg_parse(n); }
 +}
 +
 +/* ===========================================================================
@@ -3231,6 +3285,7 @@
 +
 +/* ===========================================================================
 + * navv26 (2026-12-14): the same-power-on entry gate
++ * navv28 (2026-12-14): the gate no longer trusts p_ticks() alone
 + *
 + * WHY IT EXISTS
 + *   The flashed loader hangs on the firmware's media-volume callback (0x0407D030) and every time
@@ -3239,25 +3294,44 @@
 + *   SYNCHRONOUSLY.  Neither half was idempotent: init_mem() zeroes .data/.bss (including every
 + *   "already ran" flag a naive gate would use), leftover_recover() restores the sites this build
 + *   just patched, and the second install() patches + composes again while the first flight's
-+ *   hook_swap is still live in the GUI task.  On hardware that is the reported "Wi-Fi connect ->
-+ *   hang -> auto restart", and it only reproduces on a boot where the payload was actually loaded
-+ *   (the sibling project's "entry ran twice" finding, 2026-12-14).
++ *   hook_swap is still live in the GUI task.
++ *
++ * WHAT WAS WRONG WITH THE FIRST GATE (navv26/27)
++ *   It called an entry a repeat only when p_ticks() had NOT gone backwards -- tick monotonicity
++ *   was taken as proof of "same power-on".  The tick (0x05ED1BF4) is an ordinary RAM word: the
++ *   firmware zeroes it in its timer init (0x03F6FDF4) and has a setter for it (0x0428EAAC), so a
++ *   tick that went backwards is not proof of anything.  When the Wi-Fi handshake produced a
++ *   media event with the tick below the commit's, the gate failed OPEN and ran a FULL entry in
++ *   the middle of the handshake -- the one thing it existed to prevent.  That is the navv27
++ *   card: `when=boot-lo` (a first-entry breadcrumb) and no `when=repeat`.
++ *
++ * THE RULE NOW (tick-free for the quiet payload)
++ *   A call is a REPEAT when the image that just arrived is the SAME BUILD that owns this RAM
++ *   (loader_status.user[3] == image_build_id(): the GXLD size word folded with the GX9S trailer
++ *   CRC), the previous quiet flight's .bss state is still alive (st.magic, st.quiet == 1) and
++ *   the card's NOVAHOLD.CFG is exactly what that flight parsed (cfg_stamp).  Then the resident
++ *   payload simply carries on: no init_mem, no leftover_recover, no patch, no card write.
++ *   A changed CFG (same build, quiet and alive) or a different image id (any mode) falls through
++ *   to a full entry; a dead .bss (battery pull) is cold and gets one too.  The remaining
++ *   non-quiet repeat case (same build, no live quiet state, tick not backwards) keeps the old
++ *   navv26/27 tick-based rule.
 + *
 + * WHERE THE STATE LIVES
 + *   loader_status.user[0..3] (port/gx9/sdk/gx9.h:19: {open_rc, bytes_read, ret, tries, user[4]}),
 + *   NOT in .bss: init_mem() is exactly what a .bss gate would lose.  The loader writes only
-+ *   +0x00..+0x0C, so +0x10..+0x1F is free; the camera's soft power-off does NOT clear RAM, and
-+ *   sys_ticks() restarts from zero at every boot, which is how a repeat is told apart from the
-+ *   next power-on.
++ *   +0x00..+0x0C, so +0x10..+0x1F is free; the camera's soft power-off does NOT clear RAM.
++ *   user[0] = magic, user[1] = entry/repeat count, user[2] = tick of the last decision (for the
++ *   log and the old rule), user[3] = image_build_id() of the build that committed.
 + *
 + * CONTRACT
-+ *   bootgate_enter() 1 = this is the first entry of this power-on; 0 = repeat, the caller returns
-+ *   0 (the stub's .Ldone -> the stock firmware path) without touching one byte of .bss, the card,
-+ *   or a patch site.  It also returns the loader's tries counter and the previous power-on's
-+ *   entry count for the log.
++ *   bootgate_enter() 1 = run the full entry; 0 = repeat, the caller returns 0 (the stub's .Ldone
++ *   -> the stock firmware path) without touching one byte of .bss, writing the card, or touching
++ *   a patch site.  It also returns the loader's tries counter and the previous count for the log.
 + *   bootgate_commit() runs only AFTER payload_verify() accepted the image: a refused image must
 + *   stay retryable without a power cycle.
 + *   A repeat NEVER writes the card: card I/O on this path is one of the things being ruled out.
++ *   (navv27 wrote a 21-byte when=repeat there for one flight; that line is gone -- on a real
++ *   card every photo would have replaced the entry log with it.)
 + * ========================================================================= */
 +#define BG_MAGIC 0x31304742u   /* "BG01" (bytes 42 47 30 31); below the pointer scanner's window */
 +
@@ -3272,6 +3346,19 @@
 +    return (loader_status *)status;
 +}
 +
++/* navv28: the build identity of the image the loader just re-read off the card.  The GXLD size
++ * word alone could repeat between two builds; folded with the GX9S trailer's CRC it names the
++ * same image payload_verify() hashes.  Junk in the size word stays bounded (no read outside the
++ * payload window). */
++static u32 image_build_id(void)
++{
++    u32 sz = p_peek32(0x00A13000u + 4u);
++    u32 id = sz;
++    if (sz >= 12u && sz <= 0x000FFFF0u && p_peek32(0x00A13000u + sz) == 0x53395847u)  /* "GX9S" */
++        id ^= p_peek32(0x00A13000u + sz + 0x10u);                                    /* trailer crc */
++    return id;
++}
++
 +static u32 bootgate_enter(u32 status, u32 *prev_count, u32 *tries)
 +{
 +    loader_status *ls = bootgate_ls(status);
@@ -3283,17 +3370,25 @@
 +    *tries = ls->tries;
 +    now = p_ticks();
 +    if (ls->user[0] == BG_MAGIC) {
-+        if ((int)(now - ls->user[2]) >= 0) {   /* same power-on: sys_ticks never runs backwards */
-+            if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
-+            ls->user[3] = now;
-+            /* navv27 DIAGNOSIS (2026-12-14): one 21-byte write so the card itself says the gate
-+             * fired.  It is the only card I/O on this path and it exists to separate "the gate
-+             * did not fire" from "the gate fired and the reset is in the loader/Wi-Fi stack".
-+             * Remove this line once the flight has answered the question. */
-+            (void)p_file_write(LOG_PATH, "NOVA-GX9 when=repeat\n", 21u);
-+            return 0u;                     /* repeat: return to the stock path, touch nothing */
++        if (ls->user[3] == image_build_id()) {
++            /* the same build owns this RAM (see the block comment). */
++            if (st.magic == 0x4E564E56u && st.quiet == 1u) {
++                /* quiet payload, .bss alive: repeat while the card CFG is unchanged.  No tick
++                 * in this test -- that is the navv28 fix. */
++                if (cfg_probe_stamp() == cfg_stamp) {
++                    if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
++                    ls->user[2] = now;
++                    return 0u;             /* repeat: stock path, no card write, no .bss */
++                }
++            } else if ((int)(now - ls->user[2]) >= 0) {
++                /* the navv26/27 rule, kept for the non-quiet flows: a same-boot repeat while
++                 * the tick has not gone backwards. */
++                if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
++                ls->user[2] = now;
++                return 0u;
++            }
 +        }
-+        *prev_count = ls->user[1];         /* a new power-on: report how many entries it made */
++        *prev_count = ls->user[1];         /* a new flight: report how many entries it made */
 +    }
 +    return 1u;
 +}
@@ -3308,11 +3403,11 @@
 +    ls->user[0] = BG_MAGIC;
 +    ls->user[1] = 1u;
 +    ls->user[2] = now;
-+    ls->user[3] = now;
++    ls->user[3] = image_build_id();        /* navv28: build identity, was "last seen tick" */
  }
  
  /* ===========================================================================
-@@ -1326,40 +3765,210 @@
+@@ -1326,40 +3849,244 @@
  __attribute__((section(".text.entry"), used))
  int entry(u32 status)
  {
@@ -3369,14 +3464,48 @@
 +     *
 +     * POLICY: rc==0 runs (sealed and intact); rc==1 runs only when the file really ENDS
 +     * at the size word (a genuine pre-trailer image); anything else returns to the stub's
-+     * .Ldone = stock firmware, with no card write and no RAM patch.  A fake/zero
-+     * loader_status in an offline test falls back to the exact-length rule. */
++     * .Ldone = stock firmware, with no RAM patch.  A fake/zero loader_status in an offline test
++     * falls back to the exact-length rule.
++     *
++     * navv28 (2026-12-14): this refusal is NOT silent any more.  Reaching here writes the same
++     * `when=boot-lo` line as a crash right after the boot breadcrumb, so the navv27 card
++     * (`when=boot-lo`, nothing after it) had two readings and only one had been considered: a
++     * short loader read leaves `avail < gx[1]` and payload_verify() returns PV_ERR_LENGTH -- an
++     * ordinary early return, not a crash in entry's middle.  One 75-byte line names the verdict,
++     * the bytes the loader really read and the image's own size word. */
 +    {
 +        const unsigned *gx = (const unsigned *)0x00A13000u;
 +        const loader_status *ls = (const loader_status *)status;
 +        u32 avail = (status && ls && ls->bytes_read) ? ls->bytes_read : gx[1];
 +        int vrc = payload_verify(gx, gx[1], avail);
-+        if (vrc != PV_OK && !(vrc == PV_NO_TRAILER && avail == gx[1])) return 0;
++        /* navv29 (2026-12-14): THE COLD-BOOT FIRST READ.  The evening card wrote
++         * `when=badseal v=1 av=258996 sz=258956 t=1`: the loader had read the whole file
++         * (avail == size word + the 40-byte trailer) and the size word was right, yet the bytes
++         * at base+sz were not "GX9S" -- on a cold boot's FIRST read the trailer is not in the
++         * RAM image (the card file is intact: sha256 3f280ed2...).  payload_verify() then says
++         * PV_NO_TRAILER and entry returns silently -- that is the old "first cold boot cannot
++         * summon, a hot restart works".  Re-read the file once through the same p_file_read()
++         * path the loader used and verify again; the CRC still has to accept the whole image, so
++         * this can only rescue a genuinely intact file. */
++        if (vrc == PV_NO_TRAILER && avail == gx[1] + 40u) {
++            int rn = p_file_read("a:\\GX9LDR.BIN", (void *)gx, 0x00100000u);
++            if (rn > 0) {
++                avail = (u32)rn;
++                vrc = payload_verify(gx, gx[1], avail);
++            }
++        }
++        if (vrc != PV_OK && !(vrc == PV_NO_TRAILER && avail == gx[1])) {
++            char b[80];
++            sbuf s;
++            s.p = b; s.n = (u32)sizeof b;
++            sb_s(&s, "NOVA-GX9 when=badseal v="); sb_d(&s, (u32)vrc);
++            sb_s(&s, " av="); sb_d(&s, avail);
++            sb_s(&s, " sz="); sb_d(&s, gx[1]);
++            sb_s(&s, " t="); sb_d(&s, bg_tries);
++            sb_s(&s, "\n");
++            (void)p_file_write(LOG_PATH, b, (u32)sizeof b - s.n);
++            return 0;
++        }
 +        /* navv26: the image is ours and intact -- commit the same-power-on gate.  A refused image
 +         * never commits, so fixing the card and letting the media callback retry still works. */
 +        bootgate_commit(status);
@@ -3539,7 +3668,7 @@
  
      /* The payload runs from the card-mount callback, which is not ordered against display init, so
       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
-@@ -1392,6 +4001,16 @@
+@@ -1392,6 +4119,16 @@
       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
       *    another task may already be in hook_swap; with t0 == 0 that call would read
       *    `ticks - 0 >= HOLD` and release immediately. */
@@ -3556,7 +3685,7 @@
      st.t0 = p_ticks();
      iw = install();
      if (iw) {
-@@ -1403,13 +4022,137 @@
+@@ -1403,13 +4140,137 @@
      st.rr = cfg.rerender;
      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
  
@@ -3696,7 +3825,7 @@
              st.why = why;
              st.verdict = V_REFUSE;
              log_entry();
-@@ -1418,20 +4161,52 @@
+@@ -1418,20 +4279,52 @@
          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
  
@@ -3736,6 +3865,7 @@
              }
              st.h_exp = compose(r.front, r.stride);
              st.composed = 1u;
+-        }
 +            /* PROBE-1: one more read of the plane table, right after the paint. */
 +            st.pl0_after = p_peek32(RO_PLANE_TAB + 0x0Cu) & ~BUS_BIT;
 +            st.pl0_match = (st.pl0_after == r.front) ? 1u : 0u;
@@ -3746,7 +3876,7 @@
 +             * 2026-12-12: writing it from hook_swap instead was hardware-tested and restarted
 +             * the camera -- card I/O inside the display hook is what this build must not do. */
 +            if (cfg.fuse) (void)fuse_ready();
-         }
++        }
 +        /* navv24: FLOAT / FPROBE / GAPIPROBE never compose a page, so they skipped the
 +         * fuse_ready() above and EVERY probe flight counted as a crash.  Three of them and
 +         * the payload refused to load at all (measured 2026-12-14: why=0x31, fail=3 in
