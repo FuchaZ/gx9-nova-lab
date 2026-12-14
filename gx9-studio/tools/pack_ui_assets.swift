@@ -291,7 +291,8 @@ func collectCodepointsFromSrc(_ srcDir: String) -> (allNonAscii: Set<UInt16>, ui
         "主题配色大小操作导航取景图标进入动画编辑松下金徕卡极光纯极简富士柯达哈苏樱花粉" +
         "放大标准超大完整精简隐藏流畅关闭无裁切框角标复古日期" +
         "样张预览样式位置内容字号光圈快门参数底部留白右下左居中机身仅相机小" +
-        "自检水平仪颗粒拍摄辅助配置备份临时简约双轴奥之心风格细粗弱强伪测过曝警告夜间屏恢复"
+        "自检颗粒拍摄辅助配置备份临时风格细粗弱强伪测过曝警告夜间屏恢复" +
+        "原厂三边等距窄开启直方图竖拍自适应"
     var labelSet = Set<UInt16>()
     for scalar in f2LabelStr.unicodeScalars where scalar.value >= 0x80 && scalar.value <= 0xFFFF {
         labelSet.insert(UInt16(scalar.value))
@@ -468,9 +469,53 @@ func packCanisterGrid(_ path: String, cols: Int, rows: Int, dstW: Int, dstH: Int
     return out
 }
 
+// Pack 4-bit smooth anti-aliased alpha mask from dark-on-white logo image (e.g. M43 4-bar wave crest)
+// Format: u16 w, u16 h, u16 flags(1=4-bit AA), u16 reserved(0), u8 nibbles[h * ((w+1)/2)]
+func packAlphaMask4(_ path: String, crop: CGRect, dstW: Int, dstH: Int) -> Data {
+    let img = loadCGImage(path)
+    let sub = img.cropping(to: crop)!
+    let cs = CGColorSpaceCreateDeviceRGB()
+    var raw = [UInt8](repeating: 255, count: dstW * dstH * 4)
+    let ctx = CGContext(data: &raw, width: dstW, height: dstH, bitsPerComponent: 8,
+                        bytesPerRow: dstW * 4, space: cs,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.interpolationQuality = .high
+    ctx.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: dstW, height: dstH))
+    ctx.draw(sub, in: CGRect(x: 0, y: 0, width: dstW, height: dstH))
+
+    var out = Data()
+    var wu = UInt16(dstW).littleEndian, hu = UInt16(dstH).littleEndian
+    var fu = UInt16(1).littleEndian, ru = UInt16(0).littleEndian
+    out.append(Data(bytes: &wu, count: 2))
+    out.append(Data(bytes: &hu, count: 2))
+    out.append(Data(bytes: &fu, count: 2))
+    out.append(Data(bytes: &ru, count: 2))
+
+    let rb = (dstW + 1) / 2
+    for y in 0..<dstH {
+        for xb in 0..<rb {
+            func alphaAt(_ x: Int) -> UInt8 {
+                if x >= dstW { return 0 }
+                let o = (y * dstW + x) * 4
+                let luma = (Int(raw[o]) + Int(raw[o + 1]) + Int(raw[o + 2])) / 3
+                let inv = max(0, min(255, 255 - luma))
+                // Gently boost dark logo ink contrast so edges stay crisp & pure black at 20MP
+                let boosted = inv < 14 ? 0 : min(255, (inv * 270) / 255)
+                return UInt8(min(15, (boosted * 15 + 127) / 255))
+            }
+            let p0 = alphaAt(xb * 2)
+            let p1 = alphaAt(xb * 2 + 1)
+            out.append((p0 << 4) | p1)
+        }
+    }
+    align4(&out)
+    return out
+}
+
 let args = CommandLine.arguments
-guard args.count == 9 else {
-    print("usage: pack_ui_assets <src_dir> <fonts_dir> <fuji_sheet.jpg> <classic_sheet.jpg> <custom_sheet.jpg> <badge.jpg> <home_icons.jpg> <out_novaui.bin>")
+guard args.count == 10 else {
+    print("usage: pack_ui_assets <src_dir> <fonts_dir> <fuji_sheet.jpg> <classic_sheet.jpg> <custom_sheet.jpg> <badge.jpg> <home_icons.jpg> <m43_logo.png> <out_novaui.bin>")
     exit(1)
 }
 let srcDir      = args[1]
@@ -480,10 +525,11 @@ let classicPath = args[4]
 let customPath  = args[5]
 let bdgPath     = args[6]
 let icoPath     = args[7]
-let outPath     = args[8]
+let m43Path     = args[8]
+let outPath     = args[9]
 
 let (allNonAscii, uiLabelNonAscii) = collectCodepointsFromSrc(srcDir)
-print("[1/4] Scanned \(srcDir): \(allNonAscii.count) unique CJK/symbols (F2 UI labels: \(uiLabelNonAscii.count)) — ALL 4-bit (16-level) smooth AA!")
+print("[1/5] Scanned \(srcDir): \(allNonAscii.count) unique CJK/symbols (F2 UI labels: \(uiLabelNonAscii.count)) — ALL 4-bit (16-level) smooth AA!")
 
 // Enlarged typography for ultra-legible 3.0" GX9 LCD:
 let cjk0 = CTFontCreateWithName("PingFangSC-Medium" as CFString, 16.5, nil)
@@ -492,13 +538,16 @@ let cjk2 = CTFontCreateWithName("PingFangSC-Semibold" as CFString, 24.5, nil)
 let bar0 = loadTTF("\(fontsDir)/Barlow-Medium.ttf", size: 17.0)
 let bar1 = loadTTF("\(fontsDir)/Barlow-SemiBold.ttf", size: 21.5)
 let bar2 = loadTTF("\(fontsDir)/BarlowCondensed-Bold.ttf", size: 28.5)
+// Dedicated Hasselblad-Style Geometric Sans-Serif for 20MP Direct-Out Watermarks (Futura-Medium 26pt, ASCII-only!)
+let hassyWm = CTFontCreateWithName("Futura-Medium" as CFString, 26.0, nil)
 
-let f0 = packFontV2(asciiFont: bar0, cjkFont: cjk0, extraCPs: allNonAscii, size: 16.5)
-let f1 = packFontV2(asciiFont: bar1, cjkFont: cjk1, extraCPs: allNonAscii, size: 20.5)
-let f2 = packFontV2(asciiFont: bar2, cjkFont: cjk2, extraCPs: uiLabelNonAscii, size: 24.5)
-print("  Fonts (4-bit AA): F0=\(f0.count)B, F1=\(f1.count)B, F2=\(f2.count)B (total=\(f0.count+f1.count+f2.count)B)")
+let f0  = packFontV2(asciiFont: bar0,    cjkFont: cjk0, extraCPs: allNonAscii,     size: 16.5)
+let f1  = packFontV2(asciiFont: bar1,    cjkFont: cjk1, extraCPs: allNonAscii,     size: 20.5)
+let f2  = packFontV2(asciiFont: bar2,    cjkFont: cjk2, extraCPs: uiLabelNonAscii, size: 24.5)
+let fWm = packFontV2(asciiFont: hassyWm, cjkFont: hassyWm, extraCPs: Set<UInt16>(), size: 26.0)
+print("  Fonts (4-bit AA): F0=\(f0.count)B, F1=\(f1.count)B, F2=\(f2.count)B, FWm(Futura)=\(fWm.count)B")
 
-print("[2/4] Packing Lumix LUT badge (84x36, 128-color indexed RGBA)...")
+print("[2/5] Packing Lumix LUT badge (84x36, 128-color indexed RGBA)...")
 let bdgImg = loadCGImage(bdgPath)
 let bdgBox = findTightBBox(bdgImg, region: CGRect(x: 0, y: 0, width: bdgImg.width, height: bdgImg.height), thresh: 20)
 var bdgPx = extractRGBA(bdgImg, crop: bdgBox, dstW: 84, dstH: 36)
@@ -506,7 +555,7 @@ floodClearBlackBG(&bdgPx, w: 84, h: 36, hardThresh: 14, softThresh: 28)
 let bdgData = quantizeSpriteV2(bdgPx, w: 84, h: 36, maxPal: 128)
 print("  Badge -> \(bdgData.count)B")
 
-print("[3/4] Packing 3 Nano Banana 3 Home Icons (44x44, 32-color indexed RGBA each)...")
+print("[3/5] Packing 3 Nano Banana 3 Home Icons (44x44, 32-color indexed RGBA each)...")
 let icoImg = loadCGImage(icoPath)
 let icoCellW = icoImg.width / 3
 var icoDatas = [Data]()
@@ -520,20 +569,26 @@ for col in 0..<3 {
     icoDatas.append(d)
 }
 
-print("[4/4] Packing 13 Film-Matched Nano Banana 3 Canisters (62x84, 64-color indexed RGBA each)...")
+print("[4/5] Packing 13 Film-Matched Nano Banana 3 Canisters (56x76, 48-color indexed RGBA each)...")
 var canDatas = [Data]()
-canDatas.append(contentsOf: packCanisterGrid(fujiPath,    cols: 3, rows: 2, dstW: 62, dstH: 84, maxPal: 64))
-canDatas.append(contentsOf: packCanisterGrid(classicPath, cols: 3, rows: 2, dstW: 62, dstH: 84, maxPal: 64))
-canDatas.append(contentsOf: packCanisterGrid(customPath,  cols: 3, rows: 2, dstW: 62, dstH: 84, maxPal: 64, onlyCell: (1, 2)))
+canDatas.append(contentsOf: packCanisterGrid(fujiPath,    cols: 3, rows: 2, dstW: 56, dstH: 76, maxPal: 48))
+canDatas.append(contentsOf: packCanisterGrid(classicPath, cols: 3, rows: 2, dstW: 56, dstH: 76, maxPal: 48))
+canDatas.append(contentsOf: packCanisterGrid(customPath,  cols: 3, rows: 2, dstW: 56, dstH: 76, maxPal: 48, onlyCell: (1, 2)))
 assert(canDatas.count == 13)
 let canTotal = canDatas.reduce(0) { $0 + $1.count }
 print("  13 Canisters packed -> \(canTotal)B total (avg \(canTotal / 13)B each)")
 
-// NOVAUI v3 Header (100 bytes = 25 x u32):
-//   [0] magic("NVUI"), [1] ver(3), [2] total_size,
+print("[5/5] Packing Micro Four Thirds 4-Bar Crest (96x56, 4-bit smooth AA alpha mask, pure crest without text)...")
+// Verified exact crest bounding box inside 550x376 source PNG: y=[74..266], x=[107..447] (excludes "MICRO" below y=309)
+let m43Data = packAlphaMask4(m43Path, crop: CGRect(x: 103, y: 70, width: 349, height: 201), dstW: 96, dstH: 56)
+print("  M43 Crest -> \(m43Data.count)B")
+
+// NOVAUI v4 Header (108 bytes = 27 x u32):
+//   [0] magic("NVUI"), [1] ver(4), [2] total_size,
 //   [3..5] font_off[3], [6] badge_off, [7..9] home_icon_off[3],
-//   [10] can_count(13), [11..23] canister_off[13], [24] flags(0)
-let hdrSize: UInt32 = 100
+//   [10] can_count(13), [11..23] canister_off[13], [24] flags(0),
+//   [25] font_wm_off (Hasselblad Futura-Medium 30pt AA), [26] m43_mask_off (M43 4-bar crest 4-bit AA)
+let hdrSize: UInt32 = 108
 var body = Data()
 var fontOffs = [UInt32]()
 for f in [f0, f1, f2] {
@@ -555,9 +610,15 @@ for cd in canDatas {
     body.append(cd); align4(&body)
 }
 
+let fontWmOff = hdrSize + UInt32(body.count)
+body.append(fWm); align4(&body)
+
+let m43Off = hdrSize + UInt32(body.count)
+body.append(m43Data); align4(&body)
+
 var hdr = Data()
 appendU32(&hdr, 0x4955564E) // "NVUI"
-appendU32(&hdr, 3)          // ver = 3
+appendU32(&hdr, 4)          // ver = 4
 appendU32(&hdr, hdrSize + UInt32(body.count))
 for o in fontOffs { appendU32(&hdr, o) }
 appendU32(&hdr, badgeOff)
@@ -565,14 +626,16 @@ for o in icoOffs  { appendU32(&hdr, o) }
 appendU32(&hdr, UInt32(canOffs.count))
 for o in canOffs  { appendU32(&hdr, o) }
 appendU32(&hdr, 0)          // reserved flags
+appendU32(&hdr, fontWmOff)  // [25] Hasselblad Futura-Medium watermark font
+appendU32(&hdr, m43Off)     // [26] Micro Four Thirds 4-bar crest alpha mask
 assert(hdr.count == Int(hdrSize))
 
 var finalData = hdr
 finalData.append(body)
 try! finalData.write(to: URL(fileURLWithPath: outPath))
 let kb = Double(finalData.count) / 1024.0
-print("WROTE \(outPath): \(finalData.count) bytes (\(String(format: "%.1f", kb)) KiB / 312.0 KiB cap)")
-if finalData.count > 319488 {
-    fputs("ERROR: NOVAUI.BIN exceeds 312 KiB RAM ceiling!\n", stderr)
+print("WROTE \(outPath): \(finalData.count) bytes (\(String(format: "%.1f", kb)) KiB / 316.0 KiB cap)")
+if finalData.count > 323584 {
+    fputs("ERROR: NOVAUI.BIN exceeds 316 KiB RAM ceiling!\n", stderr)
     exit(2)
 }

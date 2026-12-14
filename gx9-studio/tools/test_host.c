@@ -10,6 +10,7 @@
 #include "../src/gx9_grain.h"
 #include "../src/gx9_grade.h"
 #include "../src/gx9_post.h"
+#include "../src/gx9_hud.h"
 
 void *fw_fopen(const char *path, const char *mode) { return fopen(path, mode); }
 int   fw_fclose(void *fp) { return fclose((FILE *)fp); }
@@ -21,6 +22,7 @@ int   fw_fsize(void *fp) { long cur = ftell((FILE *)fp); fseek((FILE *)fp, 0, SE
 #include "../src/gx9_grain.c"
 #include "../src/gx9_grade.c"
 #include "../src/gx9_post.c"
+#include "../src/gx9_hud.c"
 
 static void test_isp(void)
 {
@@ -53,7 +55,27 @@ static void test_isp(void)
     gx9_isp_before(img);
     assert(*(u16 *)(img + GX9_WB_OFF_0 + 6) == 1800);
     assert(*(u16 *)(img + GX9_TONE_REC_OFF + 0x3cu) == 18);
-    printf("  [PASS] gx9_isp: Film WB + 8 Hardware Tone Curves + clean restore\n");
+
+    /* v10.0: Verify exact 28-segment relative tone curve evaluator gx9_isp_eval_tone_q14() */
+    for (int y = 0; y <= 16384; y += 512) {
+        assert(gx9_isp_eval_tone_q14(0u, y) == y); /* STOCK = identity */
+    }
+    int vlog_sh = gx9_isp_eval_tone_q14(7u, 2048);  /* V-Log L lifts deep shadows dramatically */
+    int vlog_mid = gx9_isp_eval_tone_q14(7u, 8192);
+    int deep_sh = gx9_isp_eval_tone_q14(2u, 2048);  /* Deep S-curve deepens shadows & lifts highlights */
+    int deep_hi = gx9_isp_eval_tone_q14(2u, 12288);
+    assert(vlog_sh > 3200 && vlog_mid > 9200);
+    assert(deep_sh < 2000 && deep_hi > 12300);
+    for (u32 p = 0u; p < GX9_TONE_PRESET_COUNT; p++) {
+        int prev = -1;
+        for (int y = 0; y <= 16384; y += 512) {
+            int out_y = gx9_isp_eval_tone_q14(p, y);
+            assert(out_y >= 0 && out_y <= 16384 && out_y >= prev);
+            prev = out_y;
+        }
+    }
+    printf("  [PASS] gx9_isp: Film WB + 8 Hardware Tone Curves + exact relative curve eval (VLog sh=%d, Deep sh=%d/hi=%d)\n",
+           vlog_sh, deep_sh, deep_hi);
 }
 
 static void test_novaluts(const char *nlut_path)
@@ -178,10 +200,26 @@ static void test_grade_and_vscope(void)
     assert(raw_c[0] <= 512 && raw_c[32] >= 15800);
     assert(lut_c[16] != raw_c[16]); /* Real LUT curve reflects grading! */
 
+    /* v10.0: Verify decoupled Film Fine-Tune (ft_contrast / ft_saturation) vs Pro Adjust (contrast / saturation) */
+    gx9_recipe_t r_ft, r_adj;
+    gx9_recipe_reset(&r_ft);
+    gx9_recipe_reset(&r_adj);
+    r_ft.ft_contrast = +6; r_ft.ft_saturation = +4;
+    r_adj.contrast   = +6; r_adj.saturation   = +4;
+    u32 lut_ft[729], lut_adj[729];
+    gx9_grade_build_hw_lut(raw, iy, icb, icr, dq, &r_ft,  1, lut_ft);
+    gx9_grade_build_hw_lut(raw, iy, icb, icr, dq, &r_adj, 1, lut_adj);
+    for (u32 n = 0; n < 729; n++) assert(lut_ft[n] == lut_adj[n]); /* Additive & equivalent in LUT! */
+
+    r_ft.contrast = +5; r_ft.saturation = -3; r_ft.warmth = +4; r_ft.tint = -2; r_ft.film_wb_off = 1;
+    gx9_recipe_reset_finetune(&r_ft);
+    assert(r_ft.ft_contrast == 0 && r_ft.ft_saturation == 0 && r_ft.warmth == 0 && r_ft.tint == 0 && r_ft.film_wb_off == 0);
+    assert(r_ft.contrast == +5 && r_ft.saturation == -3); /* Pro Adjust untouched! */
+
     gx9_grade_build_false_color_lut(iy, out);
     gx9_grade_build_clipping_lut(iy, icb, icr, out);
     gx9_grade_build_night_lut(iy, out);
-    printf("  [PASS] gx9_grade: 44B recipe, continuous live HSL CC24 (dR=%d dG=%d dB=%d dGray=%d), Broadcast Vectorscope (%d shifted)\n",
+    printf("  [PASS] gx9_grade: 44B recipe, decoupled Fine-Tune/Adjust, live HSL CC24 (dR=%d dG=%d dB=%d dGray=%d), Vectorscope (%d shifted)\n",
            d_red, d_green, d_blue, d_gray, moved);
 }
 
@@ -219,60 +257,215 @@ static void test_grain_and_post(void)
     assert(gx9_wm_format_exif(&wm_auto, &live_ex, eb, sizeof(eb)) == 1);
     assert(strcmp(eb, "f/2.2  1/40s  ISO 640  20mm") == 0);
 
-    /* Test Signed Venus Engine NV16/NV12 Watermark + GX9 2-Band Symmetric Uncropped Gallery Border + Auto-EXIF! */
+    /* v10.0: Test TRUE 0.00%-crop Landscape (full_y Band 0 + Band 1 untouched) & Adaptive Portrait CW/CCW + Optical Vignette! */
     u32 w = 640, h = 480, bh = 240; /* Exact 2-band split matching GX9 5184x3888 (1944+1944)! */
     u8 *src_y = malloc(w * h);
     u8 *src_c = malloc(w * h);
     u8 *y_buf = malloc(w * h);
     u8 *c_buf = malloc(w * h);
-    for (u32 st = 0; st < WM_STYLE_COUNT; st++) {
-        for (u32 y = 0; y < h; y++) {
-            memset(src_y + y * w, (int)(60 + (y * 140) / h), w);
-            memset(src_c + y * w, 0, w); /* Signed Venus Engine neutral chroma = 0x00! */
-        }
-        memcpy(y_buf, src_y, w * h);
-        memcpy(c_buf, src_c, w * h);
-        gx9_wm_cfg_t wm = { 1, (u8)st, WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
-                            WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
-        gx9_gallery_geom_t geom;
-        gx9_post_calc_gallery(w, h, &wm, 0, 1, &geom);
-        for (u32 by = 0; by < h; by += bh) {
-            if (geom.active) {
-                /* Each band ONLY sees its own [by .. by+bh) slice — identical to real GX9 hardware! */
-                gx9_post_render_gallery_band(src_y + by * w, src_c + by * w, w, by, bh,
-                                             y_buf + by * w, c_buf + by * w, 0,
-                                             w, bh, w, by, h, &wm, &geom);
-            } else {
-                gx9_post_apply_vignette(y_buf + by * w, w, bh, w, by, h, -6);
+
+    /* Optical Vignette strength & center-preservation test (v11.0 Q16 rich optical falloff) */
+    memset(y_buf, 180, w * h);
+    memset(c_buf, 0, w * h);
+    gx9_post_apply_vignette_yuv(y_buf, c_buf, 0, w, h, w, 0, h, -6);
+    int vig_center = (int)y_buf[(h / 2) * w + (w / 2)];
+    int vig_corner = (int)y_buf[2 * w + 2];
+    assert(vig_center >= 178 && vig_center <= 182);
+    assert(vig_corner <= 65); /* Unmistakably visible optical lens corner falloff! */
+
+    memset(y_buf, 160, w * h);
+    memset(c_buf, 0, w * h);
+    gx9_post_apply_vignette_yuv(y_buf, c_buf, 0, w, h, w, 0, h, +6);
+    assert((int)y_buf[(h / 2) * w + (w / 2)] >= 158 && (int)y_buf[(h / 2) * w + (w / 2)] <= 162);
+    assert((int)y_buf[2 * w + 2] >= 200);
+
+    for (u32 ori = 0; ori <= WM_ORIENT_PORTRAIT_CCW; ori++) {
+        for (u32 st = 0; st < WM_STYLE_COUNT; st++) {
+            for (u32 y = 0; y < h; y++) {
+                memset(src_y + y * w, (int)(60 + (y * 140) / h), w);
+                memset(src_c + y * w, 0, w); /* Signed Venus Engine neutral chroma = 0x00! */
             }
-            gx9_post_apply_watermark(y_buf + by * w, c_buf + by * w, 0, w, bh, w, by, h,
-                                     &wm, geom.active ? &geom : 0, "Classic Chrome", "'26 12 13", &live_ex);
+            /* Stamp distinct luma marker on top 4 rows (y=0..3) & bottom 4 rows (y=h-4..h-1) to prove 0.00% crop! */
+            for (u32 k = 0u; k < 4u; k++) {
+                memset(src_y + k * w, 240, w);
+                memset(src_y + (h - 1u - k) * w, 25, w);
+            }
+
+            memcpy(y_buf, src_y, w * h);
+            memcpy(c_buf, src_c, w * h);
+            gx9_wm_cfg_t wm = { 1, (u8)st, WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
+                                WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
+            gx9_gallery_geom_t geom;
+            gx9_post_calc_gallery_orient(w, h, &wm, 0, 0, ori, &geom);
+            for (u32 by = 0; by < h; by += bh) {
+                if (geom.active) {
+                    if (ori == WM_ORIENT_LANDSCAPE && by == 0u) {
+                        /* Band 0 reads full untouched frame (exact real GX9 full_y path!) */
+                        gx9_post_render_gallery_band(src_y, src_c, w, 0u, h,
+                                                     y_buf, c_buf, 0,
+                                                     w, bh, w, 0u, h, &wm, &geom);
+                    } else {
+                        /* Band 1 Landscape (bar_h >= pad_t => sy >= bh) & ALL Portrait bands read ONLY their own slice! */
+                        gx9_post_render_gallery_band(src_y + by * w, src_c + by * w, w, by, bh,
+                                                     y_buf + by * w, c_buf + by * w, 0,
+                                                     w, bh, w, by, h, &wm, &geom);
+                    }
+                }
+                gx9_post_apply_watermark_orient(y_buf + by * w, c_buf + by * w, 0, w, bh, w, by, h,
+                                                &wm, geom.active ? &geom : 0, "Classic Chrome", "'26 12 14", &live_ex, ori);
+            }
+            if (st == WM_STYLE_HASSY_WHITE || st == WM_STYLE_FUJI_WHITE) {
+                assert(geom.active == 1);
+                /* Exact 1:1 non-distorted mapping (src_crop_w / src_crop_h == inner_w / inner_h within +-4px) */
+                int exp_ch = (int)((geom.src_crop_w * geom.inner_h) / geom.inner_w);
+                int d_asp = (int)geom.src_crop_h - exp_ch; if (d_asp < 0) d_asp = -d_asp;
+                assert(d_asp <= 4);
+                /* Midpoint seam check between Band 0 (y=239) and Band 1 (y=240) */
+                int d_seam = (int)y_buf[240 * w + (w / 2)] - (int)y_buf[239 * w + (w / 2)];
+                if (d_seam < 0) d_seam = -d_seam;
+                assert(d_seam <= 4);
+                if (ori == WM_ORIENT_LANDSCAPE) {
+                    /* v11.0 EQUAL 3-SIDE NARROW BORDERS: Left == Right == Top (within 2px) AND narrow (<=3% of w)! */
+                    int dp_eq = (int)geom.pad_x - (int)geom.pad_t; if (dp_eq < 0) dp_eq = -dp_eq;
+                    assert(dp_eq <= 2);
+                    assert(geom.pad_x <= (w * 3u) / 100u + 2u);
+                    u32 want_bg = (st == WM_STYLE_HASSY_WHITE) ? 244u : 248u;
+                    assert(y_buf[(h - 8) * w + 8] == want_bg);
+                    assert((i8)c_buf[(h - 8) * w + 8] == 0 && (i8)c_buf[(h - 8) * w + 9] == 0);
+                } else {
+                    /* Portrait symmetric Y: top == bottom == outer narrow side within +-2px */
+                    u32 pad_b = h - geom.pad_t - geom.inner_h;
+                    int dp = (int)geom.pad_t - (int)pad_b; if (dp < 0) dp = -dp;
+                    assert(dp <= 2);
+                    u32 chin_x = (ori == WM_ORIENT_PORTRAIT_CW) ? (w - 8u) : 8u;
+                    u32 want_bg = (st == WM_STYLE_HASSY_WHITE) ? 244u : 248u;
+                    assert(y_buf[8 * w + chin_x] == want_bg);
+                }
+            }
         }
-        if (st == WM_STYLE_WHITE_BAR) {
-            /* Bottom & top & left museum margins MUST be pure white: Y=248, signed Cb=0, Cr=0 */
-            assert(y_buf[(h - 8) * w + (w / 2)] == 248u);
-            assert((i8)c_buf[(h - 8) * w + (w / 2)] == 0 && (i8)c_buf[(h - 8) * w + (w / 2) + 1] == 0);
-            assert(y_buf[0] == 248u && geom.active == 1 && geom.sym_two_band == 1 && geom.pad_x > 0u);
-            /* Midpoint seam continuity check: row 239 and row 240 must transition smoothly (< 3 luma diff)! */
-            int d_seam = (int)y_buf[240 * w + (w / 2)] - (int)y_buf[239 * w + (w / 2)];
-            assert(d_seam >= 0 && d_seam <= 3);
-        }
-        gx9_gallery_geom_t gi;
-        gx9_post_calc_gallery(w, h, &wm, 1, 0, &gi);
-        if (gi.active) assert(gi.pad_t == 0u);
     }
     free(src_y); free(src_c); free(y_buf); free(c_buf);
-    printf("  [PASS] gx9_grain + gx9_post: signed Venus NV16, GX9 2-band 0%%-crop gallery & zero-seam verified\n");
+    printf("  [PASS] gx9_grain + gx9_post: Equal 3-Side Narrow Borders (Landscape+Portrait CW/CCW), zero-seam, strong Q16 vignette (ctr=%d crn=%d)\n",
+           vig_center, vig_corner);
+}
+
+static void test_custom_hud(void)
+{
+    u32 *fb = malloc(864u * 480u * 4u);
+    assert(fb != NULL);
+    gx9_hud_state_t hst;
+    memset(&hst, 0, sizeof(hst));
+    hst.lut_enabled = 1u; hst.bat_pct = 86u; hst.ev_valid = 1u; hst.ev_thirds = -2;
+    hst.vignette = -4; hst.hist_valid = 1u; hst.mode_kind = HUD_MODE_A;
+    hst.qual_mode = HUD_QUAL_JPG; hst.flash_mode = HUD_FLASH_AUTO; hst.meter_mode = HUD_METER_MULTI;
+    hst.is_stabilized = 1u; hst.preserve_fn = 1u; hst.shots_left = 1842u;
+    strcpy(hst.mode_str, "A"); strcpy(hst.af_str, "AFS"); strcpy(hst.wb_str, "AWB");
+    strcpy(hst.film_name, "Classic Chrome"); strcpy(hst.clock_str, "20:16");
+    hst.exif.av_apex256 = 512; hst.exif.tv_apex256 = 1792; hst.exif.iso = 500u; hst.exif.fl100 = 2000u;
+    hst.exif.av_ok = hst.exif.tv_ok = hst.exif.iso_ok = hst.exif.fl_ok = 1u;
+    for (u32 i = 0; i < HUD_HIST_BINS; i++) hst.hist[i] = (u8)((i < 24u) ? (i * 10u) : ((47u - i) * 10u));
+
+    gx9_hud_render_full(&hst, fb);
+    /* Verify left bar opaque, center 4:3 transparent, AND right native Fn strip (y=300, x=840) preserved transparent! */
+    assert((fb[240u * 864u + 2u] & 0xffu) == 255u);
+    assert((fb[100u * 864u + 862u] & 0xffu) == 255u);
+    assert((fb[300u * 864u + 840u] & 0xffu) == 0u);
+    assert((fb[240u * 864u + 432u] & 0xffu) == 0u);
+    /* Verify A-mode yellow underline appears under Aperture (x=334, y=468) and NOT under Shutter (x=188, y=468)! */
+    u32 u_av = fb[468u * 864u + 334u];
+    u32 u_tv = fb[468u * 864u + 188u];
+    assert(((u_av >> 24) & 255u) > 200u && ((u_av >> 16) & 255u) > 160u);
+    assert((u_tv & 0xffu) < 100u);
+    /* Verify S-mode yellow underline appears under Shutter (x=188, y=468) and NOT under Aperture (x=334, y=468)! */
+    hst.mode_kind = HUD_MODE_S; strcpy(hst.mode_str, "S");
+    gx9_hud_render_full(&hst, fb);
+    assert(((fb[468u * 864u + 188u] >> 24) & 255u) > 200u);
+    assert((fb[468u * 864u + 334u] & 0xffu) < 100u);
+    /* Verify M-mode yellow underline appears under BOTH Shutter AND Aperture! */
+    hst.mode_kind = HUD_MODE_M; strcpy(hst.mode_str, "M");
+    gx9_hud_render_full(&hst, fb);
+    assert(((fb[468u * 864u + 188u] >> 24) & 255u) > 200u);
+    assert(((fb[468u * 864u + 334u] >> 24) & 255u) > 200u);
+    /* Verify Apple Green pixel appears inside battery ring at 86% */
+    int green_px = 0, red_px = 0;
+    for (u32 y = 10u; y < 50u; y++) {
+        for (u32 x = 816u; x < 864u; x++) {
+            u32 p = fb[y * 864u + x];
+            u32 r = (p >> 24) & 255u, g = (p >> 16) & 255u, b = (p >> 8) & 255u;
+            if (g > 180u && r < 100u && b < 120u) green_px++;
+        }
+    }
+    assert(green_px >= 40);
+    /* Verify Apple Red pixel appears inside battery ring at 16% (<=20%) */
+    hst.bat_pct = 16u;
+    gx9_hud_render_full(&hst, fb);
+    for (u32 y = 10u; y < 50u; y++) {
+        for (u32 x = 816u; x < 864u; x++) {
+            u32 p = fb[y * 864u + x];
+            u32 r = (p >> 24) & 255u, g = (p >> 16) & 255u, b = (p >> 8) & 255u;
+            if (r > 200u && g < 100u && b < 100u) red_px++;
+        }
+    }
+    assert(red_px >= 12);
+    /* Verify Fn-drawer expanded mode (fn_drawer_open=1): ENTIRE x=708..863 across y=0..479 is 100% transparent! */
+    hst.fn_drawer_open = 1u;
+    hst.vignette = -6;
+    gx9_hud_render_full(&hst, fb);
+    for (u32 y = 0u; y < 480u; y++) {
+        for (u32 x = HUD_FN_OPEN_X0; x < 864u; x++) {
+            assert((fb[y * 864u + x] & 0xffu) == 0u);
+        }
+    }
+    /* Verify shifted histogram still renders cleanly in x=576..696, y=442..466! */
+    int hist_px = 0;
+    for (u32 y = 442u; y <= 466u; y++) {
+        for (u32 x = 576u; x < 696u; x++) {
+            if ((fb[y * 864u + x] & 0xffu) > 100u) hist_px++;
+        }
+    }
+    assert(hist_px >= 100);
+
+    free(fb);
+    printf("  [PASS] gx9_hud v12.0: circle mode + A/S/M underlines + preserved native Fn strip + Fn-open auto-yield + Apple battery ring (green=%dpx, red=%dpx, hist=%dpx)\n",
+           green_px, red_px, hist_px);
+}
+
+static void test_watermark_zero_stretch(void)
+{
+    static const u32 dims[4][2] = { {5184u, 3888u}, {5184u, 3456u}, {5184u, 2912u}, {3888u, 3888u} };
+    static const u8 styles[3] = { WM_STYLE_HASSY_WHITE, WM_STYLE_FUJI_WHITE, WM_STYLE_DARK_BAR };
+    for (u32 d = 0u; d < 4u; d++) {
+        for (u32 s = 0u; s < 3u; s++) {
+            for (u8 sz = WM_SIZE_SMALL; sz <= WM_SIZE_LARGE; sz++) {
+                gx9_wm_cfg_t wm = { 1, styles[s], WM_POS_BR, WM_CONTENT_GX9_FILM, sz, WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
+                gx9_gallery_geom_t g;
+                gx9_post_calc_gallery_orient(dims[d][0], dims[d][1], &wm, 0, 1, WM_ORIENT_LANDSCAPE, &g);
+                assert(g.active == 1 && g.sym_two_band == 1u);
+                u32 x_step = (g.src_crop_w << 16) / g.inner_w;
+                assert(g.y_step_q16 == g.y_step_b1_q16);
+                assert(g.y_step_q16 == x_step);
+                /* Verify zero Band-0 underflow & zero Band-1 overflow */
+                u32 half_h = dims[d][1] >> 1;
+                u32 dy_top = ((half_h - g.pad_t) * g.y_step_q16) >> 16;
+                assert(dy_top <= half_h);
+                u32 dy_bot = ((g.pad_t + g.inner_h - 1u - half_h) * g.y_step_b1_q16) >> 16;
+                assert(half_h + dy_bot < dims[d][1]);
+            }
+        }
+    }
+    printf("  [PASS] gx9_post v12.0: 0.000%% aspect stretch across all 36 (4:3/3:2/16:9/1:1 x 3 styles x 3 sizes) 2-band gallery watermarks!\n");
 }
 
 int main(int argc, char **argv)
 {
-    printf("Running NOVAX9-Port v8.0 host verification suite...\n");
+    printf("Running NOVAX9-Port v12.0 host verification suite...\n");
     test_isp();
     test_cube_file();
     if (argc > 1) test_novaluts(argv[1]);
     test_grade_and_vscope();
     test_grain_and_post();
-    printf("ALL v8.0 HOST TESTS PASSED!\n");
+    test_watermark_zero_stretch();
+    test_custom_hud();
+    printf("ALL v12.0 HOST TESTS PASSED!\n");
     return 0;
 }

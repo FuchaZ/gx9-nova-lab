@@ -10,7 +10,7 @@
 #include "../src/gx9_grade.h"
 #include "../src/gx9_isp.h"
 #include "../src/gx9_cube.h"
-#include "../src/gx9_ovl.h"
+#include "../src/gx9_hud.h"
 #include "../src/gx9_grain.h"
 #include "../src/gx9_post.h"
 
@@ -21,7 +21,7 @@ int   fw_fsize(void *fp) { long c = ftell((FILE *)fp); fseek((FILE *)fp, 0, SEEK
 
 #include "../src/gx9_isp.c"
 #include "../src/gx9_cube.c"
-#include "../src/gx9_ovl.c"
+#include "../src/gx9_hud.c"
 #include "../src/gx9_grain.c"
 #include "../src/gx9_grade.c"
 #include "../src/gx9_post.c"
@@ -112,8 +112,9 @@ static void render_full(const gx9_ui_state_t *st, const char *out_ppm, const u32
     save_ppm_rgba(out_ppm, fb, UI_SCR_W, UI_SCR_H, bg_live);
 }
 
-/* Simulate EXACT real DC-GX9 2-Band NV16 (fmt=0) SIGNED [Cb, Cr] pipeline (Band 0=top 50%, Band 1=bot 50%)! */
-static void sim_jpeg_photo(const char *out_ppm, const gx9_wm_cfg_t *wm, int vig, const char *film)
+/* Simulate EXACT real DC-GX9 2-Band NV16 (fmt=0) SIGNED [Cb, Cr] pipeline (Band 0=top 50%, Band 1=bot 50%)!
+ * Includes 4-corner frame tick markers so 0.00% crop is visually indisputable, plus EXIF viewer rotation for Portrait! */
+static void sim_jpeg_photo_orient(const char *out_ppm, const gx9_wm_cfg_t *wm, int vig, const char *film, u32 orient)
 {
     u32 w = 1200, h = 900, bh = 450; /* Exact 2-band split like GX9 5184x3888 (1944+1944)! */
     u32 *rgb_bg = malloc(w * h * 4);
@@ -122,6 +123,17 @@ static void sim_jpeg_photo(const char *out_ppm, const gx9_wm_cfg_t *wm, int vig,
     u8  *y_buf  = malloc(w * h);
     u8  *c_buf  = malloc(w * h);
     make_scenic_bg(rgb_bg, w, h);
+
+    /* Subtle bright golden corner registration L-ticks right along the exact photo perimeter (0% crop proof!) */
+    for (u32 i = 4u; i < 44u; i++) {
+        for (u32 t = 4u; t < 8u; t++) {
+            u32 col = RGBA(255, 224, 96, 255);
+            rgb_bg[t * w + i]                 = col; rgb_bg[i * w + t]                 = col; /* TL */
+            rgb_bg[t * w + (w - 1u - i)]      = col; rgb_bg[i * w + (w - 1u - t)]      = col; /* TR */
+            rgb_bg[(h - 1u - t) * w + i]      = col; rgb_bg[(h - 1u - i) * w + t]      = col; /* BL */
+            rgb_bg[(h - 1u - t) * w + (w - 1u - i)] = col; rgb_bg[(h - 1u - i) * w + (w - 1u - t)] = col; /* BR */
+        }
+    }
 
     /* RGB -> Real Venus Engine SIGNED int8_t [Cb, Cr] NV16 (fmt=0, 0 = neutral!) */
     for (u32 y = 0; y < h; y++) {
@@ -141,41 +153,63 @@ static void sim_jpeg_photo(const char *out_ppm, const gx9_wm_cfg_t *wm, int vig,
     memcpy(c_buf, src_c, w * h);
 
     gx9_gallery_geom_t geom;
-    gx9_post_calc_gallery(w, h, wm, 0, 1, &geom);
+    gx9_post_calc_gallery_orient(w, h, wm, 0, 0, orient, &geom);
 
     for (u32 by = 0; by < h; by += bh) {
         u32 sh = (h - by < bh) ? (h - by) : bh;
         int did_g = 0;
         if (geom.active) {
-            /* Band ONLY reads its own [by .. by+sh) slice — identical to real GX9 hardware! */
-            did_g = gx9_post_render_gallery_band(src_y + by * w, src_c + by * w, w, by, sh,
-                                                 y_buf + by * w, c_buf + by * w, 0,
-                                                 w, sh, w, by, h, wm, &geom);
+            if (orient == WM_ORIENT_LANDSCAPE && by == 0u) {
+                did_g = gx9_post_render_gallery_band(src_y, src_c, w, 0u, h,
+                                                     y_buf, c_buf, 0,
+                                                     w, sh, w, 0u, h, wm, &geom);
+            } else {
+                did_g = gx9_post_render_gallery_band(src_y + by * w, src_c + by * w, w, by, sh,
+                                                     y_buf + by * w, c_buf + by * w, 0,
+                                                     w, sh, w, by, h, wm, &geom);
+            }
         }
         if (did_g) {
             u32 y0 = (by < geom.pad_t) ? geom.pad_t : by;
             u32 y1 = (by + sh > geom.pad_t + geom.inner_h) ? (geom.pad_t + geom.inner_h) : (by + sh);
             if (y0 < y1) {
-                u8 *sub = y_buf + y0 * w + geom.pad_x;
-                gx9_grain_apply_band(sub, sub, geom.inner_w, y1 - y0, w, GX9_GRAIN_S_LOW, 2, 0x20261213u ^ by);
-                gx9_post_apply_vignette(sub, geom.inner_w, y1 - y0, w, y0 - geom.pad_t, geom.inner_h, vig);
+                u8 *sub_y = y_buf + y0 * w + geom.pad_x;
+                u8 *sub_c = c_buf + y0 * w + (geom.pad_x & ~1u);
+                gx9_grain_apply_band(sub_y, sub_y, geom.inner_w, y1 - y0, w, GX9_GRAIN_S_LOW, 2, 0x20261214u ^ by);
+                if (vig != 0) gx9_post_apply_vignette_yuv(sub_y, sub_c, 0, geom.inner_w, y1 - y0, w, y0 - geom.pad_t, geom.inner_h, vig);
             }
         } else {
-            gx9_grain_apply_band(y_buf + by * w, y_buf + by * w, w, sh, w, GX9_GRAIN_S_LOW, 2, 0x20261213u ^ by);
-            gx9_post_apply_vignette(y_buf + by * w, w, sh, w, by, h, vig);
+            gx9_grain_apply_band(y_buf + by * w, y_buf + by * w, w, sh, w, GX9_GRAIN_S_LOW, 2, 0x20261214u ^ by);
+            if (vig != 0) gx9_post_apply_vignette_yuv(y_buf + by * w, c_buf + by * w, 0, w, sh, w, by, h, vig);
         }
-        gx9_live_exif_t sim_ex = { 597, 1366, 640u, 2000u, 1u, 1u, 1u, 1u }; /* Real DC-GX9 P1100089: f/2.2 1/40s ISO 640 20mm */
-        gx9_post_apply_watermark(y_buf + by * w, c_buf + by * w, 0, w, sh, w, by, h,
-                                 wm, did_g ? &geom : 0, film, "'26 12 13", &sim_ex);
+        gx9_live_exif_t sim_ex = { 597, 1366, 640u, 2000u, 1u, 1u, 1u, 1u }; /* f/2.2 1/40s ISO 640 20mm */
+        gx9_post_apply_watermark_orient(y_buf + by * w, c_buf + by * w, 0, w, sh, w, by, h,
+                                        wm, did_g ? &geom : 0, film, "'26 12 14", &sim_ex, orient);
     }
 
+    /* Decode sensor NV16 -> RGB, applying viewer EXIF rotation for Portrait CW (90° CW) / CCW (90° CCW) */
+    u32 out_w = (orient == WM_ORIENT_LANDSCAPE) ? w : h;
+    u32 out_h = (orient == WM_ORIENT_LANDSCAPE) ? h : w;
     FILE *f = fopen(out_ppm, "wb");
-    fprintf(f, "P6\n%u %u\n255\n", w, h);
-    for (u32 y = 0; y < h; y++) {
-        for (u32 x = 0; x < w; x++) {
-            int yv  = (int)y_buf[y * w + x];
-            int cbv = (int)(i8)c_buf[y * w + (x & ~1u) + 0];
-            int crv = (int)(i8)c_buf[y * w + (x & ~1u) + 1];
+    fprintf(f, "P6\n%u %u\n255\n", out_w, out_h);
+    for (u32 vy = 0; vy < out_h; vy++) {
+        for (u32 vx = 0; vx < out_w; vx++) {
+            u32 sx, sy;
+            if (orient == WM_ORIENT_PORTRAIT_CW) {
+                /* EXIF-6 (90° CW): viewer (vx, vy) <- sensor (vy, h - 1 - vx) */
+                sx = vy;
+                sy = h - 1u - vx;
+            } else if (orient == WM_ORIENT_PORTRAIT_CCW) {
+                /* EXIF-8 (90° CCW): viewer (vx, vy) <- sensor (w - 1 - vy, vx) */
+                sx = w - 1u - vy;
+                sy = vx;
+            } else {
+                sx = vx;
+                sy = vy;
+            }
+            int yv  = (int)y_buf[sy * w + sx];
+            int cbv = (int)(i8)c_buf[sy * w + (sx & ~1u) + 0];
+            int crv = (int)(i8)c_buf[sy * w + (sx & ~1u) + 1];
             u8 rgb[3] = {
                 (u8)clamp255(yv + ((359 * crv + 128) >> 8)),
                 (u8)clamp255(yv - ((88 * cbv + 183 * crv + 128) >> 8)),
@@ -188,12 +222,11 @@ static void sim_jpeg_photo(const char *out_ppm, const gx9_wm_cfg_t *wm, int vig,
     free(rgb_bg); free(src_y); free(src_c); free(y_buf); free(c_buf);
 }
 
-static void render_level_preview(const char *out_ppm, const u32 *bg_live, u32 mode, int roll10, int pitch10)
+static void render_hud_preview(const char *out_ppm, const u32 *bg_live, const gx9_hud_state_t *hst)
 {
-    static u32 ovl_fb[UI_SCR_W * UI_SCR_H];
-    memset(ovl_fb, 0, sizeof(ovl_fb));
-    gx9_ovl_render_fb(ovl_fb, UI_SCR_W, mode, roll10, pitch10);
-    save_ppm_rgba(out_ppm, ovl_fb, UI_SCR_W, UI_SCR_H, bg_live);
+    static u32 hud_fb[UI_SCR_W * UI_SCR_H];
+    gx9_hud_render_full(hst, hud_fb);
+    save_ppm_rgba(out_ppm, hud_fb, UI_SCR_W, UI_SCR_H, bg_live);
 }
 
 static int load_nlut_record(const char *nlut_path, u32 rec_idx, u32 out_nodes[729])
@@ -218,8 +251,13 @@ int main(int argc, char **argv)
     u8 *blob = malloc((size_t)sz);
     fread(blob, 1, (size_t)sz, f);
     fclose(f);
-    if (!gx9_ui_init_assets(blob, (u32)sz)) { fprintf(stderr, "Invalid NOVAUI.BIN v3!\n"); return 1; }
-    gx9_post_set_aa_font(gx9_ui_get_font_v2(2u));
+    if (!gx9_ui_init_assets(blob, (u32)sz)) { fprintf(stderr, "Invalid NOVAUI.BIN v4!\n"); return 1; }
+    gx9_post_set_aa_font(gx9_ui_get_font_wm());
+    gx9_post_set_m43_mask(gx9_ui_get_m43_mask());
+    gx9_hud_set_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u), gx9_ui_get_font_wm());
+    printf("  [INFO] Loaded NOVAUI.BIN v4: font_wm=%s, m43_mask=%s\n",
+           gx9_ui_get_font_wm() ? "YES (Futura-Medium)" : "NO",
+           gx9_ui_get_m43_mask() ? "YES (96x56 M43)" : "NO");
 
     static const u8 grp_order[8] = { 0, 4, 1, 2, 5, 6, 3, 7 };
     u32 raw_nodes[729], graded[729];
@@ -302,7 +340,6 @@ int main(int argc, char **argv)
     st.is_fav      = 1;
     st.film_wb_ab  = +2;
     st.film_wb_gm  = 0;
-    st.ovl_mode    = 3; /* NEW 奥之心风格 (OM SYSTEM)! */
     st.cube_count  = 4;
     st.total_luts  = 60;
     st.wm_shots    = 18;
@@ -355,57 +392,182 @@ int main(int argc, char **argv)
     gx9_eval_lut_curve(graded,    st.lut_curve_q14);
     st.curve_valid = 1u;
 
-    /* Verify touch hit-test on ALL v9.0 elements (including 8-row Display & empty My LUTs scan btn)! */
+    /* Verify touch hit-test on ALL v11.0 elements (9-row Display + Minimal HUD + clean 5-row Tools)! */
     gx9_ui_hit_t hit;
     st.page = UI_PAGE_SHELF;
     if (!gx9_ui_hit_test(&st, 80, 70, &hit) || hit.kind != UI_HIT_SHELF_TAB || hit.param != 0u) { fprintf(stderr, "Touch FAIL: left shelf fav tab 0\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 300, 100, &hit) || hit.kind != UI_HIT_SHELF_TILE || hit.param != 0u) { fprintf(stderr, "Touch FAIL: 4x3 tile 0\n"); return 2; }
-    st.page = UI_PAGE_INTERFACE;
+    st.page = UI_PAGE_INTERFACE; st.iface_scroll = 0u;
     if (!gx9_ui_hit_test(&st, 450, 70, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Display row 0 Language\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 450, 54 + 7 * 48 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Display row 7 WM Editor\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 450, 54 + 5 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 5u) { fprintf(stderr, "Touch FAIL: Display row 5 Minimal HUD\n"); return 2; }
+    st.iface_scroll = 2u;
+    if (!gx9_ui_hit_test(&st, 450, 54 + 6 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 8u) { fprintf(stderr, "Touch FAIL: Display row 8 WM Editor\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 222 + 44, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: theme swatch 7\n"); return 2; }
-    printf("  [PASS] v9.0 Full-screen touch hit-test verified (8-row Display + Favorites/My LUTs Shelf)!\n");
+    st.page = UI_PAGE_TOOLS;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
+    printf("  [PASS] v11.0 Full-screen touch hit-test verified (9-row Display + Minimal HUD + clean 5-row Tools)!\n");
 
-    /* 1. v9.0 Home (CN) — renamed "显示" tile + calm matte-gold theme! */
-    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_INTERFACE; st.prefs.lang = UI_LANG_CN;
-    render_full(&st, "out/v90_home_cn.ppm", NULL);
+    /* === Render ALL v12.0 Visual Verification Previews === */
+    /* Simulate Panasonic's 3 real native right-edge touch tabs (Color Filter / < / Fn) in live_bg at x=814..863, y=206..434
+     * so we visually prove ZERO overlap when preserve_fn=1 leaves them untouched! */
+    for (u32 t = 0; t < 3u; t++) {
+        u32 ty0 = 208u + t * 76u, ty1 = ty0 + 68u;
+        for (u32 y = ty0; y < ty1; y++) {
+            for (u32 x = 814u; x < 863u; x++) {
+                int edge = (y == ty0 || y == ty1 - 1u || x == 814u);
+                live_bg[y * UI_SCR_W + x] = edge ? 0x606670ffu : 0x16181effu;
+            }
+        }
+    }
 
-    /* 2. v9.0 Display (EN) — Row 0 Language: English + 8 muted matte theme swatches! */
-    st.page = UI_PAGE_INTERFACE; st.iface_row = 0; st.prefs.lang = UI_LANG_EN;
-    render_full(&st, "out/v90_display_en.ppm", NULL);
+    /* 1. Custom 3:2 Minimalist Hasselblad Live View HUD (A / S / M modes + Circle Badge + Underlines + Native Fn Tabs!) */
+    gx9_hud_state_t hst;
+    memset(&hst, 0, sizeof(hst));
+    hst.lut_enabled   = 1u;
+    hst.wm_enabled    = 1u;
+    hst.bat_pct       = 86u;
+    hst.ev_valid      = 1u;
+    hst.ev_thirds     = -2; /* -0.7 EV */
+    hst.vignette      = -4; /* Subtle live optical vignette preview */
+    hst.hist_valid    = 1u;
+    hst.mode_kind     = HUD_MODE_A;
+    hst.qual_mode     = HUD_QUAL_JPG;
+    hst.flash_mode    = HUD_FLASH_OFF;
+    hst.meter_mode    = HUD_METER_MULTI;
+    hst.is_stabilized = 1u;
+    hst.preserve_fn   = 1u;
+    hst.shots_left    = 1842u;
+    strcpy(hst.mode_str,  "A");
+    strcpy(hst.af_str,    "AFS");
+    strcpy(hst.wb_str,    "AWB");
+    strcpy(hst.film_name, "Classic Chrome");
+    strcpy(hst.clock_str, "20:16");
+    hst.exif.av_apex256 = 512;   /* F2.0 */
+    hst.exif.tv_apex256 = 1792;  /* 1/125 */
+    hst.exif.iso        = 500u;  /* ISO 500 */
+    hst.exif.fl100      = 2000u; /* 20mm */
+    hst.exif.av_ok = hst.exif.tv_ok = hst.exif.iso_ok = hst.exif.fl_ok = 1u;
 
-    /* 3. v9.0 HSL Adjust (CN) — Renamed "HSL 调整" + Broadcast Vectorscope + Live Shifted 24-ColorChecker! */
-    st.page = UI_PAGE_HSL; st.hsl_band = 0; st.hsl_row = 1; st.prefs.lang = UI_LANG_CN;
-    render_full(&st, "out/v90_hsl_adjust.ppm", NULL);
+    /* Compute REAL 48-bin luminance histogram directly from the uncropped 4:3 scenic Live View (x=48..815)! */
+    u32 raw_h[HUD_HIST_BINS]; memset(raw_h, 0, sizeof(raw_h));
+    for (u32 y = 0; y < UI_SCR_H; y += 2u) {
+        for (u32 x = 48u; x < 816u; x += 2u) {
+            u32 p = live_bg[y * UI_SCR_W + x];
+            u32 r = (p >> 24) & 255u, g = (p >> 16) & 255u, b = (p >> 8) & 255u;
+            u32 lum = (77u * r + 150u * g + 29u * b) >> 8;
+            u32 bi = (lum * HUD_HIST_BINS) >> 8;
+            if (bi >= HUD_HIST_BINS) bi = HUD_HIST_BINS - 1u;
+            raw_h[bi]++;
+        }
+    }
+    u32 hmax = 1u;
+    for (u32 i = 0; i < HUD_HIST_BINS; i++) if (raw_h[i] > hmax) hmax = raw_h[i];
+    for (u32 i = 0; i < HUD_HIST_BINS; i++) {
+        u32 sm = raw_h[i] * 2u + (i > 0u ? raw_h[i - 1u] : raw_h[i]) + (i + 1u < HUD_HIST_BINS ? raw_h[i + 1u] : raw_h[i]);
+        u32 v = (sm * 240u) / (hmax * 4u);
+        hst.hist[i] = (u8)((v > 255u) ? 255u : v);
+    }
+    render_hud_preview("out/v12_hud_A_86pct.ppm", live_bg, &hst);
 
-    /* 4. v9.0 Film Shelf (CN) — Left sidebar showing ★ 收藏 + Scrollbar + Fuji 4x3 grid! */
-    st.page = UI_PAGE_SHELF; st.active_cat = 0u; st.shelf_focus_cat = 1u; st.prefs.lang = UI_LANG_CN;
-    render_full(&st, "out/v90_shelf_cats.ppm", NULL);
+    /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV */
+    hst.mode_kind = HUD_MODE_S; strcpy(hst.mode_str, "S");
+    strcpy(hst.af_str, "AFC"); hst.is_mf = 0u;
+    hst.qual_mode = HUD_QUAL_RAW; strcpy(hst.wb_str, "5200K");
+    hst.flash_mode = HUD_FLASH_AUTO; hst.meter_mode = HUD_METER_CENTER;
+    hst.ev_thirds = 3; hst.bat_pct = 62u; hst.vignette = 0;
+    render_hud_preview("out/v12_hud_S_afc.ppm", live_bg, &hst);
 
-    /* 5. v9.0 Film Shelf "我的 LUT" (CN) — Always-visible bottom category + Clean Empty Scan Card! */
-    st.page = UI_PAGE_SHELF; st.active_cat = 0xfeu; st.cat_name_en = "CUSTOM .CUBE"; st.cat_name_cn = "我的 LUT";
-    st.shelf_tile_count = 0u; st.pos_in_cat = 0u; st.total_in_cat = 0u; st.shelf_focus_cat = 1u;
-    if (!gx9_ui_hit_test(&st, 540, 290, &hit) || hit.kind != UI_HIT_SHELF_TILE || hit.param != 0xffu) { fprintf(stderr, "Touch FAIL: empty My LUTs scan button\n"); return 2; }
-    render_full(&st, "out/v90_shelf_mylut_empty.ppm", NULL);
+    /* M mode: BOTH Shutter & Aperture underlines + MF + R+J + CLD + Flash ON + Spot metering + 16% Red Battery */
+    hst.mode_kind = HUD_MODE_M; strcpy(hst.mode_str, "M");
+    strcpy(hst.af_str, "MF"); hst.is_mf = 1u;
+    hst.qual_mode = HUD_QUAL_RAWJ; strcpy(hst.wb_str, "CLD");
+    hst.flash_mode = HUD_FLASH_ON; hst.meter_mode = HUD_METER_SPOT;
+    hst.ev_thirds = 0; hst.bat_pct = 16u;
+    render_hud_preview("out/v12_hud_M_low16.ppm", live_bg, &hst);
 
-    /* 6. Additional v9.0 Studio Showcase Screenshots for GitHub README */
-    st.active_cat = 0u; st.cat_name_en = "FUJI X-TRANS"; st.cat_name_cn = "富士胶片"; st.shelf_tile_count = 10u;
-    st.page = UI_PAGE_FINETUNE; st.ft_row = 0; st.prefs.lang = UI_LANG_CN;
-    render_full(&st, "out/v90_finetune_cn.ppm", NULL);
+    /* Expanded native Fn4..Fn8 drawer auto-yield preview (right x=708..863 untouched, histogram shifts cleanly!) */
+    static u32 live_bg_fn[UI_SCR_W * UI_SCR_H];
+    memcpy(live_bg_fn, live_bg, sizeof(live_bg_fn));
+    for (u32 y = 0; y < UI_SCR_H; y++) {
+        for (u32 x = 766; x < UI_SCR_W; x++) {
+            u32 bg = live_bg_fn[y * UI_SCR_W + x];
+            u32 r = (((bg >> 24) & 255u) * 90u + 48u * 165u) >> 8;
+            u32 g = (((bg >> 16) & 255u) * 90u + 52u * 165u) >> 8;
+            u32 b = (((bg >>  8) & 255u) * 90u + 58u * 165u) >> 8;
+            live_bg_fn[y * UI_SCR_W + x] = RGBA(r, g, b, 255);
+        }
+        if (y >= 200 && y < 440) {
+            for (u32 x = 716; x < 766; x++) {
+                live_bg_fn[y * UI_SCR_W + x] = (y >= 380) ? RGBA(72, 66, 36, 255) : RGBA(58, 62, 70, 255);
+            }
+        }
+    }
+    hst.mode_kind = HUD_MODE_A; strcpy(hst.mode_str, "A");
+    strcpy(hst.af_str, "AFS"); hst.is_mf = 0u;
+    hst.qual_mode = HUD_QUAL_JPG; strcpy(hst.wb_str, "AWB");
+    hst.flash_mode = HUD_FLASH_OFF; hst.meter_mode = HUD_METER_MULTI;
+    hst.ev_thirds = -2; hst.bat_pct = 93u; hst.vignette = -4; hst.fn_drawer_open = 1u;
+    render_hud_preview("out/v12_hud_fn_open.ppm", live_bg_fn, &hst);
+    hst.fn_drawer_open = 0u;
 
-    st.page = UI_PAGE_ADJUST; st.adj_row = 0; st.adj_scroll = 0; st.prefs.lang = UI_LANG_CN;
-    render_full(&st, "out/v90_adjust_cn.ppm", live_bg);
+    /* 2. Direct-Out JPEG Watermarks: Equal 3-Side Narrow Borders + +1 Larger Futura Font + 0.000% Stretch 2-Band! */
+    gx9_wm_cfg_t wm_hassy = { 1, WM_STYLE_HASSY_WHITE, WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
+                              WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
+    gx9_wm_cfg_t wm_slim  = { 1, WM_STYLE_FUJI_WHITE,  WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
+                              WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
+    sim_jpeg_photo_orient("out/v11_wm_hassy_land.ppm", &wm_hassy, -6, "Classic Chrome", WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v11_wm_hassy_port.ppm", &wm_hassy, -6, "Classic Chrome", WM_ORIENT_PORTRAIT_CW);
+    sim_jpeg_photo_orient("out/v11_wm_fuji_land.ppm",  &wm_slim,  -5, "Classic Chrome", WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v11_wm_fuji_port.ppm",  &wm_slim,  -5, "Classic Chrome", WM_ORIENT_PORTRAIT_CCW);
 
-    st.page = UI_PAGE_WATERMARK; st.wm_row = 1; st.wm_scroll = 0; st.prefs.lang = UI_LANG_CN;
-    st.wm.style = WM_STYLE_FUJI_WHITE;
-    render_full(&st, "out/v90_watermark_cn.ppm", NULL);
+    /* Explicit 2-band (two_band_sym=1) circle & grid aspect-ratio proof (exact real-camera 20MP band split!) */
+    {
+        u32 cw = 1200u, ch = 900u, half = ch >> 1;
+        u8 *sy = malloc(cw * ch), *sc = malloc(cw * ch);
+        u8 *dy = malloc(cw * ch), *dc = malloc(cw * ch);
+        for (u32 y = 0; y < ch; y++) {
+            for (u32 x = 0; x < cw; x++) {
+                int dx = (int)x - (int)(cw / 2u), dyy = (int)y - (int)(ch / 2u);
+                int r2 = dx * dx + dyy * dyy;
+                u8 luma = 58u;
+                if ((x % 100u) < 2u || (y % 100u) < 2u) luma = 96u;
+                if (r2 >= 245 * 245 && r2 <= 260 * 260) luma = 235u;
+                if (r2 >= 145 * 145 && r2 <= 155 * 155) luma = 195u;
+                if (dx == dyy || dx == -dyy || dx == dyy + 1 || dx == -dyy + 1) luma = 220u;
+                sy[y * cw + x] = luma;
+                sc[y * cw + x] = 0u;
+            }
+        }
+        gx9_gallery_geom_t g2;
+        gx9_post_calc_gallery_orient(cw, ch, &wm_hassy, 0, 1, WM_ORIENT_LANDSCAPE, &g2);
+        gx9_live_exif_t ex2 = { 597, 1366, 800u, 2000u, 1u, 1u, 1u, 1u };
+        for (u32 by = 0u; by < ch; by += half) {
+            gx9_post_render_gallery_band(sy + by * cw, sc + by * cw, cw, by, half,
+                                         dy + by * cw, dc + by * cw, 0u, cw, half, cw, by, ch, &wm_hassy, &g2);
+            gx9_post_apply_watermark_orient(dy + by * cw, dc + by * cw, 0u, cw, half, cw, by, ch,
+                                            &wm_hassy, &g2, "Classic Chrome", "'26 12 15", &ex2, WM_ORIENT_LANDSCAPE);
+        }
+        FILE *fp = fopen("out/v12_wm_2band_circle.ppm", "wb");
+        fprintf(fp, "P6\n%u %u\n255\n", cw, ch);
+        for (u32 i = 0; i < cw * ch; i++) { u8 v = dy[i]; u8 rgb[3] = {v, v, v}; fwrite(rgb, 1, 3, fp); }
+        fclose(fp);
+        free(sy); free(sc); free(dy); free(dc);
+    }
 
-    st.page = UI_PAGE_TOOLS; st.tools_row = 1; st.prefs.lang = UI_LANG_CN; st.touch_ok = 1;
-    render_full(&st, "out/v90_tools_cn.ppm", NULL);
+    /* 3. UI Page: Display Settings (Brighter 8 Themes + Row 5 = 极简取景 HUD 开启 + Miniature 3:2 Preview!) */
+    st.page = UI_PAGE_INTERFACE; st.iface_row = 5u; st.iface_scroll = 1u;
+    st.prefs.lang = UI_LANG_CN; st.prefs.custom_hud_on = 1u;
+    render_full(&st, "out/v11_ui_display_hud.ppm", NULL);
 
-    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_STRENGTH; st.prefs.lang = UI_LANG_EN;
-    render_full(&st, "out/v90_home_en.ppm", NULL);
+    /* 4. UI Page: Clean 5-Row Tools (NO Spirit Level!) */
+    st.page = UI_PAGE_TOOLS; st.tools_row = 1u;
+    render_full(&st, "out/v11_ui_tools_5row.ppm", NULL);
 
-    printf("Rendered all v9.0 simulator previews successfully!\n");
+    /* 5. UI Page: Watermark Editor (Equal 3-Side Narrow Frame Preview!) */
+    st.page = UI_PAGE_WATERMARK; st.wm_row = 1u; st.wm_scroll = 0u;
+    st.wm.style = WM_STYLE_HASSY_WHITE;
+    render_full(&st, "out/v11_ui_wm_preview.ppm", NULL);
+
+    printf("Rendered all v11.0 simulator previews successfully!\n");
     return 0;
 }
