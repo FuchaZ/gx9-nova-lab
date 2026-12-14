@@ -16,18 +16,19 @@ CFLAGS_SZ="$CFLAGS_BASE -Os"
 CFLAGS_HOT="$CFLAGS_BASE -O2"
 LDFLAGS="-T $ROOT/src/novax9_ldr.ld -nostdlib -Wl,--gc-sections -Wl,-Map=$ROOT/out/GX9LDR.map"
 
-echo "[1/3] Compiling NOVAX9-Port v9.0 Bilingual Studio UI + Live HSL + Eco-Sleep Recovery for DC-GX9 v1.5..."
+echo "[1/3] Compiling NOVAX9-Port v11.0 Custom 3:2 HUD + Zero-Flicker + Equal-3Side WM + Accel Portrait Firmware for DC-GX9 v1.5..."
 "$CC" $CFLAGS_HOT -c "$ROOT/src/gx9_grain.c" -o "$ROOT/out/gx9_grain.o"
 "$CC" $CFLAGS_HOT -c "$ROOT/src/gx9_post.c"  -o "$ROOT/out/gx9_post.o"
+"$CC" $CFLAGS_HOT -c "$ROOT/src/gx9_hud.c"   -o "$ROOT/out/gx9_hud.o"
 "$CC" $CFLAGS_SZ $LDFLAGS \
     "$ROOT/src/novax9_entry.S" \
     "$ROOT/src/gx9_tramp.S" \
     "$ROOT/src/gx9_ldr.c" \
     "$ROOT/src/gx9_isp.c" \
     "$ROOT/src/gx9_cube.c" \
-    "$ROOT/src/gx9_ovl.c" \
     "$ROOT/src/gx9_grade.c" \
     "$ROOT/src/gx9_ui.c" \
+    "$ROOT/out/gx9_hud.o" \
     "$ROOT/out/gx9_grain.o" \
     "$ROOT/out/gx9_post.o" \
     -lgcc \
