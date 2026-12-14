@@ -117,16 +117,16 @@ static u32 g_lut_flags = LUT_FLAGS_DEFAULT;
 void nav_lut_set_flags(unsigned flags) { g_lut_flags = (u32)(flags & 0xFFu); }
 unsigned nav_lut_flags(void) { return (unsigned)g_lut_flags; }
 
-/* 2026-12-12 LUT strength (upstream navv21 lut_str.c / lutc.c:53-61).  rung 0..4 =
- * 0/25/50/75/100 %.  100 % returns the card table itself (a byte copy, not a 100 % blend), so the
+/* 2026-12-14 LUT strength (upstream navv21 lut_str.c / lutc.c:53-61).  rung 0..10 =
+ * 0/10/.../100 %.  100 % returns the card table itself (a byte copy, not a 100 % blend), so the
  * default rung writes exactly the same section as before.  Other rungs mix per 6-bit component:
  *   out = identity + pct/100 * (card - identity), round half away from zero, clamp 0..63. */
 static unsigned char g_lut_mix[NAV_LUT_TABLE];
-static u32 g_lut_rung = 4u;
+static u32 g_lut_rung = 10u;
 
 void nav_lut_set_strength_raw(unsigned rung)
 {
-    g_lut_rung = (rung > 4u) ? 4u : rung;
+    g_lut_rung = (rung > 10u) ? 10u : rung;
 }
 
 void nav_lut_set_strength(unsigned rung)
@@ -144,8 +144,8 @@ unsigned nav_lut_strength(void) { return g_lut_rung; }
 static const unsigned char *lut_effective(const unsigned char *t)
 {
     u32 pct, iy, ib, ir, c, i = 0u;
-    if (!t || g_lut_rung >= 4u) return t;
-    pct = g_lut_rung * 25u;
+    if (!t || g_lut_rung >= 10u) return t;
+    pct = g_lut_rung * 10u;
     /* triple loop, no runtime division: lutc.c's node order is (iy, icb, icr), 3 bytes each */
     for (iy = 0u; iy < 9u; iy++)
         for (ib = 0u; ib < 9u; ib++)

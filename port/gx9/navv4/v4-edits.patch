@@ -4984,7 +4984,7 @@
      /* pages.c:229 */
      { "Menu style", "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu",
        NA(V_MSTYLE), 0, V_MSTYLE },
-@@ -117,57 +239,354 @@
+@@ -117,57 +239,356 @@
      { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
  };
  
@@ -5207,14 +5207,16 @@
 + * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one.
 + * Moved to the front by navv6 (2026-12-13): it is the first page of the rail and the page the menu
 + * opens on; the Interface page is page 1 (NAV_IFACE_PAGE in ui.c / navanav.c). */
-+static const char *const V_STRENGTH[] = { "0%", "25%", "50%", "75%", "100%" };
++static const char *const V_STRENGTH[] = {
++    "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"
++};
 +static const nav_row R_LUT[] = {
 +    { "Live LUT",
 +      "3D LUT in the camera's own colour stage; SET applies it live",
 +      0, 0, 0 },                             /* n / v are filled by lut_values() */
 +    { "LUT strength",
 +      "Blend the card LUT toward neutral: 0% = no look, 100% = the card table",
-+      NA(V_STRENGTH), 4, V_STRENGTH },
++      NA(V_STRENGTH), 10, V_STRENGTH },
  };
  
  /* ================================================================== pages */
@@ -5369,7 +5371,7 @@
  
  static const nav_page_t *page_at(int p) { return (p >= 0 && p < NPAGES) ? &PAGES[p] : 0; }
  static const nav_row *row_at(int p, int r)
-@@ -197,12 +616,18 @@
+@@ -197,12 +618,18 @@
  int nav_page_row_choices(int page, int row)
  {
      const nav_row *rw = row_at(page, row);
@@ -5388,7 +5390,7 @@
      return (rw && idx >= 0 && idx < rw->n) ? rw->v[idx] : 0;
  }
  
-@@ -251,3 +676,40 @@
+@@ -251,3 +678,40 @@
      }
      return -1;
  }

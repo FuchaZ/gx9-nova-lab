@@ -221,7 +221,7 @@ int nav_float_key(unsigned press)
     }
     if (fl.next && (press & fl.next)) {
         unsigned r = nav_lut_strength();
-        if (r < 4u) nav_lut_set_strength(r + 1u);
+        if (r < 10u) nav_lut_set_strength(r + 1u);
         return 1;
     }
     if (fl.set && (press & fl.set)) {
@@ -254,7 +254,7 @@ int nav_float_hold(unsigned kw, unsigned now)
 {
     u32 one;
     if (!fl.on) { fl.hold_kw = 0u; return 0; }
-    if (!(kw & (fl.up | fl.down))) { fl.hold_kw = 0u; return 0; }
+    if (!(kw & (fl.up | fl.down | fl.prev | fl.next))) { fl.hold_kw = 0u; return 0; }
     if (kw != fl.hold_kw) {                     /* fresh press: the edge path already stepped */
         fl.hold_kw = kw;
         fl.hold_next = now + FL_REP_DELAY;
@@ -262,7 +262,9 @@ int nav_float_hold(unsigned kw, unsigned now)
     }
     if ((int)(now - fl.hold_next) < 0) return 0;
     fl.hold_next = now + FL_REP_PERIOD;
-    one = (kw & fl.up) ? fl.up : fl.down;
+    /* 2026-12-14: the strength keys repeat too (each step repacks, hence the same 250 ms). */
+    one = (kw & fl.up) ? fl.up : ((kw & fl.down) ? fl.down
+          : ((kw & fl.prev) ? fl.prev : fl.next));
     return nav_float_key(one);
 }
 
@@ -384,16 +386,16 @@ static void fl_scrollbar(void)
     g_rrect(trk_x, ty, 3, th, 1, FL_AMBER_BG);
 }
 
-/* strength: label, percentage, 5-rung bar and knob (lut17.c:5311-5336).
- * Luminol's picker has a 0..100 slider; the payload's image side has five rungs
- * (nav_lut.h: rung 0..4 = 0/25/50/75/100 %), so the bar shows pct = rung * 25. */
+/* strength: label, percentage, 11-rung bar and knob (lut17.c:5311-5336).
+ * Luminol's picker has a 0..100 slider; the payload's image side has rungs every 10 %
+ * (nav_lut.h: rung 0..10 = 0/10/.../100 %), so the bar shows pct = rung * 10. */
 static void fl_footer(void)
 {
     unsigned rung = nav_lut_strength(), pct;
     char val[8];
     int pos, fill_w, knob_x, on;
-    if (rung > 4u) rung = 4u;
-    pct = rung * 25u;
+    if (rung > 10u) rung = 10u;
+    pct = rung * 10u;
     on = (fl_row() > 0);
 
     g_fill(FL_X + 16, FL_FOOT_Y, FL_W - 32, 1, FL_HAIR);

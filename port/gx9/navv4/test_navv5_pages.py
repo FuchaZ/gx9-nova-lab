@@ -6,7 +6,7 @@ This is the second page gate (the first is test_navv4_pages.py).  It has two hal
   V1  THE MODEL, built for the host from nav_pages_v4.c and dumped row by row (no firmware):
         a) 12 DATA pages behind a 7-entry L1 rail [0,1,2,3,11,9,10]; data page 11 ("Colour") is
            a group with 0 rows and five sub-pages [4..8];
-        b) the whole model is 48 rows / 403 values; every page fits ui.c (rows <= 8, choices
+        b) the whole model is 48 rows / 409 values; every page fits ui.c (rows <= 8, choices
            <= 20, cur inside its list, help <= NAV_HELP_CAP, printable-ASCII values);
         c) every ordinary page's L2 groups partition its rows exactly (an index list, not a
            range: Video's Recording is 0/4/7);
@@ -270,8 +270,8 @@ def v1_model(model: dict) -> None:
        "every page reports its row count", str([n for (_p, n, _t) in pages[:NPAGES]]))
     ck(all(t is None and n == 0 for (_p, n, t) in pages[NPAGES:]),
        "the two pages past the model are out of range (no title, 0 rows)", str(pages[NPAGES:]))
-    ck(model["total"][:4] == (7, NPAGES, 48, 403),
-       "the whole model: 7 rail entries / 12 data pages / 48 rows / 403 values",
+    ck(model["total"][:4] == (7, NPAGES, 48, 409),
+       "the whole model: 7 rail entries / 12 data pages / 48 rows / 409 values",
        str(model["total"]))
     ck(model["subs"].get(11) == SUBS, "Colour (11) groups exactly [4..8]",
        str(model["subs"].get(11)))

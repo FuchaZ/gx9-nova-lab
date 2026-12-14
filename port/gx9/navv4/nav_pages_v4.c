@@ -438,14 +438,16 @@ static const char *const *lut_values(int *n)
  * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one.
  * Moved to the front by navv6 (2026-12-13): it is the first page of the rail and the page the menu
  * opens on; the Interface page is page 1 (NAV_IFACE_PAGE in ui.c / navanav.c). */
-static const char *const V_STRENGTH[] = { "0%", "25%", "50%", "75%", "100%" };
+static const char *const V_STRENGTH[] = {
+    "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"
+};
 static const nav_row R_LUT[] = {
     { "Live LUT",
       "3D LUT in the camera's own colour stage; SET applies it live",
       0, 0, 0 },                             /* n / v are filled by lut_values() */
     { "LUT strength",
       "Blend the card LUT toward neutral: 0% = no look, 100% = the card table",
-      NA(V_STRENGTH), 4, V_STRENGTH },
+      NA(V_STRENGTH), 10, V_STRENGTH },
 };
 
 /* ================================================================== pages */

@@ -63,7 +63,7 @@ void nav_lut_set_raw(int i);
  * cfg_load() and before any install/write. */
 void nav_lut_set_flags(unsigned flags);
 unsigned nav_lut_flags(void);
-/* 2026-12-12: LUT strength -- rung 0..4 = 0 / 25 / 50 / 75 / 100 %.  100 % is the card table
+/* 2026-12-14: LUT strength -- rung 0..10 = 0 / 10 / ... / 100 %.  100 % is the card table
  * itself; the other rungs blend it toward the identity table (upstream lutc.c arithmetic). */
 void nav_lut_set_strength(unsigned rung);
 /* Same, without triggering a repack: used by the boot-time persistence load, where the apply

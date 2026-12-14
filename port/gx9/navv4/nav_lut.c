@@ -463,28 +463,47 @@ void nav_lut_strength_load(void)
 {
     char b[32];
     int n, i;
-    unsigned v = 4u;
+    unsigned v = 10u;
     int found = 0;
 
     n = p_file_read(LUTSTR_PATH, b, (unsigned)sizeof(b) - 1u);
     if (n <= 0) return;
     b[n] = 0;
+    /* 2026-12-14: 10 % rungs.  New files carry LUTPCT=<0..100>; an older card's LUTSTR=0..4
+     * (25 % rungs) is mapped to the nearest 10 % so a card updated in place keeps its look.
+     * LUTPCT is authoritative when present. */
     for (i = 0; i + 7 <= n && !found; i++) {
-        if (b[i] == 'L' && b[i + 1] == 'U' && b[i + 2] == 'T' && b[i + 3] == 'S'
-            && b[i + 4] == 'T' && b[i + 5] == 'R' && b[i + 6] == '=') {
+        if (b[i] == 'L' && b[i + 1] == 'U' && b[i + 2] == 'T' && b[i + 3] == 'P'
+            && b[i + 4] == 'C' && b[i + 5] == 'T' && b[i + 6] == '=') {
             int j = i + 7;
             v = 0u;
-            while (j < n && b[j] >= '0' && b[j] <= '9' && v <= 4u) {
+            while (j < n && b[j] >= '0' && b[j] <= '9' && v <= 100u) {
                 v = v * 10u + (unsigned)(b[j] - '0');
                 j++;
             }
-            /* 2026-12-12: only a key that actually carried a digit is applied.  The old code
-             * fell through with v == 0 for "LUTSTR=" (or "LUTSTR=x"), so a damaged file silently
-             * turned the look into 0 % instead of keeping the documented 100 % default. */
             found = (j > i + 7);
+            if (found) {
+                if (v > 100u) v = 100u;
+                nav_lut_set_strength_raw(v / 10u);
+            }
         }
     }
-    if (found && v <= 4u) nav_lut_set_strength_raw(v);
+    if (!found) {
+        for (i = 0; i + 7 <= n && !found; i++) {
+            if (b[i] == 'L' && b[i + 1] == 'U' && b[i + 2] == 'T' && b[i + 3] == 'S'
+                && b[i + 4] == 'T' && b[i + 5] == 'R' && b[i + 6] == '=') {
+                int j = i + 7;
+                v = 0u;
+                while (j < n && b[j] >= '0' && b[j] <= '9' && v <= 4u) {
+                    v = v * 10u + (unsigned)(b[j] - '0');
+                    j++;
+                }
+                found = (j > i + 7);
+            }
+        }
+        /* only a key that actually carried a digit is applied (the 2026-12-12 fail-open note). */
+        if (found && v <= 4u) nav_lut_set_strength_raw(v * 25u / 10u);
+    }
     /* 2026-12-13: LUTSEL= in the same file is the robust selection persistence.  The store's
      * NOVAUI.CFG path can fail on the card (the 2026-12-13 flight showed lutsel=2 in RAM while
      * the file still said LUT_IDX=1), while this small file is written and read back reliably.
@@ -513,16 +532,22 @@ int nav_lut_strength_save(unsigned rung)
 {
     char b[32];
     char rb[32];
-    int i = 0, n, sel;
+    int i = 0, n, sel, pct;
 
-    if (rung > 4u) rung = 4u;
+    if (rung > 10u) rung = 10u;
+    pct = (int)rung * 10;
     /* The explicit request wins over a pending resolution: saving 0 while the operator asked
      * for LUT02 would lose the selection exactly when the pack was slow. */
     sel = (lut_want >= 0) ? lut_want : (int)nav_lut_sel();
     if (sel < 0) sel = 0;
     if (sel > 32) sel = 32;
-    b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'S'; b[i++] = 'T';
-    b[i++] = 'R'; b[i++] = '='; b[i++] = (char)('0' + rung); b[i++] = '\n';
+    /* 2026-12-14: LUTPCT= is the 10 % rung as a percentage (0..100).  The old LUTSTR= key is not
+     * written any more; nav_lut_strength_load() still reads it on an older card. */
+    b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'P'; b[i++] = 'C';
+    b[i++] = 'T'; b[i++] = '=';
+    if (pct >= 100) { b[i++] = '1'; b[i++] = '0'; b[i++] = '0'; }
+    else { if (pct >= 10) b[i++] = (char)('0' + pct / 10); b[i++] = (char)('0' + pct % 10); }
+    b[i++] = '\n';
     b[i++] = 'L'; b[i++] = 'U'; b[i++] = 'T'; b[i++] = 'S'; b[i++] = 'E';
     b[i++] = 'L'; b[i++] = '=';
     if (sel >= 10) b[i++] = (char)('0' + (sel / 10));

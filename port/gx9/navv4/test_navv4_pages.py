@@ -4,7 +4,7 @@
 The model changed twice after the old navv4 gate was written, and this file is the rewrite that
 matches what the payload actually ships (navv6/navv7/navv8, 2026-12-13):
 
-  * 12 DATA pages, 48 rows, 403 values:
+  * 12 DATA pages, 48 rows, 409 values:
       0 LUT (2 rows, the entry page)      1 Interface (4)      2 Image Quality (1)
       3 Video (8)                          4 Overlays (2)       5 Looks (6)
       6 Tone tuner (6)                     7 Colour mixer (8)   8 Hue per colour (8)

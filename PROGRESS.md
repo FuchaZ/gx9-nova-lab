@@ -4016,3 +4016,18 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
 - **构建**：`EXIT=0`；镜像 `cb8d4808…`（256,072 B）；`v4-edits.patch` 重生成，`navanav.c` 仍 43 hunks。
 - **卡上**：`GX9LDR.BIN=cb8d4808…`，`NOVAHOLD.CFG` 保持 `QUIET=1 FLOAT=1 FTARGET=1 FGLASS=148
   WAKEKEY=0x400 AFLHOLD=600 MUTE_MASK=0xFFFFFFFF`。
+
+## §57 2026-12-14：LUT 强度改 10% 一档（11 档）+ 强度键长按重复
+
+- **档位**：rung 0..4（0/25/50/75/100 %）→ **0..10（0/10/…/100 %）**。
+  `nav_lut_img.c`：默认 rung 10、clamp 10、`pct = rung * 10`，`rung >= 10` 仍是卡表字节复制。
+- **持久化**：新写 `LUTPCT=0..100`（与 `LUTSEL=` 同一 `NOVAUI.LUT`）；旧卡 `LUTSTR=0..4`
+  仍读，并按 `v*25/10` 映射到最近 10 %（旧 3=75 % → 7=70 %）。`test_nav_lut_pack.c` 第 7 节
+  重写（save/load/LUTPCT 缺数字/999 clamp/旧 LUTSTR 迁移/越界保持 100 %）。
+- **菜单**：`V_STRENGTH` 11 项（0%..100%），`cur=10`；模型值总数 403 → **409**
+  （`test_navv5_pages.py` V1 同步）；11 项仍在 `UI_MAX_CHOICES=20` 内，UI 上限不用动。
+- **浮窗**：强度条 `pct = rung*10`（11 档），prev/next 上限 10；
+  `nav_float_hold()` 现在也覆盖强度键（`fl.prev|fl.next`），450 ms 后每 250 ms 一步
+  （每步都重打包，和切 LUT 同周期）。
+- **构建**：`EXIT=0`；镜像 `09e691bd…`（256,336 B）；`v4-edits.patch` 重生成（8 hunks 不变）。
+- **卡上**：`GX9LDR.BIN=09e691bd…`，配置/`NOVALUTS.BIN`/S5L 未变。

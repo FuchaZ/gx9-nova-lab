@@ -12,7 +12,7 @@
 - 证据：`port/gx9/navv4/out/build-info.txt`、`navanav.disasm.txt`、`navanav.readelf.txt`
 
 > **2026-12-14**：当前产物 **255,592 B / sha256 `fd9b44a9…`**，12 数据页 / 7 条 L1 rail /
-> 48 行 / 403 值；完整构建 EXIT=0（pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
+> 48 行 / 409 值；完整构建 EXIT=0（pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
 > 下面的 229,776 B 等数字是 2026-12-10 的历史构建记录。
 
 ## navv15 安全闸门移植（2026-12-10）
@@ -83,7 +83,7 @@ LUTPROBE 对 LUT 区 **0 写**。**LUTFLAGS=0x07 路径已于 2026-12-10 上机�
 |---|---|---|---|
 | A | `KEY_PREV`/`KEY_NEXT` 只在 NAV 生效；EDIT 下忽略并计数 `pageblocked=` | `navanav.c: nav_page_step()` | `test_navv4_edit.py` E13 |
 | B | 空卡首次加载把页面当前值 adopt 成 store 基线；SET 确认 commit；空卡不改值不写盘、SET→SET 写出页面值 | `navanav.c` 入口/`nav_confirm_edit()`、`nav_store_v4.c/h` | `test_navv4_store.py` S1–S8 |
-| C | 菜单 4 页 → 6 页、17 行 → 28 行、76 值 → 121 值（navv4 基线；navv5/navv6 追加后当前 **12 数据页 / 7 条 L1 rail / 48 行 / 403 值**；LUT 页第 0 行的值表按卡上 `NOVALUTS.BIN` 在运行时生成） | `nav_pages_v4.c/h`、`ui.c`、`ui.h` | `test_navv4_pages.py` P1–P7 |
+| C | 菜单 4 页 → 6 页、17 行 → 28 行、76 值 → 121 值（navv4 基线；navv5/navv6 追加后当前 **12 数据页 / 7 条 L1 rail / 48 行 / 409 值**；LUT 页第 0 行的值表按卡上 `NOVALUTS.BIN` 在运行时生成） | `nav_pages_v4.c/h`、`ui.c`、`ui.h` | `test_navv4_pages.py` P1–P7 |
 | D | 新增 CFG `OSDOFF=0/1`（默认 0）：关掉相机 OSD 平面（AF 网格/四箭头），保留我们的画面 | `osd_off.c/h`、`stubv.S`、`osd_stub.ld`、`blobv.S`、`navanav.c` | `test_navv4_osdoff.py` O0–O4 |
 
 键位、hook、卡片契约、日志文件名、帧缓冲策略与 v3 完全一致；`KEY_PREV/KEY_NEXT` 默认仍为 0

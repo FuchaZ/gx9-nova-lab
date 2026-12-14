@@ -8,7 +8,8 @@
  *     and nav_lut_reload() drops the cache so a replaced file is re-read;
  *   - fail-closed: a short pack in the middle of the record list yields count 0, not a partial list;
  *   - selection: store value, clamp, explicit set, the pending-retry path, and the select hook;
- *   - LUT strength persistence: LUTSTR=0..4, malformed values keep the 100 % default, save clamps.
+ *   - LUT strength persistence: LUTPCT=0..100 (10 % rungs) written, an older LUTSTR=0..4 read
+ *     and mapped, malformed values keep the 100 % default, save clamps.
  *
  * BUILD/RUN (host):
  *   clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c -o test_nav_lut_pack
@@ -32,7 +33,7 @@ static unsigned g_opens, g_reads, g_seeks;
 static char g_str[64];
 static int g_str_len;
 static unsigned g_store[8];
-static unsigned g_rung = 4u;
+static unsigned g_rung = 10u;
 static int g_hook_calls;
 
 static int g_fail;
@@ -99,7 +100,7 @@ unsigned host_store_get(unsigned i) { return (i < 8u) ? g_store[i] : 0u; }
 void host_store_set(unsigned i, unsigned v) { if (i < 8u) g_store[i] = v; }
 
 /* nav_lut.c's strength setter lives in nav_lut_img.c on the payload; the host test owns it. */
-void nav_lut_set_strength_raw(unsigned rung) { g_rung = (rung > 4u) ? 4u : rung; }
+void nav_lut_set_strength_raw(unsigned rung) { g_rung = (rung > 10u) ? 10u : rung; }
 unsigned nav_lut_strength(void) { return g_rung; }
 
 static int hook(void) { g_hook_calls++; return 0; }
@@ -203,26 +204,35 @@ int main(void)
     build_pack();                       /* the card comes back */
     CHECK(nav_lut_sel() == 1, "the pending request is honoured after the pack reads");
 
-    /* 7. strength persistence */
-    g_rung = 4u;
+    /* 7. strength persistence (2026-12-14: 10 % rungs; LUTPCT= written, LUTSTR= still read) */
+    g_rung = 10u;
     CHECK(nav_lut_strength_save(3) == 0, "save(3) succeeds");
-    g_rung = 4u;
+    g_rung = 10u;
     nav_lut_strength_load();
-    CHECK(g_rung == 3u, "load() restores rung 3");
-    memcpy(g_str, "LUTSTR=\n", 8); g_str_len = 8; g_rung = 4u;
+    CHECK(g_rung == 3u, "load() restores rung 3 (30 %)");
+    memcpy(g_str, "LUTPCT=\n", 8); g_str_len = 8; g_rung = 10u;
     nav_lut_strength_load();
-    CHECK(g_rung == 4u, "LUTSTR= (no digit) keeps the 100% default");
-    memcpy(g_str, "LUTSTR=9\n", 9); g_str_len = 9; g_rung = 4u;
+    CHECK(g_rung == 10u, "LUTPCT= (no digit) keeps the 100% default");
+    memcpy(g_str, "LUTPCT=999\n", 10); g_str_len = 10; g_rung = 10u;
     nav_lut_strength_load();
-    CHECK(g_rung == 4u, "LUTSTR=9 keeps the 100% default");
-    CHECK(nav_lut_strength_save(7) == 0 && g_str[7] == '4', "save(7) clamps to 4");
+    CHECK(g_rung == 10u, "LUTPCT=999 clamps to 100 %");
+    memcpy(g_str, "LUTSTR=3\n", 9); g_str_len = 9; g_rung = 10u;
+    nav_lut_strength_load();
+    CHECK(g_rung == 7u, "an old LUTSTR=3 (75 %) maps to the nearest 10 % rung");
+    memcpy(g_str, "LUTSTR=9\n", 9); g_str_len = 9; g_rung = 10u;
+    nav_lut_strength_load();
+    CHECK(g_rung == 10u, "an out-of-range LUTSTR=9 keeps the 100% default");
+    CHECK(nav_lut_strength_save(7) == 0, "save(7) keeps rung 7 (70 %)");
+    CHECK(nav_lut_strength_save(99) == 0 && g_str[7] == '1' && g_str[8] == '0' && g_str[9] == '0',
+          "save(99) clamps to 100 % and writes LUTPCT=100");
     /* 2026-12-13: the selection rides in the same file; it must survive a load even when the
      * store path is unavailable (the hardware store file did not update in the 18:xx flight). */
     nav_lut_set_raw(2);
-    CHECK(nav_lut_strength_save(4) == 0, "save writes LUTSTR= and LUTSEL= in one file");
+    CHECK(nav_lut_strength_save(4) == 0, "save writes LUTPCT= and LUTSEL= in one file");
     nav_lut_set_raw(0);
     nav_lut_strength_load();
     CHECK(nav_lut_sel() == 2, "LUTSEL= restores the selection");
+    CHECK(g_rung == 4u, "load() also restores rung 4 (40 %)");
 
     /* 8. runtime .cube slot: pack rows first, then LUT00..LUT03 (15 + 4 + Off = page budget) */
     {
