@@ -35,18 +35,21 @@
 | 项 | 当前值 |
 |---|---|
 | 固件基线 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 卡载荷（卡上） | `b160b608…`（255,736 B：**A 路线 LUT 浮窗真机可用**，8×34 版式 + `FGLASS`）+ `NOVALANG d9b59638…` + `NOVALUTS.BIN d036450f…`（8 条）+ `LUT00..03.S5L`（2026-12-14 写卡，`FLOAT=1 FTARGET=1`） |
-| 仓库镜像（未写卡） | `b160b608…`：255,736 B —— 浮窗 8 行 + 玻璃 alpha 可调；含 A2/FHOOK/FDLPROBE（默认全关） |
-| 构建/测试（2026-12-14） | 完整构建 `FAST` 未设 **EXIT=0**：pages 198/0 + navv5 114/0 + A3 71/0 + FDL 55/0 + novahold 非像素 2/2；镜像 hash 不变 |
-| 启动方式 | `QUIET=1` 静默加载；长按 `AF/AE` 约 0.5 s 唤起菜单，`Fn2` 退出 |
-| 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；首次插卡冷启动无法唤起 ❌（热启动后才行）；B 路线“可见但未稳”（P1 闪烁） |
+| 卡载荷（卡上） | `09e691bd…`（256,336 B：**A 路线 LUT 浮窗真机可用**，8×34 版式 + `FGLASS` + 10% 强度档 + 长按重复）+ `NOVALANG d9b59638…` + `NOVALUTS.BIN d036450f…`（8 条）+ `LUT00..03.S5L`（2026-12-14 写卡，`QUIET=1 FLOAT=1 FTARGET=1`） |
+| 仓库镜像（未写卡） | `09e691bd…`：256,336 B —— 浮窗 8 行 + 玻璃 alpha 可调 + 强度 11 档；含 A2/FHOOK/FDLPROBE（默认全关） |
+| 构建/测试（2026-12-14） | 完整构建 `FAST` 未设 **EXIT=0**：pages 198/0 + navv5 114/0 + A3 71/0 + FDL 55/0 + novahold 非像素 2/2；镜像 `09e691bd…` |
+| 启动方式 | `QUIET=1` 静默加载；长按 `AF/AE` 约 0.6 s 唤出 LUT 浮窗，`Fn2` 退出 |
+| 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；**A 路线浮窗 ✅（不闪、切换/烧录、长按连续）**；首次插卡冷启动无法唤起 ❌（热启动后才行）；B 路线未收口（P1/P2/P3） |
 
-**已验证要点**：菜单与三级导航；LUT 冷启动生效；LUT 强度实时落盘；S5L 四槽切换；选择持久化；
-Fn2 退出不再弹 Q.MENU；菜单内重启白屏已修复；FUSE / SAFE / IDGATE 安全闸门；VG 可调、像素上屏。
+**已验证要点**：菜单与三级导航；LUT 冷启动生效；LUT 强度（10% 一档）实时落盘；S5L 四槽切换；选择持久化；
+**A 路线 LUT 浮窗（不闪、切换/烧录、长按连续）**；Fn2 退出不再弹 Q.MENU；菜单内重启白屏已修复；FUSE / SAFE / IDGATE 安全闸门；VG 可调、像素上屏。
 
-**B 路线（OpenVG）**：VG 可调、像素上屏已证；A2 状态括号、present 前跳板（`FHOOK`）与
-FDL 只读探针（`FDLPROBE`）已实现并过门禁（541/0、FHOOK 20/0），**待飞**。闪烁（P1）、
-`querySurface`（P3）、alpha（P4）未解。详见
+**A 路线（CPU raster）LUT 浮窗已真机可用**：8 行 × 34 px、玻璃 alpha（`FGLASS`）、强度 0–100%（10% 一档）、
+`↑/↓` 与强度键长按连续、`Fn2` 退出；触发为 `QUIET=1` + 长按 `AF/AE`（`WAKEKEY=0x400`）。
+
+**B 路线（OpenVG）作为可选升级，暂缓**：VG 可调、像素上屏已证；静态分析已把 P3 定位到
+`0x847F818C`（真 `eglQuerySurface`，`dpy` 必须 1/2），并确认 present 在 flip 后有两次二次 blit、
+AF 框不走 VG（是浮点 2D 引擎）。闪烁（P1）、对焦框（P2）、alpha（P4）未收口。详见
 [`docs/analysis/OpenVG路线-总览-2026-12-14.md`](docs/analysis/OpenVG路线-总览-2026-12-14.md)。
 
 **已知问题**：首次插卡冷启动无法唤起（O16）；`NOVAUI.CFG` 的 store 写入失败（O17）；串键待复核（O2）；
@@ -81,8 +84,10 @@ FDL 只读探针（`FDLPROBE`）已实现并过门禁（541/0、FHOOK 20/0），
   **待真机复核**。
 - 触摸后 AF 框、AWAY 日常化、`0x8407D030` 刷写、camset、EEPROM 等仍未验证；单台国行 GX9，
   不保证其他区域/批次。
-- **B 路线（OpenVG）未收口**：闪烁（P1）、`eglQuerySurface` 返回 0/0（P3）、alpha<255（P4）
-  未解；present 前跳板与 FDL 探针**待飞**。
+- **B 路线（OpenVG）暂缓**：闪烁（P1，present 内二次 blit）、对焦框（P2，静态表明不走 VG）、
+  alpha<255（P4）未收口；`querySurface`（P3）已静态定位（`0x847F818C`，`dpy∈{1,2}`）。
+- **浮窗的已知边界**：DISP 长按会先触发相机自己的显示切换（已换回 AF/AE）；浮窗打开期间
+  `MUTE_MASK=0xFFFFFFFF` 会连快门半按一起屏蔽（`Fn2` 退出即恢复）；唤回路径不重装 OSDOFF（O4）。
 - **novahold 的旧像素 oracle 不再作为 navv4 门禁**：`test_novahold_unicorn.py` 按 pre-Luminol
   720×480 页面断言 title/rows/像素，与当前 864 全宽 Luminol UI 不符；navv4 完整构建改为跑
   `test_navv4_novahold_nonpixel.py`（repair + idxflip，2/2 通过），旧 oracle 只作历史对照。

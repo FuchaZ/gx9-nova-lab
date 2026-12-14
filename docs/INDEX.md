@@ -73,6 +73,7 @@
 | [GX9-地址表-v0.md](analysis/GX9-地址表-v0.md) | 地址 + 原始字节 + 可信度 | **现行参考** |
 | [OpenVG-GX9地址表-2026-12-13.md](analysis/OpenVG-GX9地址表-2026-12-13.md) | VG 26/26、EGL 4/4、FDL 6 + 全局、挂点 | **现行参考** |
 | [FDL-GX9接口逆向-2026-12-14.md](analysis/FDL-GX9接口逆向-2026-12-14.md) | FDL layout/draw、槽引擎、三个全局 | **现行细节** |
+| [静态分析-并行-2026-12-14.md](analysis/静态分析-并行-2026-12-14.md) | P3 真地址、present 二次 blit、AF 框非 VG、fs 语义 | **现行细节** |
 | [OpenVG-present挂点-静态确认-2026-12-14.md](analysis/OpenVG-present挂点-静态确认-2026-12-14.md) | 两站点、跳板、余量 | **现行细节** |
 | [FHOOK-FDLPROBE-飞行说明-2026-12-14.md](analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md) | 下一次飞行的配置 A/B/C、判读、回退 | **现行（飞行入口）** |
 | 旧篇（Luminol 7 篇 / OpenVG 5 篇 / LUT 4 篇） | 已合并；每篇开头有状态横幅 | 历史/证据 |

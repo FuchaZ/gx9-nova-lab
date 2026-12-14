@@ -8,9 +8,9 @@
 
 > ⚠️ **2026-12-14 指针**：本文件的“当前状态”停在 12-12 凌晨。**现行状态**以
 > [`README.md`](../../README.md) §2、[`../PROJECT-MAP.md`](../PROJECT-MAP.md) §4 与三篇总览为准：
-> - 卡上仍是 `00a8b62f…`（`0028`）+ `NOVALANG d9b59638…` + `LUT00..03.S5L`；
-> - 仓库镜像已到 navv25（255,592 B / `fd9b44a9…`：A2 状态括号 + FHOOK + FDLPROBE，**未写卡**）；
-> - 2026-12-14 离线收口：页面测试债清零（pages 198/0、navv5 114/0），A3 几何与 FDL 草案 host 通过；完整构建 EXIT=0；
+> - 卡上是 `09e691bd…`（256,336 B：A 路线 LUT 浮窗真机可用 + 10% 强度档）+ `NOVALANG d9b59638…` + `NOVALUTS.BIN d036450f…`（8 条）+ `LUT00..03.S5L`；
+> - 仓库镜像同为 `09e691bd…`（256,336 B；含 A2/FHOOK/FDLPROBE，默认全关）；
+> - 2026-12-14：页面测试债清零（pages 198/0、navv5 114/0），A3 几何与 FDL 草案 host 通过；完整构建 EXIT=0；
 > - 路线总览：[`../analysis/Luminol移植-总览-2026-12-14.md`](../analysis/Luminol移植-总览-2026-12-14.md)、
 >   [`../analysis/OpenVG路线-总览-2026-12-14.md`](../analysis/OpenVG路线-总览-2026-12-14.md)、
 >   [`../analysis/LUT浮窗-总览-2026-12-14.md`](../analysis/LUT浮窗-总览-2026-12-14.md)。

@@ -11,7 +11,7 @@
 - 构建：`sh port/gx9/navv4/build_navv4_local.sh`（本机；`NOVA_CJK_FONT` 指到 Noto Sans SC）
 - 证据：`port/gx9/navv4/out/build-info.txt`、`navanav.disasm.txt`、`navanav.readelf.txt`
 
-> **2026-12-14**：当前产物 **255,592 B / sha256 `fd9b44a9…`**，12 数据页 / 7 条 L1 rail /
+> **2026-12-14**：当前产物 **256,336 B / sha256 `09e691bd…`**，12 数据页 / 7 条 L1 rail /
 > 48 行 / 409 值；完整构建 EXIT=0（pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
 > 下面的 229,776 B 等数字是 2026-12-10 的历史构建记录。
 
@@ -192,7 +192,7 @@ navlib/nav_pages.h --( 3)--> navv4/nav_pages_v4.h
 9. novahold 非像素回归：`test_navv4_novahold_nonpixel.py`（repair + idxflip，KEYADDR=0）
 10. 复制到 `out/GX9LDR_NAVV4.BIN`，写 `out/build-info.txt`
 
-当前（2026-12-14）完整构建 **EXIT=0**，镜像 **255,592 B / `fd9b44a9…`**。novahold 的
+当前（2026-12-14）完整构建 **EXIT=0**，镜像 **256,336 B / `09e691bd…`**。novahold 的
 unicorn 像素 oracle 固定 pre-Luminol 720×480 页面，不在 navv4 门禁内。
 
 ## 真机前注意

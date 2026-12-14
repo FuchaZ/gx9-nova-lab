@@ -4031,3 +4031,12 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
   （每步都重打包，和切 LUT 同周期）。
 - **构建**：`EXIT=0`；镜像 `09e691bd…`（256,336 B）；`v4-edits.patch` 重生成（8 hunks 不变）。
 - **卡上**：`GX9LDR.BIN=09e691bd…`，配置/`NOVALUTS.BIN`/S5L 未变。
+
+## §58 2026-12-14：A 路线浮窗收口，工作区文档同步并推送
+
+- **真机确认（操作者）**：8 行浮窗不闪、LUT 切换/烧录正常、10% 强度档与长按连续符合预期。
+- **文档同步**：README §2/§3（卡上 `09e691bd…`、256,336 B、A 路线浮窗 ✅、B 路线暂缓、P3 已定位）、
+  `PROJECT-MAP` 当前卡载荷/镜像/测试基线、`port/gx9/navv4/README.md`（256,336 B / `09e691bd…`）、
+  交接文档指针、`LUT浮窗-总览` §5、`FHOOK-FDLPROBE-飞行说明` 加“现行 A 路线镜像”注记。
+- **提交/推送**：本轮改动分三次提交（`74a7fec` 浮窗 8 行/FGLASS/WAKEKEY/看门狗、`cf58bce` 长按重复、
+  `4906f7b` 10% 强度档），随后一次文档同步提交；`git push origin feat/luminol-route`。
