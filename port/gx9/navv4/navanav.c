@@ -174,8 +174,8 @@ static void (* const dc_clean_inv)(void *, u32) = (void (*)(void *, u32))FW_DCAC
 /* ---------------------------------------------------------------------------
  * geometry / card contract
  * ------------------------------------------------------------------------- */
-#define BAND_H     48
-#define BANDS      (SCR_H / BAND_H)                 /* 480/48 = 10 */
+#define BAND_H     16                               /* 2026-12-15: 48 -> 16 (self-relocation BSS cut; BANDS 10 -> 30) */
+#define BANDS      (SCR_H / BAND_H)                 /* 480/16 = 30 */
 #define MAX_STRIDE 8192u
 #define BYTES_PX   4u
 

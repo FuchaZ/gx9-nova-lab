@@ -36,7 +36,8 @@ ROOT = HERE.parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent / "novanav"))
 sys.path.insert(0, str(HERE))
-import test_novanav_keys as T                             # noqa: E402
+import test_novanav_keys as T
+import test_navv4_reloc                             # noqa: E402
 import test_navv4_quiet as Q                              # noqa: E402
 
 H = T.H

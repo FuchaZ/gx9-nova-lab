@@ -46,7 +46,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "novanav"))          # the proven harness (read-only)
 sys.path.insert(0, str(ROOT / "out" / "osdplane"))        # the real-builder/applier harness (read-only)
-import test_novanav_keys as T                             # noqa: E402
+import test_novanav_keys as T
+import test_navv4_reloc                             # noqa: E402
 import test_applier_unicorn as A                          # noqa: E402
 from unicorn import UC_HOOK_CODE                          # noqa: E402
 from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_LR,

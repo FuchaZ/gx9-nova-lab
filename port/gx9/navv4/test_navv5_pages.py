@@ -386,6 +386,7 @@ def dyn(args) -> None:
     sys.path.insert(0, str(HERE.parent / "novanav"))
     sys.path.insert(0, str(HERE.parent / "nova_ui"))
     import test_novanav_keys as T
+    import test_navv4_reloc
 
     payload = Path(args.bin).read_bytes()
     if payload[:4] != b"GXLD":

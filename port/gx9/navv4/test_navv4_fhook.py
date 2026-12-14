@@ -24,7 +24,8 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "novahold"))
-import test_novahold_unicorn as H                          # noqa: E402
+import test_novahold_unicorn as H
+import test_navv4_reloc                          # noqa: E402
 
 VERBOSE = "-v" in sys.argv
 FAILED: list[str] = []

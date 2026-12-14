@@ -6,6 +6,39 @@
 
 ## 2026-12-15
 
+### navv32：自搬运实现（LMA `0x00A13000` → VMA `0x04770000`，待真机）
+
+- 链接脚本 `nova_payload_gx9.ld` 改 LMA/VMA 分离：`.hdr` `0x00A13000`、`.boot` `0x00A13008`
+  （110 B）、body VMA `0x04770000`。
+- `boot.S`：保存 r0、按 `__body_len`（260,952 B）把 body 拷到 VMA、清 `.bss`、
+  `dcache_clean` + `icache_invalidate_all`、恢复 r0 后 `bx entry|1`。
+- BSS 压缩：`BAND_H 48→16`（`band_buf` 55,296 B）、`s_s5l_body` 33³ 整表→流式（388 B）；
+  `_end=0x047E10C8`，余 61,240 B。
+- `check_navv4.py`：LMA/VMA 双基址（phdr 两段 LMA≠VMA、raw 偏移带 body_off、entry 唯一性、
+  band_buf 55,296 B）；`v4-edits.patch` 44 hunks。
+- Unicorn 测试 shim `test_navv4_reloc.py`：拆 FW 区 code hook 排除 VMA、预拷 body（按
+  `__body_len` 截断）、重拍 snap_fw、entry 跳 VMA、cache stub 的 ARM `bx lr` 兜底；11 个测试接入。
+- 完整构建 **EXIT=0**：静态 570/0、pages 198/0、navv5 114/0、edit 19/0、gate 37/0 …；
+  镜像 **261,372 B / `3f31938d…`**；卡包 `out/card-reloc-20261215/`（navv29 正常卡 CFG）。
+- 并行分析新增 `analysis/ram-holes-2026-12-15.md`、`analysis/luminol-gaps-2026-12-15.md`：
+  无第二个 ≥512 KiB 独立洞；“插件区会被 GX9.PLG 覆盖”非官方行为（条件可用 C）；
+  `addresses.md` §6.0 的 64 KiB 对齐说法已更正（`0x84758000` 是 32 KiB 对齐）。
+
+### 挂载点总表 + 窗口修正 + 自搬运设计（离线）
+
+- 新增 [`docs/analysis/firmware-hooks.md`](docs/analysis/firmware-hooks.md)：显示/合成、输入、LUT、
+  loader、尾部 relay 五类挂载点总表（地址、原始字、模块、触发上下文、证据等级），并给出
+  搬到新址后的 BL 距离（全部 <16 MiB，relay 可去）。
+- **修正 O18 的搬迁窗口**：`0x04758000..0x04770000` 只有 **96 KiB**（全 FF + 零引用 + Wi-Fi 下
+  stub 已验证）；`0x04770000..0x047F0000` 是原生 loader 的**插件预留区**（512 KiB，
+  `a:\GX9.PLG` 会覆盖）。原报告的 `0x04758000..0x047E0000`（557 KB）不成立。
+- 新增 [`docs/analysis/self-relocation.md`](docs/analysis/self-relocation.md)：LMA `0x00A13000` /
+  VMA 分离、boot 段四步（memcpy → 清 BSS → dcache/icache → 跳 entry）、BSS 压缩账
+  （若用插件区需压 ≈195.2 KB 且无余量）、relay 去留与验收判据。
+- 新增 `port/gx9/navv4/boot.S`（108 B，LMA `0x00A13008`，已单独汇编验证）；`$TMPDIR` 实验链接
+  （VMA `0x04770000`）布局成立，`_end=0x0481FAA8`，超插件区 195,240 B。
+- 并行会话 `luminol-groundwork` 正在做洞分析与 luminol 缺口盘点；目标 VMA 待定。
+
 ### navv31：O18 canary 探针（`CANARY=1`，只改卡）
 
 - 新增尾部诊断 stub `canary_stub.S`（116 B @ `0x04758040`）：每次 key scan 先调原厂

@@ -34,7 +34,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE.parent / "novanav"))          # the proven skeleton (read-only import)
-import test_novanav_keys as T                             # noqa: E402
+import test_novanav_keys as T
+import test_navv4_reloc                             # noqa: E402
 
 VERBOSE = "-v" in sys.argv
 FAILED: list[str] = []

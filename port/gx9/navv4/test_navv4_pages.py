@@ -56,7 +56,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent / "novanav"))          # the proven skeleton (read-only import)
 sys.path.insert(0, str(HERE.parent / "nova_ui"))          # the independent oracles (read-only)
-import test_novanav_keys as T                             # noqa: E402
+import test_novanav_keys as T
+import test_navv4_reloc                             # noqa: E402
 
 H = T.H
 ck = T.ck

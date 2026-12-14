@@ -44,9 +44,11 @@ sys.path.insert(0, str(HERE.parent / "nova_ui"))           # check_ui.scan_const
 import check_min                                            # noqa: E402
 import check_ui                                             # noqa: E402
 
-PAYLOAD_BASE = 0x00A13000
-SLOT_END = 0x00B33000
-HOLE_END = 0x00C40000
+LMA_BASE = 0x00A13000          # loader read address (GXLD + .boot + body LMA image)
+VMA_BASE = 0x04770000          # body VMA (plugin window)
+PAYLOAD_BASE = VMA_BASE        # legacy alias: the VMA-side checks below use this
+SLOT_END = 0x047F0000          # plugin window end (= postboot1 base)
+HOLE_END = 0x047F0000          # kept for the info line; same bound
 MAX_FILE = 0x100000
 
 # --- the hook contract (reports/swap-hook-constants.md 1.1/1.2/1.3, sites.h) ---
@@ -428,14 +430,19 @@ def main() -> int:
     size_word = struct.unpack_from("<I", raw, 4)[0]
     ck(size_word == len(raw), "size word == file size", f"0x{size_word:X} vs 0x{len(raw):X}")
     ck(len(raw) <= MAX_FILE, "file <= 1 MiB (loader read limit)", f"{len(raw)} B")
-    ck(elf.entry == PAYLOAD_BASE + 9, "ELF entry == payload_base+8 with Thumb bit", f"0x{elf.entry:08X}")
-    ck("entry" in syms and (syms["entry"]["value"] & ~1) == PAYLOAD_BASE + 8,
-       "symbol entry == payload_base+8", hex(syms.get("entry", {}).get("value", 0)))
+    ck(elf.entry == VMA_BASE + 1, "ELF entry == body VMA with Thumb bit", f"0x{elf.entry:08X}")
+    ck("entry" in syms and (syms["entry"]["value"] & ~1) == VMA_BASE,
+       "symbol entry == body VMA", hex(syms.get("entry", {}).get("value", 0)))
     end = syms.get("_end", {}).get("value")
-    ck(end is not None and end <= SLOT_END, "_end <= memplan slot end 0xB33000", hex(end or 0))
-    ck(end is not None and end < HOLE_END, "_end < hole end 0xC40000", hex(end or 0))
+    ck(end is not None and end <= SLOT_END, "_end <= plugin window end 0x047F0000", hex(end or 0))
+    ck(syms.get("__body_lma", {}).get("value", 0) > LMA_BASE + 8
+       and syms.get("__body_lma", {}).get("value", 0) < LMA_BASE + 0x200,
+       "__body_lma follows .boot (LMA_BASE + 8 + boot size)",
+       hex(syms.get("__body_lma", {}).get("value", 0)))
+    ck(syms.get("__body_vma", {}).get("value") == VMA_BASE,
+       "__body_vma == body VMA (0x04770000)", hex(syms.get("__body_vma", {}).get("value", 0)))
     lma_end = max(p["paddr"] + p["filesz"] for p in check_ui.phdrs(elf) if p["filesz"])
-    ck(size_word == lma_end - PAYLOAD_BASE, "size word == LMA extent of the loaded image",
+    ck(size_word == lma_end - LMA_BASE, "size word == LMA extent of the loaded image",
        f"0x{size_word:X}")
 
     # ---- 2. loadability ---------------------------------------------------
@@ -448,17 +455,18 @@ def main() -> int:
     ck(None not in (ds, de, dl), "__data_start/__data_end/__data_load defined")
     if None not in (ds, de, dl):
         n = de - ds
-        body = raw[dl - PAYLOAD_BASE:dl - PAYLOAD_BASE + n]
+        body = raw[dl - LMA_BASE:dl - LMA_BASE + n]
         sec = next((x for x in elf.secs if elf.sec_name(x) == ".data"), None)
         content = elf.b[sec["offset"]:sec["offset"] + sec["size"]][:n] if sec else None
         ck(n > 0 and body == content, ".data loaded bytes equal the section content", f"{n} B")
-        ck(ds >= PAYLOAD_BASE + len(raw) or ds + n <= PAYLOAD_BASE + len(raw),
+        ck(ds >= VMA_BASE + len(raw) or ds + n <= VMA_BASE + len(raw),
            ".data VMA does not overlap the loaded text image", f"VMA 0x{ds:X}")
-        # LMA != VMA is visible in the program headers: the .data segment is the only one
+        # LMA != VMA is visible in the program headers: text and .data both differ; .boot is
+        # LMA == VMA (it runs at 0x00A13008 before the copy).
         ph = check_ui.phdrs(elf)
-        diff = [p for p in ph if p["filesz"] and p["paddr"] != p["vaddr"]]
-        ck(len(diff) == 1 and diff[0]["vaddr"] == ds,
-           ".data is the only LOAD segment with LMA != VMA",
+        diff = [p for p in ph if p.get("type") == 1 and p["filesz"] and p["paddr"] != p["vaddr"]]
+        ck(len(diff) == 2 and diff[0]["vaddr"] == VMA_BASE and diff[1]["vaddr"] == ds,
+           "text and .data are the LOAD segments with LMA != VMA (boot is LMA==VMA)",
            ",".join(f"0x{p['vaddr']:X}<-0x{p['paddr']:X}" for p in diff))
         got_ok, got_detail = True, "no .got"
         got = next((x for x in elf.secs if elf.sec_name(x) == ".got"), None)
@@ -606,11 +614,12 @@ def main() -> int:
     group("7. hook contract in the image")
     blob_lo = syms.get("stub_h_blob", {}).get("value")
     blob_hi = syms.get("stub_h_blob_end", {}).get("value")
+    body_off = syms.get("__body_lma", {}).get("value", LMA_BASE) - LMA_BASE   # VMA -> raw offset
     blob_words = set()
     if blob_lo and blob_hi:
         blob_words = {struct.unpack_from("<I", raw, o)[0]
-                      for o in range(blob_lo - PAYLOAD_BASE, blob_hi - PAYLOAD_BASE - 3, 4)}
-    entry_lo = syms.get("entry", {}).get("value", PAYLOAD_BASE + 8) & ~1
+                      for o in range(blob_lo - VMA_BASE + body_off, blob_hi - VMA_BASE + body_off - 3, 4)}
+    entry_lo = syms.get("entry", {}).get("value", VMA_BASE) & ~1
     mat = check_ui.scan_constants(disasm, elf, check_ui.func_ranges(elf))
     imms, lits, addimms, pic = mat
     consts = set(imms) | set(lits)
@@ -639,7 +648,7 @@ def main() -> int:
     ck(blob_lo is not None and blob_hi is not None and blob_hi - blob_lo == STUB_LEN,
        "blob is 48 B", str(blob_hi and blob_lo and blob_hi - blob_lo))
     if blob_lo is not None:
-        blob = raw[blob_lo - PAYLOAD_BASE: blob_hi - PAYLOAD_BASE]
+        blob = raw[blob_lo - VMA_BASE + body_off: blob_hi - VMA_BASE + body_off]
         ck(struct.unpack_from("<HH", blob, 0) == (0xE92D, 0x500F),
            "starts with push.w {r0-r3,r12,lr}", blob[:4].hex())
         ck(struct.unpack_from("<I", blob, STUB_OFF_HOOK)[0] == 0,
@@ -655,7 +664,7 @@ def main() -> int:
     # navv4 OSDOFF: the visibility trampoline is assembled at its final address, so the replay tail
     # (B.W to 0x0407F9AE) is a FIXED byte pair.  The hook literal must still be 0.
     if sv.get("value") is not None and sve.get("value") is not None:
-        vb = raw[sv["value"] - PAYLOAD_BASE: sve["value"] - PAYLOAD_BASE]
+        vb = raw[sv["value"] - VMA_BASE + body_off: sve["value"] - VMA_BASE + body_off]
         ck(len(vb) == OSD_STUBV_LEN, "visibility trampoline is 28 B", str(len(vb)))
         ck(struct.unpack_from("<I", vb, OSD_STUBV_HOOK)[0] == 0,
            "visibility trampoline hook literal is 0 (filled at run time)")
@@ -829,7 +838,7 @@ def main() -> int:
     ck(0x70 not in consts, "0x70 is never materialised as a constant")
     franges = check_ui.func_ranges(elf)
     hits70 = [o for o in range(0, len(raw) - 3, 4) if struct.unpack_from("<I", raw, o)[0] == 0x70]
-    in_code = [o for o in hits70 if check_ui.inside(franges, PAYLOAD_BASE + o)]
+    in_code = [o for o in hits70 if o >= body_off and check_ui.inside(franges, VMA_BASE + (o - body_off))]
     ck(not in_code, "no 0x70 word lies inside executable code (font/string data may hold one)",
        f"{len(hits70)} data hits, {len(in_code)} in code")
     ck(not any(FLASH_LO <= w < FLASH_HI for w in consts if w not in KSW_SITES and w not in SEAL_MAGIC),
@@ -971,7 +980,7 @@ def main() -> int:
     # navv9/navv10 (QUIET trigger, settle 1000, AFLHOLD, probe counters, MAGENTA, boot
     # breadcrumb + early key-hook neutralise): make_v4_patch.py recount: 44/18/4/8/3.
     # 2026-12-14: FGLASS (card glass alpha) folded the neighbouring hunks -> 43/18/4/8/3.
-    for name, base, nh in (("navanav.c", V3 / "navanav.c", 43),
+    for name, base, nh in (("navanav.c", V3 / "navanav.c", 44),
                            ("ui.c", V3 / "ui.c", 18),
                            ("ui.h", V3 / "ui.h", 4),
                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 8),
@@ -993,14 +1002,16 @@ def main() -> int:
     for s in PLATFORM_USED:
         ck(s in syms, f"platform symbol {s} defined")
     bb = syms.get("band_buf", {})
-    ck(bb.get("size") == 864 * 48 * 4, "exactly one band_buf of 165,888 B (864x48)",
+    ck(bb.get("size") == 864 * 16 * 4, "exactly one band_buf of 55,296 B (864x16)",
        str(bb.get("size")))
     ck(bb.get("shndx") is not None and elf.sec_name(elf.secs[bb["shndx"]]) == ".bss",
        "band_buf lives in .bss (not copied by init_mem)", str(bb.get("shndx")))
     hs = syms.get("hook_swap", {})
     ck(hs.get("value", 0) & 1 == 1, "hook_swap symbol is odd (Thumb entry for the stub literal)",
        hex(hs.get("value", 0)))
-    ck(sum(1 for n, v in syms.items() if (v["value"] & ~1) == (PAYLOAD_BASE + 8)) == 1,
+    ck(sum(1 for n, v in syms.items()
+           if (v["value"] & ~1) == VMA_BASE and v.get("type") == 2
+           and not n.startswith("__")) == 1,
        "exactly one entry function")
 
     ns = syms.get("ui_nav_sel", {})

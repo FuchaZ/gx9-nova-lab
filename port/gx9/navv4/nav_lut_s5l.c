@@ -41,9 +41,13 @@ static void h_fclose(void) { }
 #define S5L_BEEF         2944u
 #define S5L17_TOTAL      22660u
 #define S5L33_TOTAL      146756u
-#define S5L33_BODY       (S5L33_TOTAL - S5L_HDR)
 
-static u8 s_s5l_body[S5L33_BODY];
+/* 2026-12-15 (self-relocation): the 33^3 reader no longer keeps a 146,692 B static body
+ * buffer (BSS must fit the runtime-safe VMA).  It streams: one (cri,cbi) row is n u32
+ * (at most 33*4 = 132 B), CRC runs in a 256 B block pass, then the 81 grid rows are read
+ * on a second pass.  The 17^3 path takes the same two passes (22,596 B body). */
+static u8 s_s5l_row[33u * 4u];
+static u8 s_s5l_blk[256u];
 
 static u32 rd32(const u8 *p)
 {
@@ -59,15 +63,20 @@ static const u32 s_crc_nib[16] = {
     0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu
 };
 
-static u32 crc32_body(const u8 *p, u32 n)
+static u32 crc32_update(u32 c, const u8 *p, u32 n)
 {
-    u32 c = 0xFFFFFFFFu, i;
+    u32 i;
     for (i = 0; i < n; i++) {
         c ^= (u32)p[i];
         c = (c >> 4) ^ s_crc_nib[c & 0x0Fu];
         c = (c >> 4) ^ s_crc_nib[c & 0x0Fu];
     }
-    return ~c;
+    return c;
+}
+
+static u32 crc32_body(const u8 *p, u32 n)
+{
+    return ~crc32_update(0xFFFFFFFFu, p, n);
 }
 
 static int read_header(const char *path, u8 *h)
@@ -104,8 +113,9 @@ int nav_s5l_title(const char *path, char *out, unsigned cap)
 int nav_s5l_to_9x9x9(const char *path, unsigned char *out)
 {
     u8 h[S5L_HDR];
-    u32 flags, crc;
-    unsigned total, body, n, step, iy, icb, icr, o;
+    u32 flags, crc, c;
+    unsigned total, body, n, step, iy, icb, icr, cri, cbi;
+    unsigned rowbytes;
     int got, rc;
 
     if (!out) return NAV_S5L_E_ARG;
@@ -122,40 +132,69 @@ int nav_s5l_to_9x9x9(const char *path, unsigned char *out)
         return NAV_S5L_E_FLAGS;
     }
     body = total - S5L_HDR;
+    rowbytes = n * 4u;
 
+    /* pass 1: CRC over the whole body (header + 0xBEEF block + table), in blocks */
     if (p_fopen(path)) return NAV_S5L_E_OPEN;
-    got = p_fread(h, S5L_HDR);                 /* re-position after read_header closed */
-    if (got != (int)S5L_HDR) { p_fclose(); return NAV_S5L_E_READ; }
+    if (p_fread(h, S5L_HDR) != (int)S5L_HDR) { p_fclose(); return NAV_S5L_E_READ; }
     {
-        unsigned got_total = 0u;
-        while (got_total < body) {
-            int k = p_fread(s_s5l_body + got_total, body - got_total);
-            if (k <= 0) { p_fclose(); return NAV_S5L_E_READ; }
-            got_total += (unsigned)k;
+        unsigned left = body;
+        c = 0xFFFFFFFFu;
+        while (left) {
+            unsigned want = left < (unsigned)sizeof s_s5l_blk ? left : (unsigned)sizeof s_s5l_blk;
+            got = p_fread(s_s5l_blk, want);
+            if (got <= 0) { p_fclose(); return NAV_S5L_E_READ; }
+            c = crc32_update(c, s_s5l_blk, (u32)got);
+            left -= (unsigned)got;
         }
+        if (~c != crc) { p_fclose(); return NAV_S5L_E_CRC; }
     }
     p_fclose();
-    if (crc32_body(s_s5l_body, body) != crc) return NAV_S5L_E_CRC;
 
+    /* pass 2: stream the Direct-YCbCr table row by row.  Row (cri,cbi) holds n u32 at
+     * table offset ((cri*n)+cbi)*n*4; the table starts after the header + 0xBEEF block.
+     * Only the 9 grid indices per axis are extracted (0,step,...,8*step,n-1); the other
+     * rows are read and dropped.  n is 17 (step 2) or 33 (step 4): shift, never divide. */
+    if (p_fopen(path)) return NAV_S5L_E_OPEN;
     {
-        const u8 *tab = s_s5l_body + S5L_BEEF;
-        o = 0u;
-        for (iy = 0; iy < 9u; iy++) {
-            unsigned yi = (iy == 8u) ? (n - 1u) : iy * step;
-            for (icb = 0; icb < 9u; icb++) {
-                unsigned cbi = (icb == 8u) ? (n - 1u) : icb * step;
-                for (icr = 0; icr < 9u; icr++) {
-                    unsigned cri = (icr == 8u) ? (n - 1u) : icr * step;
-                    u32 e = rd32(tab + (((cri * n) + cbi) * n + yi) * 4u);
-                    unsigned c;
-                    for (c = 0u; c < 3u; c++) {
-                        unsigned v = (e >> (8u * c)) & 0xFFu;
+        unsigned skip = S5L_HDR + S5L_BEEF;
+        while (skip) {
+            unsigned want = skip < (unsigned)sizeof s_s5l_blk ? skip : (unsigned)sizeof s_s5l_blk;
+            got = p_fread(s_s5l_blk, want);
+            if (got <= 0) { p_fclose(); return NAV_S5L_E_READ; }
+            skip -= (unsigned)got;
+        }
+    }
+    {
+        unsigned sh = (n == 17u) ? 1u : 2u;
+        unsigned mask = (1u << sh) - 1u;
+        for (cri = 0; cri < n; cri++) {
+            unsigned icr_n = (cri == n - 1u) ? 8u
+                           : (((cri & mask) == 0u && (cri >> sh) < 8u) ? (cri >> sh) : 0xFFu);
+            for (cbi = 0; cbi < n; cbi++) {
+                unsigned icb_n = (cbi == n - 1u) ? 8u
+                               : (((cbi & mask) == 0u && (cbi >> sh) < 8u) ? (cbi >> sh) : 0xFFu);
+                unsigned done = 0u;
+                while (done < rowbytes) {
+                    got = p_fread(s_s5l_row + done, rowbytes - done);
+                    if (got <= 0) { p_fclose(); return NAV_S5L_E_READ; }
+                    done += (unsigned)got;
+                }
+                if (icr_n == 0xFFu || icb_n == 0xFFu) continue;
+                for (iy = 0; iy < 9u; iy++) {
+                    unsigned yi = (iy == 8u) ? (n - 1u) : iy * step;
+                    u32 e = rd32(s_s5l_row + yi * 4u);
+                    u32 o = ((iy * 9u + icb_n) * 9u + icr_n) * 3u;
+                    unsigned cc;
+                    for (cc = 0u; cc < 3u; cc++) {
+                        unsigned v = (e >> (8u * cc)) & 0xFFu;
                         unsigned q = (v + 2u) >> 2;
-                        out[o++] = (unsigned char)(q > 63u ? 63u : q);
+                        out[o + cc] = (unsigned char)(q > 63u ? 63u : q);
                     }
                 }
             }
         }
     }
+    p_fclose();
     return NAV_S5L_OK;
 }

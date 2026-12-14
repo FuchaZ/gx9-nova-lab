@@ -21,6 +21,9 @@
 | [`fdl.md`](fdl.md) | FDL layout/draw 参数、槽引擎、三个全局 |
 | [`present-hook.md`](present-hook.md) | present 两站点字节、可链式判据、28 B 余量、跳板方案 |
 | [`static-analysis.md`](static-analysis.md) | 2026-12-14 并行静态复核：querySurface、二次 blit、AF 框、fs 语义 |
+| [`firmware-hooks.md`](firmware-hooks.md) | 固件挂载点总表 + 内存边界修正（96 KiB 尾洞 / 512 KiB 尾 FF 区 / 对齐） |
+| [`ram-holes-2026-12-15.md`](ram-holes-2026-12-15.md) | 2026-12-15 并行洞枚举、插件区核实、候选表与 BL 距离 |
+| [`luminol-gaps-2026-12-15.md`](luminol-gaps-2026-12-15.md) | 2026-12-15 并行 M1–M6 缺口清单（M3 FDL 是唯一真接口缺口） |
 
 ## 3. 实现细节与证据
 
@@ -40,6 +43,7 @@
 | [`flight-fhook.md`](flight-fhook.md) | FHOOK/FDLPROBE 飞行配置 A/B/C、判读表、回退、写卡清单 |
 | [`navv28-resident-payload.md`](navv28-resident-payload.md) | 静默载荷 RAM 常驻 + tick 无关闸门；O16 闭环、O18 判据 |
 | [`o18-payload-region.md`](o18-payload-region.md) | O18 根因定位：payload 运行区 `0x00A13000` 在 Wi-Fi 后不可安全执行；12 组受控对照与搬迁/安全模式路线 |
+| [`self-relocation.md`](self-relocation.md) | 自搬运（navv32）：LMA `0x00A13000` / VMA `0x04770000`、`boot.S`、BSS 压缩、测试 shim、验收 |
 
 ## 5. 已归档
 

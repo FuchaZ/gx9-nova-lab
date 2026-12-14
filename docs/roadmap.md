@@ -27,9 +27,12 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
 
 后续路线（待选）：
 
-1. **A 根治：搬 payload 到 `0x04758000..0x047E0000` 尾区**。窗口 544 KiB；当前 image+BSS
-   717,752 B，需压 ≈161 KB（`band_buf` 165,888→55,296 省 ≈111 KB；S5L/langbuf 再压
-   ≈50–63 KB）。同时改 loader stub / 重刷最小固件、重链接、去掉 relay、更新门禁与回滚。
+1. **A 根治：自搬运到运行时安全区 —— 已实现（navv32，2026-12-15），待真机**。VMA
+   `0x04770000`（512 KiB）；`boot.S` 110 B 在 `0x00A13008` 拷贝 body / 清 BSS / 刷 cache /
+   跳 entry；**不改 loader、不重刷固件**。压缩后 `_end=0x047E10C8`，余 61,240 B。镜像
+   `3f31938d…`（261,372 B）；卡包 `out/card-reloc-20261215/`。实现见
+   [`analysis/self-relocation.md`](analysis/self-relocation.md)；验收：Wi-Fi 后不重启 +
+   菜单仍能唤起。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload

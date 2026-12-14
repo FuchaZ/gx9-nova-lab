@@ -32,17 +32,24 @@
 
 当前诊断卡启动方式：`QUIET=1` 静默加载，但 stub 不执行 payload，**菜单不会唤出**（预期）。
 
+> 2026-12-15 深夜：**navv32 自搬运镜像 `3f31938d…`（261,372 B）已离线构建**（完整 EXIT=0、
+> 静态 570/0、pages 198/0、navv5 114/0）；待飞卡包 `out/card-reloc-20261215/`（镜像 + navv29
+> 正常卡 CFG + 语言包 + README）。body VMA `0x04770000`、`boot.S` 110 B 在 `0x00A13008` 搬到
+> VMA，**不刷机、不改 loader**；真机未验。设计/压缩见
+> [`analysis/self-relocation.md`](analysis/self-relocation.md)。
+
 > 2026-12-15 晚：**navv31 O18 canary 镜像 `4280ed97…`（260,940 B）已离线构建**（完整
 > EXIT=0、静态 569/0），卡上仍是 KHSTUB16 诊断镜像；canary 只需在卡上 CFG 写 `CANARY=1`，
 > **不刷机、不改 loader**。记录与判据见 `analysis/o18-payload-region.md` §3.C。
 
-## 3. 构建与测试基线（navv29，2026-12-14）
+## 3. 构建与测试基线（navv32 自搬运，2026-12-15）
 
-- 完整构建 **EXIT=0**（navv31，2026-12-15）：静态 **569/0**、pages 198/0、navv5 114/0、
-  gate 37/0、FHOOK 20/0、novahold 非像素 2/2。`FAST=1` 与全量产物逐字节一致。
+- 完整构建 **EXIT=0**（navv32）：静态 **570/0**、pages 198/0、navv5 114/0、edit 19/0、
+  gate 37/0、order 28/0、quiet 19/0、store 37/0、FHOOK 20/0、novahold 非像素 2/2。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
-- 仓库发布镜像：**navv29 `9bac30be…`**（发布基线）；**navv31 canary 诊断镜像
-  `4280ed97…`，260,940 B**（`CANARY` 默认 0，只作探针）。
+- 仓库发布镜像：**navv29 `9bac30be…`**（发布基线）；**navv32 自搬运镜像
+  `3f31938d…`，261,372 B**（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B；待真机）；
+  navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）。
 
 ## 4. 已验证能力（本机真机）
 
@@ -65,7 +72,7 @@
 
 | 限制 | 说明 | 跟踪 |
 |---|---|---|
-| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** 不是 loader/keyhook 写法/栈/relay 地址。canary 探针已实现（navv31，`CANARY=1`，只改卡），待 1 趟把“覆盖 vs 读 fault”坐实。详见 [`analysis/o18-payload-region.md`](analysis/o18-payload-region.md) | **O18** |
+| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** 不是 loader/keyhook 写法/栈/relay 地址。canary 探针已实现（navv31，`CANARY=1`，只改卡），待 1 趟把“覆盖 vs 读 fault”坐实。**搬迁窗口已修正：`0x04758000..0x04770000` 只有 96 KiB；`0x04770000..0x047F0000` 是 loader 插件区（512 KiB，可能被 `GX9.PLG` 覆盖）**，自搬运设计见 [`analysis/self-relocation.md`](analysis/self-relocation.md)。 | **O18** |
 | `NOVAUI.CFG` store 读写失败 | 界面四个设置暂无可靠持久化；LUT 选择靠 `NOVAUI.LUT` 保持 | **O17** |
 | 串键待复核 | 已修默认 `MUTE_MASK` 与组 B 拨盘位冲突；真机未复核 | **O2** |
 | B 路线闪烁（P1） | present 后有两次二次 blit；FHOOK 站点可能被覆盖 | **B1** |
@@ -84,7 +91,7 @@
 |---|---|
 | **A 路线**（CPU raster LUT 浮窗） | ✅ **现行可用**，真机验证；8 行 × 34 px + `FGLASS` + 10% 强度档 + 长按连续 |
 | **B 路线**（OpenVG / present 前 HUD） | 可调、可见、静态定位完成；**P1 闪烁 / P2 对焦框 / P4 alpha 未收口**；FHOOK 待飞；B7 槽位冲突待修 |
-| **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口 |
+| **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口。**地基（O18）：navv32 自搬运已离线实现，待真机** |
 | **参考实现** | `angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51/stage 2），只读参考，未在本机复验 |
 
 ## 7. 证据在哪里

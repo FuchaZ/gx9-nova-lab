@@ -27,7 +27,8 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "novanav"))
 
-import test_novanav_regression as R                      # noqa: E402
+import test_novanav_regression as R
+import test_navv4_reloc                      # noqa: E402
 
 R.SUITES = ("test_novahold_repair.py", "test_novahold_idxflip.py")
 

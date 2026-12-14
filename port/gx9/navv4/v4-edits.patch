@@ -125,6 +125,17 @@
  
  /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
   * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+@@ -122,8 +174,8 @@
+ /* ---------------------------------------------------------------------------
+  * geometry / card contract
+  * ------------------------------------------------------------------------- */
+-#define BAND_H     48
+-#define BANDS      (SCR_H / BAND_H)                 /* 480/48 = 10 */
++#define BAND_H     16                               /* 2026-12-15: 48 -> 16 (self-relocation BSS cut; BANDS 10 -> 30) */
++#define BANDS      (SCR_H / BAND_H)                 /* 480/16 = 30 */
+ #define MAX_STRIDE 8192u
+ #define BYTES_PX   4u
+ 
 @@ -137,7 +189,12 @@
                                                       * read it, and running them against THIS
                                                       * binary is the KEYADDR=0 regression gate. */
