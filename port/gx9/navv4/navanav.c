@@ -1163,6 +1163,25 @@ static u32 nav_key(u32 press)
     return 0u;
 }
 
+/* 2026-12-14: UP/DOWN auto-repeat in the LIST focus.  A held key has no new 0->1 edge, so the
+ * edge decoder above steps once; this runs every suppressed exchange and steps again after a
+ * short delay.  L1/L2 keep single steps: a page flip or a group switch is a full recompose and
+ * repeating it would thrash.  The LUT page's two-step editor is left alone (nav_edit). */
+#define NAV_REP_DELAY  450u
+#define NAV_REP_PERIOD 120u
+static u32 nav_rep_kw, nav_rep_next;
+
+static void nav_hold_repeat(u32 kw)
+{
+    u32 now = p_ticks();
+    if (nav_focus != FOCUS_LIST || nav_edit) { nav_rep_kw = 0u; return; }
+    if (!(kw & (cfg.key_up | cfg.key_down))) { nav_rep_kw = 0u; return; }
+    if (kw != nav_rep_kw) { nav_rep_kw = kw; nav_rep_next = now + NAV_REP_DELAY; return; }
+    if ((int)(now - nav_rep_next) < 0) return;
+    nav_rep_next = now + NAV_REP_PERIOD;
+    nav_step((kw & cfg.key_up) ? -1 : +1);
+}
+
 /* validate KEYADDR once, before the first load, and latch the idle word so a key that was already
  * held when the payload installed is not decoded as a press. */
 static void key_setup(void)
@@ -1771,6 +1790,8 @@ static u32 float_frame(rec_t *r)
                 return 0u;                     /* this exchange runs for real */
             }
         }
+        /* 2026-12-14: a held UP/DOWN has no new edge -- repeat it here. */
+        (void)nav_float_hold(kw, p_ticks());
     }
 
     /* 2. the rectangle: the card's own, or FPROBE's.  mode 1 (software alpha) is the card's
@@ -2095,6 +2116,8 @@ u32 hook_swap(u32 surface, u32 *idxp)
                     return 0u;                               /* this exchange runs for real */
                 }
         }
+        /* 2026-12-14: a held UP/DOWN repeats in the list. */
+        nav_hold_repeat(kw);
     }
 
     /* is the frozen frame still ours? (8 cache-line drops + 64 reads, every 8th exchange) */

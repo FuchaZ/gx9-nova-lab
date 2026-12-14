@@ -59,6 +59,10 @@ int  nav_float_active(void);
 /* ---- keys (press = the same 0->1 edge mask navanav's nav_key() decodes) ---- */
 /* 0 = not consumed, 1 = consumed, 2 = the caller must close the float (Fn2). */
 int  nav_float_key(unsigned press);
+/* 2026-12-14: auto-repeat while UP/DOWN is held.  Call once per exchange with the live key
+ * word and p_ticks(); it moves the selection after FL_REP_DELAY_MS and every FL_REP_PERIOD_MS
+ * after that.  Returns 1 when it moved.  A release (or a different key word) resets the timer. */
+int  nav_float_hold(unsigned kw, unsigned now);
 /* Masks, set once from cfg after cfg_load().  fprev/fnext are the strength keys and are
  * SEPARATE from KEY_PREV/KEY_NEXT on purpose: the GX9's left/right masks are not measured
  * (navanav.c:2297-2300), so a wrong guess must not reach the full-screen menu. */

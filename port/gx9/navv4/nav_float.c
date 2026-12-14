@@ -54,6 +54,7 @@ static struct {
     unsigned palpha;
     unsigned glass;              /* smoked-glass alpha, 0..255 (default FL_GLASS_A) */
     unsigned frames, pixels, last_ms;
+    u32      hold_kw, hold_next;    /* UP/DOWN auto-repeat: the word and the next step's tick */
 } fl;
 
 /* ---- integer division without __aeabi_uidiv (ui.c:481 lum_div does the same) ----
@@ -241,6 +242,28 @@ int nav_float_key(unsigned press)
         return 1;
     }
     return 0;
+}
+
+/* 2026-12-14: UP/DOWN auto-repeat.  A held key produces no new 0->1 edge, so the decoder above
+ * sees it once; this runs every exchange and steps after a short delay, then periodically.
+ * The period is longer than the edge path because every LUT step repacks the table. */
+#define FL_REP_DELAY  450u
+#define FL_REP_PERIOD 250u
+
+int nav_float_hold(unsigned kw, unsigned now)
+{
+    u32 one;
+    if (!fl.on) { fl.hold_kw = 0u; return 0; }
+    if (!(kw & (fl.up | fl.down))) { fl.hold_kw = 0u; return 0; }
+    if (kw != fl.hold_kw) {                     /* fresh press: the edge path already stepped */
+        fl.hold_kw = kw;
+        fl.hold_next = now + FL_REP_DELAY;
+        return 0;
+    }
+    if ((int)(now - fl.hold_next) < 0) return 0;
+    fl.hold_next = now + FL_REP_PERIOD;
+    one = (kw & fl.up) ? fl.up : fl.down;
+    return nav_float_key(one);
 }
 
 /* ---- small helpers (freestanding: no printf, no libc) ---- */

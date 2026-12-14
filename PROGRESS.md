@@ -4001,3 +4001,18 @@ vgstep=2  vgret=0  gvge=0  blitrows=240  vgmix=1
   长按唤出与短按功能不冲突。
 - **卡上**：`NOVAHOLD.CFG` 的 `WAKEKEY=0x800` → `0x400`，镜像仍是 `dca5b2a8…`（无需重建）。
   配置备份 `out/card-fhook-20261214/NOVAHOLD-I-float-afae.cfg`。
+
+## §56 2026-12-14：上下键长按自动重复（浮窗 + 菜单列表）
+
+- **为什么要做**：按键解码只认 0→1 边沿（`press = kw & ~prev`），按住不放就没有新边沿，
+  所以“点一次走一行”是结构性的，不是手感问题。
+- **浮窗（`nav_float_hold`）**：`float_frame()` 每帧把实时键字与 `p_ticks()` 传进来；
+  同一个 UP/DOWN 键字持续 450 ms 后开始重复，之后每 250 ms 一步。周期比菜单慢，因为
+  每切一个 LUT 都要重打包表。释放或换键即复位。
+- **菜单列表（`nav_hold_repeat`）**：只在 `nav_focus == FOCUS_LIST` 且非 `nav_edit` 时重复，
+  450 ms 后每 120 ms 一步。**L1/L2 保持单步**——翻页/换组是整页 recompose，重复会拖垮画面。
+- **接口**：`nav_float_hold(unsigned kw, unsigned now)` 用 `unsigned` 而不是 `u32`，
+  这样 `nav_float.h` 单独被包含时不需要 gfx 的 typedef。
+- **构建**：`EXIT=0`；镜像 `cb8d4808…`（256,072 B）；`v4-edits.patch` 重生成，`navanav.c` 仍 43 hunks。
+- **卡上**：`GX9LDR.BIN=cb8d4808…`，`NOVAHOLD.CFG` 保持 `QUIET=1 FLOAT=1 FTARGET=1 FGLASS=148
+  WAKEKEY=0x400 AFLHOLD=600 MUTE_MASK=0xFFFFFFFF`。
