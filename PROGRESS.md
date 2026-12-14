@@ -8,6 +8,20 @@
 > [`LUT浮窗`](docs/analysis/LUT浮窗-总览-2026-12-14.md)；飞行配置与判据见
 > [`FHOOK-FDLPROBE-飞行说明`](docs/analysis/FHOOK-FDLPROBE-飞行说明-2026-12-14.md)。
 >
+> **2026-12-14（navv26→navv27）· Wi-Fi 连接复位：已上机三趟，仍复现；排除两项，崩点缩到 entry 中段。**
+> 第 1 趟 navv25 现场 `NOVAHOLD.LOG` 19 B `when=boot`；第 2 趟 navv26（同 boot entry 闸门，
+> 状态在 `loader_status.user[]`，不在 `.bss`）**仍崩**；第 3 趟 navv27（诊断版）
+> 且卡上 `LUTAPPLY=0 LUT=0 LUTKEEP=0`，**仍崩**，现场 **22 B `when=boot-lo`**：
+> `status` 低别名正确、闸门没有误判为 repeat（无 `when=repeat`）、也没有 `when=boot-lut`
+> ——崩点在 boot breadcrumb 之后、LUT 安装块之前。
+> **已排除**：entry 重入、LUT apply 钩子、status 别名、loader 读 1 MiB（有 boot-lo 说明读卡成功）、
+> QUIET 下 `GX9BOOT.RUN` 不变（QUIET 不 `fuse_arm()`，属正常）。
+> **剩余嫌疑**：entry 中段 5 处卡 I/O 与 Wi-Fi 的 SD 并发（`cfg_load`/`fuse_probe`/
+> `fuse_card_file_present`/`nav_store_load_v4`/`nav_float_enter`）、tick 被 Wi-Fi 重置导致闸门误判、
+> `FLOAT=1`/`PERSIST=1` 两个常驻入口。卡上产物 **258,692 B / `af0ec40b…`**（navv27），完整构建 EXIT=0。
+> 现场文件 `out/hwlogs/20261214-wifi-reset/`；分析见
+> [`docs/analysis/navv26-同boot-entry闸门-2026-12-14.md`](docs/analysis/navv26-同boot-entry闸门-2026-12-14.md)。
+>
 > **已过时结论索引**（原文保留，仅供时间线）：21 个地址“未定位”（已全部定位，见地址表）；
 > “back 会被扫描/需要 eglSwapBuffers”（GX9 不交换，back 是死缓冲）；H1–H6 像素假设（已由
 > `VGMIX` 回答）；“A 路线为主”（已存档，B 路线为主）；“源码未迁入”（已迁入，见 §40）。

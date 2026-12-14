@@ -36,10 +36,10 @@
 |---|---|
 | 固件基线 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
 | 卡载荷（卡上） | `09e691bd…`（256,336 B：**A 路线 LUT 浮窗真机可用**，8×34 版式 + `FGLASS` + 10% 强度档 + 长按重复）+ `NOVALANG d9b59638…` + `NOVALUTS.BIN d036450f…`（8 条）+ `LUT00..03.S5L`（2026-12-14 写卡，`QUIET=1 FLOAT=1 FTARGET=1`） |
-| 仓库镜像（未写卡） | `09e691bd…`：256,336 B —— 浮窗 8 行 + 玻璃 alpha 可调 + 强度 11 档；含 A2/FHOOK/FDLPROBE（默认全关） |
-| 构建/测试（2026-12-14） | 完整构建 `FAST` 未设 **EXIT=0**：pages 198/0 + navv5 114/0 + A3 71/0 + FDL 55/0 + novahold 非像素 2/2；镜像 `09e691bd…` |
+| 仓库镜像 / 卡上（2026-12-14 已写卡） | `af0ec40b…`：**258,692 B（navv27 诊断版）**——navv26 同 boot entry 闸门 + status 别名 breadcrumb（`when=boot-lo/hi/other`）+ `when=repeat`；`NOVALANG.BIN` 70,832 B（wght 450）。**Wi-Fi 连接复位仍复现**（见 O18） |
+| 构建/测试（2026-12-14） | 完整构建 **EXIT=0**（navv27）：静态 551/0 + pages 198/0 + navv5 114/0 + A3 71/0 + FDL 55/0 + edit 19/0 + store 37/0 + order 28/0 + quiet 19/0 + fhook 20/0 + novahold 2/2；OSDOFF 缺 ramdump SKIP；镜像 `af0ec40b…` |
 | 启动方式 | `QUIET=1` 静默加载；长按 `AF/AE` 约 0.6 s 唤出 LUT 浮窗，`Fn2` 退出 |
-| 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；**A 路线浮窗 ✅（不闪、切换/烧录、长按连续）**；首次插卡冷启动无法唤起 ❌（热启动后才行）；B 路线未收口（P1/P2/P3） |
+| 真机状态 | 菜单 / LUT / S5L 切换 / Fn2 退出 ✅；**A 路线浮窗 ✅（不闪、切换/烧录、长按连续）**；首次插卡冷启动无法唤起 ❌（热启动后才行）；**Wi-Fi 连接卡死/重启 ❌（已排除 entry 重入与 LUT apply，崩点在 entry 中段卡 I/O，O18）**；B 路线未收口（P1/P2/P3） |
 
 **已验证要点**：菜单与三级导航；LUT 冷启动生效；LUT 强度（10% 一档）实时落盘；S5L 四槽切换；选择持久化；
 **A 路线 LUT 浮窗（不闪、切换/烧录、长按连续）**；Fn2 退出不再弹 Q.MENU；菜单内重启白屏已修复；FUSE / SAFE / IDGATE 安全闸门；VG 可调、像素上屏。
@@ -52,7 +52,7 @@
 AF 框不走 VG（是浮点 2D 引擎）。闪烁（P1）、对焦框（P2）、alpha（P4）未收口。详见
 [`docs/analysis/OpenVG路线-总览-2026-12-14.md`](docs/analysis/OpenVG路线-总览-2026-12-14.md)。
 
-**已知问题**：首次插卡冷启动无法唤起（O16）；`NOVAUI.CFG` 的 store 写入失败（O17）；串键待复核（O2）；
+**已知问题**：Wi-Fi 连接卡死/自动重启（O18；已排除 entry 重入与 LUT apply，崩点缩到 entry 中段卡 I/O）；首次插卡冷启动无法唤起（O16）；`NOVAUI.CFG` 的 store 写入失败（O17）；串键待复核（O2）；
 页面测试债已于 2026-12-14 清零（pages 198/0、navv5 114/0），完整构建 EXIT=0。完整清单与判据见
 [`docs/OPEN-ISSUES.md`](docs/OPEN-ISSUES.md)。
 

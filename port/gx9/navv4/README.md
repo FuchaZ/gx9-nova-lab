@@ -11,9 +11,11 @@
 - 构建：`sh port/gx9/navv4/build_navv4_local.sh`（本机；`NOVA_CJK_FONT` 指到 Noto Sans SC）
 - 证据：`port/gx9/navv4/out/build-info.txt`、`navanav.disasm.txt`、`navanav.readelf.txt`
 
-> **2026-12-14**：当前产物 **256,336 B / sha256 `09e691bd…`**，12 数据页 / 7 条 L1 rail /
-> 48 行 / 409 值；完整构建 EXIT=0（pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
-> 下面的 229,776 B 等数字是 2026-12-10 的历史构建记录。
+> **2026-12-14（navv27）**：当前产物 **258,692 B / sha256 `af0ec40b…`**，12 数据页 / 7 条 L1 rail /
+> 48 行 / 409 值；完整构建 EXIT=0（静态 551/0、pages 198/0、navv5 114/0、A3 71/0、FDL 55/0）。
+> 本版在同 boot entry 闸门（navv26）上加了诊断 breadcrumb（status 别名 + `when=repeat`），
+> 用于 Wi-Fi 连接复位定位；见下节 [navv26](#navv26-同一次开机内的-entry-闸门2026-12-14)。
+> 下方 256,336 B / `09e691bd…` 等数字是 2026-12-14 早先（navv25）的构建记录。
 
 ## navv15 安全闸门移植（2026-12-10）
 
@@ -34,6 +36,34 @@
   navv5 pages 167/0；闸门探针确认 SAFE/FUSE/IDGATE 六种拒绝码与正常飞行写 READY；
   GX9S 探针确认 sealed→`seal=0`、旧格式→`seal=1`、坏 CRC/坏长度/多余字节/截尾→无日志无卡写。
 - **2026-12-10 上机通过**（`1cda2a30`）：`seal=0 stage=2 fail=0 refuse=-`、`GX9BOOT.RUN` 64 B。首版 `bac6338b` 曾因本机版本字 `0x0153` 不在白名单被 `why=0x33` 拒，已补 `0x0152/0x0153`。FUSE 是卡上持久状态（同一张卡才有连续计数）。
+
+## navv26 同一次开机内的 entry 闸门（2026-12-14）
+
+卡加载点 `0x0407D030` 在媒体事件回调里，只在媒体 type 0/2（相机写卡）分支执行；
+每次命中都会 `fs_read` 1 MiB 并同步调用 `entry()`，没有幂等闸。Wi-Fi 连接（手机点连接）
+会产生同样的写卡媒体事件，于是同一次开机内第二次进入 `entry()`：`init_mem()` 清零 `.bss`、
+`leftover_recover()` 恢复刚装上的 funnel 钩子、第二次 install/compose 与仍在运行的
+`hook_swap` 并发 —— 真机表现为卡死 + 自动重启。冷启动后再热重启一次才复现，是因为那一次
+载荷才真正被媒体事件加载（菜单/LUT 才生效）。
+
+- `entry()` 第一条：`bootgate_enter(status)`；同 boot 重复进入直接 `return 0`（原厂路径），
+  不写日志、不读卡、不碰 `.bss`、不装钩子。
+- 闸门状态在 `loader_status.user[0..3]`（`0x03E9F100+0x10`），**不在 `.bss`**；loader 只写
+  `+0x00..+0x0C`，RAM 软关机不清，`sys_ticks` 每次开机从 0 开始。
+- `payload_verify()` 通过后才 `bootgate_commit()`；坏镜像仍可在同一次开机内重试。
+- 日志新增 `bprev=`（上一趟开机 `entry()` 次数；2+ = 媒体回调重入）与 `btries=`（loader 累计
+  `0x0407D030` 命中数）。
+- 门禁钉住顺序与存放位置（`check_navv4.py`）；反汇编确认闸门在 boot breadcrumb 之前。
+- **navv27（诊断版）**：`bootgate_ls()` 同时接受 `0x03E9F100` 与 `0x83E9F100`；
+  breadcrumb 写 `when=boot-lo/hi/other` 标出实际别名；repeat 分支写 21 B `when=repeat`。
+- **实测（2026-12-14，三趟）**：navv25 现场 19 B `when=boot`；navv26 仍崩；
+  navv27 + `LUTAPPLY=0 LUT=0 LUTKEEP=0` 仍崩，现场 **22 B `when=boot-lo`**。
+  ⇒ status 低别名正确、闸门未误判 repeat、崩点在 boot breadcrumb 之后与 `when=boot-lut`
+  之前（entry 中段 5 处卡 I/O 所在区间）。**entry 重入与 LUT apply 已排除。**
+- 真机判据与风险：`docs/analysis/navv26-同boot-entry闸门-2026-12-14.md`。
+- **边界**：闸门只挡 `entry()` 重入；loader 仍会先读 1 MiB。本次现场有 `when=boot-lo`
+  说明 loader 读卡成功，崩点更可能在 entry 中段的卡 I/O 与 Wi-Fi 的 SD 并发，或
+  `FLOAT`/`PERSIST` 两个常驻入口。
 
 ## 新开机守卫（2026-12-13）
 
