@@ -3607,11 +3607,45 @@ static u32 cfg_hash(const char *p, int n)
 }
 
 /* 0 when the card holds no readable CFG (same meaning as "cfg_load read nothing"). */
+static int cfg_probe_n;        /* navv31: bytes cfg_probe_stamp() last read into cfgbuf */
 static u32 cfg_probe_stamp(void)
 {
     int n = p_file_read(CFG_PATH, cfgbuf, (u32)sizeof cfgbuf - 1u);
     if (n <= 0) n = p_file_read(CFG_ALT, cfgbuf, (u32)sizeof cfgbuf - 1u);
+    cfg_probe_n = (n > 0) ? n : 0;
     return (n > 0) ? cfg_hash(cfgbuf, n) : 0u;
+}
+
+/* navv31 (2026-12-15): does the CFG cfg_probe_stamp() just read request CANARY=1?
+ *
+ * WHY BOOTGATE ASKS: a repeat is defined as "same build + live quiet .bss + unchanged CFG" and
+ * it deliberately writes NO card.  That is right for a daily card (every photo would otherwise
+ * replace the entry log), but it hides the canary record: the probe's cnryc/cnryg live in RAM
+ * and only entry() can write them out.  With CANARY=1 the gate must let the full entry run so
+ * canary_prev() reads the record and log_emit() writes it; entry then re-arms the probe.
+ * Comments are skipped (the shipped canary CFG carries "CANARY=1" in its header text). */
+static u32 cfg_buf_has_canary(void)
+{
+    int n = cfg_probe_n, i = 0;
+    while (i < n) {
+        int s = i, m, j;
+        while (s < n && (cfgbuf[s] == ' ' || cfgbuf[s] == '\t' || cfgbuf[s] == '\r')) s++;
+        if (s < n && cfgbuf[s] != '#' && cfgbuf[s] != '\n') {
+            m = s; j = 0;
+            while (j < 6 && m < n && c_upper((unsigned char)cfgbuf[m]) == "CANARY"[j]) { m++; j++; }
+            if (j == 6) {
+                while (m < n && (cfgbuf[m] == ' ' || cfgbuf[m] == '\t')) m++;
+                if (m < n && cfgbuf[m] == '=') {
+                    m++;
+                    while (m < n && (cfgbuf[m] == ' ' || cfgbuf[m] == '\t')) m++;
+                    if (m < n && cfgbuf[m] == '1') return 1u;
+                }
+            }
+        }
+        while (i < n && cfgbuf[i] != '\n') i++;
+        i++;
+    }
+    return 0u;
 }
 
 static void cfg_load(void)
@@ -3838,8 +3872,9 @@ static u32 bootgate_enter(u32 status, u32 *prev_count, u32 *tries)
             /* the same build owns this RAM (see the block comment). */
             if (st.magic == 0x4E564E56u && st.quiet == 1u) {
                 /* quiet payload, .bss alive: repeat while the card CFG is unchanged.  No tick
-                 * in this test -- that is the navv28 fix. */
-                if (cfg_probe_stamp() == cfg_stamp) {
+                 * in this test -- that is the navv28 fix.  navv31: CANARY=1 never repeats, or
+                 * the probe's record would never reach the log. */
+                if (cfg_probe_stamp() == cfg_stamp && !cfg_buf_has_canary()) {
                     if (ls->user[1] != 0xFFFFFFFFu) ls->user[1]++;
                     ls->user[2] = now;
                     return 0u;             /* repeat: stock path, no card write, no .bss */

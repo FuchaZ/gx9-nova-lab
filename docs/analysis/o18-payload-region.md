@@ -128,8 +128,8 @@ relay 地址……这些都在同一个不可靠的代码地址区内执行。**
 - `cnryc>0 && cnryg=0`：区未被覆盖，断点不在“写”；
 - `cnryst=1`：读操作本身 fault（比覆盖更强）。
 
-只改卡：镜像仍由现有 loader 读入，不刷固件、不改 loader（`build-info`：260,656 B /
-`cd50a9d1…`，静态 569/0）。
+只改卡：镜像仍由现有 loader 读入，不刷固件、不改 loader（`build-info`：260,940 B /
+`4280ed97…`，静态 569/0）。bootgate 在 `CANARY=1` 时不判 repeat，否则记录会被“repeat 不写卡”挡住。
 
 ### D. 改走 xwx-maker / novax9 的 `0x04758000` 路线
 

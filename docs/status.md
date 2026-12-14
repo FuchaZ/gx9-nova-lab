@@ -32,7 +32,7 @@
 
 当前诊断卡启动方式：`QUIET=1` 静默加载，但 stub 不执行 payload，**菜单不会唤出**（预期）。
 
-> 2026-12-15 晚：**navv31 O18 canary 镜像 `cd50a9d1…`（260,656 B）已离线构建**（完整
+> 2026-12-15 晚：**navv31 O18 canary 镜像 `4280ed97…`（260,940 B）已离线构建**（完整
 > EXIT=0、静态 569/0），卡上仍是 KHSTUB16 诊断镜像；canary 只需在卡上 CFG 写 `CANARY=1`，
 > **不刷机、不改 loader**。记录与判据见 `analysis/o18-payload-region.md` §3.C。
 
@@ -42,7 +42,7 @@
   gate 37/0、FHOOK 20/0、novahold 非像素 2/2。`FAST=1` 与全量产物逐字节一致。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
 - 仓库发布镜像：**navv29 `9bac30be…`**（发布基线）；**navv31 canary 诊断镜像
-  `cd50a9d1…`，260,656 B**（`CANARY` 默认 0，只作探针）。
+  `4280ed97…`，260,940 B**（`CANARY` 默认 0，只作探针）。
 
 ## 4. 已验证能力（本机真机）
 
