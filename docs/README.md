@@ -1,37 +1,124 @@
-# docs · 文档分类导航
+# 文档索引与维护规范
 
-> 根目录只保留 [`README.md`](../README.md) 与 [`PROGRESS.md`](../PROGRESS.md)；
-> 其余文档按主题放在这里，方便查找。分析与日志仍在 [`../out/`](../out/README.md)，
-> 历史归档在 [`../archive/`](../archive/README.md)。
+> **这是全仓库文档的唯一入口。** 根目录 [`README.md`](../README.md) 只做项目门面，
+> 细节一律从这里进入。`docs/` 下不再有第二份阅读顺序。
 
-## 分类
+## 0. 事实只写在这四处
 
-| 目录 | 内容 | 入口 |
+| 想知道 | 只看这一份 | 不要去哪里找 |
 |---|---|---|
-| [`rescue/`](rescue/README.md) | **救砖 / 救回**：事故记录、救援方案、service mode 刷机流程、v6 黑屏事故 | [rescue/README.md](rescue/README.md) |
-| [`flash/`](flash/README.md) | **刷机**：刷机路径与更正、成功记录、造包链验证 | [flash/README.md](flash/README.md) |
-| [`analysis/`](analysis/README.md) | **三篇现行总览 + 地址 + 细节**：Luminol 移植 / OpenVG 路线 / LUT 浮窗；GX9 与 OpenVG 地址表；FDL/FHOOK 细节 | [analysis/README.md](analysis/README.md) |
-| [`status/`](status/README.md) | **交接 / 当前状态** | [status/README.md](status/README.md) |
-| [`PROJECT-MAP.md`](PROJECT-MAP.md) | **项目地图**：本体 / 兄弟 / 同类型 / 上游父项目 + 引用规则 | [PROJECT-MAP.md](PROJECT-MAP.md) |
-| [`OPEN-ISSUES.md`](OPEN-ISSUES.md) | **当前未解问题与判据**（唯一清单） | [OPEN-ISSUES.md](OPEN-ISSUES.md) |
-| [`INDEX.md`](INDEX.md) | 全仓库 Markdown 地图与维护规则 | — |
-| [`../out/`](../out/README.md) | 分析产物与真机日志（40+ 篇） | [../out/README.md](../out/README.md) |
-| [`../archive/`](../archive/README.md) | 历史归档（会话、协作、早期报告） | [../archive/README.md](../archive/README.md) |
+| 现在是什么状态 | [`status.md`](status.md) | 旧交接文档、旧分析 |
+| 还没解决什么 | [`open-issues.md`](open-issues.md) | README 的“已知问题”段 |
+| 下一步做什么 | [`roadmap.md`](roadmap.md) | 旧路线评估 |
+| 发生过什么重要变更 | [`../CHANGELOG.md`](../CHANGELOG.md) | [`PROGRESS` 全文归档](../archive/progress/PROGRESS-2026-12-14-full.md) |
 
-## 第一次读什么
+其余文档只做**解释、证据或操作**，不重复维护现状。发现冲突时，以这四份为准，
+并在冲突处标注日期后修正。
 
-0. [`PROJECT-MAP.md`](PROJECT-MAP.md) —— 四个项目的关系与引用规则（先读这个再读别的）
-1. [`../README.md`](../README.md) —— 项目是什么、当前状态、快速开始
-2. [`../PROGRESS.md`](../PROGRESS.md) —— 事实版进度与待办（顶部有 2026-12-14 摘要）
-3. **三篇现行总览**：[`analysis/Luminol移植-总览`](analysis/Luminol移植-总览-2026-12-14.md) ·
-   [`analysis/OpenVG路线-总览`](analysis/OpenVG路线-总览-2026-12-14.md) ·
-   [`analysis/LUT浮窗-总览`](analysis/LUT浮窗-总览-2026-12-14.md)
-4. [`rescue/POSTMORTEM-2026-12-11.md`](rescue/POSTMORTEM-2026-12-11.md) —— 最近一次事故的完整复盘
-5. [`analysis/GX9-地址表-v0.md`](analysis/GX9-地址表-v0.md) —— 地址与字节级证据
+## 1. 第一次读（按顺序）
 
-## 常用入口
+| 顺序 | 文档 | 用途 |
+|---|---|---|
+| 1 | [`project-map.md`](project-map.md) | 四个项目谁是谁、写权限、引用规则 |
+| 2 | [`architecture.md`](architecture.md) | 固件 / 加载链 / 载荷三层架构与目录职责 |
+| 3 | [`status.md`](status.md) | 当前固件、卡上镜像、构建基线、已验证能力 |
+| 4 | [`open-issues.md`](open-issues.md) · [`roadmap.md`](roadmap.md) | 卡在哪、下一步 |
+| 5 | [`analysis/luminol.md`](analysis/luminol.md) · [`analysis/openvg.md`](analysis/openvg.md) · [`analysis/lut-float.md`](analysis/lut-float.md) | 三条现行技术路线的总览 |
+| 6 | [`operations/`](#4-操作手册) | 刷机、救砖、构建、用卡 |
 
-- **相机插卡崩 / 黑屏 / 开不了机** → [`rescue/`](rescue/README.md)
-- **想刷固件 / 回滚 / 造包** → [`flash/`](flash/README.md)
-- **查地址 / 反汇编证据** → [`analysis/GX9-地址表-v0.md`](analysis/GX9-地址表-v0.md)
-- **了解当前做到哪** → [`../PROGRESS.md`](../PROGRESS.md)
+> 只想知道“相机插卡崩了怎么办”：直接看 [`operations/rescue.md`](operations/rescue.md)。
+> 只想复跑构建：直接看 [`operations/build.md`](operations/build.md)。
+
+## 2. 文档分层
+
+| 层 | 目录/文件 | 写什么 | 谁维护 |
+|---|---|---|---|
+| 事实 | `status.md`、`open-issues.md`、`roadmap.md`、`CHANGELOG.md` | 当前状态、未解问题、下一步、变更 | 每次状态变化 |
+| 解释 | `project-map.md`、`architecture.md` | 项目关系、系统分层、目录职责 | 结构变化时 |
+| 总览 | `analysis/*.md` 的总览篇 | 一条路线的结论、证据链、判据 | 路线推进时 |
+| 证据 | `analysis/` 的细节篇 | 地址、字节、反汇编、host 测试 | 只追加，不改结论 |
+| 操作 | `operations/*.md` | 可复跑的流程与核对清单 | 流程变化时 |
+| 历史 | [`../archive/`](../archive/README.md) | 被取代的过程、已闭环事故、旧版本文档 | 只读 |
+
+## 3. 技术文档索引
+
+### 3.1 现行总览（先读）
+
+| 文档 | 内容 |
+|---|---|
+| [`analysis/luminol.md`](analysis/luminol.md) | Luminol 移植：路线判断、六个实现模式、依赖缺口、FDL |
+| [`analysis/openvg.md`](analysis/openvg.md) | OpenVG（B 路线）：证据链、P1–P4、FHOOK、FDL |
+| [`analysis/lut-float.md`](analysis/lut-float.md) | LUT 浮窗：A 路线已真机可用、B 路线待飞、数据链 |
+
+### 3.2 地址与接口（现行参考）
+
+| 文档 | 内容 |
+|---|---|
+| [`analysis/addresses.md`](analysis/addresses.md) | GX9 内存布局、OS 原语、逐字节证据（`gx9_analyze verify` 可复验） |
+| [`analysis/openvg-addresses.md`](analysis/openvg-addresses.md) | OpenVG / EGL / FDL 26+4+6 地址与挂点 |
+| [`analysis/fdl.md`](analysis/fdl.md) | FDL layout/draw 参数、槽引擎、三个全局 |
+| [`analysis/present-hook.md`](analysis/present-hook.md) | present 两站点字节、跳板、槽余量 |
+| [`analysis/static-analysis.md`](analysis/static-analysis.md) | 2026-12-14 并行静态复核（querySurface、二次 blit、AF 框、fs） |
+
+### 3.3 实现细节与证据
+
+| 文档 | 内容 |
+|---|---|
+| [`analysis/luminol-ui.md`](analysis/luminol-ui.md) | Luminol 风 UI：0019–0022 的像素、焦点、页面模型 |
+| [`analysis/luminol-upstream.md`](analysis/luminol-upstream.md) | 上游 M1–M6 的逐行证据与 GX9 对照 |
+| [`analysis/openvg-feasibility.md`](analysis/openvg-feasibility.md) | 26/26 VG 的逐字节推导 |
+| [`analysis/openvg-gap.md`](analysis/openvg-gap.md) | Luminol 依赖 → GX9 缺口的逐条矩阵 |
+| [`analysis/lut-hardening.md`](analysis/lut-hardening.md) | LUT 读包路径的失败关闭、缓存、重试与 host 测试 |
+| [`analysis/s5l-lut.md`](analysis/s5l-lut.md) | S5L 17³ → GX9 9³ 的烘焙、子集与切表 |
+| [`analysis/flight-fhook.md`](analysis/flight-fhook.md) | FHOOK/FDLPROBE 飞行配置 A/B/C、判读、回退 |
+| [`analysis/navv28-resident-payload.md`](analysis/navv28-resident-payload.md) | 静默载荷 RAM 常驻 + tick 无关闸门（O16 闭环、O18 判据） |
+
+### 3.4 实验产物与日志
+
+- [`../out/README.md`](../out/README.md)：卡包、真机日志（`out/hwlogs/`）、字体实验的索引。
+- `out/` 只放**产物和日志**；分析文档不在这里维护。
+
+## 4. 操作手册
+
+| 文档 | 用途 |
+|---|---|
+| [`operations/build.md`](operations/build.md) | 构建卡载荷（`FAST=1` / 全量）、产物与校验 |
+| [`operations/card.md`](operations/card.md) | 卡根文件、CFG 键、使用与回滚 |
+| [`operations/flash.md`](operations/flash.md) | 刷机两条路径、版本机制、三键门、造包链 |
+| [`operations/restore-dev-env.md`](operations/restore-dev-env.md) | 从官方固件恢复到开发基线（6 步 + 8 项核对） |
+| [`operations/service-mode-flash.md`](operations/service-mode-flash.md) | 唯一真机验证过的 service mode 刷机流程 |
+| [`operations/rescue.md`](operations/rescue.md) | 救砖决策树、硬规则、两条只读核对清单 |
+| [`operations/postmortem-2026-12-11.md`](operations/postmortem-2026-12-11.md) | hookmsg 事故完整复盘（唯一权威） |
+| [`operations/firmware-identity.md`](operations/firmware-identity.md) | 固件身份、差异点、公钥/包/卡 hash |
+
+## 5. 命名与写作规范
+
+1. **文件名**：现行文档一律小写 kebab-case（`open-issues.md`、`present-hook.md`）；
+   标题用中文，写在文件第一行。历史文档保留中文原名与日期，因为它本身就是时间线。
+2. **现行文档不带日期**：日期属于记录，不属于事实。日期只出现在 `CHANGELOG.md`、
+   证据日志与历史归档里。
+3. **一个事实只维护一处**：状态进 `status.md`，问题进 `open-issues.md`，计划进
+   `roadmap.md`。其它文档用链接，不复制表格。
+4. **不写逐日流水**：构建、上机、失败与修复写进 `CHANGELOG.md` 的一条记录，
+   详细的逐趟日志放 `out/hwlogs/` 或归档，不在正文里堆叠。
+5. **状态横幅**：每篇文档开头写一行状态（`现行` / `参考` / `历史`），
+   历史文档必须写“已归档，替代文档是……”。
+6. **证据门槛**：地址类结论给原始字节 + 可信度（A/B/C）；真机结论给日志字段；
+   外部项目结论只能写“参考/据称”，不进“已验证”。
+7. **链接**：只用相对路径；不写本机盘符；固件侧 `a:\` 路径是协议的一部分，原样保留。
+
+## 6. 归档规则
+
+- 被新总览完全取代、问题已闭环、或只对当时决策有意义的文档 → 移入
+  [`archive/docs/`](../archive/docs/)，在 [`archive/README.md`](../archive/README.md) 登记。
+- 归档**只移动，不删除**；原文里的旧结论保留，顶部加“已归档”说明。
+- 仍有独立参考价值的细节（地址推导、依赖矩阵、逐函数设计）不进归档，
+  在 `analysis/` 保留并重命名为 kebab-case。
+
+## 7. 更新流程
+
+1. 新结论先改 `status.md` / `open-issues.md` / `roadmap.md`；
+2. 技术细节追加到 `analysis/` 对应文档；
+3. 重要变更在 `CHANGELOG.md` 记一条（日期 + 版本 + 证据）；
+4. 确认没有第二份“当前状态”表；
+5. 跑一次链接检查：`python tools/check_docs_links.py`（断链时退出码为 1）。

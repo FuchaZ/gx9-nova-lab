@@ -7,5 +7,5 @@
 | `keyswallow-touch-probe.patch` | 触摸站点签名/行为探针的补丁 |
 | `verify_touch_sig.py` | 触摸站点签名的离线复核 |
 
-现场结论见 [`../out/analysis-ui-focus-osdoff-swallow-2026-12-11.md`](../out/analysis-ui-focus-osdoff-swallow-2026-12-11.md)
-与 [`../out/analysis-keycode-filter-2026-12-11.md`](../out/analysis-keycode-filter-2026-12-11.md)。
+现场结论见 [`../out/analysis-ui-focus-osdoff-swallow-2026-12-11.md`](../archive/out/analysis-ui-focus-osdoff-swallow-2026-12-11.md)
+与 [`../out/analysis-keycode-filter-2026-12-11.md`](../archive/out/analysis-keycode-filter-2026-12-11.md)。

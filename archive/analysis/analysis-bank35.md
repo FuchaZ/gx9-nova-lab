@@ -10,7 +10,7 @@
 > 上游仓库 `flickering-star/lumix-firmware-research` 的 `docs/gx9-usb-native-protocol.md` 有文档，并在真机验证过 `0x35`。
 > `0x35` 接受区号 `0x10` / `0x11` / `0x21` / `0x22`，`0x38` 有 `0x10` / `0x11` / `0x20` 分支，
 > 所以「OW 区读不到」也不成立。另外 §1.4 与 §4 对区号 `0x20` 的说法自相矛盾。
-> 最新事实见 [`../GX9-刷机路径与更正.md`](../../docs/flash/GX9-刷机路径与更正.md) §5。本文保留原文，仅作追溯。
+> 最新事实见 [`../GX9-刷机路径与更正.md`](../../docs/operations/flash.md) §5。本文保留原文，仅作追溯。
 
 ---
 

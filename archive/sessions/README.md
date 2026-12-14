@@ -1,7 +1,7 @@
 # archive/sessions · 会话产物
 
 > 2026-12-08 ～ 2026-12-09 的派发/交付/夜间总结。**历史记录，不是现行结论。**
-> 现行状态见 [README.md](../../README.md) 与 [PROGRESS.md](../../PROGRESS.md)。
+> 现行状态见 [README.md](../../README.md) 与 [PROGRESS.md](../progress/PROGRESS-2026-12-14-full.md)。
 
 | 文档 | 主题 | 日期 |
 |---|---|---|

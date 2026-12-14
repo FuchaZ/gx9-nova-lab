@@ -13,4 +13,4 @@
 | `gx9_loader_probe.py` / `gx9_postflash_check.py` | loader 落地检查、刷后核对 |
 
 依赖：`libusb-1.0.dll`。查找顺序 = 环境变量 `GX80_LIBUSB` → 系统 `find_library` → 裸文件名；
-**不写死路径**（见 [`../docs/PROJECT-MAP.md`](../docs/PROJECT-MAP.md) §6）。
+**不写死路径**（见 [`../docs/PROJECT-MAP.md`](../docs/project-map.md) §6）。

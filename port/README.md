@@ -1,7 +1,7 @@
 # port · 自制载荷源码（我们这侧）
 
 > 状态：**现行参考**。这里是**我们自己的**小载荷/实验代码；产品线的菜单载荷源码**不在这里**
-> （在兄弟工作树 `<兄弟工作树>/port/gx9/navv4/`，见 [`../docs/PROJECT-MAP.md`](../docs/PROJECT-MAP.md)）。
+> （在兄弟工作树 `<兄弟工作树>/port/gx9/navv4/`，见 [`../docs/PROJECT-MAP.md`](../docs/project-map.md)）。
 
 | 文件 | 是什么 |
 |---|---|

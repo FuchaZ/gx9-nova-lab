@@ -8,5 +8,5 @@
 | `navanav-slot-ownership.patch` | loader 槽位所有权判定的补丁 |
 | `stubt.S` / `stubt.bin` | 早期 touch/槽位 stub 及其字节 |
 
-结论沉淀在 [`../docs/analysis/GX9-总纲.md`](../docs/analysis/GX9-总纲.md) 与
-[`../out/analysis-route-review-2026-12-09.md`](../out/analysis-route-review-2026-12-09.md)。
+结论沉淀在 [`../docs/analysis/GX9-总纲.md`](../archive/docs/analysis/GX9-总纲.md) 与
+[`../out/analysis-route-review-2026-12-09.md`](../archive/out/analysis-route-review-2026-12-09.md)。

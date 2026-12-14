@@ -1,0 +1,133 @@
+# 变更日志
+
+> 记录**里程碑级**变更，按日期倒序。逐趟飞行、失败尝试与 issue 草稿不在这里；
+> 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
+> 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
+
+## 2026-12-14
+
+### navv29：冷启动 trailer 重读，O16 闭环
+
+- 现象：冷启动首读后 40 B `GX9S` trailer 不在 RAM（`when=badseal v=1 av=258996 sz=258956`），
+  旧代码静默 `return 0`，所以“冷启动唤不起、热重启后才行”。
+- 修复：`entry()` 在 `PV_NO_TRAILER && avail == gx[1]+40` 时用 `p_file_read` 重读一次镜像；
+  CRC 仍校验整图，仍失败才写 `badseal`。
+- 结果：镜像 **259,008 B / `9bac30be…`**，已写卡；真机冷启动长按 AF/AE 即可唤起；
+  `test_navv4_gate.py` 加 G7 → 37/0；静态 562/0；完整构建 EXIT=0。
+- 证据：[`docs/analysis/navv28-resident-payload.md`](docs/analysis/navv28-resident-payload.md) ·
+  [`out/hwlogs/20261214-navv29-flight/`](out/hwlogs/20261214-navv29-flight/)
+
+### navv28 / navv28b：静默载荷常驻 + tick 无关闸门
+
+- 旧闸门把 `p_ticks()` 没倒退当作“同一次上电”，但 tick 字 `0x05ED1BF4` 是可写的普通 RAM 字；
+  tick 倒退时闸门 fail-open，在 Wi-Fi 握手中跑完整 entry。
+- 新判据：`user[3]` = build id（GXLD size ^ GX9S CRC）+ 存活的静默 `.bss` + 卡上 CFG 未变
+  → repeat（不写卡、不 `init_mem`、不碰补丁）；改 CFG / 换镜像 / 拔电池 → 完整 entry。
+- navv28b：`nav_reopen()` 在 `install()` 前刷新 tick 派生状态，修“软重启后唤回被 later-boot
+  guard 取消”；按住计时在 tick 回退时重定基准。
+- 结果：navv28b **258,996 B / `3f280ed2…`**，已写卡；冷启动唤起 ✅，Wi-Fi 复位仍 ❌（O18）。
+- 证据：[`docs/analysis/navv28-resident-payload.md`](docs/analysis/navv28-resident-payload.md) ·
+  [`out/hwlogs/20261214-navv28b-flight/`](out/hwlogs/20261214-navv28b-flight/)
+
+### A 路线 LUT 浮窗：8 行版式 + 强度档 + 长按
+
+- 浮窗改为 320×368 @ (20,56)，**8 行 × 34 px**；`FGLASS` 调玻璃 alpha（默认 148）。
+- 触发键换回 **AF/AE**（`WAKEKEY=0x400`）；修 3 秒自动关闭（看门狗不再作用于 FLOAT/FPROBE）。
+- 强度改为 **0–100%、10% 一档（11 档）**，实时重打包；`↑/↓` 与强度键支持长按连续。
+- 结果：镜像 **256,336 B / `09e691bd…`**（navv25 代际），真机确认不闪、切换/烧录正常。
+- 证据：[`docs/analysis/lut-float.md`](docs/analysis/lut-float.md)
+
+### B 路线 OpenVG：从“能画”到“可见 + 静态定位”
+
+- `VGCLEAR` 证明 VG 像素到达面板；`VGRECT` 画出第一个 VG 矩形；`VGMIX` 由 CPU 把 back
+  搬到 front 后操作者看到色带 → **GX9 不交换缓冲区，back 是死缓冲**。
+- 全 VG 状态括号（13 标量 + 4 矩阵 + 2 paint）保存/恢复；`FHOOK` present 前 28 B 跳板 +
+  `FDLPROBE` 只读探针（unicorn 20/0）。
+- 静态复核：真 `eglQuerySurface` = **`0x847F818C`**（`dpy ∈ {1,2}`）；present 在 flip 后还有
+  两次 `0x847F2ED6` blit；AF 框走浮点 2D 引擎，**不是 VG**。
+- 证据：[`docs/analysis/openvg.md`](docs/analysis/openvg.md) ·
+  [`docs/analysis/present-hook.md`](docs/analysis/present-hook.md) ·
+  [`docs/analysis/static-analysis.md`](docs/analysis/static-analysis.md) ·
+  [`docs/analysis/flight-fhook.md`](docs/analysis/flight-fhook.md)
+
+### 测试与文档
+
+- 页面测试债清零：`test_navv4_pages.py` 198/0、`test_navv5_pages.py` 114/0；完整构建 EXIT=0。
+- 文档规范化：`docs/` 改为单一入口 + 事实源分层；旧总览与已闭环文档归档；
+  `PROGRESS.md` 换成 CHANGELOG + 全文归档；现行文档文件名统一 kebab-case。
+
+## 2026-12-13
+
+### 补丁 0019–0028：UI、LUT、S5L、Fn2
+
+- `0019` Luminol 风 UI；`0020` 864 全宽 + 三级焦点；`0021` LUT 页第一 + 导轨逻辑；
+  `0022` 色彩调节组；`0023` 真 L2 行分组 + Luminol 激活。
+- `0024` `QUIET` 静默加载 + AFL 长按唤起；`0025` 唤起诊断；`0026` LUT 持久化 + LUT 页两态；
+  `0027` S5L 17³ + 4 槽缓存（修切换卡顿）；`0028` Fn2 退出泄漏修复 + 冷启动排障。
+- 证据：[`docs/analysis/luminol.md`](docs/analysis/luminol.md) ·
+  [`docs/analysis/lut-float.md`](docs/analysis/lut-float.md) ·
+  [`patches/gx9-nova-menu/README.md`](patches/gx9-nova-menu/README.md)
+
+### 菜单内重启白屏闭环（0017）
+
+- 根因：菜单开着关机后，上一趟的 OSD 钩子留到下一次开机，在载荷重新进入前动了显示路径。
+- 修复 `f741f9e0`（237,096 B）：`hook_swap` 第一条语句识别新开机并让位；`osd_vis_filter`
+  读 tick 字，发现倒退即 disarm。八趟不白屏；flight 18 捕到
+  `stale=1 prevopen=1 left=0`。
+- 证据：[`docs/analysis/luminol-ui.md`](docs/analysis/luminol-ui.md)
+
+### 工程与仓库
+
+- 载荷源码从参考实现整体迁入 `port/gx9/`；本仓库成为唯一开发基线。
+- `gx9-main` 工作树退休；仓库改名 `gx9-nova-lab`；统一占位符、去掉写死盘符。
+- 参考实现降为只读；补丁集 `0001..0028` 保留为历史差异记录。
+- 事故复盘定稿：[`docs/operations/postmortem-2026-12-11.md`](docs/operations/postmortem-2026-12-11.md)
+
+## 2026-12-12
+
+- 补丁 `0015`：真机三次飞行驱动的修复集（遗留钩子恢复、LUT 选择、keyfilter 组 B、闸门加固）。
+- 补丁 `0016`：`rbad` 误报修正 + CFG 超长守卫。
+- LUT 可调强度（`f6efe704`）：0/25/50/75/100，实时重打包；`NOVAUI.LUT` 持久化。
+- 菜单内重启白屏/花屏：`SETTLE` 对照、显示路径与 buffer 竞争分析；白屏边界收敛。
+- 首页语言行只留中文（`c810662e`）；语言包 `??` 根因（字体 `@font` 行）。
+- 证据：[`docs/status.md`](docs/status.md) · 归档原文 §54–§69。
+
+## 2026-12-11
+
+- **hookmsg 事故**：把读卡 hook 从 `0x8407D030` 前移到 `0x8407CF9A`，FS 未就绪时读卡 →
+  插卡必崩并循环重启。用 `PLAYBACK + Q.MENU` + 官方包救回；恢复开发基线。
+  复盘：[`docs/operations/postmortem-2026-12-11.md`](docs/operations/postmortem-2026-12-11.md)
+- 中文菜单缺笔/方块根因：可变字体字重，不是编码；w300 修复。
+- LUT 回放门控；UI 焦点 + `OSDOFF` 真机结果；SMP 跨核 I-cache 修复（12-09 深夜延续）。
+- 证据：归档原文 §16–§39。
+
+## 2026-12-10
+
+- 安全闸门 `FUSE` / `SAFE` / `IDGATE` + `GX9S` 自校验移植，默认全开。
+- N12 常驻按键钩子：Fn2 退出后 AF/AE 半秒长按可呼出（`reopen=4`）。
+- LUT 静态收口：`LUTFLAGS=0x05/0x07`（默认 0x07）、`LUTPROBE`、多表重打包。
+- novax9 调研与一次未成功的实机尝试；结论只作参考。
+- 证据：归档原文 §7–§15。
+
+## 2026-12-09
+
+- 菜单 + LUT 页闭环；JPEG apply 成功。
+- LUT 变蓝根因：`tmp/cube2novaluts.py` 的 Cb/Cr 轴写反。
+- AVIO 路径定位；LUTWRITE 实验；SMP 跨核 I-cache 修复（v6）。
+- 主动呼出 v7/v8：auto-hide 成功，Fn2 语义有已知问题。
+- 证据：归档原文 §1–§26。
+
+## 2026-12-08
+
+- 中文菜单真机成功；`policy=1` + 不重启的操作顺序成立。
+- 造包 / 验签链验证；官方更新路径与三键路径的差异确认。
+- 证据：[`docs/operations/flash.md`](docs/operations/flash.md) ·
+  [`docs/operations/firmware-identity.md`](docs/operations/firmware-identity.md)
+
+## 2026-12-06
+
+- 确认两条更新路径：官方回放模式可用；三键维修路径受开机门限制。
+- v6 黑屏事故：`PLAYBACK + Q.MENU` + 插卡救回。
+- `GX9_stage1` / `auto_stage1` 系列实验：卡钩子、公钥、镜像尾部桩。
+- 证据：[`archive/docs/flash/GX9-刷机路径与更正-2026-12-06-full.md`](archive/docs/flash/GX9-刷机路径与更正-2026-12-06-full.md) ·
+  [`archive/v6-black-screen-2026-12-06/`](archive/v6-black-screen-2026-12-06/)

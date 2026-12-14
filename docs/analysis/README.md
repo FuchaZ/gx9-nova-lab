@@ -1,38 +1,54 @@
-# analysis · 现行总览与证据
+# 分析文档索引
 
-> **2026-12-14 合并**：同主题多篇已收成三篇总览。旧篇保留为证据与时间线，正文不删除；
-> 结论冲突时以总览为准。地址仍以 `GX9-地址表-v0.md` / `OpenVG-GX9地址表-2026-12-13.md` 为准。
+> 状态：**现行索引**（2026-12-14）。这里放现行总览、地址/接口与实现证据。
+> 被完全取代的旧篇已移入 [`../../archive/docs/analysis/`](../../archive/docs/analysis/)；
+> 仍然有用的细节篇保留在本目录，文件名统一为 kebab-case。
 
-## 现行入口（先读）
+## 1. 现行总览（先读）
 
-| 文档 | 内容 | 状态 |
-|---|---|---|
-| [../PROJECT-MAP.md](../PROJECT-MAP.md) | 项目地图（本体/参考/同类型/上游）+ 引用规则 | **现行（先读）** |
-| [Luminol移植-总览-2026-12-14.md](Luminol移植-总览-2026-12-14.md) | **Luminol 移植总览**：路线判断、已落地能力、六个模式、依赖/缺口、风险、下一步 | **现行** |
-| [OpenVG路线-总览-2026-12-14.md](OpenVG路线-总览-2026-12-14.md) | **OpenVG 路线总览**：证据链、地址摘要、已确认事实、P1–P4、FHOOK、FDL、判据 | **现行** |
-| [LUT浮窗-总览-2026-12-14.md](LUT浮窗-总览-2026-12-14.md) | **LUT 浮窗总览**：需求、A 路线存档、B 路线、LUT 数据链、当前飞行 | **现行** |
-| [OpenVG-GX9地址表-2026-12-13.md](OpenVG-GX9地址表-2026-12-13.md) | VG 26/26、EGL 4/4、FDL 6 + 全局、挂点；只维护地址与判据 | **现行参考** |
-| [GX9-地址表-v0.md](GX9-地址表-v0.md) | 内存布局、OS 原语、逐字节证据 | **现行参考** |
-| [FDL-GX9接口逆向-2026-12-14.md](FDL-GX9接口逆向-2026-12-14.md) | FDL layout/draw 参数、槽引擎、三个全局角色 | **现行细节** |
-| [静态分析-并行-2026-12-14.md](静态分析-并行-2026-12-14.md) | P3（真 querySurface `0x847F818C`）、present 二次 blit、AF 框非 VG、fs 语义 | **现行细节** |
-| [OpenVG-present挂点-静态确认-2026-12-14.md](OpenVG-present挂点-静态确认-2026-12-14.md) | 两站点字节、可链式判据、28 B 余量、跳板方案 | **现行细节** |
-| [FHOOK-FDLPROBE-飞行说明-2026-12-14.md](FHOOK-FDLPROBE-飞行说明-2026-12-14.md) | 下一次飞行的配置 A/B/C、判读表、回退、写卡清单 | **现行（飞行入口）** |
-| [navv28-常驻静默载荷-tick无关闸门-2026-12-14.md](navv28-常驻静默载荷-tick无关闸门-2026-12-14.md) | Wi-Fi 复位换方向：静默载荷 RAM 常驻 + tick 无关闸门（navv28/28b/29；O16 真机闭环） | **现行（含真机记录）** |
-| [GX9-总纲.md](GX9-总纲.md) | 全局判断、目标、路线（含历史更正） | 参考 |
-
-## 历史与证据（已被总览合并）
-
-| 旧篇 | 归入 |
+| 文档 | 内容 |
 |---|---|
-| `Luminol路线评估` / `Luminol迁移计划` / `Luminol迁移风险清单` / `Luminol适配层设计` / `Luminol移植清单` / `Luminol-UI` / `Luminol上游精读与GX9对照`（均为 2026-12-13/14） | [Luminol移植-总览](Luminol移植-总览-2026-12-14.md) |
-| `OpenVG-可行性` / `OpenVG-移植差距表` / `OpenVG-结论与下一步` / `OpenVG-像素不可见` / `OpenVG-可见性突破与遗留问题` | [OpenVG路线-总览](OpenVG路线-总览-2026-12-14.md) |
-| `LUT-浮窗-启动报告` / `LUT-浮窗-设计` / `LUT-静态加固` / `S5L-17x17x17` | [LUT浮窗-总览](LUT浮窗-总览-2026-12-14.md)（S5L 与静态加固仍作细节证据） |
-| [GX9-SD卡hook方案-交付说明.md](GX9-SD卡hook方案-交付说明.md) | 早期 SD hook 方案，历史 |
-| [O16-首次插卡冷启动菜单调研.md](O16-首次插卡冷启动菜单调研.md) | O16 调研归档（冷启动唤不起；结论保留 O16，未闭环） |
+| [`luminol.md`](luminol.md) | Luminol 移植：路线判断、六个实现模式、依赖与缺口、风险、下一步 |
+| [`openvg.md`](openvg.md) | OpenVG（B 路线）：证据链、地址摘要、P1–P4、FHOOK、FDL、判据 |
+| [`lut-float.md`](lut-float.md) | LUT 浮窗：需求、A 路线（真机可用）、B 路线、LUT 数据链、当前飞行 |
 
-> 每篇旧文开头都有状态横幅，写明它被哪篇总览合并、是否仍可作细节证据。
+## 2. 地址与接口（现行参考）
 
-## 更多分析
+| 文档 | 内容 |
+|---|---|
+| [`addresses.md`](addresses.md) | GX9 内存布局、OS 原语、逐字节证据；`gx9_analyze verify` 可复验 |
+| [`openvg-addresses.md`](openvg-addresses.md) | VG 26/26、EGL 4/4、FDL 6 + 全局、挂点 |
+| [`fdl.md`](fdl.md) | FDL layout/draw 参数、槽引擎、三个全局 |
+| [`present-hook.md`](present-hook.md) | present 两站点字节、可链式判据、28 B 余量、跳板方案 |
+| [`static-analysis.md`](static-analysis.md) | 2026-12-14 并行静态复核：querySurface、二次 blit、AF 框、fs 语义 |
 
-40+ 篇逐次分析与真机日志在 [`../../out/README.md`](../../out/README.md)；
-卡包说明在 `out/card-*/README.md`。
+## 3. 实现细节与证据
+
+| 文档 | 内容 |
+|---|---|
+| [`luminol-ui.md`](luminol-ui.md) | Luminol 风 UI：0019–0022 的像素、焦点、页面模型 |
+| [`luminol-upstream.md`](luminol-upstream.md) | 上游 M1–M6 的逐行证据与 GX9 对照 |
+| [`openvg-feasibility.md`](openvg-feasibility.md) | 26/26 VG 的逐字节推导与 dump/解密 |
+| [`openvg-gap.md`](openvg-gap.md) | Luminol 依赖 → GX9 缺口的逐条矩阵 |
+| [`lut-hardening.md`](lut-hardening.md) | LUT 读包路径：失败关闭、缓存、重试、host 测试 |
+| [`s5l-lut.md`](s5l-lut.md) | S5L 17³ → GX9 9³ 的烘焙、子集与切表 |
+
+## 4. 实测记录
+
+| 文档 | 内容 |
+|---|---|
+| [`flight-fhook.md`](flight-fhook.md) | FHOOK/FDLPROBE 飞行配置 A/B/C、判读表、回退、写卡清单 |
+| [`navv28-resident-payload.md`](navv28-resident-payload.md) | 静默载荷 RAM 常驻 + tick 无关闸门；O16 闭环、O18 判据 |
+
+## 5. 已归档
+
+以下旧篇被总览完全取代或已闭环，原文在
+[`../../archive/docs/analysis/`](../../archive/docs/analysis/)：
+
+- Luminol：路线评估、迁移计划、迁移风险清单、适配层设计、移植清单
+- OpenVG：像素不可见问题描述、可见性突破与遗留问题、结论与下一步
+- LUT：浮窗启动报告、浮窗设计（A 路线已存档，代码为准）
+- 其他：GX9 总纲、GX9 SD 卡 hook 交付说明、O16 调研、navv26 闸门、代码迁入记录
+
+> 归档文档只作时间线与证据，结论以本目录总览、[`../status.md`](../status.md)、
+> [`../open-issues.md`](../open-issues.md) 为准。

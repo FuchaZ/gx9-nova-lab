@@ -53,6 +53,11 @@ out/gx9_curmenu.xml
 # NOVA 上游：https://github.com/frxncyyy/nova
 .nova-src/
 
+# ---- 上游 NOVA 快照（本地只读，不入库）----
+# repo/ 与 .nova-src/developer 内容相同，是构建的只读输入；
+# 按 PROJECT-MAP 的许可声明不进公开仓库。本地保留，构建脚本照常使用。
+repo/
+
 # ---- 工具自带的二进制 ----
 tools/zadig/
 

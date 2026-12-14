@@ -2,13 +2,13 @@
 
 > 2026-12-06 ～ 12-10 的过程记录与已被取代的分析。**原文保留、不删证据**；
 > 现行结论见 [`../../out/README.md`](../../out/README.md) 与
-> [`../../docs/INDEX.md`](../../docs/INDEX.md)。
+> [`../../docs/INDEX.md`](../../docs/README.md)。
 
 ## 启动链 / 门控 / 恢复
 
 | 文档 | 内容 |
 |---|---|
-| [analysis-boot-recovery.md](../../out/analysis-boot-recovery.md) | 启动链、变砖风险、开机 hook 点（部分现行） |
+| [analysis-boot-recovery.md](../out/analysis-boot-recovery.md) | 启动链、变砖风险、开机 hook 点（部分现行） |
 | [analysis-gate-crosscheck.md](analysis-gate-crosscheck.md) | 开机门控交叉验证（上游 1.4 ↔ 本地 1.5） |
 | [analysis-gate-trace.md](analysis-gate-trace.md) | 三键门五值 trace |
 | [analysis-gate-trace-result.md](analysis-gate-trace-result.md) | 三键门 trace 真机结果 |
