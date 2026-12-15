@@ -49,6 +49,11 @@
   （官方 program 原样 + 包头 `0x0155` + 项目签名，`23001222…`）经 service mode 写项目公钥 → 回放更新；
   只读核对：版本 `0x0151`、`0x8407D030`/`0x03E9F000` 回官方、公钥官方、站点全官方、EEPROM 未变
   （policy `0x0000`）。下一步 nova-gx9 Step B–F。
+- **nova-gx9 迁移完成**（2026-12-15 深夜）：官方 1.5 → EEPROM policy 解锁（`ROM BACKUP → SD→DSC`；
+  卡根三件套 `GX9F/GX9A/GX9U.TXT` 缺 GX9A/GX9U 会报“读取错误请检查此卡”）→ 刷 nova 引导固件
+  `GX9__V15.bin`（`0x0160` / Ver 1.6，`e74d9bc9…`）→ 卡根 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`
+  → 拔电池 30 s → 长按 MENU/SET → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。
+  基座 = `xwx-maker/nova` `nova-gx9` 分支 v12.0（loader `0x047e0000` → `0x04758000`）。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

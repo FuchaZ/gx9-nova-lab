@@ -1,5 +1,8 @@
 # 迁移到 nova-gx9 基座（GX9 / FW v1.5）
 
+> 状态：**已完成（2026-12-15 深夜）**：NOVA GX9 v12.0 真机菜单出现，功能测试无 bug。
+> 记录：[`out/hwlogs/20261215-nova-gx9-migration/`](../../out/hwlogs/20261215-nova-gx9-migration/)。
+
 > 2026-12-15 · 用户决定：**直接采用 `xwx-maker/nova` 的 `nova-gx9` 分支（NOVA GX9 v12.0）**，
 > 然后在其上再做我们的 LUT 浮窗。本文是可执行清单；来源 README 见
 > [`../analysis/nova-gx9.md`](../analysis/nova-gx9.md)。
