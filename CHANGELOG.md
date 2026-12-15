@@ -22,6 +22,10 @@
   全零）。原因：上轮流程要求拔电池 ≥ 10 s，尾部 RAM 记录被清（不是"走到 stage0"）。navv34b 自己的
   `stage=6` 与 `F0/F4` 心跳已留在 RAM → 下一步**不拔电池**（软关机/重开机）再飞一趟读取。
   分析见 [`docs/analysis/lut-boot-reboot-2026-12-15.md`] §6。
+- **navv34b 第二趟（不拔电池/软关机）**（`out/hwlogs/20261215-navv34b-soft/`）：仍重启
+  （`apcalls=4 apwrite=4 apbl=4`、`cnry*` 仍全零）。说明尾部 RAM 记录不跨这次重启/软关机保留
+  （RAM 记录方案作废）。下一步：卡上 `NOVAHOLD.CFG` 的 `FLOAT=1`→`FLOAT=0`（O19 二分①，不改镜像），
+  待飞：不重启 → 浮窗预读嫌疑；仍重启 → 排除。分析见 §8。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

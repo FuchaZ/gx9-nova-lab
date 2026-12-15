@@ -42,10 +42,12 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
      卡包 `out/card-reloc-lut-20261215/`、`out/card-navv34-diag-20261215/`。
    - navv34 DIAG 已飞（`out/hwlogs/20261215-navv34-diag/`）：entry 完整到 quiet 分支末尾并写日志
      → 重启点在 `return V_QUIET` 之后；旧序 `cnryc=1` 为自污染假值。
-   - navv34b 已飞（`out/hwlogs/20261215-navv34b-flight/`）：**仍重启**（entry 再次到 quiet 分支
-     `log_entry()`）；`cnry*` 全零 = 上一轮流程拔电池 ≥ 10 s 清掉 RAM 后的 dead record
-     （`canary_prev()` magic 不符 → 全零）。**下一步不改卡：不拔电池（软关机/重开机）再飞一趟**，
-     读 navv34b 留下的 `cnryc=6` 与 `cnryg/cnryst`（entry 返回后 keyhook/apply 调用次数）。
+   - navv34b 首趟（`out/hwlogs/20261215-navv34b-flight/`）：**仍重启**（entry 再次到 quiet 分支
+     `log_entry()`）；`cnry*` 全零 = 拔电池 ≥ 10 s 清掉 RAM 后的 dead record。
+   - navv34b 第二趟（不拔电池/软关机，`out/hwlogs/20261215-navv34b-soft/`）：**仍重启**；
+     `cnry*` **仍全零** → 尾部 RAM 记录不跨重启/软关机保留（方案作废）。**下一步：卡上 CFG 已改
+     `FLOAT=0`**（O19 二分①，跳过浮窗预读 8 次 `nav_lut_table`；镜像仍 navv34b）：不重启 → 浮窗
+     预读嫌疑；仍重启 → 排除，转二分②/③。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload

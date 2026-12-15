@@ -86,3 +86,14 @@ navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)�
   返回后 keyhook wrap / apply probe 调用累计）→ 留 RAM。**下一步：不改卡，不拔电池（软关机/
   重开机）再飞一趟**，`canary_prev()` 应读到 `cnryc=6`，`cnryg`/`cnryst` 为 entry 返回后到重启
   前的调用次数。若仍全零 → RAM 跨重启不保留，换卡上 breadcrumb 方案。
+
+## 8. navv34b 第二趟（不拔电池 / 软关机，2026-12-15 下午）
+
+- 日志 `out/hwlogs/20261215-navv34b-soft/`（4871 B，sha `3239587f…`）：`when=install
+  verdict=QUIET-READY`、`lutn=12 lutsel=5 apcalls=4 apwrite=4 apbl=4 apu0=4
+  apsig=0x0039DE4B/0x5949B591`、`kh_n=4`、`cnry*` **全零**。
+- 这次**没有拔电池**（软关机重开）仍然 dead record（`canary_prev()` magic 不符 → 全零）→
+  **`0x047580C0` 尾部记录不跨这次重启/软关机循环保留**。RAM 记录方案作废。
+- 下一步（二分 ①，不改镜像）：卡上 `NOVAHOLD.CFG` `FLOAT=1→FLOAT=0`（跳过 `nav_float_enter()`
+  的 8 次 `nav_lut_table` 预读；`FTARGET=1` 保留无影响）。不重启 → 浮窗预读路径嫌疑；仍重启
+  → 排除该路径，转二分②（还原压缩项）/③（VMA 段）。

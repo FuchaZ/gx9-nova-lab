@@ -18,6 +18,7 @@
 
 | 目录 | 内容 | 结论 |
 |---|---|---|
+| `hwlogs/20261215-navv34b-soft/` | navv34b 第二趟（不拔电池/软关机）：仍重启；`cnry*` 仍全零 → RAM 记录不跨重启保留 | 下一步：CFG `FLOAT=0` 二分① 待飞 |
 | `hwlogs/20261215-navv34b-flight/` | navv34b 趟（`1d7b2e50…`）：仍重启；`cnry*` 全零 = 拔电池清 RAM 后 dead record | 下一步：不拔电池再飞，读 stage=6/心跳 |
 | `hwlogs/20261215-navv34-diag/` | navv34 DIAG 旧序趟：`when=install verdict=QUIET-READY`，`cnryc=1`（自污染假值） | O19 仍复现；已重建 navv34b `1d7b2e50…` 待飞 |
 | `hwlogs/20261214-navv29-flight/` | navv29 首趟：`when=install verdict=QUIET-READY` | **O16 闭环**；O18 仍复现 |
