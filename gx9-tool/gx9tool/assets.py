@@ -76,6 +76,18 @@ class AssetCatalog:
 RUNTIME_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="GX9LDR.BIN",
+        sha256="985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248",
+        size=106256,
+        label="纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（985690ae…，feat/custom-lut-only，未上机）",
+        kind="runtime",
+        verified_hw=False,
+        requires_novaluts=False,
+        note="在 b8af53c4… 之上修复 gx9_float.c（浮窗文本支持 2-bit 字形 flags 与 UTF-8 解码）和 gx9_hud.c"
+             "（同 2-bit/UTF-8；非 ASCII 片名改用 f0 按行高缩放）；配合 NOVAUI_M.BIN（MiSans 597 汉字）。"
+             "旧 b8af53c4 在 2-bit 字库下浮窗文字碎裂且中文 LUT 名空白。",
+    ),
+    Anchor(
+        key="GX9LDR.BIN",
         sha256="b8af53c414840fe10f7188165b772b36e76b7b661d5c15b9babb31e1ec192b2c",
         size=105108,
         label="纯自定义 LUT 模型构建（b8af53c4…，自维护分支 feat/custom-lut-only，未上机）",

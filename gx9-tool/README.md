@@ -174,7 +174,8 @@ gx9-tool/
 
 | 资产 | 大小 | SHA-256 | 说明 |
 |---|---:|---|---|
-| `GX9LDR.BIN` | 105,108 B | `b8af53c414840fe10f7188165b772b36e76b7b661d5c15b9babb31e1ec192b2c` | 纯自定义 LUT 模型构建（`feat/custom-lut-only`，未上机）；**不需要** `NOVALUTS.BIN`；`LUTS/1..64` 全为自定义 LUT |
+| `GX9LDR.BIN` | 106,256 B | `985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（`feat/custom-lut-only`，未上机）；**不需要** `NOVALUTS.BIN`；`LUTS/1..64` 全为自定义 LUT；配 `NOVAUI_M.BIN` |
+| `GX9LDR.BIN` | 105,108 B | `b8af53c414840fe10f7188165b772b36e76b7b661d5c15b9babb31e1ec192b2c` | 纯自定义 LUT 模型构建（旧；浮窗不支持 2-bit/UTF-8，已被 `985690ae…` 取代） |
 | `GX9LDR.BIN` | 113,404 B | `1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b` | 统一 S5L LUT 模型 + 17³ 大块读取修复（已真机验证 2026-12-15；已被纯自定义构建取代）；**不需要** `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 113,372 B | `0989925cc38fd0a49a804d6e03707c51fa7f9c52ffe009cc57ceb8ccb239d261` | 统一 S5L 初版（首测浮窗切表后自隐藏，已被 `1c1fb91e…` 取代）；不需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 112,176 B | `8448c9ae5fbaaa18958f1adc3b53d6cf4e6e8ace93f5620df5c33bdadd693060` | LUT 浮窗 v2（真机验证通过）；需要 `NOVALUTS.BIN` |
@@ -290,7 +291,7 @@ python gx9_tool.py selftest
 3. **USB 驱动**：是否启用 Zadig 安装编排（先在真机 service mode 下确认 `04DA:2370` 检测与 Zadig 启动/轮询）；
    是否需要提供你信任的 Zadig 来源 URL + SHA-256 写入 `zadig_sources.json`；是否要尝试把 `gx9service.inf`
    做成 `pnputil` 自动安装（初版未实现，涉及驱动签名/管理员权限，需单独验证）。
-4. **锚点策略**：当前锚点包含纯自定义 LUT 构建 `b8af53c4…`（105,108 B）与统一 S5L 的 `1c1fb91e…`、`0989925c…`；
+4. **锚点策略**：当前锚点包含纯自定义 LUT 构建 `985690ae…`（106,256 B，浮窗/HUD 字体修复）与旧 `b8af53c4…`（105,108 B）、统一 S5L 的 `1c1fb91e…`、`0989925c…`；
    是否保留旧构建锚点、是否把后续新构建纳入（以及是否要求列表之外的一律拒绝——当前已如此）。
 5. **默认路径与打包**：是否接受 `%LOCALAPPDATA%\gx9tool\{logs,backups,drivers}` 默认目录；是否需要打包 exe 以便
    分发给没有 Python 的用户（初版按仓库风格只提供 Python 源码运行）。

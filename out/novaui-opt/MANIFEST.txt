@@ -165,6 +165,26 @@ integration / card state
   - LUT count limit (MAX_LUTS = MAX_SD_CUBES = 64 in gx9_ldr.c) is independent of NOVAUI
     size (NOVAUI_MAX_SZ = 323,584 in gx9_ui.h); expanding the charset does not reduce slots.
 
+firmware fix (2026-12-16, LUT float card / HUD 2-bit + UTF-8)
+-------------------------------------------------------------
+  - Symptom: with the 2-bit NOVAUI_C/M fonts the LUT floating card (gx9_float.c) looked like it had
+    lost the two Chinese LUTs: flt_gl_a() always read 4-bit rows and the text loop took one byte
+    per glyph, so f0/f1 text was garbled and 理光负片 / 理光正片 rendered blank (15 readable rows).
+    gx9_s5l_title() (host test with the real card files) correctly reads 15/16/17, so scanning was
+    fine; sim_ui does not include gx9_float.c, which is why the host sim missed it.
+  - Fix in ../gx9-nova-gx9 (feat/custom-lut-only commit 3c6040c): gx9_float.c keeps glyph flags,
+    samples 4-bit or 2-bit ({0,96,188,255}) by flags bit0, decodes UTF-8 in measure/draw;
+    gx9_hud.c gets the same 2-bit/UTF-8 support and draws non-ASCII film_name with f0 scaled by
+    line height. ASCII/Futura (4-bit) paths behave identically.
+  - New firmware: GX9LDR.BIN 106,256 B / sha256
+    985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248 (replaces b8af53c4...);
+    __bss_end=0x047dc5b0 (10,832 B below 0x047df000); verify_gxld PASS, 0 FPU.
+  - Host verification: tools/test_float.c ALL PASS; tools/test_host.c ALL PASS; float-card render
+    with NOVAUI_M.BIN shows 理光负片/理光正片 and all ASCII rows/tags/1/17/80% correctly;
+    sim_ui 14 PPM md5 unchanged vs before the firmware fix.
+  - Card pack / card: out/card-custom-lut-only-20261215/GX9LDR.BIN = 985690ae...; SHA256SUMS.txt
+    20 lines (only GX9LDR.BIN line changed); anchors updated (985690ae on top, b8af53c4 kept).
+
 residual risk / follow-up
 -------------------------
   - M has not been validated on the camera yet (validated on host sim_ui + glyph preview).

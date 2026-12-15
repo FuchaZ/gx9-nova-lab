@@ -55,6 +55,16 @@
   `out/card-custom-lut-only-20261215/` 同步（`LUTS` 含 `16.S5L` 理光负片、`17.S5L` 理光正片，共 17 个 LUT）；
   `gx9-tool` UI 锚点表新增 M 版（保留 C 与原版）。LUT 上限 64（`MAX_LUTS`/`MAX_SD_CUBES`）与 NOVAUI 大小上限
   （`NOVAUI_MAX_SZ`）互相独立，扩字不影响 LUT 槽位。**M 版尚未上机验证**。
+- **浮窗/HUD 字体渲染修复（2026-12-16）**：用户实测 2-bit 字库（C/M）下 LUT 浮窗看似只有 15 个 LUT——实为
+  `gx9_float.c` 文本渲染只按 4-bit 读字形且逐字节 ASCII：浮窗所有 f0/f1 文本碎裂、`理光负片/理光正片` 两行空白
+  （`sim_ui` 不含 `gx9_float.c` 故此前未暴露；宿主调用 `gx9_s5l_title` 已确认 15/16/17 均可读）。修 `gx9_float.c`
+  （`flt_gl_t.flags`、`flt_gl_a` 4/2-bit 分支 `{0,96,188,255}`、`flt_utf8_next` UTF-8 解码）与 `gx9_hud.c`
+  （同 2-bit/UTF-8；HUD 片名含非 ASCII 时改用 `f0` 按行高换算缩放）。`feat/custom-lut-only` 重建
+  **GX9LDR.BIN = 106,256 B / `985690ae…`**（`__bss_end=0x047dc5b0`，距 `0x047df000` 余 10,832 B；`verify_gxld`
+  PASS / 0 FPU）。宿主验证：`test_host` ALL PASS、`test_float` ALL PASS；浮窗宿主渲染 `NOVAUI_M.BIN` 确认
+  理光负片/理光正片、英文行名、`1/17`、`S5L` 标签与强度值均正常；`sim_ui` 14 PPM 与修复前逐文件一致（ASCII 路径
+  无回归）。卡上 `GX9LDR.BIN` 已换 `985690ae…`（`LUTS` 17 个、`NOVAUI.BIN`=M 不变）；`gx9-tool` 新增 GX9LDR 锚点
+  （保留 `b8af53c4…` 等旧锚点）；卡包快照同步。**尚未真机验证**。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 
