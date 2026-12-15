@@ -45,6 +45,10 @@
   我们的 LUT 浮窗。已下载并核对 `GX9__V15.bin`（`e74d9bc9…`）、SD 包（`out/card-nova-gx9-v12/`）、
   `gx9_setpolicy.py`；由 12-06 原厂 `GX9F.TXT` 生成 `GX9F_policy1.txt`（policy 0xc00d→0x0001，verify PASS）。
   清单见 [`docs/operations/nova-gx9-migration.md`]。
+- **回滚官方 1.5 完成**（`out/hwlogs/20261215-rollback-official/`）：`GX9_official_v155_pver.bin`
+  （官方 program 原样 + 包头 `0x0155` + 项目签名，`23001222…`）经 service mode 写项目公钥 → 回放更新；
+  只读核对：版本 `0x0151`、`0x8407D030`/`0x03E9F000` 回官方、公钥官方、站点全官方、EEPROM 未变
+  （policy `0x0000`）。下一步 nova-gx9 Step B–F。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

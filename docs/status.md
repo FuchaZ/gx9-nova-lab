@@ -10,13 +10,18 @@
 |---|---|
 | 相机 | Panasonic Lumix DC-GX9（国行，单台） |
 | 官方固件 | 1.5（`firmware/GX9__V15.bin`；SHA-256 `c08354c9…`） |
-| 项目固件 | `GX9_minimal_v154_signed`（`0x0154`） |
+| 现行 flash | **官方 1.5 原样**（`0x0151`，2026-12-15 晚回滚完成：公钥官方、`0x8407D030` / `0x03E9F000` 已回官方；见 `out/hwlogs/20261215-rollback-official/`） |
+| 项目固件（已下线） | `GX9_minimal_v154_signed`（`0x0154`，回滚前） |
 | 卡钩子 | `0x8407D030`（原指令 `bl 0x8407C8EE`，改为卡加载调用） |
 | stub | `0x03E9F000`，152 B |
 | 触发 | 介质写事件 type 0/2（插卡后拍照/写卡才触发） |
 | 载荷落点 | `0x00A13000`（≤1 MiB，`GX9S` trailer：size + CRC）；`0x84758000` 是尾部 relay/跳板区 |
 
 ## 2. 卡上状态（2026-12-15 晚，navv33 自搬运 + LUT 试验）
+
+> **2026-12-15 晚更新**：已回滚官方 1.5（`out/hwlogs/20261215-rollback-official/`）；卡上旧
+> navv* 文件已移除（快照 `../_backups/_card_pre_nova_gx9_20261215/`），下一步走 nova-gx9 迁移
+> （`docs/operations/nova-gx9-migration.md`）。以下为回滚前记录。
 
 卡已由相机格式化并重写（`out/card-reloc-lut-20261215/`）：
 
