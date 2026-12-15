@@ -44,6 +44,7 @@
 | [`navv28-resident-payload.md`](navv28-resident-payload.md) | 静默载荷 RAM 常驻 + tick 无关闸门；O16 闭环、O18 判据 |
 | [`o18-payload-region.md`](o18-payload-region.md) | O18 根因定位：payload 运行区 `0x00A13000` 在 Wi-Fi 后不可安全执行；12 组受控对照与搬迁/安全模式路线 |
 | [`self-relocation.md`](self-relocation.md) | 自搬运（navv32）：LMA `0x00A13000` / VMA `0x04770000`、`boot.S`、BSS 压缩、测试 shim、验收 |
+| [`lut-boot-reboot-2026-12-15.md`](lut-boot-reboot-2026-12-15.md) | navv32/33 + LUT 文件 → 开机重启（O19，未解）：现象矩阵、已排除项、未测二分 |
 
 ## 5. 已归档
 

@@ -3953,7 +3953,6 @@ int entry(u32 status)
     u32 prev_stale, prev_open;     /* 2026-12-13: what the PREVIOUS flight left in RAM (read before init_mem) */
     u32 pkh_n = 0, pkh0 = 0, pkha = 0, pkhh = 0, pkh_rc = 0, pdone = 0;
     u32 bg_prev = 0u, bg_tries = 0u;   /* navv26: loader counters, read before init_mem() */
-    u32 cn_calls = 0u, cn_chg = 0u, cn_state = 0u, cn_b0 = 0u, cn_u0 = 0u;  /* navv31 canary */
     rec_t r;
     /* navv26 (2026-12-14): the same-power-on gate, FIRST.  The loader runs from the media-volume
      * callback (0x0407D030) and calls entry() synchronously on every card-writing media event --
@@ -4057,10 +4056,11 @@ int entry(u32 status)
             pkh_n = st.kh_n; pkh0 = st.kh_seen0; pkha = st.kh_armed;
             pkhh = st.kh_hits; pkh_rc = st.kh_rc; pdone = st.done;
         }
-        /* navv31: the O18 canary record lives in the tail (0x047580C0), outside .bss, so it
-         * still holds the PREVIOUS flight's numbers here.  Read them before init_mem(). */
-        canary_prev(&cn_calls, &cn_chg, &cn_state, &cn_b0, &cn_u0);
         init_mem();
+        /* navv33 (2026-12-15): the O18 canary record lives in the tail (0x047580C0), outside
+         * .bss, so init_mem() does not clear it -- read it straight into st instead of five
+         * entry locals (entry frame 176 -> 160 B, back to the navv29 size). */
+        canary_prev(&st.cn_calls, &st.cn_chg, &st.cn_state, &st.cn_b0, &st.cn_u0);
         nav_seal_rc = (u32)vrc;
         /* navv26: the loader counters were read before init_mem() (which just zeroed st). */
         st.bg_prev = bg_prev;
@@ -4090,8 +4090,6 @@ int entry(u32 status)
     st.prev_stale = prev_stale; st.prev_open = prev_open;   /* 2026-12-13: what the previous flight left */
     st.prev_kh_n = pkh_n; st.prev_kh0 = pkh0; st.prev_kha = pkha;
     st.prev_khh = pkhh; st.prev_kh_rc = pkh_rc; st.prev_done = pdone;
-    st.cn_calls = cn_calls; st.cn_chg = cn_chg; st.cn_state = cn_state;
-    st.cn_b0 = cn_b0; st.cn_u0 = cn_u0;
     cfg_load();
     st.khreq = cfg.persist;
     st.keyhook = 0xFFu;                 /* not asked until the install block runs */

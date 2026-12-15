@@ -1,6 +1,8 @@
 # 自搬运（self-relocation）：把 payload 从 `0x00A13000` 搬到运行时安全区
 
-> 状态：**已实现（navv32，2026-12-15），待真机验证**。全量构建 EXIT=0；真机第 2/3 条验收未做。
+> 状态：**已实现并真机部分验证（navv32/33，2026-12-15）**：无 LUT 文件时真机通过；
+> 加 LUT 文件后开机重启（未解，见 [`lut-boot-reboot-2026-12-15.md`](lut-boot-reboot-2026-12-15.md)）。
+> navv33 = navv32 + `entry` 栈帧 176→160 B（canary 局部变量改为 `init_mem()` 后直接写 `st.cn_*`）。
 >
 > 边界事实源：[`firmware-hooks.md`](firmware-hooks.md) §1 · 洞枚举：[`ram-holes-2026-12-15.md`](ram-holes-2026-12-15.md)。
 > 问题：`O18`。
@@ -102,8 +104,9 @@ B7（`FHOOK` 与 `KEYFILTER` 共用 `0x03E9F0E4`）可在后续重新分配槽�
 | # | 判据 | 状态 |
 |---|---|---|
 | 1 | 离线：完整构建 EXIT=0，门禁 570/0、pages 198/0、navv5 114/0、edit 19/0 等全绿 | ✅ |
-| 2 | 真机：Wi-Fi 连接后**不重启** | ⬜ 待飞 |
-| 3 | 真机：长按 AF/AE 能唤出菜单/浮窗（Wi-Fi 后 body 仍可执行） | ⬜ 待飞 |
-| 4 | 回滚：换回旧 `GX9LDR.BIN` 即可，固件/loader 不动 | ✅（结构保证） |
+| 2a | 真机（**无 LUT 文件**，navv32）：开机正常、浮窗可唤（`frames=29 fframes=28`）、keyhook `kh_n=1064` | ✅ 2026-12-15 |
+| 2b | 真机（**有 LUT 文件**）：开机未按键即重启（navv32、navv33 均如此；`LUTAPPLY=0` 也如此） | ❌ 未解（O19） |
+| 3 | 回滚：换回旧 `GX9LDR.BIN` 即可，固件/loader 不动 | ✅（结构保证） |
 
-> 第 2/3 条需要一次真机。离线只能保证“镜像结构与搬运机制正确”，不能替代运行期证据。
+> 2b：`out/hwlogs/20261215-lut-reboot/`；navv29 + 同一套卡文件正常（`frames=156 apcalls=689`）。
+> 真机证据见 `out/hwlogs/20261215-navv32-flight/`。

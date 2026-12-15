@@ -1,0 +1,57 @@
+# navv32/33 + LUT 文件 → 开机重启（2026-12-15，未解）
+
+> 状态：**未解**。navv32 自搬运（`LMA 0x00A13000 → VMA 0x04770000`）在**无 LUT 文件**时真机通过；
+> 同一镜像加上卡上 LUT 文件后，**开机未按键即重启**。navv29 同卡同文件正常 → 问题在 navv32 的搬迁构建。
+>
+> 证据：[`out/hwlogs/20261215-navv32-flight/`](../../out/hwlogs/20261215-navv32-flight/) ·
+> [`out/hwlogs/20261215-lut-reboot/`](../../out/hwlogs/20261215-lut-reboot/) ·
+> 设计与压缩见 [`self-relocation.md`](self-relocation.md)。
+
+## 1. 现象矩阵
+
+| # | 镜像 | 卡上 LUT 文件 | CFG 关键项 | 结果 |
+|---|---|---|---|---|
+| 1 | navv32 `3f31938d…` | 无 | `LUTAPPLY=2 FLOAT=1` | ✅ 正常：`when=final … frames=29 fframes=28 kh_n=1064 apcalls=389`（`lutn=0 lutld=1`） |
+| 2 | navv32 | 有 | `LUTAPPLY=2` | ❌ 重启；日志 `when=install verdict=QUIET-READY lutn=12 lutsel=5 apst=0 apprep=0 apcalls=2 apwrite=2` |
+| 3 | navv32 | 有 | `LUTAPPLY=0` | ❌ 重启；日志 `when=install verdict=QUIET-READY lutapply=0 apcalls=0 apwrite=0` |
+| 4 | **navv29 `9bac30be…`** | 有 | `LUTAPPLY=2` | ✅ 正常：`when=final … frames=156 lutn=12 lutsel=5→8 apcalls=689 apwrite=684 fframes=155`；LUT 生效、菜单正常 |
+| 5 | navv33 `cda844d5…`（entry 栈 176→160 B） | 有 | `LUTAPPLY=2` | ❌ 重启；日志同 #2 |
+| 6 | 不插卡 | — | — | ✅ 正常 |
+| 7 | navv32 某趟（卡文件系统损坏后） | 有 | — | `chkdsk F:` 报“检查卷位图时发现损坏”；**相机内格式化后仍重启** → FS 不是原因 |
+
+navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)、`LUT00..03.S5L`、`NOVAUI.LUT`
+（`LUTSTR=4 LUTSEL=5`）、`NOVAUI.CFG`、`NOVALANG.BIN` 67,536 B（与 navv32 卡同一文件）→ 语言包差异排除。
+
+## 2. 已排除
+
+- **apply 钩子写 section 路径**：#3 `LUTAPPLY=0` 也重启（不装 apply 钩子、无 apply 调用）。
+- **entry 栈深度**：#5 把 `entry` 栈帧 176→160 B（canary 的 5 个局部变量改为 `init_mem()` 后直接写
+  `st.cn_*`）仍重启。
+- **语言包**：#4 用同一 `NOVALANG.BIN` 正常。
+- **S5L 流式代码**：Unicorn 计数 entry 期间 `nav_s5l_to_9x9x9` 0 次调用（`lutsel=5` 是 pack 记录）。
+- **文件系统（exFAT）**：格式化为相机自己创建后仍重启。
+- **VMA 区在运行期未被普遍破坏**：#1 的 `kh_n=1064`（VMA 中的 keyhook）、`fframes=28`（VMA 绘制）、
+  `apcalls=389`（VMA 中的 apply probe）都正常。
+
+## 3. 尚未测的二分
+
+1. `FLOAT=0`（navv32/33 + LUT 文件）：跳过 `nav_float_enter()` 的 8 次 `nav_lut_table` 预读 →
+   若变正常，嫌疑在预读路径（`nav_lut_table → lut_read_record → p_fopen/p_fseek`）。
+2. 还原压缩项：S5L 流式（需 608 KiB 窗 `0x04758000..0x047F0000`）或 `BAND_H` 48（需 576 KiB 窗
+   `0x04760000..0x047F0000`）——两者都在 navv29 里是旧形态。
+3. 换 VMA 到 `0x04758000`（608 KiB）看是否与具体地址段有关。
+4. 加 entry 内 breadcrumb（`p_file_write` 检查点）与尾部 RAM 心跳，定位 restart 前的最后一步。
+
+## 4. 可能的方向（未验证）
+
+- 搬迁后 payload 占 `0x04770000..0x047E10C8`（512 KiB 尾窗）。`postboot1 0x84A00518` 有一张描述表
+  字段 = `0x04770000`（并行分析计入“非引用噪声”，C 级）——不能排除固件某路径会用到该段内存；
+  不过 #1 里 VMA 代码被大量执行也正常，说明不是普遍冲突。
+- 与 LUT 文件相关的差异只在 entry 内的读卡/表加载（`nav_lut_load`、浮窗预读、`nav_lut_strength_load`）
+  及随后的 `lutsel=5` 状态；尚不知道它们在硬件上与什么交互导致重启。
+
+## 5. 现场与备份
+
+- 卡已由相机格式化并重写为：navv33 `cda844d5…`（261,372 B）+ 189 B CFG + 全套 LUT/语言包（`out/card-reloc-lut-20261215/`）。
+- 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`（DCIM/PRIVATE/根文件）。
+- 成功那趟（#1）镜像/CFG/LOG：`out/hwlogs/20261215-navv32-flight/`。

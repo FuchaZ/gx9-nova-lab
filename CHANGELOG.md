@@ -6,6 +6,20 @@
 
 ## 2026-12-15
 
+### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
+
+- **navv32 自搬运（VMA `0x04770000`）+ 无 LUT 文件**：真机通过 —— `when=final
+  verdict=HOOKED-THEN-RELEASED frames=29 fframes=28 kh_n=1064`（`out/hwlogs/20261215-navv32-flight/`）。
+- **加 LUT 文件**（`NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.LUT` / `NOVAUI.CFG`）后**开机未按键即重启**：
+  navv32 `LUTAPPLY=2`、`LUTAPPLY=0`、navv33 均如此；日志停在 `when=install verdict=QUIET-READY
+  lutn=12 lutsel=5`。**navv29 `9bac30be…` + 同一套卡文件正常**（`frames=156 apcalls=689`）。
+  已排除：apply 写路径、entry 栈深、语言包、S5L 流式（Unicorn entry 0 次调用）、exFAT。
+  证据 `out/hwlogs/20261215-lut-reboot/`；分析 [`docs/analysis/lut-boot-reboot-2026-12-15.md`]。
+- **navv33**：`entry` 栈帧 176→160 B（canary 的 5 个局部变量改为 `init_mem()` 后写 `st.cn_*`）；
+  镜像 `cda844d5…`（261,372 B）；完整构建 EXIT=0、静态 570/0。仍重启（栈假说否定）。
+- **exFAT**：一次 `chkdsk F:` 报“检查卷位图时发现损坏”（O11 类）→ 相机内格式化、重写卡；
+  整卡备份 `../_backups/_card_pre_format_20261215/`。
+
 ### navv32：自搬运实现（LMA `0x00A13000` → VMA `0x04770000`，待真机）
 
 - 链接脚本 `nova_payload_gx9.ld` 改 LMA/VMA 分离：`.hdr` `0x00A13000`、`.boot` `0x00A13008`

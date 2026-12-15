@@ -27,12 +27,18 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
 
 后续路线（待选）：
 
-1. **A 根治：自搬运到运行时安全区 —— 已实现（navv32，2026-12-15），待真机**。VMA
-   `0x04770000`（512 KiB）；`boot.S` 110 B 在 `0x00A13008` 拷贝 body / 清 BSS / 刷 cache /
-   跳 entry；**不改 loader、不重刷固件**。压缩后 `_end=0x047E10C8`，余 61,240 B。镜像
-   `3f31938d…`（261,372 B）；卡包 `out/card-reloc-20261215/`。实现见
-   [`analysis/self-relocation.md`](analysis/self-relocation.md)；验收：Wi-Fi 后不重启 +
-   菜单仍能唤起。
+1. **A 根治：自搬运到运行时安全区 —— 已实现并真机部分验证（navv32/33，2026-12-15）**。VMA
+   `0x04770000`（512 KiB）；`boot.S` 在 `0x00A13008` 拷贝 body / 清 BSS / 刷 cache / 跳 entry；
+   **不改 loader、不重刷固件**。
+   - **无 LUT 文件**：真机通过（`when=final frames=29 fframes=28 kh_n=1064`，
+     `out/hwlogs/20261215-navv32-flight/`）。
+   - **加 LUT 文件**：开机未按键即重启 —— **O19，未解**（`out/hwlogs/20261215-lut-reboot/`、
+     [`analysis/lut-boot-reboot-2026-12-15.md`](analysis/lut-boot-reboot-2026-12-15.md)）。
+     navv29 + 同一套文件正常（`frames=156 apcalls=689`）。已排除：apply 写路径（`LUTAPPLY=0` 仍重启）、
+     entry 栈深（navv33 栈 176→160 仍重启）、语言包、S5L 流式（entry 内 0 次调用）、exFAT（格式化后仍重启）。
+   - 未测二分：`FLOAT=0`（跳过浮窗预读）；还原压缩项（S5L 流式 / `BAND_H`）；换 VMA 到 `0x04758000`；
+     entry 内 breadcrumb。
+   - 镜像：navv33 `cda844d5…`（261,372 B）；卡包 `out/card-reloc-lut-20261215/`。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload

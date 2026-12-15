@@ -16,40 +16,37 @@
 | 触发 | 介质写事件 type 0/2（插卡后拍照/写卡才触发） |
 | 载荷落点 | `0x00A13000`（≤1 MiB，`GX9S` trailer：size + CRC）；`0x84758000` 是尾部 relay/跳板区 |
 
-## 2. 卡上状态（2026-12-15 诊断）
+## 2. 卡上状态（2026-12-15 晚，navv33 自搬运 + LUT 试验）
 
-当前卡上是 **O18 诊断镜像**，不是发布卡：
+卡已由相机格式化并重写（`out/card-reloc-lut-20261215/`）：
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | **KHSTUB16 诊断镜像 `6bb3d819…`，259,252 B**（站点→relay→`0x04758040` 尾部汇编 stub→原厂 `key_scan`；Wi-Fi 正常，菜单不会唤出） |
-| `NOVAHOLD.CFG` | 106 B / `b420d484…`（`QUIET=1 HOOK=1 PERSIST=1 LDRONCE=1`，其余常驻功能全 0） |
-| `NOVALANG.BIN` / `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.*` | 当前测试卡未放（已备份在 `_backups/_card_pre_o18-*_20261215/`） |
+| `GX9LDR.BIN` | **navv33 自搬运镜像 `cda844d5…`，261,372 B**（= navv32 + entry 栈 176→160 B）；body VMA `0x04770000` |
+| `NOVAHOLD.CFG` | 189 B（navv29 正常卡配置：`QUIET=1 … LUTAPPLY=2 LUTKEEP=1 FLOAT=1`） |
+| `NOVALANG.BIN` | 67,536 B / `d9b59638…` |
+| `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.LUT` / `NOVAUI.CFG` | LUT 全套（`LUTSEL=5` = Kodak 5207） |
 
-正常发布基线仍是 navv29 `9bac30be…`（259,008 B）+ 189 B CFG（`LUTAPPLY=2 LUTKEEP=1`），
-现场见 `out/hwlogs/20261214-navv29-flight/`。诊断镜像与试飞备份只放在仓库外
-`../_backups/_o18-diag_20261215/`；O18 结论见 [`analysis/o18-payload-region.md`](analysis/o18-payload-region.md)。
+**当前状态**：navv32/33 自搬运在**无 LUT 文件**时真机通过（`out/hwlogs/20261215-navv32-flight/`）；
+一旦卡上有 LUT 文件，**开机未按键即重启**（未解，见 `docs/analysis/lut-boot-reboot-2026-12-15.md`，
+证据 `out/hwlogs/20261215-lut-reboot/`）。**navv29 `9bac30be…` + 同一套卡文件正常**（LUT 生效）。
 
-当前诊断卡启动方式：`QUIET=1` 静默加载，但 stub 不执行 payload，**菜单不会唤出**（预期）。
+格式化前整卡备份：`../_backups/_card_pre_format_20261215/`；前一版（无 LUT 文件）成功趟的卡包是
+`out/card-reloc-20261215/`（navv32 镜像 `3f31938d…`）。
 
-> 2026-12-15 深夜：**navv32 自搬运镜像 `3f31938d…`（261,372 B）已离线构建**（完整 EXIT=0、
-> 静态 570/0、pages 198/0、navv5 114/0）；待飞卡包 `out/card-reloc-20261215/`（镜像 + navv29
-> 正常卡 CFG + 语言包 + README）。body VMA `0x04770000`、`boot.S` 110 B 在 `0x00A13008` 搬到
-> VMA，**不刷机、不改 loader**；真机未验。设计/压缩见
-> [`analysis/self-relocation.md`](analysis/self-relocation.md)。
-
-> 2026-12-15 晚：**navv31 O18 canary 镜像 `4280ed97…`（260,940 B）已离线构建**（完整
-> EXIT=0、静态 569/0），卡上仍是 KHSTUB16 诊断镜像；canary 只需在卡上 CFG 写 `CANARY=1`，
-> **不刷机、不改 loader**。记录与判据见 `analysis/o18-payload-region.md` §3.C。
+> 2026-12-15 深夜：**navv33 自搬运镜像 `cda844d5…`（261,372 B）离线构建**（完整 EXIT=0，
+> 静态 570/0、pages 198/0、navv5 114/0）；相对 navv32 仅把 `entry` 的 canary 栈局部变量
+> （5×u32）改为 `init_mem()` 后直接写 `st.cn_*`（entry 栈帧 176→160 B）。
+> navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）；navv30 LDRONCE 已并入。
 
 ## 3. 构建与测试基线（navv32 自搬运，2026-12-15）
 
-- 完整构建 **EXIT=0**（navv32）：静态 **570/0**、pages 198/0、navv5 114/0、edit 19/0、
+- 完整构建 **EXIT=0**（navv33）：静态 **570/0**、pages 198/0、navv5 114/0、edit 19/0、
   gate 37/0、order 28/0、quiet 19/0、store 37/0、FHOOK 20/0、novahold 非像素 2/2。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
-- 仓库发布镜像：**navv29 `9bac30be…`**（发布基线）；**navv32 自搬运镜像
-  `3f31938d…`，261,372 B**（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B；待真机）；
-  navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）。
+- 仓库发布镜像：**navv29 `9bac30be…`**（发布基线，当前唯一真机可用版本）；
+  **navv33 自搬运镜像 `cda844d5…`，261,372 B**（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B）；
+  navv32 镜像 `3f31938d…`；navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）。
 
 ## 4. 已验证能力（本机真机）
 
@@ -72,7 +69,7 @@
 
 | 限制 | 说明 | 跟踪 |
 |---|---|---|
-| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** 不是 loader/keyhook 写法/栈/relay 地址。canary 探针已实现（navv31，`CANARY=1`，只改卡），待 1 趟把“覆盖 vs 读 fault”坐实。**搬迁窗口已修正：`0x04758000..0x04770000` 只有 96 KiB；`0x04770000..0x047F0000` 是 loader 插件区（512 KiB，可能被 `GX9.PLG` 覆盖）**，自搬运设计见 [`analysis/self-relocation.md`](analysis/self-relocation.md)。 | **O18** |
+| Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** **搬迁窗口已修正**：`0x04758000..0x04770000` 只有 96 KiB；`0x04770000..0x047F0000` 是 512 KiB FF 尾区（“会被 GX9.PLG 覆盖”不是官方行为，C 级）。**navv32/33 自搬运（VMA `0x04770000`）在无 LUT 文件时真机通过**；但**加 LUT 文件后开机未按键即重启（O19，未解）**。设计见 [`analysis/self-relocation.md`](analysis/self-relocation.md)；重启分析见 [`analysis/lut-boot-reboot-2026-12-15.md`](analysis/lut-boot-reboot-2026-12-15.md)。 | **O18 / O19** |
 | `NOVAUI.CFG` store 读写失败 | 界面四个设置暂无可靠持久化；LUT 选择靠 `NOVAUI.LUT` 保持 | **O17** |
 | 串键待复核 | 已修默认 `MUTE_MASK` 与组 B 拨盘位冲突；真机未复核 | **O2** |
 | B 路线闪烁（P1） | present 后有两次二次 blit；FHOOK 站点可能被覆盖 | **B1** |
