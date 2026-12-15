@@ -78,13 +78,14 @@ RUNTIME_ANCHORS: tuple[Anchor, ...] = (
         key="GX9LDR.BIN",
         sha256="c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd",
         size=106592,
-        label="纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退构建（c55b8ddd…，feat/custom-lut-only，待真机验证）",
+        label="纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退构建（c55b8ddd…，feat/custom-lut-only，真机验证通过 2026-12-16）",
         kind="runtime",
-        verified_hw=False,
+        verified_hw=True,
         requires_novaluts=False,
         note="在 985690ae… 之上给 gx9_post.c 水印文字加 UTF-8 解码与 f0/f1 中文回退（Futura ASCII 路径不变，"
              "混排中文 LUT 名可正常显示）；配合 NOVAUI_M 601 汉字（fbc83da5…）。"
-             "__bss_end=0x047dc708（距 0x047df000 余 10,488 B）。",
+             "__bss_end=0x047dc708（距 0x047df000 余 10,488 B）。"
+             "真机验证通过 2026-12-16（用户：测试通过；水印中文 LUT 名、浮窗与菜单正常）。",
     ),
     Anchor(
         key="GX9LDR.BIN",
@@ -167,13 +168,14 @@ UI_ANCHORS: tuple[Anchor, ...] = (
         key="NOVAUI.BIN",
         sha256="fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427",
         size=254326,
-        label="NOVAUI 精简版 M（MiSans 中文字库扩充，fbc83da5…；C + 全部汉字改 MiSans-Medium + 324 常用字共 601 汉字）",
+        label="NOVAUI 精简版 M（MiSans 中文字库扩充，fbc83da5…；C + 全部汉字改 MiSans-Medium + 324 常用字共 601 汉字；真机验证通过 2026-12-16）",
         kind="ui",
-        verified_hw=False,
+        verified_hw=True,
         note="基于 C（6b6ae414…）用新版 rebuild_novaui_misans.py（--lut-dir + --update-extra-file）重建："
              "f0/f1/f2 全部汉字换 MiSans-Medium（3 套各 601 汉字），ASCII 与 13 个符号不变；"
              "新增 320 常用字补入本地 LUT 标题缺字 丽塔宝炮（+4），自检 PASS，"
-             "配合水印中文回退固件 c55b8ddd…（ASCII 路径不变）。",
+             "配合水印中文回退固件 c55b8ddd…（ASCII 路径不变）。"
+             "真机验证通过 2026-12-16（用户：测试通过）。",
     ),
     Anchor(
         key="NOVAUI.BIN",

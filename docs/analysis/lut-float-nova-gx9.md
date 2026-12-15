@@ -361,3 +361,28 @@ peek / diag 复用（213-225），必须在锁内使用。
 - 仍为单槽缓存（`g_loaded_slot`）：A→B→A 会重读约 22.6 KB；旧 4 槽缓存需再腾约 8.7 KiB BSS，当前余量 3,160 B。
 - `.cube`/`NOVALUTS.BIN` 兼容回退保留（较慢）；`.cube` 解析器每次同步读整张文本，仅建议少量旧文件使用。
 - 旧 `GX9CFG.BIN` 的 favorites/active_slot 按旧 56 条顺序映射；新模型 1..56.S5L 保持同一顺序。
+
+### 7.8 中文 LUT 名全链路补齐（2026-12-16，真机验证通过）
+
+- **浮窗/HUD 2-bit + UTF-8 修复（985690ae…，106,256 B，真机验证通过 2026-12-16）**：`gx9_float.c` 按 glyph flags
+  读 2-bit（`{0,96,188,255}`）并按 UTF-8 解码；`gx9_hud.c` 同 2-bit/UTF-8，非 ASCII 片名改用 `f0` 按行高缩放。
+- **水印中文回退（c55b8ddd…，106,592 B，真机验证通过 2026-12-16）**：`gx9_post.c` 的
+  `wm_measure_aa_tracked` / `wm_draw_aa_tracked` 改用 `wm_utf8_next` 按码点解码；`wm` 的 Futura 字体优先（纯
+  ASCII/符号路径不变），缺字时依次回退 `NOVAUI f1`(20pt) / `f0`(16pt)，按 `line_h` 换算缩放并使用 2-bit
+  LUT `{0,96,188,255}`（`gx9_post_set_cjk_fonts`，`gx9_ldr.c` 加载 NOVAUI 时绑定，`sim_ui.c` 同步）。
+  `__image=0x04758000..0x04772060`，`__bss=0x04772060..0x047dc708`（距 `0x047df000` 余 10,488 B）；
+  `verify_gxld.py` PASS（0 FPU / 10 trampolines）；`test_host.c` 新增 `test_watermark_cjk`（`理光负片` 宽度
+  169 vs 无回退 109，839 暗像素；opt-in argv[2]），`test_float.c` / `sim_ui.c` 回归 PASS；HASSY/FUJI/DARK/CORNER
+  四种样式宿主渲染确认中文与 ASCII 混排正常。
+- **自动补字 + NOVAUI_M 601 汉字（fbc83da5…，254,326 B，真机验证通过 2026-12-16）**：
+  `tools/rebuild_novaui_misans.py` 新增 `--lut-dir <PATH>`（递归扫描 `.S5L/.cube/.CUB` 标题 CJK）与
+  `--update-extra-file`（重建成功后自动追加新字到 `out/novaui-opt/misans_extra_chars.txt`），`--font` 缺省
+  探测 `%APPDATA%` / `%LOCALAPPDATA%`。扫描卡包 + 本地 `D:/LUMIXs5/已转换lut` 共 337 个 LUT 文件，补出
+  `丽塔宝炮`（extra 320→324），三套字体各 601 CJK，较 C +117,136 B，`NOVAUI_MAX_SZ` 余 69,258 B；
+  自检 PASS，`sim_ui` exit 0 且 14 PPM md5 与旧 M 一致。`gx9-tool` 写卡计划新增缺字警告
+  （`lut.ui_font_chars` / `missing_title_chars`）；新增 `tools/test_rebuild_novaui_misans.py`（4 项）与
+  `gx9-tool/gx9tool/tests/test_lut_glyphs.py`（4 项），gx9-tool 全套 110 项 OK（1 跳过）。
+- **写卡/验证**：先备份 `../_backups/_card_pre_watermark_cjk_20261216/`（21 文件）→ `gx9-tool` 事务
+  （`20261215T173425Z_…`）只替换 `F:\GX9LDR.BIN` 与 `F:\NOVAUI.BIN`，读回一致；`GX9CFG.BIN`、`LUTS/` 19 文件
+  未变。**真机验证通过（2026-12-16 用户：测试通过）**。代码提交：`gx9-nova-gx9` `bf252d3`；
+  `gx9-nova-lab` `f8e938d` / `1d14f67`。

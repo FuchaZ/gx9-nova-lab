@@ -174,7 +174,7 @@ gx9-tool/
 
 | 资产 | 大小 | SHA-256 | 说明 |
 |---|---:|---|---|
-| `GX9LDR.BIN` | 106,592 B | `c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复 + 水印中文回退构建（`feat/custom-lut-only`，待真机验证）；**不需要** `NOVALUTS.BIN`；`LUTS/1..64` 全为自定义 LUT；配 `NOVAUI_M.BIN`（601 汉字） |
+| `GX9LDR.BIN` | 106,592 B | `c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复 + 水印中文回退构建（`feat/custom-lut-only`，真机验证通过 2026-12-16）；**不需要** `NOVALUTS.BIN`；`LUTS/1..64` 全为自定义 LUT；配 `NOVAUI_M.BIN`（601 汉字） |
 | `GX9LDR.BIN` | 106,256 B | `985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（`feat/custom-lut-only`，真机验证通过 2026-12-16；水印仍为 Futura ASCII，已被 `c55b8ddd…` 取代） |
 | `GX9LDR.BIN` | 105,108 B | `b8af53c414840fe10f7188165b772b36e76b7b661d5c15b9babb31e1ec192b2c` | 纯自定义 LUT 模型构建（旧；浮窗不支持 2-bit/UTF-8，已被 `985690ae…` 取代） |
 | `GX9LDR.BIN` | 113,404 B | `1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b` | 统一 S5L LUT 模型 + 17³ 大块读取修复（已真机验证 2026-12-15；已被纯自定义构建取代）；**不需要** `NOVALUTS.BIN` |
@@ -182,7 +182,7 @@ gx9-tool/
 | `GX9LDR.BIN` | 112,176 B | `8448c9ae5fbaaa18958f1adc3b53d6cf4e6e8ace93f5620df5c33bdadd693060` | LUT 浮窗 v2（真机验证通过）；需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 113,356 B | `0092f0b0282bbe1996c80d94b70fd7e86a0fa000e77bf57305b21ad59ec6bd53` | LUT 浮窗 v2 + 旧 16 槽 S5L 离线构建；需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 105,868 B | `e3e71b60755095c5ef973d3c1f7265957f01b108436d02e90b148ecd9393b5fb` | NOVA GX9 v12.0 基础版；需要 `NOVALUTS.BIN` |
-| `NOVAUI.BIN` | 254,326 B | `fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427` | UI 资源精简版 M（C + 全部汉字改 MiSans-Medium + 324 常用字，三套字体各 601 汉字；含 LUT 标题缺字 丽塔宝炮；纯自定义 LUT 构建用，配 `c55b8ddd…`） |
+| `NOVAUI.BIN` | 254,326 B | `fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427` | UI 资源精简版 M（C + 全部汉字改 MiSans-Medium + 324 常用字，三套字体各 601 汉字；含 LUT 标题缺字 丽塔宝炮；纯自定义 LUT 构建用，配 `c55b8ddd…`，真机验证通过 2026-12-16） |
 | `NOVAUI.BIN` | 252,979 B | `c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e` | UI 资源精简版 M（597 汉字，旧；真机验证通过 2026-12-16，已被 `fbc83da5…` 取代，保留回退） |
 | `NOVAUI.BIN` | 137,190 B | `6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23` | UI 资源精简版 C（A/B/C 三级中间版：A 去 12 罐 268,448 B、B +2-bit 字体 162,125 B、C +裁未用字形 137,190 B；保留回退） |
 | `NOVAUI.BIN` | 321,924 B | `209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb` | UI 资源原版（13 罐 + 4-bit 字体；仍可用） |

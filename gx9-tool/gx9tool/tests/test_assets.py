@@ -37,6 +37,13 @@ class AssetsTest(unittest.TestCase):
         self.assertEqual(len(v2), 1)
         self.assertTrue(v2[0].verified_hw)
         self.assertTrue(v2[0].requires_novaluts)
+        newest_ldr = [a for a in runtime if a.sha256.startswith("c55b8ddd")]
+        self.assertEqual(len(newest_ldr), 1)
+        self.assertTrue(newest_ldr[0].verified_hw)
+        self.assertFalse(newest_ldr[0].requires_novaluts)
+        newest_ui = [a for a in cat.anchors_for("NOVAUI.BIN") if a.sha256.startswith("fbc83da5")]
+        self.assertEqual(len(newest_ui), 1)
+        self.assertTrue(newest_ui[0].verified_hw)
         kinds = {a.sha256[:8]: a.kind for a in cat.anchors}
         self.assertEqual(kinds["e74d9bc9"], "boot")
         self.assertEqual(kinds["c08354c9"], "official")

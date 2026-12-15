@@ -230,13 +230,15 @@ watermark CJK fallback + automatic extra chars (2026-12-16)
     backup ../_backups/_card_pre_watermark_cjk_20261216/ (21 files) and gx9-tool tx backup
     20261215T173425Z_<card-serial>). Readback: GX9LDR.BIN c55b8ddd... (106,592 B), NOVAUI.BIN
     fbc83da5... (254,326 B); GX9CFG.BIN eb3dbb12... and LUTS (S5L.TXT + 1..17.S5L) unchanged,
-    no transaction residue. On-camera validation of fbc83da5... + c55b8ddd... is pending.
+    no transaction residue. On-camera validation 2026-12-16: user test passed
+    (fbc83da5... + c55b8ddd... validated on camera; watermark Chinese LUT names, float card and menu OK).
 
 residual risk / follow-up
 -------------------------
   - M (c0cd1728...) and the 985690ae... firmware were validated on the camera on 2026-12-16
     (user: test passed, float card and menu both show the Chinese LUT names). New pair
-    (fbc83da5... + c55b8ddd...) is host-verified only until written to a card and tested.
+    (fbc83da5... + c55b8ddd...) was written to F: and validated on the camera on 2026-12-16
+    (user: test passed; watermark Chinese LUT names, float card and menu OK).
   - 601 CJK chars: covers the firmware UI strings, the 24 local LUT-name/title chars (newly
     including 丽塔宝炮) and the 289 most frequent docs chars. Arbitrary user CJK LUT names outside
     this set still miss glyphs; append chars to misans_extra_chars.txt and re-run

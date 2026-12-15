@@ -1,6 +1,6 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-16 更新：水印中文回退 + NOVAUI_M 601 汉字/自动补字工具 + 锚点同步）。本文是“现在是什么状态”的唯一事实源。
+> 状态：**现行**（2026-12-16 更新：水印中文回退 + NOVAUI_M 601 汉字/自动补字工具，均已真机验证通过）。本文是“现在是什么状态”的唯一事实源。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
 > 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
@@ -89,7 +89,7 @@
     `../_backups/_card_pre_watermark_cjk_20261216/`（21 文件哈希校验），再经 `gx9-tool` 写卡事务
     （tx `20261215T173425Z_…`，备份 `D:\1Agents\LUMIX\_backups\`）只替换 `GX9LDR.BIN` 与 `NOVAUI.BIN`；
     写后读回 `c55b8ddd…`（106,592 B）/ `fbc83da5…`（254,326 B）一致，`GX9CFG.BIN` `eb3dbb12…` 与 `LUTS/`
-    19 文件未变、无事务残留。**待上机真机验证（拔电池约 30 秒冷启动）。**
+    19 文件未变、无事务残留。**真机验证通过（2026-12-16 用户：测试通过）。**
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 
@@ -102,7 +102,8 @@
 | 现行 flash | **nova-gx9 持久化引导固件**（`GX9__V15.bin`，包头 `0x0160`/Ver 1.6，sha256 `e74d9bc9…`；与 `hoangphi01/novax9` v0.1.0 release 同名资产**逐字节同 hash**；`hoangphi01/novax9` loader @ `0x047e0000`）——2026-12-15 深夜迁移完成 |
 | 现行 EEPROM | policy `0x0001`（`ROM BACKUP → SD→DSC` 写回 1 字节；其余与 12-06 母版一致） |
 | 运行载荷 | `a:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C|1`；无自搬运） |
-| 卡运行时文件（2026-12-15 修复版写卡，真机复测通过） | `GX9LDR.BIN` `1c1fb91e…`（113,404 B，统一 S5L LUT + 17³ 大块读取修复）/ `NOVAUI.BIN` `209808f1…` / `LUTS\1..56.S5L`（56 个自带，22,660 B/个）+ `S5L.TXT` / `GX9CFG.BIN` `28fa6607…`（保留兼容）；`NOVALUTS.BIN`、`GX9BOOT.RUN` 已移入备份 |
+| 现行卡运行时文件（2026-12-16 写卡，真机验证通过） | `GX9LDR.BIN` `c55b8ddd…`（106,592 B，水印中文回退 + 浮窗/HUD 2-bit UTF-8）/ `NOVAUI.BIN` `fbc83da5…`（254,326 B，MiSans 601 汉字）/ `LUTS\1..17.S5L`（17 个自定义 LUT）+ `S5L.TXT` / `GX9CFG.BIN` `eb3dbb12…`（保留）；**不需要** `NOVALUTS.BIN` |
+| 上一版卡运行时文件（2026-12-15 修复版写卡，真机复测通过） | `GX9LDR.BIN` `1c1fb91e…`（113,404 B，统一 S5L LUT + 17³ 大块读取修复）/ `NOVAUI.BIN` `209808f1…` / `LUTS\1..56.S5L`（56 个自带，22,660 B/个）+ `S5L.TXT` / `GX9CFG.BIN` `28fa6607…`（保留兼容）；`NOVALUTS.BIN`、`GX9BOOT.RUN` 已移入备份 |
 | 上一版（真机验证 v2，已备份） | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2 真机通过，2026-12-15） |
 | 旧路线（已下线） | 项目固件 `GX9_minimal_v154_signed`（`0x0154`）、卡钩子 `0x8407D030`、stub `0x03E9F000`、载荷 `0x00A13000` —— 已回滚 / 被覆盖 |
 
@@ -113,7 +114,7 @@
 > 哈希逐一核对）→ `gx9-tool` 事务（tx `20261215T173425Z_…`，backup `_backups/20261215T173425Z_…`）
 > 只替换 `F:\GX9LDR.BIN`（`c55b8ddd…`，106,592 B）与 `F:\NOVAUI.BIN`（`fbc83da5…`，254,326 B）；
 > 读回一致，`F:\GX9CFG.BIN` `eb3dbb12…`、`F:\LUTS\S5L.TXT` `e325cc0d…` 与 `1..17.S5L` 未变，
-> 卡根无事务标记残留。**待冷启动真机验证。**
+> 卡根无事务标记残留。**真机验证通过（2026-12-16 用户：测试通过）。**
 >
 > **2026-12-15 20:04 写卡（统一 S5L 模型）**：备份 `../_backups/_card_pre_s5l_unified_20261215/`
 > （旧 `GX9LDR.BIN` `8448c9ae…`、`NOVALUTS.BIN`、`NOVAUI.BIN`、`GX9CFG.BIN`、`GX9BOOT.RUN` 等）；
@@ -176,7 +177,12 @@
 
 - **现行（nova-gx9）**：源码在 worktree `../gx9-nova-gx9/gx9-studio/`；`build.sh`
   （arm-none-eabi-gcc）→ `GX9LDR.BIN`（image ≤ 224 KiB、`__bss_end ≤ 0x047df000`）。
-  2026-12-15 最新构建（统一 S5L LUT 模型 + 17³ 大块读取修复，真机复测通过）：`GX9LDR.BIN` **113,404 B** /
+  2026-12-16 最新构建（纯自定义 LUT + 浮窗/HUD 2-bit+UTF-8 + 水印中文回退，真机验证通过）：`GX9LDR.BIN` **106,592 B** /
+  `c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd`；
+  `__image=0x04758000..0x04772060`，`__bss=0x04772060..0x047dc708`（距 `0x047df000` 余 **10,488 B**，
+  距 `0x047e0000` 余 14,584 B）；`verify_gxld.py` PASS（0 FPU / 10 trampolines）；`test_host` / `test_float` /
+  `sim_ui` PASS（配合 `NOVAUI_M fbc83da5…` 601 汉字）。
+  2026-12-15 构建（统一 S5L LUT 模型 + 17³ 大块读取修复，真机复测通过）：`GX9LDR.BIN` **113,404 B** /
   `1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b`；
   `__image=0x04758000..0x04773afc`，`__bss=0x04773afc..0x047de3a8`（距 `0x047df000` 余 **3,160 B**，
   距 `0x047e0000` 余 7,256 B）；`verify_gxld.py` PASS；host `test_host.c`（含 S5L 用例）与
@@ -199,6 +205,8 @@
 | 能力 | 证据 |
 |---|---|
 | **nova-gx9 v12.0（现行基座）** | 2026-12-15 真机：菜单出现；用户测试多款功能无 bug |
+| **浮窗/HUD 2-bit + UTF-8 修复（`985690ae…` + `NOVAUI_M c0cd1728…`）** | 真机验证通过 2026-12-16（用户：浮窗与菜单都能显示中文 LUT 名） |
+| **水印中文回退 + NOVAUI_M 601 汉字（`c55b8ddd…` + `NOVAUI_M fbc83da5…`）** | 真机验证通过 2026-12-16（用户：测试通过）；水印/浮窗/菜单中文 LUT 名正常，ASCII/符号不变 |
 | **LUT 浮窗（nova-gx9 v2）** | 真机 2026-12-15：长按 AF/AE 唤起、8 行×34 px 玻璃卡片、选择即生效、强度 ±10%、Fn2/DEL/Q.MENU 退出、SET 应用并收起、持久化；用户“完全符合预期” |
 | **统一 SD 卡 S5L LUT（上限 64）** | 真机 2026-12-15 复测：自带 56 个 S5L、浮窗上下/拨盘切表、强度/开关正常；用户“本轮完全正常”（首测自隐藏经 17³ 大块读取修复后通过） |
 | 卡载荷从 SD 卡启动 | 多趟真机；`entry` 日志 |
