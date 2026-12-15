@@ -10,6 +10,8 @@
 
 <p align="center">
   <a href="#quick-start"><b>快速开始</b></a> ·
+  <a href="#deploy-overview"><b>部署方式</b></a> ·
+  <a href="#ai-deploy"><b>AI 提示词</b></a> ·
   <a href="#first-install"><b>首次安装</b></a> ·
   <a href="#usage"><b>使用说明</b></a> ·
   <a href="#lut-float"><b>LUT 浮窗</b></a> ·
@@ -112,13 +114,13 @@
 | `GX9LDR.BIN`（统一 S5L LUT，旧） | 110.7 KiB | NOVA GX9 + LUT 浮窗 v2 + 统一 SD 卡 S5L LUT（上限 64；真机通过 2026-12-15；已被纯自定义构建取代） | `1c1fb91e96f6589a…` | `feat/lut-float` 分支（历史构建） |
 | `GX9LDR.BIN`（LUT 浮窗 v2） | 110 KiB | NOVA GX9 + LUT 浮窗 v2 主程序（需要 `NOVALUTS.BIN`） | `8448c9ae5fbaaa18…` | `feat/lut-float-card` / 历史构建 |
 | `GX9LDR.BIN`（基础 v12.0） | 103 KiB | NOVA GX9 v12.0 主程序（无浮窗） | `e3e71b60755095c5…` | [`xwx-maker/nova` v12.0 release](https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v12.0) |
-| **`NOVAUI.BIN`（精简版 M）** | 248 KiB | 双语字库 / UI 资源（254,326 B；中文全部改 MiSans-Medium + 324 常用字，共 601 汉字，含 LUT 标题缺字 丽塔宝炮；ASCII Barlow / 符号不变） | **`fbc83da59640c3ea…`** | `python tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN --font <MiSans-Medium.ttf> --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out <输出> [--lut-dir <LUT 文件夹>] [--update-extra-file]`（需 Pillow + fontTools） |
+| **`NOVAUI.BIN`（精简版 M）** | 248 KiB | 双语字库 / UI 资源（254,326 B；中文全部改 MiSans-Medium + 324 常用字，共 601 汉字，含 LUT 标题缺字 丽塔宝炮；ASCII Barlow / 符号不变） | **`fbc83da59640c3ea…`** | **本仓库 `main` 分支直接提供**：`out/novaui-opt/NOVAUI_M.BIN`，复制到卡根并改名为 `NOVAUI.BIN`；也可用 `python tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN --font <MiSans-Medium.ttf> --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out <输出> [--lut-dir <LUT 文件夹>] [--update-extra-file]` 重建（需 Pillow + fontTools） |
 | `NOVAUI.BIN`（精简版 C） | 134 KiB | 双语字库 / UI 资源（137,190 B；去 12 胶卷罐 + 2-bit 字体 + 裁未用字形；不含扩充字） | `6b6ae41496337066…` | `python tools/repack_novaui.py --in <原版> --level C --out <输出>`（本仓库工具，Windows 可跑） |
 | `NOVAUI.BIN`（原版） | 314 KiB | 双语字库 / UI 资源（13 胶卷罐 + 4-bit 字体） | `209808f15dab6429…` | 同上（xwx-maker/nova v12.0 release） |
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
 | `NOVALUTS.BIN` | 704 KiB | 旧 NLUT 内置库（纯自定义构建不需要；仅旧构建回退） | `bd14acf9eec5be24…` | 同上（xwx-maker/nova v12.0 / novax9 release） |
 
-- 完整 SHA-256 与来源核对见 [`docs/analysis/nova-gx9.md`](docs/analysis/nova-gx9.md) §3.1；本仓库**不随附**二进制（`out/` 不入库）。
+- 完整 SHA-256 与来源核对见 [`docs/analysis/nova-gx9.md`](docs/analysis/nova-gx9.md) §3.1；本仓库不随附固件 / 引导层 / EXE 等大二进制（`out/` 中大部分产物不入库）；`NOVAUI` 字库变体 `out/novaui-opt/NOVAUI_A/B/C/M.BIN`（含当前真机验证通过的 M 版）随 `main` 分支提供。`GX9LDR.BIN` 需按[从源码构建](#build-from-source)生成。
 - 引导层资产（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN`）与 `hoangphi01/novax9` v0.1.0 release 同名资产逐字节同 hash；其许可为 GPLv3，**不随本仓库分发**。
 - 应用层资产（`NOVAUI.BIN`、基础 `GX9LDR.BIN` 源码）来自 `xwx-maker/nova` 的 `nova-gx9` v12.0。
 
@@ -133,6 +135,134 @@
 | **原厂 GX9 v1.5，从未安装过** | [首次安装（全新 NOVA GX9 用户）](#first-install)：6 步，需备份 EEPROM 并刷一次引导固件 |
 | **想自己构建 / 研究源码** | [从源码构建](#build-from-source) |
 
+<a id="deploy-overview"></a>
+### 当前部署方式（先看这里）
+
+本项目的部署分成两层：
+
+| 层 | 做什么 | 什么时候需要 | 可逆性 |
+|---|---|---|---|
+| **相机端（一次性）** | 备份本机 EEPROM 三件套 → 用 `gx9_setpolicy.py` 解锁 policy（只改 1 字节）→ 刷修改版持久化引导固件 `GX9__V15.bin` | 仅**原厂未解锁**机身（从未刷过 novax9 / NOVA GX9） | 唯一有风险的阶段；可用自己电脑里的 EEPROM 母版写回 + 官方 v1.5 固件恢复原厂 |
+| **SD 卡端（运行时）** | 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN`（可选 `LUTS/1..64.S5L`）→ 冷启动 | 所有用户；后续升级只换卡文件 | 只改 RAM；拔卡 / 开机按住 `DISP` 1 秒即回原厂 |
+
+- **已经刷过 novax9 引导固件** → 只走 SD 卡端（[升级 / 更新](#upgrade)），不需要再刷机。
+- **原厂 GX9 v1.5 / 从未安装过** → 先做相机端 6 步再写运行卡（[首次安装](#first-install)）。
+- **不确定是否已解锁** → 先在备用卡（或先备份整卡）上只写卡运行时文件，插卡冷启动后长按 `MENU/SET`：能进 NOVA 菜单就是已解锁；不能进就是原厂机，按首次安装处理，**不要重复刷写 EEPROM/固件**。
+
+**文件从哪来（仓库不随附大二进制）**
+
+| 需要的文件 | 从哪来 | 校验（大小 / SHA-256 前 16 位） |
+|---|---|---|
+| `GX9LDR.BIN` | 按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 106,592 B / `c55b8ddd…` |
+| `NOVAUI.BIN` | **推荐（最简单）**：本仓库 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN`，复制到卡根并改名为 `NOVAUI.BIN`；备选同目录 `NOVAUI_C.BIN`（137,190 B / `6b6ae414…`）或上游原版 `NOVAUI.BIN`（321,924 B / `209808f1…`） | M 版：254,326 B / `fbc83da5…` |
+| `GX9__V15.bin`（修改版引导固件，仅首次安装） | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) | 102,538,240 B / `e74d9bc9…` |
+| `gx9_setpolicy.py`（policy 解锁脚本，仅首次安装） | 同一 release，或 `feat/custom-lut-only` 分支 `gx9-studio/` | 15,743 B / `0b182759…` |
+| `LUTS/1..64.S5L`（可选） | 用 `tools/bake_s5l_gx9.py` 从自己的 `.cube` 烘焙；最多 64 个；纯自定义 LUT 构建不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
+
+**卡根最终布局**
+
+```
+<SD 卡根>/
+├─ GX9LDR.BIN
+├─ NOVAUI.BIN
+├─ LUTS/            # 可选：1.S5L .. 64.S5L（总数 ≤ 64）
+└─ GX9CFG.BIN       # 相机首次运行自动生成，不要手工创建
+```
+
+**写卡方式**
+
+- **手动（所有系统）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）。
+- **`gx9-tool`（Windows 10/11 + Python 3.10+，无 pip 依赖）**：[`gx9-tool/`](gx9-tool/README.md) 提供 GUI 与同源 CLI，支持资产校验、电脑端备份、事务写卡、写后读回、失败自动回滚，以及首次安装 6 步向导；**相机上的 EEPROM 写回和刷机永远由你手动完成**，工具不会自动刷写。
+
+<a id="ai-deploy"></a>
+### 给小白：让 AI Agent 一步步帮你部署（复制这段提示词）
+
+> 不需要懂代码或命令行：先按下面清单准备好东西，然后把代码块里的**整段提示词**原样复制给你的 AI Agent（能读写本地文件、执行命令的编程助手效果最好）。不要只发一个仓库链接，把提示词一起发给它。
+
+**开始前自己准备：**
+
+1. **相机**：Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 `MC282`），官方固件必须严格为 **Ver. 1.5（`0x0151`）**——在相机菜单「设置 → 版本显示」确认。GX80 / GX85 / GX7 Mark II（`MC262`）或其他机型**不要装**。
+2. **电池与 SD 卡**：电池满电（首次安装全程不能断电/拔卡/拔卡仓）；一张 SD 卡（建议先在相机内格式化；卡上如有照片请先自行备份）；读卡器。
+3. **电脑与网络**：能上网；Git；Python 3.10+；若要构建当前最新 `GX9LDR.BIN`，还需要 `arm-none-eabi-gcc` 工具链和一个能运行 `build.sh` 的 shell（Linux/macOS 原生；Windows 可用 WSL 或 Git Bash/MSYS2）。没有条件构建时，可以告诉 AI 先使用上游 prebuilt 基础版，但要明白那**没有**本项目的 LUT 浮窗 / 纯自定义 LUT 增强。
+4. **首次安装（仅原厂机）额外需要**：能访问 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载 `GX9__V15.bin` 与 `gx9_setpolicy.py`（提示词会让 AI 核对哈希）；电脑上一个长期保存 EEPROM 母版的文件夹。
+5. **可选**：你想用的 `.cube` LUT 文件（没有也能装，界面会显示空列表）。
+
+**安全提醒：**首次安装会向相机 EEPROM 写入 1 字节 policy 并刷写一次修改版引导固件，这是唯一有风险的阶段。只能用**你自己相机**导出的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`，**绝不能使用别人的备份**。已解锁机身升级只需写卡，不碰 EEPROM / 固件。
+
+```text
+你是我的 gx9-nova-lab 部署助手。请一步一步帮我（小白用户）在 Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 MC282，官方固件必须为 Ver 1.5 / 0x0151）上安装本项目（NOVA GX9 + LUT 浮窗 v2，纯自定义 LUT 构建）。
+
+【总原则（必须遵守）】
+1. 先检测我的真实环境，再决定命令和步骤。不要假设操作系统、目录、SD 卡盘符、Python 命令名（python/python3/py）或工具链位置；每个路径都用占位符或以实际探测结果为准。所有命令都要适配我的系统（Windows / macOS / Linux）。
+2. 先读仓库文档再动手：至少读 README.md、docs/operations/nova-gx9-migration.md、docs/operations/flash.md、docs/operations/rescue.md、gx9-tool/README.md。以仓库文档为准；不要编造文件名、下载 URL、SHA-256、命令输出或成功结果。
+3. 一次只推进一个阶段/检查点：先说明目的、要我在相机或电脑上做什么、预期现象和完成判据，等我确认后再继续。任何写 SD 卡、写 EEPROM、刷固件的操作前，先明确说明风险和将要改动什么，并问我是否继续。
+4. 相机上的工程菜单操作（ROM BACKUP → DSC→SD / SD→DSC）和固件刷写（按住回放键开机）只能由我手动完成；你负责给出准确步骤、预期现象和完成判据，并在每步后等我反馈。不要尝试自动执行这些步骤。
+5. 绝不使用别人的 GX9F.TXT / GX9A.TXT / GX9U.TXT；只能用我这台相机自己导出的备份。不要在任何日志或回复里输出这些文件的内容。
+6. 写卡前先备份将被覆盖或删除的旧文件到电脑固定目录，写后逐文件读回或核对哈希；不要自动格式化 SD 卡；不要删除我的照片。
+7. 任何校验失败、机型/固件不符、现象与预期不符时立刻停止，不要“再试试”或改用未知来源的二进制；把当前现象、文件列表和报错原文告诉我，并按 docs/operations/rescue.md 判断下一步。
+8. 如果你没有终端/文件访问/网络能力，不要假装执行；改成一步一步给我可复制粘贴的命令，让我把输出贴给你。
+9. 回复用简洁中文，编号步骤，别贴大段原始日志；命令写清预期输出；每阶段结束给我一句结论和下一步。
+
+【阶段 0：先问我并检查前提】
+先复述你的理解，然后确认以下事项（缺失的依赖先告诉我怎么检查/安装，等我同意再装）：
+- 我的操作系统、可用的 shell、是否已装 git、Python 3.10+、`arm-none-eabi-gcc`（仅从源码构建 GX9LDR.BIN 需要）。
+- 我是否已备份 SD 卡内容、是否可以在相机里格式化卡；确认相机菜单「设置 → 版本显示」显示的是 DC-GX9 / GX7 Mark III（MC282）和 Ver 1.5。只要不是这个机型和版本，立刻停止，不要继续。
+- 电池是否满电；是否使用读卡器把 SD 卡接到电脑。
+- 我是否以前刷过 novax9 持久化引导固件 / 装过 NOVA GX9（即“已解锁机身”）；不确定也没关系，后面会用安全方法判断。
+- 是否需要自定义 LUT；如果需要，让我提供 .cube 文件夹路径（没有也可以先装）。
+
+【阶段 1：获取或构建并核验资产】
+1. 定位我的 gx9-nova-lab 仓库（我给你的目录或 clone 来的目录；不要假设固定路径）。如果还没有主仓库，请先 clone。
+2. 构建当前版本的 GX9LDR.BIN（不在仓库二进制里）：
+   - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）。
+   - 在它的 `gx9-studio/` 目录运行 `sh ./build.sh`。如果当前系统不能直接运行，根据我的系统选择 WSL / Git Bash / MSYS2 或说明如何安装 `arm-none-eabi-gcc` 后在可用的类 Unix shell 里构建；不要伪造二进制。
+   - 产物应在 `gx9-studio/out/GX9LDR.BIN`。预期：106,592 B，SHA-256 = c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd。若构建失败或哈希不符：停下来报告完整报错，不要继续。
+3. 准备 NOVAUI.BIN：
+   - 优先使用主仓库 `out/novaui-opt/NOVAUI_M.BIN`（254,326 B，SHA-256 = fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427），复制到资产目录时改名为 `NOVAUI.BIN`。
+   - 如果该文件不存在，备选：`feat/custom-lut-only` 分支的 `gx9-studio/dist/NOVAUI.BIN`（321,924 B，SHA-256 = 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb）或 `out/novaui-opt/NOVAUI_C.BIN`（137,190 B，SHA-256 = 6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23）；选备选时告诉我中文显示可能不如 M 版完整。
+4. 仅首次安装（原厂机）需要准备：
+   - 从 hoangphi01/novax9 v0.1.0 release 获取修改版引导固件，文件名必须是 `GX9__V15.bin`（GX9 与 V15 之间两条下划线）。预期 102,538,240 B，SHA-256 = e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918。不要从其他来源拿。
+   - 从同一 release（或 `feat/custom-lut-only` 的 `gx9-studio/`）获取解锁脚本 `gx9_setpolicy.py`。预期 15,743 B，SHA-256 = 0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72。
+5. 把我系统上实际存在的哈希工具（sha256sum / shasum / PowerShell Get-FileHash / Python hashlib）用于以上每个文件，逐项报告实际大小和 SHA-256 前 16 位；任何一项不符就停止。
+6. 把核验过的文件整理到一个明确的临时资产目录（例如 `<工作目录>/assets/`），里面放齐 `GX9LDR.BIN`、`NOVAUI.BIN`；如果首次安装，再放 `GX9__V15.bin` 和 `gx9_setpolicy.py`；有 LUT 的话放 `LUTS/`（见阶段 4）。告诉我这个目录的实际绝对路径。
+
+【阶段 2：判断部署路径（已解锁 vs 首次安装）】
+- 如果我已经明确说过以前刷过 novax9 / 装过 NOVA GX9 → 直接进入阶段 4“写运行卡（升级）”，不需要刷机/EEPROM。
+- 如果我不能确定：采用安全探测。先确认我卡上的数据已备份，然后按阶段 4 只把 `GX9LDR.BIN`、`NOVAUI.BIN`（和可选 `LUTS/`）写到 SD 卡根，插卡冷启动（拔电池约 30 秒）并长按 MENU/SET ≥ 0.5 秒：
+  - 能进入 NOVA GX9 菜单 → 机身已解锁，探测同时就是升级完成，跳到阶段 5 验收。
+  - 仍是原厂界面、不能进入 → 是未解锁机身，转到阶段 3 首次安装（探测写卡无副作用，不会改相机）。
+- 注意：这一步仍然遵守“写前备份”，且不能动我卡上的照片。
+
+【阶段 3：首次安装（仅未解锁的原厂 GX9 v1.5）】
+严格按顺序，每一步先说明再等我确认：
+1. 确认机型 MC282、官方固件 Ver 1.5、电池满电；SD 卡在相机内格式化（先确认我已备份卡上数据）。
+2. 备份本机 EEPROM：关机插卡，模式转盘拨到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机；开机后松开；立即同时按 AF/AE LOCK + MENU/SET + 左方向键进入工程菜单。选择 ROM BACKUP → DSC→SD。关机取卡，卡根应出现 GX9F.TXT、GX9A.TXT、GX9U.TXT；把这三个文件复制到电脑上的永久母版目录，并记录大小和 SHA-256（不要显示文件内容）。
+3. 生成解锁版三件套：用 `gx9_setpolicy.py` 对我备份的原始 GX9F.TXT 依次执行：`--verify`（应为 policy 0x0000）→ `--emit-edited` 生成候选 GX9F_policy1.txt → 对候选 `--verify`（应为 policy 0x0001）→ `--locate-policy`（确认只改 1 字节且定位为 0x01）。把解锁版重命名为 `GX9F.TXT`，和我原版的 `GX9A.TXT`、`GX9U.TXT` 一起复制到 SD 卡根目录；三个文件必须同时存在、缺一不可。写卡前先备份卡根已有文件。
+4. 写回解锁状态：满电插卡，再次进入工程菜单（同第 2 步按键），选择 ROM BACKUP → SD→DSC；等待写回完成，关机取卡。确认完成后，删除 SD 卡根的三件套（电脑母版永久保留）。如果相机提示“读取错误请检查此卡”，先检查三件套是否齐全、文件名是否正确，不要反复尝试。
+5. 刷写修改版引导固件：确认 `GX9__V15.bin` 已核对哈希并放在 SD 卡根（文件名两条下划线；卡根不要有其他固件文件）。关机、满电插卡，按住回放键（▶）不放再拨电源开关开机；出现 Ver. 1.6 更新提示时按确认。等待约 2 分钟，期间严禁断电、关机、拔卡或按键；相机会自动重启。明确告诉我：更新完成后菜单「版本显示」仍显示 Ver. 1.5 是正常现象，不是失败。之后关机取卡，立刻删除卡根 `GX9__V15.bin`。
+6. 继续到阶段 4 写运行卡。
+
+【阶段 4：写运行卡（升级 / 首次安装第 6 步）】
+1. 先确认目标 SD 卡：列出卷标、文件系统、剩余空间，让我确认盘符/挂载点就是我这张卡（不要凭猜测操作）。
+2. 备份卡根现有的 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN（如有）、GX9CFG.BIN（如有）和整个 LUTS/ 到电脑固定目录。
+3. 清理旧版遗留（先备份再删）：NOVAHOLD.CFG、NOVAHOLD.LOG、NOVALANG.BIN、NOVAUI.CFG、NOVAUI.LUT、GX9BOOT.RUN、NOVADBG.TXT；保留 GX9CFG.BIN 和我的 LUTS/。
+4. 把核验过的 `GX9LDR.BIN`、`NOVAUI.BIN` 复制到 SD 卡**根目录**；可选把 `LUTS/1..64.S5L` 放在卡根 `LUTS/`（总数不超过 64；纯自定义构建不需要 NOVALUTS.BIN）。写前把新增/替换/删除清单（文件、大小、SHA-256 前 16 位）给我看，我确认后再写；写后逐文件读回核对。macOS 上注意安全弹出前清理 `._*` 资源文件。
+5. 如果我的系统是 Windows 10/11 且 Python 3.10+ 可用，可以优先用仓库自带 `gx9-tool`（不强制）：
+   - `python gx9-tool/gx9_tool.py selftest` 先自检。
+   - 先只读检查：`verify-assets --assets-dir <资产目录>`、`scan`、`check --drive <盘符> --assets-dir <资产目录>`。
+   - 写运行卡：`upgrade --drive <盘符> --assets-dir <资产目录>` 先看预览，确认后加 `--apply --confirm-word GX9`（只接受可移动 FAT32/exFAT 卡，自动备份、读回、失败回滚）。
+   - 首次安装可让我自己在终端运行 `python gx9-tool/gx9_tool.py` 用图形向导，或 `first-install --drive <盘符> --assets-dir <资产目录>`（交互式）；相机侧步骤仍由我手动操作。
+   - 不是 Windows 或没有 Python 就按上面的手动复制 + 哈希核对流程做，不要强行运行 gx9-tool。
+6. 安全弹出 SD 卡，插回相机，拔掉电池约 30 秒再装回电池开机（冷启动；GX9 电源开关是软关机，不拔电池不生效）。
+
+【阶段 5：验收、LUT 与收尾】
+1. 相机取景约 1 秒后，长按 MENU/SET ≥ 0.5 秒：应进入 NOVA GX9 菜单；长按 AF/AE ≥ 0.6 秒：应唤出 LUT 浮窗。可到「显示 → 极简取景 HUD」打开 HUD 检查。若菜单/浮窗没出现，按 README 的排查清单逐项检查（卡根文件、冷启动、SHA-256、旧文件残留），不要盲目重刷。
+2. 可选 LUT：如果我有 `.cube` 文件，用 `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <SD卡>/LUTS --nova-slots --size 17` 烘焙（每张 22,660 B，总数 ≤ 64）；`.vlt` 不支持，需先转换。写卡流程同样先备份、写后核对。
+3. 给我一份最终完成清单：卡根文件列表与实际 SHA-256、是否执行过首次安装（机身是否已解锁）、相机验收结果、后续如何添加/替换 LUT。
+4. 告诉我回滚方式：拔卡，或开机时按住 DISP 1 秒，可让本次启动回到原厂；临时停用可删/改名 GX9LDR.BIN；彻底恢复原厂需要用我电脑里的 EEPROM 母版 GX9F/A/U.TXT 写回并刷回官方 v1.5 固件（详见 docs/operations/rescue.md）。异常（黑屏、反复重启、连续咔哒异响）时立刻同时拔电池和 SD 卡并停止操作。
+
+现在先不要执行任何写卡/刷机操作。请先用中文复述你对任务的理解，向我提出阶段 0 需要确认的问题，并说明你接下来准备按什么顺序做。
+```
 <a id="upgrade"></a>
 ### 升级 / 更新（已解锁机身）
 
