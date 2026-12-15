@@ -53,7 +53,7 @@ typedef struct {
     u8  bat_pct;        /* 0..100 (<=20 renders Apple Red ring, >20 renders Apple Green ring) */
     u8  ev_valid;
     i8  ev_thirds;      /* -15..+15 in 1/3 EV steps (0 = 0.0, +1 = +0.3, -2 = -0.7) */
-    i8  vignette;       /* -9..+9 (renders subtle real-time radial optical vignette on Live View OSD!) */
+    u8  show_lut_badge; /* Custom HUD only. */
     u8  hist_valid;     /* 1 = live YUV luminance histogram sampled from camera Live View buffer */
     u8  mode_kind;      /* HUD_MODE_* (drives bottom active underline: A=Av, S=Tv, M=Both, P/iA=None) */
     u8  is_mf;          /* 0 = AF, 1 = MF (highlights MF badge) */
@@ -83,14 +83,30 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
 /* Full-frame render convenience wrapper (used by host simulator & tests) */
 void gx9_hud_render_full(const gx9_hud_state_t *st, u32 *out_864x480);
 
+typedef struct {
+    u32 va;
+    u32 first4;
+    u8  readable;
+    u8  ok;
+    u8  mad;
+    u8  min;
+    u8  mean;
+    u8  max;
+    u8  pad[2];
+} gx9_hist_cand_diag_t;
+
+typedef struct {
+    u32 raw_y;
+    u32 win_va;
+    u16 sb;
+    u16 pw;
+    u16 ph;
+    i8  win_alias;
+    u8  cand_count;
+    gx9_hist_cand_diag_t cands[4];
+} gx9_hist_diag_t;
+
 /* Auto-discover Venus Engine Live View PIC1 Y-plane descriptor near 0x05f8d8a0 and compute
  * a real-time 48-bin luminance histogram in <0.08ms! Returns 1 on valid live sample, 0 otherwise. */
 int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32 *out_pic1_desc);
-
-/* Fast (<0.4ms) cleaner for stock Live View (when Custom HUD is OFF):
- * Removes ONLY the ugly neutral dark-grey semi-transparent brackets in the center of Panasonic's
- * native spirit level while preserving the thin yellow/green horizon line and green AF frame! */
-void gx9_hud_clean_native_level_box(u32 fb_cached, u32 disp_w, u32 disp_h, u32 stride_b);
-
-/* Paint subtle radial optical vignette preview onto Live View buffer when Custom HUD is OFF & vig < 0 */
-void gx9_hud_overlay_vignette_fb(u32 fb_cached, u32 disp_w, u32 disp_h, u32 stride_b, int vig);
+const gx9_hist_diag_t *gx9_hud_get_hist_diag(void);

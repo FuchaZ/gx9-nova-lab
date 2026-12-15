@@ -534,36 +534,6 @@ static void hud_draw_metering_icon(const hud_cv_t *c, int cx, int cy, u8 meter_m
     }
 }
 
-/* ---- 5. Subtle Real-Time Optical Vignette Overlay Inside Uncropped 4:3 Live View ---- */
-static void hud_draw_live_vignette(const hud_cv_t *c, int vig, int x_lim)
-{
-    if (vig >= 0) return;
-    int mag = -vig; if (mag > 9) mag = 9;
-    /* Only affects the uncropped 4:3 photo region [48 .. x_lim), silky cos^4 optical roll-off (zero step ring!) */
-    int x0 = 48, x1 = (x_lim < 816) ? x_lim : 816, cx = 432, cy = 240;
-    if (x1 <= x0) return;
-    u32 inv_x_q16 = (128u << 16) / 384u;
-    u32 inv_y_q16 = (128u << 16) / 240u;
-
-    for (int y = c->ry; y < c->ry + c->rh; y++) {
-        int dy = (y >= cy) ? (y - cy) : (cy - y);
-        u32 ny = ((u32)dy * inv_y_q16) >> 16;
-        if (ny > 136u) ny = 136u;
-        u32 ny2 = (ny * ny) >> 7;
-        u32 *row = c->buf + (u32)(y - c->ry) * HUD_W;
-        for (int x = x0; x < x1; x++) {
-            int dx = (x >= cx) ? (x - cx) : (cx - x);
-            u32 nx = ((u32)dx * inv_x_q16) >> 16;
-            if (nx > 136u) nx = 136u;
-            u32 r2 = ((nx * nx) >> 7) + ny2;
-            if (r2 > 256u) r2 = 256u;
-            u32 a = (r2 * r2 * (u32)mag * 20u) >> 16;
-            if (a > 192u) a = 192u;
-            if (a >= 1u) row[x] = HUD_RGBA(0, 0, 0, a);
-        }
-    }
-}
-
 /* ---- 6. Equal-Height Real Live Luminance Histogram (Zero Box, Floating White Mountain!) ---- */
 static void hud_draw_histogram(const hud_cv_t *c, int x0, int y_top, int width, int height,
                                const u8 bins[HUD_HIST_BINS], int valid)
@@ -637,11 +607,6 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
         }
     }
 
-    /* 0b. Optional Real-Time Optical Vignette Preview inside uncropped 4:3 Live View frame! */
-    if (st->vignette < 0 && !fn_open) {
-        hud_draw_live_vignette(&cv, st->vignette, 816);
-    }
-
     u32 c_orange = HUD_RGBA(244, 126,  44, 255); /* Hasselblad signature orange */
     u32 c_yellow = HUD_RGBA(250, 198,  52, 255); /* Active dial yellow underline */
     u32 c_gold   = HUD_RGBA(232, 194, 102, 255); /* Brightened Lumix gold */
@@ -656,11 +621,11 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
     hud_draw_mode_circle(&cv, lx, 28, st->mode_str, c_orange, c_white);
 
     /* 2) LUT Active Badge [LUT] (y=54..76) */
-    if (st->lut_enabled) {
+    if (st->show_lut_badge && st->lut_enabled) {
         hud_fill_rrect(&cv, 4, 54, 40, 22, 5, HUD_RGBA(232, 194, 102, 42));
         hud_stroke_rrect(&cv, 4, 54, 40, 22, 5, c_gold);
         hud_draw_text(&cv, fwm, "LUT", lx, 57, 118, 1, c_gold, 1, 0);
-    } else {
+    } else if (st->show_lut_badge) {
         hud_stroke_rrect(&cv, 4, 54, 40, 22, 5, HUD_RGBA(110, 116, 128, 128));
         hud_draw_text(&cv, fwm, "LUT", lx, 57, 118, 1, c_dim, 1, 0);
     }
@@ -706,39 +671,25 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
         /* 1) Apple-Style Circular Battery Ring (y=12..44, Green >20%, Red <=20%, centered %) */
         hud_draw_apple_battery(&cv, rx, 28, (int)st->bat_pct);
 
-        /* 2) Remaining Shots directly below ring (y=49) */
-        char shb[10];
-        if (st->shots_left >= 9999u) {
-            shb[0] = '9'; shb[1] = '9'; shb[2] = '9'; shb[3] = '9'; shb[4] = '+'; shb[5] = '\0';
-        } else {
-            u32 v = st->shots_left;
-            char tmp[8]; int n = 0;
-            do { tmp[n++] = (char)('0' + (v % 10u)); v /= 10u; } while (v && n < 7);
-            int k = 0; while (n > 0) shb[k++] = tmp[--n];
-            shb[k] = '\0';
-        }
-        hud_draw_text(&cv, fwm, shb, rx, 49, 108, 0, c_sub, 1, 0);
-
-        /* 3) Compact Vertical Mini EV Scale ABOVE Panasonic's 3 Native Right-Edge Fn Tabs! (y=68..193) */
-        int ev_top = 80, ev_pitch = 7, tick_x = rx + 4;
-        hud_draw_text(&cv, fwm, "+", tick_x, ev_top - 14, 96, 0, c_dim, 1, 0);
+        int ev_top = 72, ev_pitch = 8, tick_x = rx + 5;
+        hud_draw_text(&cv, fwm, "+", tick_x, ev_top - 16, 124, 0, c_dim, 1, 0);
         for (int i = 0; i <= 12; i++) {
             int ty = ev_top + i * ev_pitch;
             int is_zero  = (i == 6);
             int is_major = ((i % 3) == 0);
-            int lw = is_zero ? 15 : (is_major ? 9 : 5);
-            int lh = is_zero ? 2 : 1;
+            int lw = is_zero ? 19 : (is_major ? 12 : 6);
+            int lh = is_major ? 2 : 1;
             u32 tc = is_zero ? c_white : (is_major ? c_sub : c_dim);
             hud_fill_rect(&cv, tick_x - lw / 2, ty - lh / 2, lw, lh, tc);
         }
-        hud_draw_text(&cv, fwm, "-", tick_x, ev_top + 12 * ev_pitch + 1, 96, 0, c_dim, 1, 0);
+        hud_draw_text(&cv, fwm, "-", tick_x, ev_top + 12 * ev_pitch + 2, 124, 0, c_dim, 1, 0);
 
         int ev3 = (int)st->ev_thirds;
         int ev_clamped = ev3;
         if (ev_clamped >  6) ev_clamped =  6;
         if (ev_clamped < -6) ev_clamped = -6;
         int cur_ev_y = ev_top + (6 - ev_clamped) * ev_pitch;
-        hud_fill_ellipse(&cv, tick_x - 13, cur_ev_y, 3, 2, (ev3 == 0) ? c_white : c_orange);
+        hud_fill_ellipse(&cv, tick_x - 15, cur_ev_y, 4, 3, (ev3 == 0) ? c_white : c_orange);
 
         char evb[10];
         if (ev3 == 0) {
@@ -752,14 +703,14 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
             evb[3] = (r == 0) ? '0' : ((r == 1) ? '3' : '7');
             evb[4] = '\0';
         }
-        hud_draw_text(&cv, fwm, evb, rx, ev_top + 12 * ev_pitch + 14, 108, 0,
+        hud_draw_text(&cv, fwm, evb, rx, 180, 136, 0,
                       (ev3 == 0) ? c_sub : c_orange, 1, 0);
 
         /* (Rows y=200..439 in right bar are left 100% untouched for Panasonic's 3 real native Fn touch tabs!) */
 
-        /* 4) Clock at Bottom-Right below native Fn tab (y=448) */
+        /* 4) Clock at Bottom-Right below native Fn tab (y=446) */
         if (st->clock_str[0]) {
-            hud_draw_text(&cv, fwm, st->clock_str, rx, 448, 112, 0, c_dim, 1, 0);
+            hud_draw_text(&cv, fwm, st->clock_str, rx, 446, 134, 0, c_sub, 1, 0);
         }
     }
 
@@ -798,32 +749,42 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
         iso_s[4] = 'A'; iso_s[5] = '\0';
     }
 
-    int y_num = 439;
+    int y_num = 439, tx = fn_open ? 134 : 154, ax = fn_open ? 248 : 282;
     /* 1) Shutter Speed + Yellow Active Underline ONLY in S or M mode! */
-    hud_draw_text(&cv, fwm, tv_s, 188, y_num, 232, 1, c_white, 1, 1);
+    hud_draw_text(&cv, fwm, tv_s, tx, y_num, 232, 1, c_white, 1, 1);
     if (st->mode_kind == HUD_MODE_S || st->mode_kind == HUD_MODE_M) {
         int tw = hud_measure_text(fwm, tv_s, 232, 1);
         if (tw < 44) tw = 44;
         if (tw > 84) tw = 84;
-        hud_fill_rect(&cv, 188 - tw / 2, 470, tw, 1, HUD_RGBA(0, 0, 0, 165));
-        hud_fill_rect(&cv, 188 - tw / 2, 468, tw, 2, c_yellow);
+        hud_fill_rect(&cv, tx - tw / 2, 470, tw, 1, HUD_RGBA(0, 0, 0, 165));
+        hud_fill_rect(&cv, tx - tw / 2, 468, tw, 2, c_yellow);
     }
 
     /* 2) Aperture + Yellow Active Underline ONLY in A or M mode! */
-    hud_draw_text(&cv, fwm, av_s, 334, y_num, 232, 1, c_white, 1, 1);
+    hud_draw_text(&cv, fwm, av_s, ax, y_num, 232, 1, c_white, 1, 1);
     if (st->mode_kind == HUD_MODE_A || st->mode_kind == HUD_MODE_M) {
         int aw = hud_measure_text(fwm, av_s, 232, 1);
         if (aw < 44) aw = 44;
         if (aw > 72) aw = 72;
-        hud_fill_rect(&cv, 334 - aw / 2, 470, aw, 1, HUD_RGBA(0, 0, 0, 165));
-        hud_fill_rect(&cv, 334 - aw / 2, 468, aw, 2, c_yellow);
+        hud_fill_rect(&cv, ax - aw / 2, 470, aw, 1, HUD_RGBA(0, 0, 0, 165));
+        hud_fill_rect(&cv, ax - aw / 2, 468, aw, 2, c_yellow);
     }
 
     /* 3) Live Real-Time ISO (shifts gently left if native Fn drawer expanded so zero overlap!) */
-    hud_draw_text(&cv, fwm, iso_s, fn_open ? 468 : 488, y_num + 2, 198, 1, c_white, 1, 1);
+    hud_draw_text(&cv, fwm, iso_s, fn_open ? 372 : 418, y_num + 2, 198, 1, c_white, 1, 1);
 
-    /* 4) Equal-Height 48-Bin Real Luminance Histogram (normally x=618..742; shifts to x=576..696 if Fn drawer open!) */
-    hud_draw_histogram(&cv, fn_open ? 576 : 618, 442, fn_open ? 120 : 124, 24, st->hist, (int)st->hist_valid);
+    hud_draw_histogram(&cv, fn_open ? 474 : 532, 442, fn_open ? 104 : 120, 24, st->hist, (int)st->hist_valid);
+    char shb[10];
+    if (st->shots_left >= 9999u) {
+        shb[0] = '9'; shb[1] = '9'; shb[2] = '9'; shb[3] = '9'; shb[4] = '+'; shb[5] = '\0';
+    } else {
+        u32 v = st->shots_left;
+        char tmp[8]; int n = 0;
+        do { tmp[n++] = (char)('0' + (v % 10u)); v /= 10u; } while (v && n < 7);
+        int k = 0; while (n > 0) shb[k++] = tmp[--n];
+        shb[k] = '\0';
+    }
+    hud_draw_text(&cv, fwm, shb, fn_open ? 644 : 730, y_num + 3, fn_open ? 172 : 184, 0, c_sub, 1, 1);
 }
 
 void gx9_hud_render_full(const gx9_hud_state_t *st, u32 *out_864x480)
@@ -835,6 +796,17 @@ void gx9_hud_render_full(const gx9_hud_state_t *st, u32 *out_864x480)
 }
 
 /* ---- 8. Real-Time Live View Y-Plane Reader (LCD Display Object @ 0x05ec4648) & 48-Bin Histogram Sampler ---- */
+static gx9_hist_diag_t g_hist_diag;
+static u8 s_prev_hist[HUD_HIST_BINS];
+static u8 s_prev_hist_valid;
+static u8 s_win_src_p1;
+static u8 s_win_alias_p1;
+
+const gx9_hist_diag_t *gx9_hud_get_hist_diag(void)
+{
+    return &g_hist_diag;
+}
+
 #ifndef GX9_HOST_TEST
 static inline int hud_va_readable(u32 va)
 {
@@ -847,34 +819,39 @@ static inline int hud_va_readable(u32 va)
     return (par & 1u) == 0u;
 }
 
-/* Read live NV16/422 Y-plane directly from GX9 Display Object (GX9DIAG12/15 + loader3.bin MMU verified!):
- *   *(u32*)0x05ec4648 -> LCD dispobj (0x0634c83c):
- *     +0x30: uncached live Y-plane (0x9xxxxxxx, 1:1 VA==PA R1 DRAM, ring-buffered every Live View frame!)
- *     +0x3c: Y-plane stride in bytes (896)
- *     +0x44: w | (h << 16) (768x480) */
-static int hud_read_dispobj_y(u32 ptr_addr, u32 *y_out, u32 *stride_out, u32 *w_out, u32 *h_out, u32 *obj_out)
-{
-    if (!hud_va_readable(ptr_addr)) return 0;
-    u32 obj = *(const volatile u32 *)ptr_addr;
-    if (obj < 0x05d00000u || obj >= 0x08000000u || (obj & 3u) != 0u) return 0;
-    if (!hud_va_readable(obj) || !hud_va_readable(obj + 0x48u)) return 0;
+typedef struct {
+    u32 ptr_addr;
+    u32 y_off;
+    u32 sb_off;
+    u32 dim_off;
+} hud_disp_src_t;
 
-    u32 y_addr = *(const volatile u32 *)(obj + 0x30u);
-    u32 sb     = *(const volatile u32 *)(obj + 0x3cu);
-    u32 dim    = *(const volatile u32 *)(obj + 0x44u);
+static const hud_disp_src_t g_disp_srcs[4] = {
+    { GX9_LCD_DISPOBJ_PTR, 0x30u, 0x3cu, 0x44u },
+    { GX9_LCD_DISPOBJ_PTR, 0x74u, 0x80u, 0x88u },
+    { GX9_TV_DISPOBJ_PTR,  0x30u, 0x3cu, 0x44u },
+    { GX9_TV_DISPOBJ_PTR,  0x74u, 0x80u, 0x88u },
+};
+
+static int hud_read_dispobj_layer(const hud_disp_src_t *src, u32 *y_out, u32 *stride_out,
+                                  u32 *w_out, u32 *h_out, u32 *obj_out)
+{
+    if (!hud_va_readable(src->ptr_addr)) return 0;
+    u32 obj = *(const volatile u32 *)src->ptr_addr;
+    if (obj < 0x05d00000u || obj >= 0x08000000u || (obj & 3u) != 0u) return 0;
+    if (!hud_va_readable(obj) || !hud_va_readable(obj + src->dim_off + 4u)) return 0;
+
+    u32 y_addr = *(const volatile u32 *)(obj + src->y_off);
+    u32 sb     = *(const volatile u32 *)(obj + src->sb_off);
+    u32 dim    = *(const volatile u32 *)(obj + src->dim_off);
     u32 pw     = dim & 0xffffu;
     u32 ph     = dim >> 16;
 
-    /* Accept direct uncached R1 DRAM (0x90000000..0x9fe00000) or uncached Group-A DRAM (0x10000000..0x1fe00000) */
-    int ok_r1 = (y_addr >= 0x90000000u && y_addr < 0x9fe00000u);
-    int ok_ga = (y_addr >= 0x10000000u && y_addr < 0x1fe00000u);
+    int ok_r1 = (y_addr >= 0x90000000u && y_addr < 0xa0000000u);
+    int ok_ga = (y_addr >= 0x10000000u && y_addr < 0x20000000u);
     if ((!ok_r1 && !ok_ga) || (y_addr & 0x3fu) != 0u) return 0;
     if (pw < 320u || pw > 1920u || ph < 200u || ph > 1080u) return 0;
     if (sb < pw || sb > 4096u) return 0;
-
-    u32 y_end = y_addr + (ph - 1u) * sb + (pw - 1u);
-    if (y_end <= y_addr) return 0;
-    if (!hud_va_readable(y_addr) || !hud_va_readable(y_end)) return 0;
 
     *y_out      = y_addr;
     *stride_out = sb;
@@ -883,21 +860,205 @@ static int hud_read_dispobj_y(u32 ptr_addr, u32 *y_out, u32 *stride_out, u32 *w_
     *obj_out    = obj;
     return 1;
 }
+
+typedef struct {
+    u32 va;
+    u8  cached;
+} hist_cand_t;
+
+static u32 hud_build_y_candidates(u32 raw_y, hist_cand_t out[4])
+{
+    u32 n = 0u;
+    if (raw_y >= 0x90000000u && raw_y < 0xa0000000u) {
+        u32 off = raw_y & 0x0fffffffu;
+        u32 vas[4]  = { off | 0xd0000000u, off | 0x10000000u, raw_y, off | 0xc0000000u };
+        u8  cach[4] = { 0u, 0u, 0u, 1u };
+        for (u32 i = 0u; i < 4u; i++) {
+            int dup = 0;
+            for (u32 j = 0u; j < n; j++) {
+                if (out[j].va == vas[i]) { dup = 1; break; }
+            }
+            if (!dup) {
+                out[n].va = vas[i];
+                out[n].cached = cach[i];
+                n++;
+            }
+        }
+    } else if (raw_y >= 0x10000000u && raw_y < 0x20000000u) {
+        out[0].va = raw_y;
+        out[0].cached = 0u;
+        n = 1u;
+    }
+    return n;
+}
+
+static int hud_probe_y_coherence(u32 va, u32 sb, u32 pw, u32 ph, int cached,
+                                 u32 *out_mad, u32 *out_min, u32 *out_max, u32 *out_mean)
+{
+    u32 y_end = va + (ph - 1u) * sb + (pw - 1u);
+    if (y_end <= va || !hud_va_readable(va) || !hud_va_readable(y_end)) return 0;
+
+    u32 mad_sum = 0u, sum = 0u, mn = 255u, mx = 0u;
+    for (u32 r = 0u; r < 6u; r++) {
+        u32 ry = (ph * (r + 1u)) / 7u;
+        u32 row_va = va + ry * sb;
+        if (!hud_va_readable(row_va) || !hud_va_readable(row_va + pw - 1u)) return 0;
+        if (cached) {
+            u32 lo = (row_va + 16u) & ~31u;
+            u32 hi = (row_va + pw + 31u) & ~31u;
+            dcache_clean_invalidate((void *)lo, hi - lo);
+            __asm__ volatile("dsb sy" ::: "memory");
+        }
+        const volatile u8 *row = (const volatile u8 *)row_va;
+        for (u32 c = 0u; c < 16u; c++) {
+            u32 px = 16u + ((pw - 34u) * c) / 15u;
+            u32 a = (u32)row[px];
+            u32 b = (u32)row[px + 1u];
+            u32 d = (a >= b) ? (a - b) : (b - a);
+            mad_sum += d;
+            sum += a;
+            if (a < mn) mn = a;
+            if (a > mx) mx = a;
+            if (b < mn) mn = b;
+            if (b > mx) mx = b;
+        }
+    }
+    u32 mad  = mad_sum / 96u;
+    u32 mean = sum / 96u;
+    if (out_mad)  *out_mad  = mad;
+    if (out_min)  *out_min  = mn;
+    if (out_max)  *out_max  = mx;
+    if (out_mean) *out_mean = mean;
+
+    if (mx == 0u || mn == 255u) return 0;
+    if (mx == mn && (mn == 0u || mn == 0x55u || mn == 0xaau || mn == 0xffu)) return 0;
+    if (mad > 36u) return 0;
+    return 1;
+}
 #endif
 
 int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32 *out_pic1_desc)
 {
 #ifndef GX9_HOST_TEST
-    u32 y_uc = 0u, sb = 0u, pw = 0u, ph = 0u, disp_obj = 0u;
-    int found = hud_read_dispobj_y(GX9_LCD_DISPOBJ_PTR, &y_uc, &sb, &pw, &ph, &disp_obj);
-    if (!found) {
-        found = hud_read_dispobj_y(GX9_TV_DISPOBJ_PTR, &y_uc, &sb, &pw, &ph, &disp_obj);
-    }
-    if (out_pic1_addr) *out_pic1_addr = found ? y_uc : 0u;
-    if (out_pic1_desc) *out_pic1_desc = found ? disp_obj : 0u;
-    if (!found) return 0;
+    u32 raw_y = 0u, sb = 0u, pw = 0u, ph = 0u, disp_obj = 0u;
+    u32 win_va = 0u;
+    int win_cached = 0;
+    int win_ok = 0;
 
-    /* Fast 48x24 = 1,152 sample grid directly from uncached Live View Y plane (<0.08ms!) */
+    if (s_win_src_p1 >= 1u && s_win_src_p1 <= 4u && s_win_alias_p1 >= 1u && s_win_alias_p1 <= 4u) {
+        u32 si = (u32)(s_win_src_p1 - 1u);
+        u32 ci = (u32)(s_win_alias_p1 - 1u);
+        if (hud_read_dispobj_layer(&g_disp_srcs[si], &raw_y, &sb, &pw, &ph, &disp_obj)) {
+            hist_cand_t cands[4];
+            u32 nc = hud_build_y_candidates(raw_y, cands);
+            if (ci < nc) {
+                u32 mad = 0u, mn = 0u, mx = 0u, mean = 0u;
+                if (hud_probe_y_coherence(cands[ci].va, sb, pw, ph, cands[ci].cached, &mad, &mn, &mx, &mean)) {
+                    win_va = cands[ci].va;
+                    win_cached = (int)cands[ci].cached;
+                    win_ok = 1;
+                    g_hist_diag.raw_y = raw_y;
+                    g_hist_diag.win_va = win_va;
+                    g_hist_diag.sb = (u16)sb;
+                    g_hist_diag.pw = (u16)pw;
+                    g_hist_diag.ph = (u16)ph;
+                    g_hist_diag.win_alias = (i8)ci;
+                }
+            }
+        }
+        if (!win_ok) {
+            s_win_src_p1 = 0u;
+            s_win_alias_p1 = 0u;
+        }
+    }
+
+    if (!win_ok) {
+        int diag_captured = 0;
+        g_hist_diag.raw_y = 0u;
+        g_hist_diag.win_va = 0u;
+        g_hist_diag.sb = 0u;
+        g_hist_diag.pw = 0u;
+        g_hist_diag.ph = 0u;
+        g_hist_diag.win_alias = -1;
+        g_hist_diag.cand_count = 0u;
+
+        for (u32 si = 0u; si < 4u && !win_ok; si++) {
+            u32 s_raw = 0u, s_sb = 0u, s_pw = 0u, s_ph = 0u, s_obj = 0u;
+            if (!hud_read_dispobj_layer(&g_disp_srcs[si], &s_raw, &s_sb, &s_pw, &s_ph, &s_obj)) continue;
+
+            hist_cand_t cands[4];
+            u32 nc = hud_build_y_candidates(s_raw, cands);
+            gx9_hist_diag_t cur_d;
+            cur_d.raw_y = s_raw;
+            cur_d.win_va = 0u;
+            cur_d.sb = (u16)s_sb;
+            cur_d.pw = (u16)s_pw;
+            cur_d.ph = (u16)s_ph;
+            cur_d.win_alias = -1;
+            cur_d.cand_count = (u8)nc;
+
+            for (u32 ci = 0u; ci < nc; ci++) {
+                gx9_hist_cand_diag_t *cd = &cur_d.cands[ci];
+                cd->va = cands[ci].va;
+                cd->first4 = 0u;
+                cd->readable = 0u;
+                cd->ok = 0u;
+                cd->mad = 0u;
+                cd->min = 0u;
+                cd->mean = 0u;
+                cd->max = 0u;
+                cd->pad[0] = 0u;
+                cd->pad[1] = 0u;
+
+                u32 y_end = cands[ci].va + (s_ph - 1u) * s_sb + (s_pw - 1u);
+                if (y_end > cands[ci].va && hud_va_readable(cands[ci].va) && hud_va_readable(y_end)) {
+                    cd->readable = 1u;
+                    if (cands[ci].cached) {
+                        dcache_clean_invalidate((void *)(cands[ci].va & ~31u), 32u);
+                        __asm__ volatile("dsb sy" ::: "memory");
+                    }
+                    cd->first4 = *(const volatile u32 *)cands[ci].va;
+                    u32 mad = 0u, mn = 0u, mx = 0u, mean = 0u;
+                    int ok = hud_probe_y_coherence(cands[ci].va, s_sb, s_pw, s_ph, cands[ci].cached,
+                                                   &mad, &mn, &mx, &mean);
+                    cd->mad  = (u8)((mad > 255u) ? 255u : mad);
+                    cd->min  = (u8)mn;
+                    cd->mean = (u8)mean;
+                    cd->max  = (u8)mx;
+                    cd->ok   = (u8)(ok ? 1u : 0u);
+                    if (ok && !win_ok) {
+                        win_ok = 1;
+                        win_va = cands[ci].va;
+                        win_cached = (int)cands[ci].cached;
+                        raw_y = s_raw;
+                        sb = s_sb;
+                        pw = s_pw;
+                        ph = s_ph;
+                        disp_obj = s_obj;
+                        cur_d.win_va = win_va;
+                        cur_d.win_alias = (i8)ci;
+                        s_win_src_p1 = (u8)(si + 1u);
+                        s_win_alias_p1 = (u8)(ci + 1u);
+                    }
+                }
+            }
+            if (win_ok || !diag_captured) {
+                u8 *dst = (u8 *)&g_hist_diag;
+                const u8 *src = (const u8 *)&cur_d;
+                for (u32 k = 0u; k < (u32)sizeof(cur_d); k++) dst[k] = src[k];
+                diag_captured = 1;
+            }
+        }
+    }
+
+    if (out_pic1_addr) *out_pic1_addr = win_ok ? win_va : 0u;
+    if (out_pic1_desc) *out_pic1_desc = win_ok ? disp_obj : 0u;
+    if (!win_ok) {
+        s_prev_hist_valid = 0u;
+        return 0;
+    }
+
+    /* Fast 48x24 = 1,152 sample grid directly from validated Live View Y plane (<0.08ms!) */
     u16 cnt[HUD_HIST_BINS];
     for (u32 i = 0u; i < HUD_HIST_BINS; i++) cnt[i] = 0u;
 
@@ -908,7 +1069,14 @@ int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32
 
     u32 nonzero = 0u;
     for (u32 gy = 0u; gy < 24u; gy++) {
-        const volatile u8 *row = (const volatile u8 *)(y_uc + (y0 + gy * step_y) * sb + x0);
+        u32 row_va = win_va + (y0 + gy * step_y) * sb + x0;
+        if (win_cached) {
+            u32 lo = row_va & ~31u;
+            u32 hi = (row_va + step_x * 48u + 31u) & ~31u;
+            dcache_clean_invalidate((void *)lo, hi - lo);
+            __asm__ volatile("dsb sy" ::: "memory");
+        }
+        const volatile u8 *row = (const volatile u8 *)row_va;
         for (u32 gx = 0u; gx < 48u; gx++) {
             u32 lv = (u32)row[gx * step_x];
             if (lv > 1u) nonzero++;
@@ -917,7 +1085,10 @@ int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32
             cnt[bi]++;
         }
     }
-    if (nonzero < 8u) return 0; /* uninitialized zero buffer */
+    if (nonzero < 8u) {
+        s_prev_hist_valid = 0u;
+        return 0;
+    }
 
     /* 3-tap smooth + robust peak normalization (95th-percentile-like cap so single spike doesn't crush curve) */
     u32 sm[HUD_HIST_BINS];
@@ -936,114 +1107,19 @@ int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32
     for (u32 i = 0u; i < HUD_HIST_BINS; i++) {
         u32 v = (sm[i] * 255u) / norm;
         if (v > 255u) v = 255u;
+        if (s_prev_hist_valid) {
+            v = ((u32)s_prev_hist[i] * 3u + v * 5u + 4u) >> 3;
+            if (v > 255u) v = 255u;
+        }
         out_bins[i] = (u8)v;
+        s_prev_hist[i] = (u8)v;
     }
+    s_prev_hist_valid = 1u;
     return 1;
 #else
     (void)out_bins;
     if (out_pic1_addr) *out_pic1_addr = 0u;
     if (out_pic1_desc) *out_pic1_desc = 0u;
     return 0;
-#endif
-}
-
-/* ---- 9. Stock Live View Native Spirit Level Dark Semi-Transparent Box Remover (<0.4ms cached!) ---- */
-void gx9_hud_clean_native_level_box(u32 fb_cached, u32 disp_w, u32 disp_h, u32 stride_b)
-{
-#ifndef GX9_HOST_TEST
-    if (fb_cached != GX9_OSD0 && fb_cached != GX9_OSD1) return;
-    if (disp_w < 320u || disp_h < 200u || stride_b < disp_w * 4u) return;
-
-    /* Center native level zone (~middle 38% width x 42% height):
-     * Erases ONLY neutral dark semi-transparent grey boxes/brackets (R~G~B < 165, 0 < alpha < 248)
-     * while preserving bright yellow/green horizon line and green/white AF boxes! */
-    u32 x0 = (disp_w * 31u) / 100u;
-    u32 x1 = (disp_w * 69u) / 100u;
-    u32 y0 = (disp_h * 29u) / 100u;
-    u32 y1 = (disp_h * 71u) / 100u;
-    u32 span_b = (x1 - x0) * 4u;
-
-    for (u32 y = y0; y < y1; y++) {
-        u32 *row = (u32 *)(fb_cached + y * stride_b);
-        u32 lo = ((u32)(row + x0)) & ~31u;
-        u32 hi = ((u32)(row + x0) + span_b + 31u) & ~31u;
-        dcache_clean_invalidate((void *)lo, hi - lo);
-        int touched = 0;
-        for (u32 x = x0; x < x1; x++) {
-            u32 p = row[x];
-            u32 a = p & 0xffu;
-            if (a == 0u || a >= 248u) continue;
-            u32 r = (p >> 24) & 0xffu;
-            u32 g = (p >> 16) & 0xffu;
-            u32 b = (p >>  8) & 0xffu;
-            u32 mx = r; if (g > mx) mx = g; if (b > mx) mx = b;
-            u32 mn = r; if (g < mn) mn = g; if (b < mn) mn = b;
-            if (mx < 165u && (mx - mn) < 30u) {
-                row[x] = 0u;
-                touched = 1;
-            }
-        }
-        if (touched) dcache_clean_invalidate((void *)lo, hi - lo);
-    }
-    __asm__ volatile("dsb sy" ::: "memory");
-#else
-    (void)fb_cached; (void)disp_w; (void)disp_h; (void)stride_b;
-#endif
-}
-
-void gx9_hud_overlay_vignette_fb(u32 fb_cached, u32 disp_w, u32 disp_h, u32 stride_b, int vig)
-{
-#ifndef GX9_HOST_TEST
-    if (vig >= 0 || (fb_cached != GX9_OSD0 && fb_cached != GX9_OSD1)) return;
-    if (disp_w < 320u || disp_h < 200u || stride_b < disp_w * 4u) return;
-    int mag = -vig; if (mag > 9) mag = 9;
-
-    /* Corner-only live vignette blend onto empty transparent OSD pixels (cached fast path, never overwrites icons!) */
-    u32 x0 = (disp_w * 6u) / 100u;
-    u32 x1 = disp_w - x0;
-    u32 span_b = (x1 - x0) * 4u;
-    int cx = (int)(disp_w >> 1), cy = (int)(disp_h >> 1);
-    u32 hw = (x1 - x0) >> 1; if (hw < 32u) return;
-    u32 hh = disp_h >> 1;    if (hh < 32u) return;
-    u32 inv_x_q16 = (128u << 16) / hw;
-    u32 inv_y_q16 = (128u << 16) / hh;
-
-    for (u32 y = 0u; y < disp_h; y += 2u) {
-        int dy = ((int)y >= cy) ? ((int)y - cy) : (cy - (int)y);
-        u32 ny = ((u32)dy * inv_y_q16) >> 16;
-        if (ny > 140u) ny = 140u;
-        u32 ny2 = (ny * ny) >> 7;
-        u32 *r0 = (u32 *)(fb_cached + y * stride_b);
-        u32 *r1 = (y + 1u < disp_h) ? (u32 *)(fb_cached + (y + 1u) * stride_b) : r0;
-        u32 lo0 = ((u32)(r0 + x0)) & ~31u, hi0 = ((u32)(r0 + x0) + span_b + 31u) & ~31u;
-        u32 lo1 = ((u32)(r1 + x0)) & ~31u, hi1 = ((u32)(r1 + x0) + span_b + 31u) & ~31u;
-        dcache_clean_invalidate((void *)lo0, hi0 - lo0);
-        if (r1 != r0) dcache_clean_invalidate((void *)lo1, hi1 - lo1);
-        int touched = 0;
-        for (u32 x = x0; x < x1; x += 2u) {
-            int dx = ((int)x >= cx) ? ((int)x - cx) : (cx - (int)x);
-            u32 nx = ((u32)dx * inv_x_q16) >> 16;
-            if (nx > 140u) nx = 140u;
-            u32 r2 = ((nx * nx) >> 7) + ny2;
-            if (r2 <= 36u) continue;
-            if (r2 > 255u) r2 = 255u;
-            u32 t = r2 - 36u;
-            u32 a = (t * t * (u32)mag * 20u) / (219u * 219u);
-            if (a > 180u) a = 180u;
-            if (a < 6u) continue;
-            u32 px = HUD_RGBA(0, 0, 0, a);
-            if ((r0[x]     & 0xffu) == 0u) { r0[x]     = px; touched = 1; }
-            if ((r0[x + 1] & 0xffu) == 0u) { r0[x + 1] = px; touched = 1; }
-            if ((r1[x]     & 0xffu) == 0u) { r1[x]     = px; touched = 1; }
-            if ((r1[x + 1] & 0xffu) == 0u) { r1[x + 1] = px; touched = 1; }
-        }
-        if (touched) {
-            dcache_clean_invalidate((void *)lo0, hi0 - lo0);
-            if (r1 != r0) dcache_clean_invalidate((void *)lo1, hi1 - lo1);
-        }
-    }
-    __asm__ volatile("dsb sy" ::: "memory");
-#else
-    (void)fb_cached; (void)disp_w; (void)disp_h; (void)stride_b; (void)vig;
 #endif
 }
