@@ -120,7 +120,7 @@
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
 | `NOVALUTS.BIN` | 704 KiB | 旧 NLUT 内置库（纯自定义构建不需要；仅旧构建回退） | `bd14acf9eec5be24…` | 同上（xwx-maker/nova v12.0 / novax9 release） |
 
-- 完整 SHA-256 与来源核对见 [`docs/analysis/nova-gx9.md`](docs/analysis/nova-gx9.md) §3.1；本仓库不随附固件 / 引导层 / EXE 等大二进制（`out/` 中大部分产物不入库）；`NOVAUI` 字库变体 `out/novaui-opt/NOVAUI_A/B/C/M.BIN`（含当前真机验证通过的 M 版）随 `main` 分支提供。`GX9LDR.BIN` 需按[从源码构建](#build-from-source)生成。
+- 完整 SHA-256 与来源核对见 [`docs/analysis/nova-gx9.md`](docs/analysis/nova-gx9.md) §3.1；本仓库源码树不随附固件 / 引导层 / EXE 等大二进制（`out/` 中大部分产物不入库）。卡文件 `GX9LDR.BIN` 与 M 版 `NOVAUI.BIN` 通过 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `gx9-nova-card.zip` 提供（也可按[从源码构建](#build-from-source)生成）；`main` 分支同时包含 `NOVAUI` 字库变体 `out/novaui-opt/NOVAUI_A/B/C/M.BIN`。引导层资产（novax9 的 `GX9__V15.bin` / `gx9_setpolicy.py` 等）仍不随本仓库分发。
 - 引导层资产（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN`）与 `hoangphi01/novax9` v0.1.0 release 同名资产逐字节同 hash；其许可为 GPLv3，**不随本仓库分发**。
 - 应用层资产（`NOVAUI.BIN`、基础 `GX9LDR.BIN` 源码）来自 `xwx-maker/nova` 的 `nova-gx9` v12.0。
 
@@ -134,6 +134,8 @@
 | **已经刷过 novax9 引导固件**（用过 novax9 0.1.x / 0.2.x 或已经装过 NOVA GX9） | [升级 / 更新（已解锁机身）](#upgrade)：换卡根文件 + 冷启动，约 30 秒 |
 | **原厂 GX9 v1.5，从未安装过** | [首次安装（全新 NOVA GX9 用户）](#first-install)：6 步，需备份 EEPROM 并刷一次引导固件 |
 | **想自己构建 / 研究源码** | [从源码构建](#build-from-source) |
+
+> **最省事**：到本仓库 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 下载 `gx9-nova-card.zip`（已包含已核验的 `GX9LDR.BIN` 与 `NOVAUI.BIN`），解压到 SD 卡根目录即可；已解锁机身不需要编译，也不需要再刷机。首次安装还需要从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 取 `GX9__V15.bin` 与 `gx9_setpolicy.py`，按[首次安装](#first-install)操作。
 
 <a id="deploy-overview"></a>
 ### 当前部署方式（先看这里）
@@ -149,12 +151,12 @@
 - **原厂 GX9 v1.5 / 从未安装过** → 先做相机端 6 步再写运行卡（[首次安装](#first-install)）。
 - **不确定是否已解锁** → 先在备用卡（或先备份整卡）上只写卡运行时文件，插卡冷启动后长按 `MENU/SET`：能进 NOVA 菜单就是已解锁；不能进就是原厂机，按首次安装处理，**不要重复刷写 EEPROM/固件**。
 
-**文件从哪来（仓库不随附大二进制）**
+**文件从哪来（源码树不随附大二进制；卡文件通过 Releases 提供）**
 
 | 需要的文件 | 从哪来 | 校验（大小 / SHA-256 前 16 位） |
 |---|---|---|
-| `GX9LDR.BIN` | 按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 106,592 B / `c55b8ddd…` |
-| `NOVAUI.BIN` | **推荐（最简单）**：本仓库 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN`，复制到卡根并改名为 `NOVAUI.BIN`；备选同目录 `NOVAUI_C.BIN`（137,190 B / `6b6ae414…`）或上游原版 `NOVAUI.BIN`（321,924 B / `209808f1…`） | M 版：254,326 B / `fbc83da5…` |
+| `GX9LDR.BIN` | **优先**：从本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 下载 `GX9LDR.BIN` 或 `gx9-nova-card.zip`；也可按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 106,592 B / `c55b8ddd…` |
+| `NOVAUI.BIN` | **优先**：本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `NOVAUI.BIN`（M 版）；或同 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 复制到卡根并改名为 `NOVAUI.BIN`；备选同目录 `NOVAUI_C.BIN`（137,190 B / `6b6ae414…`）或上游原版 `NOVAUI.BIN`（321,924 B / `209808f1…`） | M 版：254,326 B / `fbc83da5…` |
 | `GX9__V15.bin`（修改版引导固件，仅首次安装） | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（policy 解锁脚本，仅首次安装） | 同一 release，或 `feat/custom-lut-only` 分支 `gx9-studio/` | 15,743 B / `0b182759…` |
 | `LUTS/1..64.S5L`（可选） | 用 `tools/bake_s5l_gx9.py` 从自己的 `.cube` 烘焙；最多 64 个；纯自定义 LUT 构建不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
@@ -183,7 +185,7 @@
 
 1. **相机**：Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 `MC282`），官方固件必须严格为 **Ver. 1.5（`0x0151`）**——在相机菜单「设置 → 版本显示」确认。GX80 / GX85 / GX7 Mark II（`MC262`）或其他机型**不要装**。
 2. **电池与 SD 卡**：电池满电（首次安装全程不能断电/拔卡/拔卡仓）；一张 SD 卡（建议先在相机内格式化；卡上如有照片请先自行备份）；读卡器。
-3. **电脑与网络**：能上网；Git；Python 3.10+；若要构建当前最新 `GX9LDR.BIN`，还需要 `arm-none-eabi-gcc` 工具链和一个能运行 `build.sh` 的 shell（Linux/macOS 原生；Windows 可用 WSL 或 Git Bash/MSYS2）。没有条件构建时，可以告诉 AI 先使用上游 prebuilt 基础版，但要明白那**没有**本项目的 LUT 浮窗 / 纯自定义 LUT 增强。
+3. **电脑与网络**：能上网；Git（克隆仓库/获取工具用）；Python 3.10+（可选，用于 `gx9-tool` 与 LUT 烘焙）。**正常安装不需要自己编译**：Release 已提供已核验的卡文件；只有想自行构建或 Release 不可用时，才需要 `arm-none-eabi-gcc` 工具链和一个能运行 `build.sh` 的 shell（Linux/macOS 原生；Windows 可用 WSL 或 Git Bash/MSYS2）。
 4. **首次安装（仅原厂机）额外需要**：能访问 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载 `GX9__V15.bin` 与 `gx9_setpolicy.py`（提示词会让 AI 核对哈希）；电脑上一个长期保存 EEPROM 母版的文件夹。
 5. **可选**：你想用的 `.cube` LUT 文件（没有也能装，界面会显示空列表）。
 
@@ -213,12 +215,14 @@
 
 【阶段 1：获取或构建并核验资产】
 1. 定位我的 gx9-nova-lab 仓库（我给你的目录或 clone 来的目录；不要假设固定路径）。如果还没有主仓库，请先 clone。
-2. 构建当前版本的 GX9LDR.BIN（不在仓库二进制里）：
-   - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）。
-   - 在它的 `gx9-studio/` 目录运行 `sh ./build.sh`。如果当前系统不能直接运行，根据我的系统选择 WSL / Git Bash / MSYS2 或说明如何安装 `arm-none-eabi-gcc` 后在可用的类 Unix shell 里构建；不要伪造二进制。
-   - 产物应在 `gx9-studio/out/GX9LDR.BIN`。预期：106,592 B，SHA-256 = c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd。若构建失败或哈希不符：停下来报告完整报错，不要继续。
+2. 获取当前版本的 GX9LDR.BIN（优先下载 Release，失败再源码构建）：
+   - **优先**：从本仓库的 GitHub Releases（最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `card-20261216`）下载 `gx9-nova-card.zip` 和/或 `GX9LDR.BIN`、`NOVAUI.BIN`。有 `gh` CLI 时可用 `gh release download card-20261216 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
+   - 下载后核对：`GX9LDR.BIN` 必须为 106,592 B，SHA-256 = c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd。若 release 不可用、下载失败或哈希不符，再改用下面的源码构建：
+     - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）。
+     - 在它的 `gx9-studio/` 目录运行 `sh ./build.sh`。如果当前系统不能直接运行，根据我的系统选择 WSL / Git Bash / MSYS2 或说明如何安装 `arm-none-eabi-gcc` 后在可用的类 Unix shell 里构建；不要伪造二进制。
+     - 产物应在 `gx9-studio/out/GX9LDR.BIN`。预期：106,592 B，SHA-256 = c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd。若构建失败或哈希不符：停下来报告完整报错，不要继续。
 3. 准备 NOVAUI.BIN：
-   - 优先使用主仓库 `out/novaui-opt/NOVAUI_M.BIN`（254,326 B，SHA-256 = fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427），复制到资产目录时改名为 `NOVAUI.BIN`。
+   - **优先**使用 Release 中的 `NOVAUI.BIN`，或主仓库 `out/novaui-opt/NOVAUI_M.BIN` 复制到资产目录时改名为 `NOVAUI.BIN`（254,326 B，SHA-256 = fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427）。
    - 如果该文件不存在，备选：`feat/custom-lut-only` 分支的 `gx9-studio/dist/NOVAUI.BIN`（321,924 B，SHA-256 = 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb）或 `out/novaui-opt/NOVAUI_C.BIN`（137,190 B，SHA-256 = 6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23）；选备选时告诉我中文显示可能不如 M 版完整。
 4. 仅首次安装（原厂机）需要准备：
    - 从 hoangphi01/novax9 v0.1.0 release 获取修改版引导固件，文件名必须是 `GX9__V15.bin`（GX9 与 V15 之间两条下划线）。预期 102,538,240 B，SHA-256 = e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918。不要从其他来源拿。
@@ -344,6 +348,8 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 
 <a id="build-from-source"></a>
 ### 从源码构建
+
+> 只安装不需要自己构建：直接下载 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `gx9-nova-card.zip` 即可。以下是自行构建 / 研究源码时使用。
 
 不用发布二进制，也可以从 `feat/custom-lut-only` 分支（= `feat/lut-float` 的统一 S5L 基础 + 纯自定义 LUT 改造：移除内置 56 款/7 分类与 NLUT/GX9L 回退，UI 改为纯自定义 LUT 卡片与代码绘制的 LUT 图标）自行构建：
 
