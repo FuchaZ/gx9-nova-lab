@@ -66,8 +66,11 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload
    字并记录 `cnryc/cnryg/cnryst`。`cnryg>0` = 覆盖（机制升 A）；`cnryc>0 && cnryg=0` =
    未被覆盖；`cnryst=1` = 读本身 fault。只改卡。
-4. **D 外部路线**：xwx-maker/novax9 的 `0x04758000` 固件+载荷；ABI/安装链不兼容，
-   不保证保留现有 LUT/UI，不推荐直接切换。
+4. **D 外部路线（2026-12-15 更新：已有现成 GX9 实现）**：`xwx-maker/nova` 的 **`nova-gx9` 分支**
+   （release v9.0 / v12.0）是 GX9 v1.5 的 NOVA 菜单，走 `hoangphi01/novax9` 的持久化引导 loader
+   （`0x047e0000`）：读 `A:\GX9LDR.BIN` → `0x04758000`、12 字节 GXLD 头、跳 +0x0C；**无自搬运**
+   （payload 105,868 B，UI/LUT 在卡上 NOVAUI.BIN / NOVALUTS.BIN）。首次需 EEPROM policy 解锁 +
+   刷 `GX9__V15.bin`。详见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md)。与我们的 ABI/安装链不兼容。
 
 判据：修复后 **Wi-Fi 连接不卡死/不重启，且菜单/LUT 钩子仍可用**；每次只改一个维度。
 

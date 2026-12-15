@@ -38,6 +38,9 @@
 - **navv35 趟**（`out/hwlogs/20261215-navv35-flight/`）：仍重启；`NOVADBG.TXT='4'`、`NOVAHOLD.LOG`
   0 字节 → VMA 移位（`0x04770000→0x04759000`）**不修好**：地址段假说削弱。仍为 entry 中段被异步
   重启（时序竞态）。下一步待用户决定。分析见 §11。
+- **外部参考发现**：`xwx-maker/nova` 的 `nova-gx9` 分支（v9.0/v12.0）是 GX9 v1.5 的现成 NOVA 菜单，
+  用 hoangphi01/novax9 的持久化 loader（`0x047e0000`）直载 `GX9LDR.BIN` 到 `0x04758000`（12 B GXLD
+  头，无自搬运）；O19 很可能是自搬运特有。笔记 [`docs/analysis/nova-gx9.md`]。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

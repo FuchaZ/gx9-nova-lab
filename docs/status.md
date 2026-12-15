@@ -108,7 +108,7 @@
 | **A 路线**（CPU raster LUT 浮窗） | ✅ **现行可用**，真机验证；8 行 × 34 px + `FGLASS` + 10% 强度档 + 长按连续 |
 | **B 路线**（OpenVG / present 前 HUD） | 可调、可见、静态定位完成；**P1 闪烁 / P2 对焦框 / P4 alpha 未收口**；FHOOK 待飞；B7 槽位冲突待修 |
 | **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口。**地基（O18）：navv32 自搬运已离线实现，待真机** |
-| **参考实现** | `angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51/stage 2），只读参考，未在本机复验 |
+| **参考实现** | `angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51/stage 2），只读参考，未在本机复验；**`xwx-maker/nova` `nova-gx9` 分支**（NOVA GX9 v12.0/v9.0，GX9 v1.5，loader 直载 `0x04758000` 无自搬运）—— 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) |
 
 ## 7. 证据在哪里
 
