@@ -18,6 +18,7 @@
 
 | 目录 | 内容 | 结论 |
 |---|---|---|
+| `hwlogs/20261215-navv34b-flight/` | navv34b 趟（`1d7b2e50…`）：仍重启；`cnry*` 全零 = 拔电池清 RAM 后 dead record | 下一步：不拔电池再飞，读 stage=6/心跳 |
 | `hwlogs/20261215-navv34-diag/` | navv34 DIAG 旧序趟：`when=install verdict=QUIET-READY`，`cnryc=1`（自污染假值） | O19 仍复现；已重建 navv34b `1d7b2e50…` 待飞 |
 | `hwlogs/20261214-navv29-flight/` | navv29 首趟：`when=install verdict=QUIET-READY` | **O16 闭环**；O18 仍复现 |
 | `hwlogs/20261214-navv28b-flight/` | navv28b 首趟：冷启动唤起 ✅、LUT 关、Wi-Fi 复位 | O18 与 entry/常驻钩子无关 |

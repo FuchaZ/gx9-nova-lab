@@ -16,8 +16,12 @@
   返回 V_QUIET 之前所有步骤**，O19 重启点在 `entry` 返回之后。
 - **navv34b**（`1d7b2e50…`，261,420 B，已写卡，`out/card-navv34-diag-20261215/`）：读/写顺序修正
   + quiet 分支 `log_entry()` 后补 `stage=6`；`v4-edits.patch` 重生成（44/18/4/8/3）；FAST=1 构建
-  EXIT=0、门禁 0 failed。下一趟预期 `cnryc=5 cnryg=3 cnryst=2`（旧序趟终值+心跳验证）；再一趟读
-  navv34b 自身（预期 `cnryc=6`）。分析见 [`docs/analysis/lut-boot-reboot-2026-12-15.md`] §6。
+  EXIT=0、门禁 0 failed。
+- **navv34b 首趟真机**（`out/hwlogs/20261215-navv34b-flight/`）：仍重启（entry 再次到 quiet 分支
+  `log_entry()` 后 `return V_QUIET`）；`cnry*` 全零 = **dead record**（`canary_prev()` magic 不符 →
+  全零）。原因：上轮流程要求拔电池 ≥ 10 s，尾部 RAM 记录被清（不是"走到 stage0"）。navv34b 自己的
+  `stage=6` 与 `F0/F4` 心跳已留在 RAM → 下一步**不拔电池**（软关机/重开机）再飞一趟读取。
+  分析见 [`docs/analysis/lut-boot-reboot-2026-12-15.md`] §6。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

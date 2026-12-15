@@ -38,11 +38,14 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
      entry 栈深（navv33 栈 176→160 仍重启）、语言包、S5L 流式（entry 内 0 次调用）、exFAT（格式化后仍重启）。
    - 未测二分：`FLOAT=0`（跳过浮窗预读）；还原压缩项（S5L 流式 / `BAND_H`）；换 VMA 到 `0x04758000`；
      entry 内 breadcrumb。
-   - 镜像：navv33 `cda844d5…`（261,372 B）；navv34b DIAG `1d7b2e50…`（261,420 B，卡上现行，
-     待飞读 stage/心跳真值）；卡包 `out/card-reloc-lut-20261215/`、`out/card-navv34-diag-20261215/`。
+   - 镜像：navv33 `cda844d5…`（261,372 B）；navv34b DIAG `1d7b2e50…`（261,420 B，卡上现行）；
+     卡包 `out/card-reloc-lut-20261215/`、`out/card-navv34-diag-20261215/`。
    - navv34 DIAG 已飞（`out/hwlogs/20261215-navv34-diag/`）：entry 完整到 quiet 分支末尾并写日志
-     → 重启点在 `return V_QUIET` 之后；旧序 `cnryc=1` 为自污染假值。navv34b 已修顺序 + quiet
-     `stage=6` 并写卡：下一趟预期 `cnryc=5 cnryg=3 cnryst=2`，再一趟读 navv34b 自身（`cnryc=6`）。
+     → 重启点在 `return V_QUIET` 之后；旧序 `cnryc=1` 为自污染假值。
+   - navv34b 已飞（`out/hwlogs/20261215-navv34b-flight/`）：**仍重启**（entry 再次到 quiet 分支
+     `log_entry()`）；`cnry*` 全零 = 上一轮流程拔电池 ≥ 10 s 清掉 RAM 后的 dead record
+     （`canary_prev()` magic 不符 → 全零）。**下一步不改卡：不拔电池（软关机/重开机）再飞一趟**，
+     读 navv34b 留下的 `cnryc=6` 与 `cnryg/cnryst`（entry 返回后 keyhook/apply 调用次数）。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload

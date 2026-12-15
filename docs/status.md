@@ -32,8 +32,10 @@
 证据 `out/hwlogs/20261215-lut-reboot/`）。**navv29 `9bac30be…` + 同一套卡文件正常**（LUT 生效）。
 **navv34 DIAG**（`out/hwlogs/20261215-navv34-diag/`）：日志表明 `entry` 已完整执行到 quiet 分支末尾
 （`when=install verdict=QUIET-READY`），重启点在 `return V_QUIET` 之后；旧序构建 `cnryc=1` 是
-自污染假值。已写卡 **navv34b `1d7b2e50…`**（读/写顺序修正 + quiet `stage=6`），待飞一趟读真值
-（预期 `cnryc=5 cnryg=3 cnryst=2`）。
+自污染假值。**navv34b 已写卡并飞了一趟**（`out/hwlogs/20261215-navv34b-flight/`）：仍重启（entry 再次到 quiet
+分支 log_entry 后 `return V_QUIET`）；`cnry*` 全零 = dead record（上轮流程拔电池 ≥ 10 s → RAM 记录
+被清；`canary_prev()` magic 不符即全零）。下一步：**不拔电池**（软关机/重开机）再飞一趟读
+navv34b 留下的 `stage=6` 与 `F0/F4` 心跳。
 
 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`；前一版（无 LUT 文件）成功趟的卡包是
 `out/card-reloc-20261215/`（navv32 镜像 `3f31938d…`）。

@@ -73,3 +73,16 @@ navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)�
   再一趟才读 navv34b 自身（预期 `cnryc=6` + 心跳累计）。
 - 读数同时说明：**entry 已完整执行到 quiet 分支末尾并写出日志**，重启点应在 `return V_QUIET`
   之后（旧序趟也因为日志确实由该趟写出而成立）。
+
+## 7. navv34b 首趟真机（2026-12-15 下午，`1d7b2e50…`）
+
+- 日志 `out/hwlogs/20261215-navv34b-flight/`（4871 B，sha 与上一份不同）：`when=install
+  verdict=QUIET-READY`、`lutn=12 lutsel=5 apcalls=2 apwrite=2 kh_n=4`、`apsig=…/0x721FDE16`
+  → 确为 navv34b 写出；**仍重启**，entry 再次走到 quiet 分支 `log_entry()`。
+- `cnryc=0 cnryg=0 cnryst=0 cnryb0=0 cnryu0=0` = **dead record**（`canary_prev()` 在
+  `0x047580C0 != "CNRY"` 时全零，`canary.c:189` 注释 "after a battery pull"）。上轮流程要求
+  **拔电池 ≥ 10 s** → RAM 记录被清；**不是** stage 0，也不是心跳为 0。
+- navv34b 自己已写 `stage=6`（`log_entry()` 后、`return V_QUIET` 前）与 `F0/F4` 心跳（entry
+  返回后 keyhook wrap / apply probe 调用累计）→ 留 RAM。**下一步：不改卡，不拔电池（软关机/
+  重开机）再飞一趟**，`canary_prev()` 应读到 `cnryc=6`，`cnryg`/`cnryst` 为 entry 返回后到重启
+  前的调用次数。若仍全零 → RAM 跨重启不保留，换卡上 breadcrumb 方案。
