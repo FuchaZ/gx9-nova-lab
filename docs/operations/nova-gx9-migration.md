@@ -34,10 +34,29 @@
 
 ## 2. 步骤（nova-gx9 README “情况 B” + 我们的 ops 纪律）
 
-### Step A · 回官方 v1.5（建议）
-- 若 flash 仍是项目固件 `GX9_minimal_v154_signed`：按 `flash.md` §4.3 回到全原厂（官方原样 +
-  版本号包，或官方 `firmware/GX9__V15.bin` 走官方回放路径）。
-- 确认相机菜单：`设置 → 版本显示` = **Ver. 1.5**；满电（3 格）；SD 在机内格式化。
+### Step A · 回官方 v1.5（建议）—— 版本闸门与回滚包
+
+- 现状 flash：`GX9_minimal_v154_signed`（`0x0154`；官方 program + `0x8407D030` 钩子 +
+  `0x03E9F000` stub；公钥官方；EEPROM policy `0x0000`）。
+- 版本闸门：updater 要「包头版本 > 当前程序版本」（12-11 实测：官方 `0x0151` 包 < 机身 `0x0154` 被拒）。
+  - 官方原包 `firmware/GX9__V15.bin`（`0x0151`）刷不动。
+  - `out/packages/GX9_official_v175_pver.bin`（`0x0175`）能刷回官方 program，但会把版本抬到
+    `0x0175`，**挡住后面的 nova `GX9__V15.bin`（`0x0160`，Ver 1.6）** → 不要再拿它上 nova。
+- 用现造的 **`out/packages/GX9_official_v155_pver.bin`**（`0x0155`，官方 program 原样、pkgdiff
+  0 字节差异，项目签名；sha256 `23001222d430…`，验签/CRC 通过）：`0x0154 < 0x0155 < 0x0160`，
+  刷完 program 回官方、之后 nova 的 1.6 包仍能过闸门。
+- 步骤（12-11 验证过：service mode 写项目公钥进 RAM → 回放刷包）：
+  1. 卡根只放 `GX9_official_v155_pver.bin` → 改名 `GX9__V15.bin`；删卡根其它 `.bin`/`.upd`。
+  2. 关机拔电池 ≥10 s；按住 `AF/AE LOCK + PLAYBACK + →` 开机；USB 连电脑（`04DA:2370`）。
+  3. `cd usb`；`py gx9_pubkey.py --inspect`（期望 official）→ `py gx9_pubkey.py --apply`
+     （读回一致）；**不关机直接拔 USB**。
+  4. 插卡 → 按 `PLAYBACK` → 弹更新确认 → 按「是」→ 约 25% 如弹「请关闭相机然后重新打开」
+     照做重启 → 等跑完（约 3 分钟，满电，别断电/开卡仓）。
+  5. 关机取卡，删掉卡上 `GX9__V15.bin`。
+  6. 只读核对（service mode + `py out/incident-2026-12-11/diag_hook.py`）：
+     `0x8407CF9A=40 f1 55 fa`、`0x8407D030=ff f7 5d fc`、`0x84758000=全 FF`、`0x03E9F000=官方`、
+     `0x83F60000=51 01 51 01`、公钥 `5457292f…` → 官方 1.5、菜单版本显示 1.5。
+- 回滚这一步**不写 EEPROM**（policy 仍是 `0x0000`）。
 
 ### Step B · service mode 备份 EEPROM
 1. 关机，插卡，顶部模式转盘到 `P`；**同时按住 `→ + PLAYBACK + AF/AE LOCK`** 开机，松开后再同时
