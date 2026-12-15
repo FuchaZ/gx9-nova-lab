@@ -16,7 +16,7 @@
 | 角色 | 仓库 | 是什么 | 我们与它的关系 | 写权限 |
 |---|---|---|---|---|
 | **本体** | <https://github.com/FuchaZ/gx9-nova-lab> | 文档 / 状态 / 分析 / 工具 / 旧 navv 源码 / 真机日志 | 唯一写通道与结论事实源；文档分支 `feat/luminol-route`（与 `main` 同一提交）与代码分支 `feat/lut-float` 都推这里 | ✅ |
-| **现行基座** | <https://github.com/xwx-maker/nova>（`nova-gx9` 分支） | NOVA GX9 v12.0：`gx9-studio/` 源码 + 卡资产（`GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN`）；`frxncyyy/nova` 的 fork，`main` 保持 GX80/GX85 原版 | **应用层底包**。代码 worktree `../gx9-nova-gx9` 基于 `nova/nova-gx9` @ `f99a3c0`（tag `nova-gx9-v12.0`）+ 我们的提交 `a01ebb8`、`5570fce`；本地 remote `nova` 只读（`pushurl=no_push`） | ❌（只 fetch） |
+| **现行基座** | <https://github.com/xwx-maker/nova>（`nova-gx9` 分支） | NOVA GX9 v12.0：`gx9-studio/` 源码 + 卡资产（`GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN`）；`frxncyyy/nova` 的 fork，`main` 保持 GX80/GX85 原版 | **应用层底包**。代码 worktree `../gx9-nova-gx9` 基于 `nova/nova-gx9` @ `f99a3c0`（tag `nova-gx9-v12.0`）+ 我们的提交 `a01ebb8`、`5570fce`、`3365315`（统一 S5L LUT：LUT 上限 64、自带 56 条 S5L；`gx9_s5l.c/.h`、`gx9_ldr.c`、`gx9_cube.c/.h`、`build.sh`、`tools/test_host.c`）；本地 remote `nova` 只读（`pushurl=no_push`） | ❌（只 fetch） |
 | **引导层 / 同类型** | <https://github.com/hoangphi01/novax9> | GX9 独立预发布：修改版持久化引导固件 `GX9__V15.bin`（Ver 1.6 / `0x0160`）+ `0x047e0000` loader + `gx9_setpolicy.py` + 326 表 LUT 包 | **引导 / 安装层底包来源**：现行 flash `GX9__V15.bin`（`e74d9bc9…`）、`gx9_setpolicy.py`（`0b182759…`）、`NOVALUTS.BIN`（`bd14acf9…`）与 novax9 v0.1.0 release 同名资产**逐字节同 hash**；loader 读 `A:\GX9LDR.BIN` → `0x04758000`、校验 12 B `GXLD` 头。**未采用它自己的最新 payload**（v0.1.0 `GX9LDR.BIN` 206,688 B / v0.2.2 120,860 B）。2026-12-14 起其许可为 **GPLv3**；只读参考 | ❌ |
 | **上游父项目** | <https://github.com/frxncyyy/nova> | GX80/GX85 的 NOVA 界面层与 3D LUT（MIT + Commons Clause，禁止销售） | `xwx-maker/nova` 的 parent；`.nova-src/` 是本地只读克隆（`a9cc1b0`，**不入库**）；`port/gx9/` 与 nova-gx9 派生保留许可（见 [`../NOTICE`](../NOTICE)） | ❌ |
 | **参考套件（下一路线）** | <https://github.com/LumiMod/Luminol> | DC-S5(D) 的模块化固件与插件套件（MIT） | 下一路线“在 nova-gx9 基座上结合 luminol”的软件层模式参考（M1–M6：合成器挂点、VG 图元、FDL 文字、状态纪律等）；本地只读参考在 `_refs/Luminol`；S5L1 容器布局见 [`../NOTICE`](../NOTICE) | ❌ |
@@ -37,7 +37,9 @@
 
 **现行（nova-gx9 基座）**：worktree `../gx9-nova-gx9/gx9-studio/`（分支 `feat/lut-float`，基于
 `nova/nova-gx9` @ `f99a3c0`）。我们的浮窗改动在 `src/gx9_float.c/.h`、`src/gx9_ldr.c`、
-`build.sh`、`tools/test_float.c`（提交 `a01ebb8` + `5570fce`）。接入点与约束见
+`build.sh`、`tools/test_float.c`（提交 `a01ebb8` + `5570fce`）；统一 S5L LUT 改动（上限 64、自带 56 条
+S5L）在 `src/gx9_s5l.c/.h`、`src/gx9_cube.c/.h`、`src/gx9_ldr.c`、`build.sh`、`tools/test_host.c`，
+导出工具 `tools/nova_builtin_to_s5l.py`（提交 `3365315`，2026-12-15；真机复测通过）。接入点与约束见
 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md)。
 
 **历史（旧 navv 路线，已归档）**：本仓库 `port/gx9/navv4/` 是旧路线基线（2026-12-13 从

@@ -16,6 +16,17 @@
   自动收起 → `GX9LDR.BIN` `8448c9ae…`（112,176 B，`__bss_end=0x047ded68`，距 `0x047df000` 余 664 B）
   真机复核**完全符合预期**。代码 `a01ebb8` + `5570fce`；详见
   [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.6。
+- **LUT 上限 64 + 统一 SD 卡 S5L 文件（2026-12-15 真机复测通过）**：`feat/lut-float` 提交 `3365315` 改为
+  所有 LUT（含自带 56 条）统一为 SD 卡 `A:\LUTS\1..64.S5L`（总数上限 **64**）；自带 56 条由
+  `tools/nova_builtin_to_s5l.py` 从 `NOVALUTS.BIN` 的 9³ 表无损导出为 `1.S5L..56.S5L`（22,660 B/张，
+  title=精选名）；`NOVALUTS.BIN`/`.cube` 仅作无 S5L 文件时的兼容回退；UI 统一归入“我的 LUT / SD LUT”
+  （类别改为 ★收藏 + 我的 LUT 两个虚拟标签）。S5L 读取（`gx9_s5l.c/.h`，729 点子集 + CRC）替代每次全量
+  解析 `.cube`（33³ 文本 ~970 KB；host CPU 6.4 ms vs 0.28 ms，maxdiff=1）。构建 PASS：`GX9LDR.BIN`
+  **113,404 B / `1c1fb91e…`**；`__bss_end=0x047de3a8`（距 `0x047df000` 余 **3,160 B**）；
+  host 测试 PASS、56 个 S5L 经 C 读取器逐条校验 `ok=56 fail=0`。首测（`0989925c…`）发现浮窗切表后自隐藏，
+  已改 S5L 17³ 大块读取并重写卡（`1c1fb91e…`，备份 `_card_pre_s5l_fastread_20261215/`）；
+  **真机复测通过（2026-12-15 用户：本轮完全正常）**。
+  详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.7。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 
@@ -28,10 +39,19 @@
 | 现行 flash | **nova-gx9 持久化引导固件**（`GX9__V15.bin`，包头 `0x0160`/Ver 1.6，sha256 `e74d9bc9…`；与 `hoangphi01/novax9` v0.1.0 release 同名资产**逐字节同 hash**；`hoangphi01/novax9` loader @ `0x047e0000`）——2026-12-15 深夜迁移完成 |
 | 现行 EEPROM | policy `0x0001`（`ROM BACKUP → SD→DSC` 写回 1 字节；其余与 12-06 母版一致） |
 | 运行载荷 | `a:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C|1`；无自搬运） |
-| 卡运行时文件 | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2 真机通过，2026-12-15 写卡）/ `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
+| 卡运行时文件（2026-12-15 修复版写卡，真机复测通过） | `GX9LDR.BIN` `1c1fb91e…`（113,404 B，统一 S5L LUT + 17³ 大块读取修复）/ `NOVAUI.BIN` `209808f1…` / `LUTS\1..56.S5L`（56 个自带，22,660 B/个）+ `S5L.TXT` / `GX9CFG.BIN` `28fa6607…`（保留兼容）；`NOVALUTS.BIN`、`GX9BOOT.RUN` 已移入备份 |
+| 上一版（真机验证 v2，已备份） | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2 真机通过，2026-12-15） |
 | 旧路线（已下线） | 项目固件 `GX9_minimal_v154_signed`（`0x0154`）、卡钩子 `0x8407D030`、stub `0x03E9F000`、载荷 `0x00A13000` —— 已回滚 / 被覆盖 |
 
 ## 2. 卡上状态（2026-12-15 深夜 nova-gx9；下方为迁移前 navv 记录）
+
+> **2026-12-15 20:04 写卡（统一 S5L 模型）**：备份 `../_backups/_card_pre_s5l_unified_20261215/`
+> （旧 `GX9LDR.BIN` `8448c9ae…`、`NOVALUTS.BIN`、`NOVAUI.BIN`、`GX9CFG.BIN`、`GX9BOOT.RUN` 等）；
+> 写入首版 `F:\GX9LDR.BIN`（`0989925c…`，113,372 B）+ `F:\LUTS\1..56.S5L` + `S5L.TXT`；`NOVALUTS.BIN`
+> 与 `GX9BOOT.RUN` 移出卡根（在备份目录内）；读回逐字节一致。卡包快照 `out/card-s5l-unified-20261215/`。
+> **上机首测（用户）**：浮窗切一个 LUT 后自隐藏 → 改 S5L 17³ 大块读取（`gx9_s5l.c`）并重写卡：
+> 备份 `../_backups/_card_pre_s5l_fastread_20261215/`（首测 `GX9LDR.BIN 0989925c…`）→ 写
+> `F:\GX9LDR.BIN`（`1c1fb91e…`，113,404 B），`LUTS/` 未动；读回一致。**复测通过（2026-12-15 用户：本轮完全正常）**。
 
 > **2026-12-15 深夜更新**：nova-gx9 迁移完成 —— 回滚官方 1.5 → policy 解锁（SD→DSC 写回）→ 刷
 > `GX9__V15.bin`（Ver 1.6）→ SD 三件套 → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。现卡文件：
@@ -85,7 +105,13 @@
 ## 3. 构建与测试基线（历史：旧 navv 路线；现行 nova-gx9 见 worktree）
 
 - **现行（nova-gx9）**：源码在 worktree `../gx9-nova-gx9/gx9-studio/`；`build.sh`
-  （arm-none-eabi-gcc）→ `GX9LDR.BIN`（image ≤ 224 KiB、`__bss_end ≤ 0x047df000`）；本地尚未构建。
+  （arm-none-eabi-gcc）→ `GX9LDR.BIN`（image ≤ 224 KiB、`__bss_end ≤ 0x047df000`）。
+  2026-12-15 最新构建（统一 S5L LUT 模型 + 17³ 大块读取修复，真机复测通过）：`GX9LDR.BIN` **113,404 B** /
+  `1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b`；
+  `__image=0x04758000..0x04773afc`，`__bss=0x04773afc..0x047de3a8`（距 `0x047df000` 余 **3,160 B**，
+  距 `0x047e0000` 余 7,256 B）；`verify_gxld.py` PASS；host `test_host.c`（含 S5L 用例）与
+  `test_float.c` PASS；`tools/nova_builtin_to_s5l.py` 生成 56 个 S5L 经 C 读取器逐条校验 `ok=56 fail=0`。
+  上一版 v2（真机通过）：112,176 B / `8448c9ae…`，`__bss_end=0x047ded68`（余 664 B）。
 - 以下为旧 navv 路线（历史）：
 
 - 完整构建 **EXIT=0**（navv33）：静态 **570/0**、pages 198/0、navv5 114/0、edit 19/0、
@@ -104,6 +130,7 @@
 |---|---|
 | **nova-gx9 v12.0（现行基座）** | 2026-12-15 真机：菜单出现；用户测试多款功能无 bug |
 | **LUT 浮窗（nova-gx9 v2）** | 真机 2026-12-15：长按 AF/AE 唤起、8 行×34 px 玻璃卡片、选择即生效、强度 ±10%、Fn2/DEL/Q.MENU 退出、SET 应用并收起、持久化；用户“完全符合预期” |
+| **统一 SD 卡 S5L LUT（上限 64）** | 真机 2026-12-15 复测：自带 56 个 S5L、浮窗上下/拨盘切表、强度/开关正常；用户“本轮完全正常”（首测自隐藏经 17³ 大块读取修复后通过） |
 | 卡载荷从 SD 卡启动 | 多趟真机；`entry` 日志 |
 | 7 个 L1 项 / 48 行 / 409 值；中文界面 | 真机菜单 |
 | 三级焦点（L2 分组 / L3 行）；SET=+1、AF/AE=-1 | 真机 |
@@ -123,6 +150,7 @@
 
 | 限制 | 说明 | 跟踪 |
 |---|---|---|
+| **统一 SD 卡 S5L LUT 单槽缓存（nova-gx9）** | `LUTS\1..64.S5L`（含自带 56 条）读 22,660 B（含 CRC）+ 729 点子集；`g_loaded_slot` 只缓存最后槽，A→B→A 仍重读。旧 navv 的 4 槽缓存需再腾约 8.7 KiB BSS，当前余量 3,160 B，暂缓。 | N7（✅ 已闭环） |
 | Wi-Fi 连接卡死/自动重启 | **根因已定位（2026-12-15）：payload 运行区 `0x00A13000` 在 Wi-Fi 启动后不可安全执行；尾区同代码正常。** **搬迁窗口已修正**：`0x04758000..0x04770000` 只有 96 KiB；`0x04770000..0x047F0000` 是 512 KiB FF 尾区（“会被 GX9.PLG 覆盖”不是官方行为，C 级）。**navv32/33 自搬运（VMA `0x04770000`）在无 LUT 文件时真机通过**；但**加 LUT 文件后开机未按键即重启（O19，未解）**。设计见 [`analysis/self-relocation.md`](analysis/self-relocation.md)；重启分析见 [`analysis/lut-boot-reboot-2026-12-15.md`](analysis/lut-boot-reboot-2026-12-15.md)。 | **O18 / O19** |
 | `NOVAUI.CFG` store 读写失败 | 界面四个设置暂无可靠持久化；LUT 选择靠 `NOVAUI.LUT` 保持 | **O17** |
 | 串键待复核 | 已修默认 `MUTE_MASK` 与组 B 拨盘位冲突；真机未复核 | **O2** |
@@ -141,12 +169,12 @@
 | 路线 | 状态 |
 |---|---|
 | **nova-gx9 基座（现行）** | ✅ 2026-12-15 真机运行（NOVA GX9 v12.0，功能测试无 bug）；代码工作区 `../gx9-nova-gx9` 分支 `feat/lut-float` |
-| **在 nova-gx9 上结合 luminol（后续）** | **LUT 浮窗 v2 已完成并真机通过（2026-12-15）**；下一步再接 luminol 软件层 |
+| **在 nova-gx9 上结合 luminol（后续）** | **LUT 浮窗 v2 已完成并真机通过（2026-12-15）**；**统一 SD 卡 S5L 模型（LUT 上限 64，自带 56 条 S5L）已实现、写卡并真机复测通过（2026-12-15 用户：本轮完全正常）**；下一步接 luminol 软件层 |
 | **A 路线**（CPU raster LUT 浮窗，旧 navv 线） | ✅（旧）真机验证；8 行 × 34 px + `FGLASS` + 10% 强度档 + 长按连续 |
 | **B 路线**（OpenVG / present 前 HUD） | 可调、可见、静态定位完成；**P1 闪烁 / P2 对焦框 / P4 alpha 未收口**；FHOOK 待飞；B7 槽位冲突待修 |
 | **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口。**地基（O18）：navv32 自搬运已离线实现，待真机**。**2026-12-15 决定：改走现成 `nova-gx9` 基座**（loader 直载 `0x04758000`、无自搬运），再在其上做我们的 LUT 浮窗；步骤见 [`operations/nova-gx9-migration.md`](operations/nova-gx9-migration.md)。**代码工作区**：同级 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 remote `nova` 的 `nova/nova-gx9` @ `f99a3c0` = v12.0）|
 | **参考实现** | `angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51/stage 2），只读参考，未在本机复验；**`xwx-maker/nova` `nova-gx9` 分支**（NOVA GX9 v12.0/v9.0，GX9 v1.5，loader 直载 `0x04758000` 无自搬运）—— 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) |
-| **底包来源（2026-12-15 核对）** | **引导层** = `hoangphi01/novax9`（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN` 与 novax9 v0.1.0 release 同 hash）；**应用层** = `xwx-maker/nova` `nova-gx9` v12.0（基于 `frxncyyy/nova`）；**我们的增量** = LUT 浮窗 v2（`feat/lut-float`）。逐项 hash 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) §3.1 |
+| **底包来源（2026-12-15 核对）** | **引导层** = `hoangphi01/novax9`（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN` 与 novax9 v0.1.0 release 同 hash）；**应用层** = `xwx-maker/nova` `nova-gx9` v12.0（基于 `frxncyyy/nova`）；**我们的增量** = LUT 浮窗 v2 + 统一 SD 卡 S5L LUT（上限 64；`feat/lut-float`）。逐项 hash 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) §3.1 |
 
 ## 7. 证据在哪里
 

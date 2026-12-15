@@ -6,6 +6,66 @@
 
 ## 2026-12-15
 
+### 上机复测通过：统一 SD 卡 S5L LUT（上限 64，自带 56 条 S5L）（2026-12-15）
+
+- **用户复测（2026-12-15）**：首测修复版 `GX9LDR.BIN 1c1fb91e…`（113,404 B）写卡后真机复测，反馈
+  **“本轮完全正常”**——自带 56 个 S5L、浮窗上下/拨盘切表、强度/开关均正常；**open-issues N7 闭环**。
+- **代码提交**：worktree `../gx9-nova-gx9` `feat/lut-float` 提交 **`3365315`**
+  （统一 SD 卡 S5L LUT：上限 64、自带 56 条 S5L、`gx9_s5l.c/.h`、17³ 大块读取修复、`gx9_ldr.c` 统一扫描/UI）。
+- **卡上现值**：`F:\GX9LDR.BIN` `1c1fb91e…`（113,404 B）、`F:\LUTS\1..56.S5L` + `S5L.TXT`、`GX9CFG.BIN`
+  `28fa6607…`（保留）；`NOVALUTS.BIN`/`GX9BOOT.RUN` 在备份目录。快照 `out/card-s5l-unified-20261215/`。
+- 文档同步：`docs/status.md`、`docs/open-issues.md`（N7 ✅）、`docs/roadmap.md`、`docs/architecture.md`、
+  `README.md`、`docs/analysis/lut-float-nova-gx9.md` §7.7 标为真机通过。
+
+### 上机首测修复：切 LUT 后浮窗自隐藏 → S5L 17³ 大块读取（2026-12-15）
+
+- **上机现象（用户，2026-12-15）**：统一 S5L 版本首测，浮窗内无法正常上下切 LUT，切换一个后浮窗自动隐藏。
+- **定位（静态）**：旧 S5L 读取器 17³ 路径每槽 3 次 `fw_fopen` + pass1 256 B 块 CRC + pass2 逐行 68 B
+  `fw_fread`（约 380 次小读）。同步切表耗时若超过 `HEARTBEAT_MAX=300`（3 s），100 Hz 键扫描钩子
+  `gx9_key_after` 会判定 step 任务失联并清 `g_ldr.flt`（`g_flt_clear_pending=1`），表现即“切一个后浮窗自己隐藏”。
+- **修复（worktree `../gx9-nova-gx9` `feat/lut-float`，提交 `3365315`）**：
+  - `gx9_s5l.c/.h`：17³ 改为 1 次 open + 一次读取 body（22,596 B）到调用方 scratch（`g_band_buf`，55 KB），
+    在 RAM 校验 CRC 并取 729 点；`GX9_S5L_SCRATCH` 400→22,660。33³ 改为大块 CRC + `fw_fseek`/只读 81 个网格行（132 B/行）。
+  - `gx9_ldr.c`：S5L 扫描不再先额外 `fw_fopen` 再调 `gx9_s5l_title`（每槽少 1 次 open）；读取完成后重置
+    `g_ldr.heartbeat` 再 `gx9_build_graded_lut()`。
+  - `tools/test_host.c`：新增 `fw_fseek` host 桩；scratch 改 static。
+- **验证/写卡**：构建 `GX9LDR.BIN` **113,404 B / `1c1fb91e…`**；`__bss_end=0x047de3a8`（距 `0x047df000`
+  余 **3,160 B**）；`tools/test_host.c`（含 S5L 用例）与 `test_float.c` PASS；56 个 S5L 经新 C 读取器
+  `ok=56 fail=0`。备份 `../_backups/_card_pre_s5l_fastread_20261215/`（首测构建 `GX9LDR.BIN 0989925c…`）
+  后写 `F:\GX9LDR.BIN`（`1c1fb91e…`），读回一致；`LUTS/` 未动。**真机复测通过（2026-12-15 用户：本轮完全正常）**。
+
+### LUT 上限 64 + 统一 SD 卡 S5L 文件（自带 56 条也转 S5L）+ S5L 加速（2026-12-15）
+
+- **路线**：LUT 统一为 SD 卡文件 `A:\LUTS\1..64.S5L`（总数上限 **64**）；自带 56 条也以 S5L 文件放在 SD 卡中，
+  不再依赖 `NOVALUTS.BIN` 的 NLUT 记录（`NOVALUTS.BIN` / `.cube` 仅作无 S5L 文件时的兼容回退）。
+  `NOVALUTS.BIN` 的 56 条精选（`g_curated_films[]` 顺序）导出为 `1.S5L..56.S5L`（每张 22,660 B，title=精选名）。
+- **代码（worktree `../gx9-nova-gx9` `feat/lut-float`，提交 `3365315`）**：
+  - `MAX_LUTS 64`、`MAX_SD_CUBES 64`；`CFG_MAX_LUTS 96` 仅用于保持 `gx9_cfg_t` 卡上布局兼容
+    （旧 `GX9CFG.BIN` 仍可读取）。
+  - 新增 `gx9_s5l.c/.h`（旧 `nav_lut_s5l.c` 移植：magic/version/flags/CRC 失败关闭，17³/33³ → 9³ 729 点子集）。
+  - `gx9_ldr.c`：启动先扫描 `A:\LUTS\1..64.S5L`（优先 `.S5L`，`.cube` 回退），再扫 `A:\CUSTOM1..8.S5L/.CUB`；
+    全部归入“我的 LUT / SD LUT”统一列表；内置类别为 0 时 UI 仍显示 ★收藏 + 我的 LUT 两个虚拟标签；
+    无 S5L/CUB 文件时才回退旧 GX9LUTS/NLUT 包。
+  - `gx9_cube.c/.h`：`gx9_cube_load_hw()` 改为调用方传 2,187 B 临时表（复用 `g_nlut_raw_buf`，删 `g_cube_tmp_table` 省 BSS）；
+    `build.sh` 链接 `gx9_s5l.c`；`tools/test_host.c` 新增合成 S5L 测试并修正 Windows host 二进制读。
+- **工具（本仓库）**：
+  - 新增 `tools/nova_builtin_to_s5l.py`：从 `NOVALUTS.BIN` + `g_curated_films[]` 生成 56 个自带 S5L
+    （9³ 节点 bit-exact 映射到 17³ 网格偶节点，奇节点线性插值；逐条回读校验）。
+  - `tools/bake_s5l_gx9.py`：`--nova-slots` 支持 64 槽并新增 `--start N`（新 LUT 建议 `--start 57`）。
+- **验证**：
+  - 构建 PASS：`GX9LDR.BIN` **113,404 B** / `1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b`；
+    `__image=0x04758000..0x04773afc`，`__bss=0x04773afc..0x047de3a8`（距 `0x047df000` 余 **3,160 B**、
+    距 `0x047e0000` 余 7,256 B）；0 VFP/NEON、无 `__aeabi_*`。
+  - `tools/test_host.c`（含 S5L 用例）/`tools/test_float.c` PASS；生成 56 个 S5L 经实际 C 读取器逐条校验
+    `ok=56 fail=0`（与原 9³ 表逐字节一致）；真实 33³ cube ↔ 17³ S5L 对拍 maxdiff=1。
+- **写卡（2026-12-15，首版）**：备份 `../_backups/_card_pre_s5l_unified_20261215/`（旧 `GX9LDR.BIN`
+  `8448c9ae…`、`NOVALUTS.BIN`、`NOVAUI.BIN`、`GX9CFG.BIN` 等）→ 写首版 `F:\GX9LDR.BIN`（`0989925c…`，
+  113,372 B）+ `F:\LUTS\1..56.S5L` + `S5L.TXT`；移走 `NOVALUTS.BIN` 与 `GX9BOOT.RUN`（备份内）；读回一致。
+  首测后按“S5L 大块读取”修复重建并重写（见本节最上方，`1c1fb91e…`，113,404 B，备份
+  `../_backups/_card_pre_s5l_fastread_20261215/`）；卡包快照 `out/card-s5l-unified-20261215/` 已更新为修复版。
+- **限制**：仍为单槽缓存（`g_loaded_slot`）；旧 navv 4 槽缓存需再腾 BSS，暂缓。`.cube` 仍作为兜底（较慢）。
+  详见 [`docs/analysis/lut-float-nova-gx9.md`](docs/analysis/lut-float-nova-gx9.md) §7.7。
+
 ### 文档与口径同步：底包来源分层、现行架构/项目地图/许可、issue #3 参考（2026-12-15）
 
 - **主页 README 改写为面向用户的说明**：参考 `frxncyyy/nova` 的用户文档结构，按“是什么与亮点 →

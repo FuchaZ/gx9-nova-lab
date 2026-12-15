@@ -11,7 +11,8 @@
 | `gx9_bumpver.py` / `gx9_mksigzero.py` / `gx9_make_minimal.py` | 版本字、全零签名、最小包 |
 | `gx9_chain.py` / `gx9_tramp.py` / `gx9_loader_blob.py` | 加载链、跳板、loader blob 生成 |
 | `cube2novaluts.py` / `test_lut_pack_order.py` | `.cube` 转换与 LUT 打包顺序对拍 |
-| `bake_s5l_gx9.py` | `.cube/.vlt` → S5L1（17³/33³ Direct-YCbCr，GX9 delta）；GX9 载荷按 17³ 子集取 9³，切换只读 ~20 KB |
+| `bake_s5l_gx9.py` | `.cube/.vlt` → S5L1（17³/33³ Direct-YCbCr，GX9 delta）；GX9 载荷按 17³ 子集取 9³；统一 S5L 模型：`--nova-slots` 输出 `N.S5L`（1..64 槽，`--start 57` 追加新 LUT），`--gx9-slots` 旧路线 `LUT00..03.S5L` |
+| `nova_builtin_to_s5l.py` | 从 `NOVALUTS.BIN` + `gx9_ldr.c` 的 `g_curated_films[]` 导出 56 个自带 S5L（`A:\LUTS\1..56.S5L`，17³；9³ 节点 bit-exact，逐条回读校验）；LUT 总数上限 64 |
 | `lzo1x.py` / `sqfs_read.py` | 压缩与 squashfs 读取 |
 | `check_usb*.ps1` | Windows 侧 USB 枚举检查（只读） |
 

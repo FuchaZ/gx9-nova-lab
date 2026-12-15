@@ -9,7 +9,8 @@
 | 文档 | 内容 |
 |---|---|
 | [`nova-gx9.md`](nova-gx9.md) | **现行基座** NOVA GX9 v12.0（`xwx-maker/nova` `nova-gx9`）与底包来源 hash 核对（§3.1） |
-| [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | **现行** nova-gx9 基座上的 LUT 浮窗：接入点、渲染/按键/数据/清理方案与约束；**真机验证通过（v2，2026-12-15）** |
+| [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | **现行** nova-gx9 基座上的 LUT 浮窗：接入点、渲染/按键/数据/清理方案与约束；**真机验证通过（v2，2026-12-15）**；§7.7 统一 SD 卡 S5L 模型（上限 64，2026-12-15 写卡待上机） |
+| [`s5-helper-research-2026-12-15.md`](s5-helper-research-2026-12-15.md) | S5 助手 3.2.2 只读调研（原理、可借鉴/不可照搬、GX9 傻瓜部署工具方案建议；`gx9工具` 参考） |
 | [`luminol.md`](luminol.md) | 下一路线参考：“在 nova-gx9 上结合 luminol”——路线判断、六个实现模式、依赖与缺口、风险 |
 | [`openvg.md`](openvg.md) · [`lut-float.md`](lut-float.md) | **旧 navv 路线（已归档）**：OpenVG B 路线与 A 路线浮窗 |
 

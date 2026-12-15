@@ -4,6 +4,7 @@
 > 基线 `nova/nova-gx9` @ `f99a3c0` = NOVA GX9 v12.0）。本文记录读完
 > `gx9-studio/src/gx9_ldr.c` / `gx9_hud.c` / `gx9_ui.c` 后的接入点与约束；
 > 版式/键位参考旧 navv A 路线 `port/gx9/navv4/nav_float.c/.h`。行号基于 `f99a3c0`。
+> **2026-12-15 追加**：LUT 统一为 SD 卡 S5L 文件（上限 64，自带 56 条也转 S5L）；**真机复测通过（用户：本轮完全正常）**（§7.7）。
 
 ## 0. 一句话
 
@@ -182,7 +183,7 @@ peek / diag 复用（213-225），必须在锁内使用。
 
 - 体积 / BSS：`GX9LDR.BIN` 105,868 B / cap `0x38000`（229,376 B）；`__bss_end ≤ 0x047df000`，
   v12 基线实测余 6,240 B 距 `0x047df000`（10,336 B 距 `0x047e0000`；`gx9_ldr.c:948` 的
-  `ram_free_kb`；`verify_gxld.py` 校验）；本次实现后余量见 §7.2。浮窗状态 + renderer
+  `ram_free_kb`；`verify_gxld.py` 校验）；本次实现后余量见 §7.2（v2 余 664 B；§7.7 统一 S5L 后余 3,160 B）。浮窗状态 + renderer
   静态只几十~几百字节；**不要加 8 槽 LUT 缓存**（8×~2.9 KiB ≈ 23 KiB 顶穿 BSS）。带缓冲复用
   `g_band_buf[16][864]`（55,296 B）与 `g_zero_row`。
 - zero-FPU / ABI：`-mfloat-abi=soft -ffreestanding -nostdlib`；`verify_gxld.py` 检查 0 VFP/NEON、
@@ -199,7 +200,8 @@ peek / diag 复用（213-225），必须在锁内使用。
   custom HUD on/off 两种都测；原生 Fn 抽屉展开/折叠不遮挡；UI scale 不影响（浮窗自绘固定 px）；
   EVF 若 gate 则确认 EVF 不显示浮窗、回 LCD 恢复。
 - 回归注意：不动 `gx9_hud_before` 的 `g_ldr.open` 分支与 `gx9_vis_before`；不改 `g_ldr.open`
-  全屏菜单语义；不动 `gx9_apply_lut_slot` / `gx9_stream_lut_blob` 的读卡协议；不改
+  全屏菜单语义；不动 `gx9_apply_lut_slot` / `gx9_stream_lut_blob` 的对外读卡协议（§7.7 仅扩展自定义槽：
+  先试 S5L、`.cube` 回退；内置 NLUT 路径不变）；不改
   `gx9_ui_hit_test` / 8 页渲染（触摸菜单不变）；`gx9_key_after` 的 `NAV_SWALLOW` 语义不变（仅新增
   浮窗分支）；`gx9_ldr_state_t` 扩展需保持同镜像内 warm-DRAM 检查兼容（`gx9_task_alive` magic /
   `task_gen` 不变）。
@@ -300,3 +302,62 @@ peek / diag 复用（213-225），必须在锁内使用。
   卡包快照 `out/card-lut-float-20261215/` 已更新。记录与复核清单见
   [`out/hwlogs/20261215-lut-float-test1/README.md`](../../out/hwlogs/20261215-lut-float-test1/README.md)。
 - **v2 真机复核通过（用户，2026-12-15）**：反馈 **“测试完毕，完全符合预期”**——Fn2/DEL/Q.MENU 退出、SET 应用并自动收起、半按快门退出、其余交互（唤起/选择/强度/开关/持久化等）均正常；无残留、不弹相机 Q.MENU。复核后卡上 `GX9CFG.BIN` 为 `28fa6607…`（持久化生效）。**任务收口**。
+
+### 7.7 LUT 上限 64 + 统一 SD 卡 S5L 文件（2026-12-15，真机复测通过）
+
+**最终模型（2026-12-15 用户定稿）**
+
+- **LUT 总数上限 64**；每一个 LUT（自带 56 条 + 用户新增）都是 SD 卡上的 S5L 文件：
+  `A:\LUTS\1.S5L .. 64.S5L`（`A:\LUTS\1..64.CUB` 与卡根 `A:\CUSTOM1..8.S5L/.CUB` 仅作回退）。
+  自带 56 条占 1..56（`Classic Chrome` … `V-Log to 709`，按 `g_curated_films[]` 顺序），新 LUT 放 57..64
+  （`bake_s5l_gx9.py --nova-slots --start 57`）或替换任一槽。`NOVALUTS.BIN` 不再需要（仅无 S5L/CUB 文件时
+  兼容回退旧 NLUT/GX9L 包）。
+- **自带 56 条也是 S5L 文件**：`tools/nova_builtin_to_s5l.py` 从 `NOVALUTS.BIN`（`bd14acf9…`）按
+  `g_curated_films[]` 导出 `1.S5L..56.S5L`（22,660 B/张）：
+  - 原 9³ 6-bit 表（`(iy*9+icb)*9+icr` 布局）的原节点放到 17³ 网格偶坐标 `0,2,...,14,16`（bit-exact：
+    值写 `q*4`，固件 `(v+2)>>2` 还原 q）；奇数节点三线性插值（GX9 不读）。
+  - S5L1 头 flags `BEEF9|YCBCR17`、BEEF 零块、CRC32、title=精选名。
+  - 生成结果用实际 C 读取器 `gx9_s5l.c` 与 `NOVALUTS.BIN` 原表逐条对拍：`ok=56 fail=0`。
+- **UI 与扫描**：`gx9_scan_custom_cubes` 改为扫描 `A:\LUTS\1..64.S5L`（每个槽先 `.S5L` 再 `.CUB`，
+  回退卡根 `CUSTOM1..8`）；全部归入“我的 LUT / SD LUT”统一类别（`CAT_MYLUT_ID`），内置 7 大类取消；
+  `cat_count=0` 时侧栏显示 ★收藏 + 我的 LUT 两个虚拟标签（`gx9_step_category` / 货架按键条件已放宽）。
+  旧 `GX9CFG.BIN` 布局保持 96 recipes（`CFG_MAX_LUTS=96`）可继续读取；`MAX_LUTS=64`、`MAX_SD_CUBES=64`。
+
+**代码改动（worktree `../gx9-nova-gx9` `feat/lut-float`，提交 `3365315`）**
+
+| 文件 | 改动 |
+|---|---|
+| `gx9_s5l.{c,h}`（新增） | 旧 `nav_lut_s5l.c` 移植：S5L1 头校验 magic/version/flags、CRC32（nibble 表）失败关闭；17³ → 9³ 729 点子集。**首测修复（2026-12-15）**：17³ 改为 1 次 open + 一次读取 body（22,596 B）到调用方 scratch（`g_band_buf` 55 KB）后 RAM 校验 CRC/取点（旧实现逐行 68 B `fw_fread` 约 380 次 + 3 次 open，卡上超过 `HEARTBEAT_MAX=300`/3 s 看门狗会让 `gx9_key_after` 清 `g_ldr.flt`，表现为切一个 LUT 后浮窗自隐藏）；`GX9_S5L_SCRATCH` 400→22,660；33³ 改为大块 CRC + `fw_fseek`/只读 81 个网格行。无新增静态缓冲。 |
+| `gx9_ldr.c` | `MAX_LUTS 64`、`MAX_SD_CUBES 64`、`CFG_MAX_LUTS 96`；`gx9_scan_custom_cubes` 统一扫 1..64 S5L（S5L 标题一次 open，不再额外 `fw_fopen` 探测）；`gx9_load_luts_from_sd` 先扫描，0 个文件才回退 GX9LUTS/NLUT；设置 `active_cat=CAT_MYLUT_ID`、`gx9_step_category` 与货架按键允许无内置类；提示文案改 LUT/S5L；容量随 64；读取后重置 `heartbeat` 再 `gx9_build_graded_lut()`。 |
+| `gx9_cube.{c,h}` | `gx9_cube_load_hw()` 增调用方 2,187 B 临时表参数（复用 `g_nlut_raw_buf`），删除 `g_cube_tmp_table`。 |
+| `build.sh` / `tools/test_host.c` | 链接 `gx9_s5l.c`；host `fw_fopen` 强制二进制；新增 `test_s5l_file()` 合成 17³/33³、标题、坏 magic/CRC/短读。 |
+| `tools/nova_builtin_to_s5l.py`（本仓库） | 导出 56 个自带 S5L（见上）；`--out-dir` 指定目录；每生成一张立即逐点 roundtrip 校验并写 `S5L.TXT`。 |
+| `tools/bake_s5l_gx9.py`（本仓库） | `--nova-slots` 支持 64 槽 + `--start N`（默认 1；追加新 LUT 用 `--start 57`）。 |
+
+**验证（2026-12-15，离线 + 写卡）**
+
+- 构建 PASS：`GX9LDR.BIN` **113,404 B** /
+  `sha256 1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b`；
+  `__image=0x04758000..0x04773afc`，`__bss=0x04773afc..0x047de3a8`（距 `0x047df000` 余 **3,160 B**、
+  距 `0x047e0000` 余 7,256 B）；`verify_gxld.py` PASS；0 VFP/NEON；无 `__aeabi_*`。
+- `tools/test_host.c`（含 `test_s5l_file`）与 `tools/test_float.c` 全 PASS。
+- 真实 33³ `.cube`（`gam33`/`warm33`）与 `bake_s5l_gx9.py` 17³ S5L 对拍 maxdiff=1（242/278 个码差 1）。
+- 56 个自带 S5L 经 C 读取器对拍原 `NOVALUTS.BIN` 表：`ok=56 fail=0`（逐字节一致）。
+- **首测反馈与修复（2026-12-15）**：`0989925c…` 上机测试“浮窗上下切 LUT 异常，切换一个后浮窗自隐藏”。
+  按心跳看门狗路径定位（旧 S5L 读取每槽 ~380 次 68 B 小读 + 3 次 open，同步超 3 s 时键钩子清 `g_ldr.flt`），
+  改为 17³ 一次 open + 22.6 KB 大块读（见上）。重建 `GX9LDR.BIN` **113,404 B** /
+  `sha256 1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b`；
+  `__image=0x04758000..0x04773afc`，`__bss=0x04773afc..0x047de3a8`（距 `0x047df000` 余 **3,160 B**、
+  距 `0x047e0000` 余 7,256 B）；host 测试与 56 条 S5L 读取校验仍 PASS；备份
+  `../_backups/_card_pre_s5l_fastread_20261215/` 后写 `F:\GX9LDR.BIN`（读回一致），**复测通过（2026-12-15 用户：本轮完全正常）**。
+- **写卡（F:）**：首版备份 `../_backups/_card_pre_s5l_unified_20261215/`（旧 `GX9LDR.BIN 8448c9ae…`、
+  `NOVALUTS.BIN`、`NOVAUI.BIN`、`GX9CFG.BIN`、`GX9BOOT.RUN` 等）→ 写入 `F:\LUTS\1..56.S5L` + `S5L.TXT`，
+  `NOVALUTS.BIN`、`GX9BOOT.RUN` 移出卡根；修复后重写 `F:\GX9LDR.BIN`（`1c1fb91e…`）。卡包快照
+  `out/card-s5l-unified-20261215/`（含 `SHA256SUMS.txt`）已更新为修复版。真机验证清单见 open-issues N7（**✅ 已闭环**）。
+- host CPU 基准：`.cube` 解析 6.4 ms vs S5L 读取含 CRC 0.28 ms（≈23×；I/O 970 KB vs 22.6 KB ≈43×）。
+
+**限制**
+
+- 仍为单槽缓存（`g_loaded_slot`）：A→B→A 会重读约 22.6 KB；旧 4 槽缓存需再腾约 8.7 KiB BSS，当前余量 3,160 B。
+- `.cube`/`NOVALUTS.BIN` 兼容回退保留（较慢）；`.cube` 解析器每次同步读整张文本，仅建议少量旧文件使用。
+- 旧 `GX9CFG.BIN` 的 favorites/active_slot 按旧 56 条顺序映射；新模型 1..56.S5L 保持同一顺序。

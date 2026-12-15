@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bake_s5l_gx9.py -- bake a .cube/.vlt into the S5L1 container with the GX9 delta convention.
+r"""bake_s5l_gx9.py -- bake a .cube/.vlt into the S5L1 container with the GX9 delta convention.
 
 WHY THIS EXISTS
   S5's .S5L is a good compact carrier: 64 B header + a 2,944 B 9^3 0xBEEF block + a
@@ -11,7 +11,7 @@ WHY THIS EXISTS
   The S5 baker clips the cube input before sampling.  GX9's cube path uses the upstream
   "delta" rule (out = rgb + (cube(clip(rgb)) - clip(rgb))).  This tool bakes the 17^3 /
   33^3 table with that delta rule, so the 9^3 subset matches the GX9 cube path within one
-  6-bit code (GL200 / Kodak 2383 verified; see docs/analysis/S5L-17x17x17-2026-12-13.md).
+  6-bit code (GL200 / Kodak 2383 verified; see docs/analysis/s5l-lut.md).
 
 CONTAINER (S5L1, little endian)
   0x000..0x03F  header: magic 'S5L1', version 1, flags (bit0 BEEF9 | bit1 YCBCR17 | bit2 YCBCR33),
@@ -24,12 +24,19 @@ CONTAINER (S5L1, little endian)
 
 USAGE
   python tools/bake_s5l_gx9.py --input film.cube --out LUT00.S5L --title "Kodak 2383"
-  python tools/bake_s5l_gx9.py --input film.cube --out film.S5L --size 33
-  python tools/bake_s5l_gx9.py --batch cubes/ --out-dir sd/LUT --size 17
+  python tools/bake_s5l_gx9.py --input film.cube --out 57.S5L --size 17
+  python tools/bake_s5l_gx9.py --batch cubes/ --out-dir sd/LUTS --nova-slots --start 57 --size 17
   python tools/bake_s5l_gx9.py --info LUT00.S5L
 
-The GX9 payload reads LUT00.S5L .. LUT03.S5L (8.3 names).  The title (<=19 UTF-8 bytes in
-the menu) is shown in the LUT page; keep it ASCII for the current fonts.
+CARD NAMES
+  - nova-gx9 route (2026-12-15+): all LUTs (built-in + user) are S5L files in
+    A:\LUTS\1.S5L .. A:\LUTS\64.S5L (total limit 64; built-in 56 occupy 1..56, use --start 57
+    for new LUTs, or replace a built-in slot to customize it).  Root A:\CUSTOM1..8.S5L is also
+    scanned if fewer than 64 slots exist; .CUB is only a fallback.
+  - old navv route: a:\LUT00.S5L .. a:\LUT03.S5L (--gx9-slots)
+  - generic batch: 001.S5L, 002.S5L, ...
+  The title (<=23 UTF-8 bytes in the menu) is shown in the LUT page; keep it ASCII for the
+  current fonts.
 """
 from __future__ import annotations
 
@@ -296,7 +303,10 @@ def main() -> int:
     ap.add_argument("--batch", type=Path, help="directory of .cube files")
     ap.add_argument("--out-dir", type=Path, help="output directory for --batch")
     ap.add_argument("--gx9-slots", action="store_true",
-                    help="batch output LUT00.S5L..LUT03.S5L (the GX9 4-slot names) instead of 001.S5L..")
+                    help="batch output LUT00.S5L..LUT03.S5L (old navv 4-slot names) instead of 001.S5L..")
+    ap.add_argument("--nova-slots", action="store_true",
+                    help="batch output N.S5L.. for A:\\LUTS\\ (default start 1; nova-gx9 limit 64 slots)")
+    ap.add_argument("--start", type=int, default=1, help="first numeric slot for --nova-slots (default 1)")
     ap.add_argument("--info", type=Path, help="inspect an .S5L")
     args = ap.parse_args()
 
@@ -312,14 +322,24 @@ def main() -> int:
                       if p.is_file() and p.suffix.lower() in (".cube", ".vlt"))
         if not srcs:
             ap.error(f"no .cube/.vlt in {args.batch}")
+        if args.gx9_slots and args.nova_slots:
+            ap.error("--gx9-slots and --nova-slots are mutually exclusive")
         if args.gx9_slots and len(srcs) > 4:
             ap.error("--gx9-slots supports at most 4 files (LUT00..LUT03)")
+        if args.nova_slots and (args.start < 1 or args.start + len(srcs) - 1 > 64):
+            ap.error("--nova-slots supports 64 slots total (A:\\LUTS\\1.S5L..64.S5L); adjust --start")
         args.out_dir.mkdir(parents=True, exist_ok=True)
         manifest = ["# GX9-delta S5L manifest\n"]
         for i, src in enumerate(srcs[:256], 1):
             if src.suffix.lower() == ".vlt":
                 raise SystemExit(f"{src}: .VLT is not implemented yet; convert to .cube first")
-            out = args.out_dir / (f"LUT{i-1:02d}.S5L" if args.gx9_slots else f"{i:03d}.S5L")
+            if args.gx9_slots:
+                name = f"LUT{i-1:02d}.S5L"
+            elif args.nova_slots:
+                name = f"{args.start + i - 1}.S5L"
+            else:
+                name = f"{i:03d}.S5L"
+            out = args.out_dir / name
             blob = make_s5l(src, title=None, size=args.size, style=style, beef=args.beef)
             out.write_bytes(blob)
             manifest.append(f"{out.name}\n")

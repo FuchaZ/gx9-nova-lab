@@ -12,6 +12,7 @@
 | LUT 数据链 | 冷启动生效；S5L 17³ 四槽；强度 11 档；持久化 | 真机 |
 | A 路线浮窗 | 8 行 × 34 px、玻璃 alpha、长按连续、`Fn2` 退出 | 真机 2026-12-14 |
 | **LUT 浮窗（nova-gx9 v2）** | 长按 AF/AE 唤起、当前类别+OFF、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 应用并收起 | 真机 2026-12-15（用户：完全符合预期） |
+| **统一 SD 卡 S5L LUT（上限 64）** | 自带 56 条也为 S5L；浮窗上下/拨盘切表、强度/开关正常；首测自隐藏经 17³ 大块读取修复 | 真机 2026-12-15（用户：本轮完全正常；N7） |
 | Fn2 退出 / 白屏守卫 | 不再弹 Q.MENU；菜单内重启不白屏 | 真机 + 守卫日志 |
 | 冷启动唤起（O16） | navv29 在 entry 内重读 trailer；冷启动长按即可唤起 | 真机 2026-12-14 |
 | 测试债 | pages 198/0、navv5 114/0、完整构建 EXIT=0 | 离线 |
@@ -40,6 +41,13 @@ NOVA GX9 v12.0，测试无 bug）。代码 worktree `../gx9-nova-gx9`（分支 `
      （2026-12-15 用户：完全符合预期）**。host `test_float` / `test_host` 与 `verify_gxld.py` PASS。记录
      [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.6、
      [`out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
+   - **统一 SD 卡 S5L LUT（上限 64，2026-12-15 真机复测通过）**：借鉴旧路线 O14，LUT 统一为
+     `A:\LUTS\1..64.S5L`（`NOVALUTS.BIN`/`.cube` 只作回退）；自带 56 条由
+     `tools/nova_builtin_to_s5l.py` 导出为 `1.S5L..56.S5L`（每张 22,660 B；C 读取器逐条校验 56/56）。
+     `gx9_s5l.c/.h` + `gx9_ldr.c` 统一扫描（UI 为 ★收藏 + 我的 LUT）；构建 `GX9LDR.BIN` 113,404 B /
+     `1c1fb91e…`，`__bss_end=0x047de3a8`（余 3,160 B）；代码提交 `3365315`；首测自隐藏经 17³ 大块读取修复；
+     **真机复测通过（2026-12-15 用户：本轮完全正常；N7 已闭环）**。详见
+     [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.7。
 2. **结合 luminol**：读 `analysis/luminol*.md` 的结论，判断 nova-gx9 基座上可移植的 luminol
    软件层模式。
 3. 构建/真机：`gx9-studio/build.sh`（arm-none-eabi-gcc）+ `tools/verify_gxld.py`；SD 卡冷启动验证。

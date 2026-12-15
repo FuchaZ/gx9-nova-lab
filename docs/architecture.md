@@ -23,7 +23,7 @@
 │  gx9-studio：gx9_ldr.c / gx9_ui.c / gx9_hud.c / gx9_float.c …  │
 │  GX9_HUD_SITE 0x047f9e0c（eglSwapBuffers 内 present 前）       │
 │  → gx9_hud_before() 写 incoming OSD0/OSD1（0xRRGGBBAA + α）    │
-│  资源：NOVAUI.BIN / NOVALUTS.BIN / LUTS/ / GX9CFG.BIN          │
+│  资源：NOVAUI.BIN / LUTS/ / GX9CFG.BIN（NOVALUTS.BIN legacy）      │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -40,14 +40,15 @@
 | 引导固件 | `GX9__V15.bin`（Ver 1.6 / `0x0160`，`e74d9bc9…`） | 按住回放键 ▶ 开机触发更新（约 2 分钟）；菜单版本仍显示 1.5；与 `hoangphi01/novax9` v0.1.0 同名资产**逐字节同 hash** |
 | loader | `0x047e0000`（352 B） | 读 `A:\GX9LDR.BIN` → `0x04758000`；校验 12 B `GXLD` 头；跳 `0x0475800c | 1`（Thumb） |
 | 卡载荷 | `GX9LDR.BIN`（固定链接 `0x04758000`） | `novax9_entry.S` → `gx9_ldr.c` 主循环；**无自搬运** |
-| 资源 | 卡根 `NOVAUI.BIN` / `NOVALUTS.BIN` / `LUTS/` | UI 资源与字体 / LUT 记录表 / `.cube` 与 S5L 表 |
+| 资源 | 卡根 `NOVAUI.BIN` / `LUTS/` | UI 资源与字体 / SD LUT 文件（`1..64.S5L`，含自带 56 条；`.cube` 与 `NOVALUTS.BIN` 仅无 S5L 文件时回退） |
 | 持久化 | `GX9CFG.BIN` | 运行时写卡（`gx_cfg_dirty` debounce 自动存） |
 
 关键约束：
 
 - `__image_end - __image_start ≤ 0x38000`（224 KiB）；`__bss_end ≤ 0x047df000`（不碰 loader
   `0x047e0000` 与 postboot1 `0x047f0000`）。v12.0 基线距 `0x047df000` 6,240 B；加 LUT 浮窗 v2 后
-  `__bss_end=0x047ded68`，**距 `0x047df000` 仅余 664 B**，后续加功能要重新评估预算。
+  `__bss_end=0x047ded68`（余 664 B）；2026-12-15 统一 S5L 模型（`MAX_LUTS 64`、`g_cube_paths` 64 槽）后
+  `__bss_end=0x047de3a8`（**余 3,160 B**），后续加功能仍要重新评估预算。
 - 显示钩子里**不做卡 I/O**；0 VFP/NEON（`-mfloat-abi=soft`）。
 - 冷启动：换 `GX9LDR.BIN` / `NOVAUI.BIN` 后必须拔电池约 30 s（电源开关不断 DRAM 供电）；
   进 NOVA 菜单长按 `MENU/SET` ≥ 0.5 s。
@@ -55,13 +56,13 @@
 ## 3. 载荷模块（现行 `gx9-studio/src/`）
 
 代码在 worktree `../gx9-nova-gx9`（分支 `feat/lut-float` = `nova/nova-gx9` @ `f99a3c0`
-+ `a01ebb8` + `5570fce`）：
++ `a01ebb8` + `5570fce` + `3365315` 统一 S5L LUT）：
 
 | 层 | 文件 | 职责 |
 |---|---|---|
 | 入口 / 链接 | `novax9_entry.S`、`novax9_ldr.ld`、`gx9_tramp.S`、`gx9_ldr.c` | 12 B GXLD 头、入口、钩子 trampoline、主循环（`gx9_ldr_step` 20 ms）、键扫描（`gx9_key_after` 100 Hz） |
 | UI / HUD | `gx9_ui.c`、`gx9_hud.c`、`gx9_ovl.c`、`gx9_font.h` | 全屏菜单、3:2 custom HUD、OSD 叠加（`gx9_hud_before`）、字体（`NOVAUI.BIN`） |
-| 调色 / LUT | `gx9_cube.c`、`gx9_grade.c`、`gx9_isp.c`、`gx9_post.c`、`gx9_grain.c`、`gx9_shelf.c` | `.cube` / LUT 应用、色调曝光白平衡、后处理、颗粒、片架 |
+| 调色 / LUT | `gx9_cube.c`、`gx9_s5l.c/.h`、`gx9_grade.c`、`gx9_isp.c`、`gx9_post.c`、`gx9_grain.c`、`gx9_shelf.c` | `.cube` / S5L LUT 解析与子集、LUT 应用、色调曝光白平衡、后处理、颗粒、片架 |
 | LUT 浮窗（我们的增量） | `gx9_float.c/.h` + `gx9_ldr.c` 接入 | 8 行 × 34 px 玻璃卡片（alpha 148）、长按 AF/AE 唤起、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 应用并收起（v2 真机通过） |
 | 构建 / 测试 | `build.sh`、`tools/verify_gxld.py`、`tools/test_float.c`、`tools/test_host.c`、`tools/sim_ui.c` | ARMv7-A Zero-FPU 构建、GXLD 头 / 内存 / 零 FPU 校验、host 测试与模拟器 |
 
@@ -92,10 +93,12 @@
 - 构建：在 `gx9-studio/` 运行 `./build.sh`（`arm-none-eabi-gcc`；缺本地 toolchain 时回退 PATH；
   `-mcpu=cortex-a7 -mthumb -mfloat-abi=soft`）→ `out/GX9LDR.BIN`；末尾自动跑
   `tools/verify_gxld.py`（GXLD 头 / 内存上限 / 零 FPU）。
-- host 测试：`tools/test_float.c`、`tools/test_host.c`（v2 均 PASS）。
-- 当前产物：`GX9LDR.BIN` 112,176 B / `8448c9ae…`；`__image=0x04758000..0x04773630`，
-  `__bss=0x04773630..0x047ded68`。
-- 卡根：`GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN` + `LUTS/`（`GX9CFG.BIN` 运行期生成）。
+- host 测试：`tools/test_float.c`、`tools/test_host.c`（含合成 S5L 17³/33³、标题、坏 magic/CRC/短读用例；均 PASS）。
+- 当前产物（2026-12-15 统一 S5L 构建，真机复测通过）：`GX9LDR.BIN` 113,404 B / `1c1fb91e…`；
+  `__image=0x04758000..0x04773afc`，`__bss=0x04773afc..0x047de3a8`（距 `0x047df000` 余 3,160 B）。
+  已验证上机 v2：112,176 B / `8448c9ae…`（`__bss_end=0x047ded68`，余 664 B）。
+- 卡根：`GX9LDR.BIN` + `NOVAUI.BIN` + `LUTS/1..56.S5L`（自带 56 条 S5L，总数上限 64）+ `GX9CFG.BIN`；
+  `NOVALUTS.BIN` 仅作无 S5L 文件时的旧版回退（当前已从卡根移入备份）。
 
 **历史（旧 navv 路线，已归档）**
 
@@ -108,11 +111,11 @@
 
 ```
 SD 卡根（nova-gx9）
-  GX9LDR.BIN      主程序（12 B GXLD 头 + 固定链接 0x04758000；当前 112,176 B）
+  GX9LDR.BIN      主程序（12 B GXLD 头 + 固定链接 0x04758000；统一 S5L 构建 113,404 B，真机复测通过）
   NOVAUI.BIN      UI 资源 / 字体（321,924 B）
-  NOVALUTS.BIN    LUT 记录表（721,120 B）
-  LUTS/           .cube / S5L LUT 表
-  GX9CFG.BIN      运行时持久配置（gx_cfg_dirty debounce 自动存；测试后 28fa6607…）
+  LUTS/           1..64.S5L（总数上限 64；自带 1..56.S5L）/ .CUB 回退；卡根 CUSTOM1..8.S5L / .CUB
+  GX9CFG.BIN      运行时持久配置（gx_cfg_dirty debounce 自动存；格式保持 96 recipes 兼容）
+  NOVALUTS.BIN    旧 NLUT 包（仅无 S5L/CUB 文件时回退；当前卡已移入备份）
         │
         ▼
 loader 0x047e0000 → 0x04758000（GXLD 校验）→ entry
