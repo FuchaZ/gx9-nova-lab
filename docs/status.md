@@ -42,8 +42,10 @@
 死点时序（去掉 8 次预读不修好，反而挂在写日志中途）。
 **navv34c 趟**（`out/hwlogs/20261215-navv34c-flight/`）：`NOVADBG.TXT = '6'` → entry 走完 stage 1→6
 后重启；同一 `FLOAT=0` 上趟 0 字节日志、这趟 4871 B → 重启是**时序竞态**（异步触发）。已排除
-浮窗预读。已写卡 **navv35 `8b251539…`（VMA 移到 `0x04759000`，CFG 回 `FLOAT=1`）** 待飞：
-不重启 → 地址段假设成立；仍重启 → 排除该段，转还原压缩项。
+浮窗预读。**navv35 趟**（`out/hwlogs/20261215-navv35-flight/`）：仍重启；`NOVADBG.TXT='4'`
+（过 stage4 后、stage5 前）、`NOVAHOLD.LOG` 0 字节 → **VMA 移到 `0x04759000` 不修好**（地址段假说
+削弱）；死点仍在 entry 中段且随趟变化（时序竞态）。下一步待定（回 navv29 基线 / 最短 entry CFG /
+还原压缩项 / 转 luminol 其它部分）。
 
 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`；前一版（无 LUT 文件）成功趟的卡包是
 `out/card-reloc-20261215/`（navv32 镜像 `3f31938d…`）。

@@ -127,3 +127,17 @@ navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)�
   CFG 回 `FLOAT=1`。改动：`port/gx9/nova_payload_gx9.ld`、`check_navv4.py`（`VMA_BASE`）、
   `test_navv4_reloc.py`（FW hook 拆分改用 `VMA_BASE - 1`）。FAST=1 构建 EXIT=0、门禁 0 failed。
   不重启 → 地址段假设成立；仍重启 → 排除该段，转还原压缩项（S5L 流式 / `BAND_H` 48）。
+
+## 11. navv35 趟（VMA 0x04759000，2026-12-15 下午）
+
+- 卡：navv35 `8b251539…`（261,468 B，body VMA `0x04759000`）+ CFG `FLOAT=1`，已飞
+  （`out/hwlogs/20261215-navv35-flight/`）。
+- `NOVADBG.TXT = '4'`（1 B）、`NOVAHOLD.LOG` **0 字节**：过了 stage4（LUT load/install）后、stage5
+  （keyhook install）前被重启 —— 落在 stage4 后紧接的 `p_file_write(LOG_PATH, "when=boot-lut")`。
+- **VMA `0x04770000 → 0x04759000` 不修好**（地址段假说排除/削弱）。与 VMA `0x04770000` + FLOAT=1
+  的 navv34b 趟（到 stage6、4871 B）对比：死点随趟变化 → 仍是**异步重启/时序竞态**。
+- 累计排除：浮窗预读（FLOAT=0）、apply 写路径（LUTAPPLY=0）、entry 栈深（navv33）、语言包、
+  exFAT、S5L 流式（Unicorn entry 0 调用）、VMA 段（`0x04770000` vs `0x04759000`）。
+  无 LUT 文件 ⇒ 任意 VMA 都正常；navv29（不自搬运）+ 同卡正常。
+- 剩余主假说：自搬运使 entry 在启动关键窗口内更慢/更久（读 LUT 全套 108 KB + apply/预读）⇒ 撞上
+  异步重启/超时类事件。未验证。

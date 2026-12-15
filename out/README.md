@@ -18,6 +18,7 @@
 
 | 目录 | 内容 | 结论 |
 |---|---|---|
+| `hwlogs/20261215-navv35-flight/` | navv35 趟（VMA `0x04759000`）：仍重启；`NOVADBG='4'`、LOG 0 字节 | VMA 移位不修好；仍是时序竞态 → 待决定下一步 |
 | `hwlogs/20261215-navv34c-flight/` | navv34c 趟：`NOVADBG.TXT='6'` → entry 走到 stage6 后重启；日志 4871 B | 排除浮窗预读；写卡 navv35（VMA `0x04759000`）待飞 |
 | `hwlogs/20261215-float0-flight/` | FLOAT=0 趟（navv34b）：仍重启；`NOVAHOLD.LOG` **0 字节**（写 LOG 截断后挂） | 死点变化 → navv34c `NOVADBG.TXT` breadcrumb 定位 |
 | `hwlogs/20261215-navv34b-soft/` | navv34b 第二趟（不拔电池/软关机）：仍重启；`cnry*` 仍全零 → RAM 记录不跨重启保留 | 下一步：CFG `FLOAT=0` 二分① 待飞 |
