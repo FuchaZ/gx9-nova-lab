@@ -60,6 +60,16 @@
 - **代码工作区**：本仓库加 remote `nova`（`xwx-maker/nova`），fetch `nova/nova-gx9`（`f99a3c0`，v12.0）
   后开 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，tracking `nova/nova-gx9`）——浮窗改动在那边做，
   本仓库继续做文档/工具/知识库；两边共享同一个 `.git`。
+- **LUT 浮窗接入点已定（nova-gx9）**：读完 `gx9_ldr.c`/`gx9_hud.c`/`gx9_ui.c`（@ `f99a3c0`）。
+  结论：nova-gx9 不用旧 navv 的 swap 漏斗——`gx9_hud_before()`（`GX9_HUD_SITE`，present 前）写
+  `incoming` OSD0/OSD1 叠加层（`0xRRGGBBAA` 带 alpha；半透明 HUD 元素真机已验证）→ 浮窗在 Live View
+  分支把卡片带画进 `g_band_buf` 后只 blit 卡片矩形即可，不冻结取景、无需软件混合；custom HUD 开走
+  `gx9_paint_custom_hud_target_locked` 带内叠加，stock 走 `gx9_paint_lv_stock_target_locked`
+  局部 blit。键位在 `gx9_key_after`（长按唤起、`Fn2` 退出、swallow 到松开）+ `gx9_ldr_step`
+  （队列动作、450/250 ms 长按连续）；LUT 数据走 `gx9_apply_lut_slot` / `g_cur_rec.strength`(±10) +
+  `gx9_mark_recipe_edited` / `g_ldr.lut_enabled` + `gx9_sync_isp_state`。新增 `gx9_float.c/.h`
+  （字体复用 NOVAUI.BIN；不改 hook；状态只占极小 BSS）。全文
+  [`docs/analysis/lut-float-nova-gx9.md`](docs/analysis/lut-float-nova-gx9.md)。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

@@ -1,0 +1,214 @@
+# LUT 浮窗 · nova-gx9 接入点（2026-12-15）
+
+> 状态：**接入点已定，未改代码**。代码工作区 `../gx9-nova-gx9`（分支 `feat/lut-float`，
+> 基线 `nova/nova-gx9` @ `f99a3c0` = NOVA GX9 v12.0）。本文记录读完
+> `gx9-studio/src/gx9_ldr.c` / `gx9_hud.c` / `gx9_ui.c` 后的接入点与约束；
+> 版式/键位参考旧 navv A 路线 `port/gx9/navv4/nav_float.c/.h`。行号基于 `f99a3c0`。
+
+## 0. 一句话
+
+nova-gx9 的显示是 `GX9_HUD_SITE`（`0x047f9e0c`，eglSwapBuffers 内 present 前）钩子
+`gx9_hud_before()` 直接写 `incoming` 的 OSD0/OSD1 叠加层（864×480 可见、stride 5120、
+像素 `0xRRGGBBAA`、低字节是 alpha）。**没有旧 navv 的 swap 漏斗 / front-back 语义，也不需要
+"不冻结交换"处理**：处在 Live View 时不整屏覆写就是实时取景。浮窗只做一件事：
+在 `gx9_hud_before()` 的 Live View 分支里，把 LUT 卡片（320×368、8 行×34 px、烟熏玻璃
+alpha 148）渲染到 `g_band_buf`，再按卡片矩形 blit 到 `incoming`（1:1 LCD 坐标）。其余状态、
+按键、LUT 数据与持久化都在现有任务/队列路径上，不动钩子里的 I/O。
+
+## 1. 基座事实（与旧 navv 的差异）
+
+| 维度 | 旧 navv A 路线 | nova-gx9 v12.0 |
+|---|---|---|
+| 显示 | `0x0480A442` swap 漏斗；`hook_swap` 抑制/放行；`FTARGET=1` front buffer；软件 alpha 混合取景像素；`return 0` 正常交换 | `GX9_HUD_SITE` → `gx9_hud_before()`（`gx9_tramp.S:37-50`）；present 前写 `incoming`（`GX9_OSD0/1`，`GX9_VOU_DISP_GEOM` ↔ `GX9_VOU_SCAN_PTR0`）；OSD 是带 alpha 的叠加层（alpha=0 露取景；HUD 的 alpha=42/165/224 半透明元素真机正常；原生 Fn 抽屉检测依赖低字节 alpha） |
+| 浮窗绘制 | `nav_float_draw()` 画 band_buf，`nav_float_blit()` 逐像素软件混合到 front | 画到 `g_band_buf`（每带 864×16）；`gx9_osd_blit_cached()` 拷贝并 `dcache_clean_invalidate`；卡片 alpha 由显示层合成；如需保守可读 incoming 软件预混合（未验证必要）。画布与 OSD 都是 `0xRRGGBBAA`（`hud_blend_over` gx9_hud.c:33），**不像旧 navv 需要 0xAARRGGBB→0xRRGGBBAA 转换** |
+| 版式 | 320×368 @ (20,56)，8 行×34 px，`FL_GLASS_A=148` | 同规格；位置需避让 nova-gx9 HUD 区（见 §4） |
+| 键位 | UP/DOWN、SET、LEFT/RIGHT（强度 0..10 档）、AF/AE 开关、Fn2 退出；长按 UP/DOWN 连续（450/250 ms） | 同（10% = `strength` ±10）；唤起键待确认（推荐长按 AF/AE，保留长按 MENU 全屏菜单） |
+| LUT 数据 | `nav_lut_*` + `NOVALUTS.BIN` / S5L 4 槽 + `NOVAUI.LUT` | `g_ldr.lut_count` / `g_lut_meta[]` / `g_cats[]` / `g_favs[]`；`gx9_apply_lut_slot()` / `gx9_stream_lut_blob()`；强度 `g_cur_rec.strength`（0..100）；持久化 `GX9CFG.BIN`（`g_cfg_dirty` debounce 自动存） |
+
+## 2. 渲染接入点（`gx9_ldr.c` / `gx9_hud.c` / `gx9_ui.c` / `gx9_tramp.S`）
+
+钩子链（**无需新增钩子 / trampoline**）：
+
+- `gx9_tramp.S:37-50` `gx9_hud_tramp`：`bl gx9_hud_before` → tail-call `GX9_EGL_PRESENT_FN|1`。
+- `gx9_ldr.c:1680` `gx9_hud_before()`：每帧、present 前、`g_ui_draw_lock` 保护（1689-1692），
+  分支顺序：
+  1. `1698` `g_ldr.open && !peek` → 全屏 UI（**不叠浮窗**，全屏菜单优先）；
+  2. `1709` `g_ldr.open && peek` → 全屏 UI；
+  3. `1717` `g_prefs.custom_hud_on` → `gx9_paint_custom_hud_target_locked(incoming)`（1457）；
+  4. `1729` stock Live View → `gx9_paint_lv_stock_target_locked(incoming)`（1507）。
+
+接入：只在分支 3、4 里加 `if (g_ldr.flt)`；分支 1、2 不动。改完后加锁语义保持原样
+（custom 分支 1718 置 `g_ui_draw_lock=1..0`，stock 分支 1731 同）。`g_band_buf` 被 .cube work /
+peek / diag 复用（213-225），必须在锁内使用。
+
+### 2.1 定制 HUD 开（`gx9_paint_custom_hud_target_locked`，1457）
+
+- 现状：30 个 16 px 带：`gx9_hud_render_band(&g_hud_st, y, 16, &g_band_buf[0][0])` →
+  `gx9_osd_blit_cached(GX9_OSD0/1, ...)`；`fn_drawer_open` 时只 blit `0..HUD_FN_OPEN_X0(708)`，
+  折叠时保留 `x=800..863 / y=200..439` 的原生 Fn 触控标签（1476-1504）。
+- 接入：在 `gx9_hud_render_band` 之后、blit 之前调用
+  `gx9_float_draw_band(&g_float_st, &g_band_buf[0][0], y, 16)`——往同一 band 画布以 SRC_OVER 叠卡片
+  （非卡片区不改带像素；hud 先清 0 再写元素）。blit 照旧（全宽或让出区）。卡片关闭时该带自动
+  回到 HUD/透明，**无残留**。卡片矩形须落在安全区：`x < 708`（避开 800..863/y=200..439 与展开让出区）。
+
+### 2.2 stock Live View（`gx9_paint_lv_stock_target_locked`，1507）
+
+- 现状：只做三件事——`gx9_hud_clean_native_level_box`、负 vignette 叠加、LV badge（1523-1540）——
+  都是局部操作，不整屏覆写。
+- 接入：在该函数末尾（或 1729 调用前）若 `g_ldr.flt`：
+  - 对 `FL_RECT_Y..FL_RECT_Y+FL_RECT_H` 覆盖的每个 16 px 带：
+    `gx9_float_draw_band(&g_float_st, &g_band_buf[0][0], y, 16)`；
+    仅把卡片矩形 blit 到目标：`gx9_osd_blit_cached(fb, FL_RECT_X, y, FL_RECT_W, sh, &g_band_buf[by][FL_RECT_X], UI_SCR_W)`
+    （`b0/b1` 按 `target_fb` 规则：0 = OSD0+OSD1 双写，incoming = 只写 incoming）。
+  - **卡片矩形外一像素不写**（同旧 navv 契约）：不要整带 864 宽 blit（stock 模式其余区域有原生 OSD）。
+- 退出清理：stock 模式关闭浮窗后卡片像素仍留在 incoming（custom HUD 模式每帧整带重写自动清）。
+  关闭路径需把卡片矩形清透明：`gx9_osd_clear_stride_cached(GX9_OSD0/1, stride, FL_RECT_X, y, FL_RECT_W, h, g_zero_row)`
+  （参考 `gx9_clear_fullscreen_both` 1664，持 `g_ui_draw_lock`），或退出后前几帧在 hook 里清。
+  清两片 OSD（target 0）更稳。
+
+### 2.3 非 1:1（EVF / HDMI）
+
+`gx9_get_disp_geom`（1047）在非 1:1 时给出 `dst_ox/oy/w/h`，现有路径走
+`gx9_osd_blit_scaled_cached`（`gx9_ui.c:2787`）。第一版可 gate 在 `is_1to1`（EVF 不显示浮窗）；
+不能整带 scaled blit（会写卡片外像素），后续需要按卡片矩形的缩放 blit。
+
+### 2.4 新模块 / 构建 / 字体
+
+- 建议新模块 `gx9-studio/src/gx9_float.h/.c`：模板取 `gx9_hud.c` 的 band 画布
+  （`hud_cv_t`:27、`hud_blend_over`:33、`hud_put`:49、`hud_fill_rrect`:75、`hud_stroke_rrect`:100、
+  `hud_draw_text`:279，输出 `0xRRGGBBAA`）；或复用 `gx9_ui.c` 的 `cv_t`:378 / `blend_rgba`:386 /
+  `fill_rrect`:545 / `stroke_rrect`:583 / `draw_text_clip`:780 / `draw_text`:907
+  （但目前是 `static`，要么 expose 要么独立模块自带画布——推荐独立模块，接口仿 hud）。
+- 字体：`gx9_ui.c:140-150` `gx9_ui_get_font_v2(0/1)` / `gx9_ui_get_font_wm()`（NOVAUI.BIN v4）。
+  在 `gx9_ldr.c:1888` `gx9_load_ui_assets_from_sd()` 的 1900 行旁边加
+  `gx9_float_set_fonts(gx9_ui_get_font_v2(0), gx9_ui_get_font_v2(1), gx9_ui_get_font_wm())`
+  （同 `gx9_hud_set_fonts`）。
+- 构建：`gx9-studio/build.sh` 加 `gx9_float.c`（同 hud 用 `CFLAGS_HOT` 编译到 `out/gx9_float.o`
+  并链接进 ELF；`gx9_float` 渲染在帧钩子里，`-O2`）。
+- Host：`tools/test_host.c` 加 `test_float`（混合/裁剪/8 行窗口/键纯函数）；
+  `tools/sim_ui.c` `#include "../src/gx9_float.c"` 产出 864×480 预览 ppm。
+
+## 3. 状态 / 按键接入点
+
+- 新增状态：`gx9_ldr.c` 加 `g_ldr.flt`（`gx9_ldr_state_t` 139-181）或独立
+  `static volatile u32 g_float_open` + `gx9_float_state_t g_float_st`（仿 `g_hud_st` 260）。
+  不改 `g_ldr.open` 语义：它仍是全屏菜单（`gx9_vis_before` 1319、sentinel shield 3660、
+  `gx9_hud_before` 1698 都以它为准）。
+- 互斥：`g_ldr.open`（全屏）与 `g_ldr.flt` 不同时激活。`do_open`（3118 `EV_OPEN_MENU`）时清 `flt`；
+  全屏 `gx9_close_menu_cleanly`（2707）回 Live View（不自动恢复浮窗）。
+
+### 3.1 `gx9_key_after`（493，100 Hz key scan 钩子；只推事件，**不读卡/不 rebuild**）
+
+- 现状：
+  - `g_ldr.open` 分支（527-557）：吞 `NAV_SWALLOW_MASK`（45-47，**不含 `GX9_K_FN2`**）、
+    `q_push(pressed)`、拨盘 `EV_DIAL_INC/DEC`；半按快门上升沿 → `q_push(EV_CLOSE_MENU)`（529-533）。
+  - `wait_release`（559-571）：释放前持续吞 `NAV_SWALLOW_MASK`，最多 120 scans。
+  - plain Live View 下长按 `GX9_K_MENU` ≥ `HOLD_SCANS`（26 行 `50u`，100 Hz → ~0.5 s）→
+    `g_ldr.open=1; q_push(EV_OPEN_MENU)`（583-611）；未到阈值松开时
+    `replay_bits=GX9_K_MENU; replay_scans=8` 补发短按（613-617）。
+  - 离开 `0x1001` 清零 hold/replay（575-581）。
+- 新增浮窗分支（优先级建议：`open` > `flt` > `wait_release` > live）：
+  - 吞 `NAV_SWALLOW_MASK | GX9_K_FN2`，`q_push(pressed)`、拨盘 `EV_DIAL_INC/DEC`；半按快门上升沿 →
+    `q_push(EV_CLOSE_FLOAT)`（同 529-533）。
+  - 唤起（**推荐**）：长按 `GX9_K_AF_AE_LOCK` ≥ `HOLD_SCANS`（plain Live View、未 open/未 flt）→
+    `g_ldr.flt=1; q_push(EV_OPEN_FLOAT)`；按住期间先吞掉 held/pres/rel/rep 的 AF/AE 位（同 MENU 长按
+    586-589）；未到阈值松开 → `replay_bits=GX9_K_AF_AE_LOCK; replay_scans=8` 补发短按（613-617），
+    保留相机短按 AF/AE 锁。保留长按 MENU → 全屏菜单（已真机验证）。可选：浮窗内长按 MENU →
+    关浮窗 + 进全屏菜单。
+  - `Fn2` 退出：`GX9_K_FN2`（`sdk/gx9.h:261`，0x00100000）不在 `NAV_SWALLOW_MASK`，浮窗内必须吞；
+    退出后**保持吞到松开 + 少量 scans**（旧 O15 教训：否则相机看到同一次 Fn2 弹 Q.MENU）——可复用
+    `wait_release` / `wait_release_scans` 机制并把 `GX9_K_FN2` 纳入其清理位。
+  - 离开 `0x1001` 时（575-581）同时清浮窗长按状态。
+
+### 3.2 主循环 `gx9_ldr_step`（2977，20 ms ≈ 50 Hz，task 上下文）
+
+- 队列解析（3092-3111）：现有 `ud/lr/dial/btn_set(MENU)/btn_del/btn_disp/btn_afae`；新增
+  `btn_fn2 = ev & GX9_K_FN2`。方向映射：`DOWN` ud++ / `UP` ud--（3109-3110）；`dial`（拨盘）。
+- 新增 `else if (g_ldr.flt)` 状态机（放在 `if (g_ldr.open) { ... }`（3130）之后；`do_close` 3113 对
+  浮窗即 Fn2 关闭；`do_open` 3118 时清 flt）：
+
+| 输入 | 浮窗动作 | 现有 API（`gx9_ldr.c`） |
+|---|---|---|
+| UP / DOWN | catalog 上/下一行（8 行窗口循环；含可选 OFF 行） | 浮窗 sel/scroll + `gx9_apply_lut_slot(slot, keep_fav_cat)`（2629）或 `gx9_step_film(±1)`（2644，选择即生效时） |
+| 长按 UP/DOWN/LEFT/RIGHT | 按住 450 ms 后每 250 ms 重复（旧 `FL_REP_DELAY/PERIOD`） | `gx9_ldr_step` 用 `g_ldr.raw_keys`（507）+ `sys_ticks()` 同键计时（step 50 Hz；`gx9_key_after` 只给 0→1 沿） |
+| SET（`GX9_K_MENU`） | 重新应用当前行 | `gx9_apply_lut_slot()` |
+| LEFT / RIGHT | 强度 ±10%（0..100） | `g_cur_rec.strength = clamp_i(strength ± 10, 0, 100); gx9_mark_recipe_edited();`（2698 → rebuild graded LUT + `recipe_save_slot` + cfg dirty） |
+| AF/AE（`GX9_K_AF_AE_LOCK`） | LUT 开/关 | `g_ldr.lut_enabled ^= 1; gx9_sync_isp_state();`（699）+ `g_cfg_dirty=1; g_cfg_wait_ticks=0;`（同 `UI_HIT_TOGGLE_LUT` 2744-2749；开启时按需 `gx9_apply_lut_slot`） |
+| Fn2 | 关闭浮窗 + 清卡片矩形 +（可选）立即存 cfg | 新 `gx9_close_float_cleanly()`（参照 `gx9_close_menu_cleanly` 2707） |
+
+- 数据快照 `gx9_float_refresh_state()`（task 上下文）：仿 `gx9_ui_refresh_state()`（926）/
+  `gx9_hud_refresh_state()`（1186），把 8 行窗口的 name/slot/active、当前 `film_name`、`active_slot`、
+  `strength`、`lut_enabled`、类别名、语言等填进 `gx9_float_state_t`；hook 里只渲染 snapshot。
+  行映射复用 `gx9_ui_refresh_state()` 1005-1040 的逻辑（`g_ui.shelf_tiles` 每页 12 个；浮窗 8 行窗口
+  可复用同一映射或按 `g_cats[cid].start_idx+pos` / `g_favs[]` / `g_pack_lut_count+pos` 重算）。
+- LUT 读卡：`gx9_apply_lut_slot` → `gx9_stream_lut_blob`（1904）：当前 slot 仅 rebuild；否则读
+  `NOVALUTS.BIN` 一条 2187 B（`NLUT_REC_SIZE 2212`、`g_nlut_raw_buf` 188）或 `.cube`
+  （`gx9_cube_load_hw` 1918，33³ 慢）——**全部在步进/任务上下文调用，绝不在 hook**。若选择即生效
+  （旧 `live` 语义），每次 UP/DOWN 触发一次读卡（与现有全屏菜单 `gx9_step_film` 一致，v12 真机可用）；
+  不新增多槽缓存（见 §5）。
+- 自动保存：`g_cfg_dirty` 的 40 tick（~800 ms）debounce 已在 3697-3702（`gx9_st_plain_liveview()` 时
+  `gx9_save_cfg_path(CFG_PATH_SD)` 写 `GX9CFG.BIN`）。浮窗动作标脏即可；**不新增 store 键**。
+- 离开 Live View / 唤醒 / reset 清理：
+  - `tick_wake || scr_wake`（2992-3012）：清 `g_ldr.open` 时并清 `flt`（并清卡片/置 force repaint）；
+  - `cur_scr != 0x1001`（3072-3080）：同样；
+  - watchdog（509-525）清 open 时清 flt；
+  - `disabled_session`（3601）与 warm resurrect（4328 / 4388 / 4502 `gx9_sd_entry` reentry）复位。
+- `gx9_vis_before`（1319）：现状只在 `g_ldr.open` 时遮 Planes A/B/C（原生对焦框/水平仪/peaking）。
+  浮窗是 Live View 实时叠加 → **不要**扩大 vis_before 遮罩（保留原生对焦框；卡片矩形若覆盖会盖住
+  该块原生 OSD，可接受）。
+
+## 4. 版式与避让（常量化）
+
+- 沿用旧 A 路线：`FL_W=320`、`FL_H=368`、`FL_ROW_H=34`、`FL_ROWS=8`、`FL_HEAD_Y=FL_Y+46`、
+  `FL_LIST_Y=FL_Y+53`、footer/bar（`nav_float.h:30-49`）；`FL_GLASS_A=148`；palette：
+  琥珀 `#F0AD14`、玻璃 `#0B0D12`、frosted 边框 alpha 0x32、hairline 0x24、track 0x28、
+  knob `#F4F6F9`（`nav_float.c:31-45`）。
+- nova-gx9 让出区（**卡片矩形不得进入**）：
+  - `HUD_NATIVE_FN_X0=800`、`HUD_NATIVE_FN_Y0=200`、`HUD_NATIVE_FN_Y1=440`
+    （折叠时 x=800..863 / y=200..439 的 3 个原生 Fn 触控标签，`gx9_hud.h:14-19`）；
+  - `HUD_FN_OPEN_X0=708`（展开时 x=708..863 全高让出，`gx9_ldr.c:1476-1504`）。
+- HUD 左栏 `x=0..47`（模式圆/状态堆叠/`LUT` 徽标）、右栏 `x=816..863`（电量环/EV/时钟）、
+  底部读数 `y=439..466`、顶部 film whisper `y≈15..40`、HUD 直方图 `x=576/618..742, y=442..466`。
+  推荐卡片 `x=52, y=56, w=320, h=368`（x=52..372、y=56..424；不压 48 px pillarbox、不压底部读数、
+  `x<708` 自动避开 Fn 区）；旧 navv 的 `x=20` 会压左栏 → **位置待确认（建议 52,56）**。
+  `fn_drawer_open` 时卡片 x<708 自动安全，无需额外裁剪。
+- 字体复用 NOVAUI.BIN v4；文案可复用 `gx9_ui.c` 的中英常量/`L(st, cn, en)` 风格（浮窗文案在代码里，
+  NOVAUI.BIN 是字体图集不是语言包）；无需新资源包。
+- 内容建议：header `LUT` + amber 竖条 + 计数（当前/总数）+ 当前类别名；8 行窗口（OFF 行可选，见 §6）；
+  选中行 amber 底（alpha 240）+ 暗色字；底部强度条 + `%` + 状态点（绿 = `g_ldr.lut_enabled &&
+  slot == active_slot`，灰 = off）；右侧 tag 可选（旧版是 17/9，新版可显示 NLUT/CUB 或省略）。
+
+## 5. 约束与测试
+
+- 体积 / BSS：`GX9LDR.BIN` 105,868 B / cap `0x38000`（229,376 B）；`__bss_end ≤ 0x047df000`，
+  v12 余 ~10.9 KiB（`gx9_ldr.c:948` 的 `ram_free_kb`；`verify_gxld.py` 校验）。浮窗状态 + renderer
+  静态只几十~几百字节；**不要加 8 槽 LUT 缓存**（8×~2.9 KiB ≈ 23 KiB 顶穿 BSS）。带缓冲复用
+  `g_band_buf[16][864]`（55,296 B）与 `g_zero_row`。
+- zero-FPU / ABI：`-mfloat-abi=soft -ffreestanding -nostdlib`；`verify_gxld.py` 检查 0 VFP/NEON、
+  0 nand/flash/eep 写符号、全部 tramp 的 BL 在 ±16 MiB（不新增 trampoline）。保持 `hud_blend_over`
+  的常量 `/255` / shift 风格，避免链 `__aeabi_uidiv`（旧 `nav_float` 的 `fl_div` 原因）。
+- 性能：custom HUD 每帧本来 30 带渲染 + blit（真机可用）；浮窗只叠加相交带（320×368 → 23/30 带），
+  `-O2` 编译；不写卡 I/O；每帧只写卡片矩形（stock）或既有整带（custom HUD）。
+- Host：`tools/test_host.c` 加 `test_float`（混合/裁剪/8 行窗口/键纯函数）；`tools/sim_ui.c` 渲染
+  864×480 预览 ppm（取景底图 + 卡片）。
+- 构建：`gx9-studio/build.sh` 全量（非 FAST）→ `out/GX9LDR.BIN` → `tools/verify_gxld.py` +
+  `arm-none-eabi-size`。
+- 真机（用户点头写卡后）：Live View 下浮窗可见 ≥10 s、手在镜头前动取景实时更新、无残留；
+  `Fn2` 退出不弹相机 Q.MENU；反复唤起；拍照/回放正常；`GX9CFG.BIN` 落盘（选择/强度保持）；
+  custom HUD on/off 两种都测；原生 Fn 抽屉展开/折叠不遮挡；UI scale 不影响（浮窗自绘固定 px）；
+  EVF 若 gate 则确认 EVF 不显示浮窗、回 LCD 恢复。
+- 回归注意：不动 `gx9_hud_before` 的 `g_ldr.open` 分支与 `gx9_vis_before`；不改 `g_ldr.open`
+  全屏菜单语义；不动 `gx9_apply_lut_slot` / `gx9_stream_lut_blob` 的读卡协议；不改
+  `gx9_ui_hit_test` / 8 页渲染（触摸菜单不变）；`gx9_key_after` 的 `NAV_SWALLOW` 语义不变（仅新增
+  浮窗分支）；`gx9_ldr_state_t` 扩展需保持同镜像内 warm-DRAM 检查兼容（`gx9_task_alive` magic /
+  `task_gen` 不变）。
+
+## 6. 待确认（实现前请用户拍板）
+
+1. **唤起键**：推荐**长按 AF/AE ≥0.5 s 进浮窗**，长按 MENU 仍开全屏菜单（与旧 navv 一致，不破坏现有
+   真机菜单习惯）。备选：长按 MENU 改开浮窗、浮窗内再进全屏菜单。
+2. **catalog 范围**：推荐**当前类别（`active_cat`）+ 可选 OFF 首行 + 8 行滚动**（与 `gx9_step_film` /
+   Shelf 页语义一致）；备选全量 56+ 平铺跨类别。
+3. **选择即生效（旧 `live`）还是只选 SET 应用**：推荐**选择即生效**（与现有 `gx9_step_film` / 菜单
+   拨盘体验一致，v12 真机单槽读卡切 LUT 已流畅）；若真机觉卡顿再改为"移动只选 / SET 应用"。
+4. **卡片位置**：推荐 **(52,56) 320×368**（避左 48 px 栏 / 底部读数 / Fn 区）；备选沿用旧 (20,56)。
