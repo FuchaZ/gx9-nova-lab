@@ -506,6 +506,24 @@ int gx9_nova_fs_ok(void)
 }
 
 /* ---- 2. 100 Hz Key/Dial Filter (NEVER blocks Power Switch, Mode Dial, or Shutter!) ---- */
+/* Group D of the 0x54-byte key record (evt+0x44) is the command-key group (written by record_writer
+ * from the command mask): power/shutter/Fn2. Physical Fn2 can appear there as raw-layout 0x80
+ * (upstream K_FN2) or logical KEY_FUNCTION_2 = 0x00100000; both are swallowed only while the card
+ * is open / until released. Clear all four words (mask/press/repeat/release) so the camera Q.MENU
+ * shortcut never sees the exit key. */
+#define FLT_GD_FN2_MASK (GX9_K_FN2 | GX9_K_DELETE)
+static inline u32 flt_gd_held(const u8 *evt)
+{
+    return *(const volatile u32 *)(evt + 0x44u);
+}
+static inline void flt_gd_swallow(u8 *evt)
+{
+    *(volatile u32 *)(evt + 0x44u) &= ~FLT_GD_FN2_MASK;
+    *(volatile u32 *)(evt + 0x48u) &= ~FLT_GD_FN2_MASK;
+    *(volatile u32 *)(evt + 0x4cu) &= ~FLT_GD_FN2_MASK;
+    *(volatile u32 *)(evt + 0x50u) &= ~FLT_GD_FN2_MASK;
+}
+
 void gx9_key_after(u8 *evt)
 {
     if (g_ldr.disabled_session) return;
@@ -550,13 +568,15 @@ void gx9_key_after(u8 *evt)
         return;
     }
 
-    /* After Fn2 closed the card, keep swallowing Fn2 until it is physically released. */
+    /* After Fn2/DEL/Q.MENU closed the card, keep swallowing the exit key until released. */
     if (swallow_fn2_until_release) {
+        u32 gd = flt_gd_held(evt);
         *held_p &= ~GX9_K_FN2;
         *pres_p &= ~GX9_K_FN2;
         *rel_p  &= ~GX9_K_FN2;
         *rep_p  &= ~GX9_K_FN2;
-        if (!(raw & GX9_K_FN2)) swallow_fn2_until_release = 0u;
+        flt_gd_swallow(evt);
+        if (!(raw & GX9_K_FN2) && !(gd & FLT_GD_FN2_MASK)) swallow_fn2_until_release = 0u;
     }
 
     if (g_ldr.open) {
@@ -601,6 +621,9 @@ void gx9_key_after(u8 *evt)
         }
         u32 pressed = (raw & ~prev_raw) & fmask;
         if (pressed) q_push(pressed);
+        /* Command-key group D (evt+0x44): physical Fn2 / Q.MENU shortcut exits here too. */
+        if (flt_gd_held(evt) & FLT_GD_FN2_MASK) q_push(EV_CLOSE_FLOAT);
+        flt_gd_swallow(evt);
         int d = (int)(*dial_f) + (int)(*dial_r) + (int)(*dial_3);
         if (d > 0) q_push(EV_DIAL_INC);
         else if (d < 0) q_push(EV_DIAL_DEC);
@@ -3502,8 +3525,8 @@ static int gx9_ldr_step(void)
         }
     }
 
-    if (g_ldr.flt && (do_close_float || btn_fn2)) {
-        if (btn_fn2) swallow_fn2_until_release = 1u;
+    if (g_ldr.flt && (do_close_float || btn_fn2 || btn_del)) {
+        swallow_fn2_until_release = 1u;
         gx9_close_float_cleanly();
         return 1;
     }
@@ -4022,7 +4045,11 @@ static int gx9_ldr_step(void)
             int n = lr;
             while (n != 0) { gx9_float_strength_step(n > 0 ? 10 : -10); n += (n > 0 ? -1 : 1); }
         }
-        if (btn_set)  gx9_float_apply_row(g_flt_st.sel);
+        if (btn_set) {
+            gx9_float_apply_row(g_flt_st.sel);
+            gx9_close_float_cleanly();
+            return 1;
+        }
         if (btn_afae) gx9_float_toggle_lut();
         gx9_float_repeat_tick(now);
     }
