@@ -29,7 +29,11 @@
 - **产物/锚点/文档**：卡包快照 `out/card-custom-lut-only-20261215/` 同步 `GX9LDR.BIN c55b8ddd…` +
   `NOVAUI.BIN fbc83da5…`（`SHA256SUMS.txt` 重算）；`gx9-tool/gx9tool/assets.py` 新增
   `GX9LDR.BIN c55b8ddd…` 与 `NOVAUI.BIN fbc83da5…` 锚点（保留旧锚点）；README/`docs/status.md`/
-  `gx9-tool/README.md`/`tools/README.md`/`out/novaui-opt/MANIFEST.txt` 同步。F: 卡尚未写入新固件/字库。
+  `gx9-tool/README.md`/`tools/README.md`/`out/novaui-opt/MANIFEST.txt` 同步。**F: 卡已写入（2026-12-16 用户确认）**：
+  先备份 `../_backups/_card_pre_watermark_cjk_20261216/`（21 文件哈希校验），再经 `gx9-tool` 事务
+  （tx `20261215T173425Z_…`）只替换 `GX9LDR.BIN` 与 `NOVAUI.BIN`；读回 `c55b8ddd…`（106,592 B）/
+  `fbc83da5…`（254,326 B）一致，`GX9CFG.BIN` `eb3dbb12…` 与 `LUTS/` 19 文件未变、无事务残留；
+  **待上机真机验证（拔电池约 30 秒冷启动）**。
 
 ## 2026-12-15
 

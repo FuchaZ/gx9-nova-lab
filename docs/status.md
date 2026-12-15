@@ -85,7 +85,11 @@
     与旧 M 逐文件一致）。
   - 卡包快照 `out/card-custom-lut-only-20261215/` 已同步 `GX9LDR.BIN c55b8ddd…` + `NOVAUI.BIN fbc83da5…`
     （`SHA256SUMS.txt` 重算）；`gx9-tool` 锚点表新增 `c55b8ddd…`（保留 `985690ae…`）与 `fbc83da5…`（保留旧 M
-    `c0cd1728…` / C / 原版）。**F: 卡尚未写入新固件/字库（待用户确认写卡）。**
+    `c0cd1728…` / C / 原版）。**F: 卡已写入（2026-12-16 用户确认）**：先备份
+    `../_backups/_card_pre_watermark_cjk_20261216/`（21 文件哈希校验），再经 `gx9-tool` 写卡事务
+    （tx `20261215T173425Z_…`，备份 `D:\1Agents\LUMIX\_backups\`）只替换 `GX9LDR.BIN` 与 `NOVAUI.BIN`；
+    写后读回 `c55b8ddd…`（106,592 B）/ `fbc83da5…`（254,326 B）一致，`GX9CFG.BIN` `eb3dbb12…` 与 `LUTS/`
+    19 文件未变、无事务残留。**待上机真机验证（拔电池约 30 秒冷启动）。**
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 
@@ -104,6 +108,13 @@
 
 ## 2. 卡上状态（2026-12-15 深夜 nova-gx9；下方为迁移前 navv 记录）
 
+> **2026-12-16 01:34 写卡（水印中文回退 + NOVAUI_M 601 汉字）**：备份
+> `../_backups/_card_pre_watermark_cjk_20261216/`（GX9LDR/NOVAUI/GX9CFG/LUTS/S5L.TXT + 17 个 S5L，共 21 文件，
+> 哈希逐一核对）→ `gx9-tool` 事务（tx `20261215T173425Z_…`，backup `_backups/20261215T173425Z_…`）
+> 只替换 `F:\GX9LDR.BIN`（`c55b8ddd…`，106,592 B）与 `F:\NOVAUI.BIN`（`fbc83da5…`，254,326 B）；
+> 读回一致，`F:\GX9CFG.BIN` `eb3dbb12…`、`F:\LUTS\S5L.TXT` `e325cc0d…` 与 `1..17.S5L` 未变，
+> 卡根无事务标记残留。**待冷启动真机验证。**
+>
 > **2026-12-15 20:04 写卡（统一 S5L 模型）**：备份 `../_backups/_card_pre_s5l_unified_20261215/`
 > （旧 `GX9LDR.BIN` `8448c9ae…`、`NOVALUTS.BIN`、`NOVAUI.BIN`、`GX9CFG.BIN`、`GX9BOOT.RUN` 等）；
 > 写入首版 `F:\GX9LDR.BIN`（`0989925c…`，113,372 B）+ `F:\LUTS\1..56.S5L` + `S5L.TXT`；`NOVALUTS.BIN`
