@@ -32,6 +32,7 @@ echo "[1/3] Compiling NOVAX9-Port v11.0 Custom 3:2 HUD + Zero-Flicker + Equal-3S
     "$ROOT/src/gx9_ldr.c" \
     "$ROOT/src/gx9_isp.c" \
     "$ROOT/src/gx9_cube.c" \
+    "$ROOT/src/gx9_s5l.c" \
     "$ROOT/src/gx9_grade.c" \
     "$ROOT/src/gx9_ui.c" \
     "$ROOT/out/gx9_hud.o" \

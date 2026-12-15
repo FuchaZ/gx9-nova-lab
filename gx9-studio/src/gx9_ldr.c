@@ -10,11 +10,13 @@
  *   - Complete 8-page Chinese UI: Home, Film Shelf, Fine-Tune, Pro Adjust (Alpha=0 Live View cutout),
  *     8-Band HSL, Interface (Theme/Font/Nav/LV Badge/Anim), Direct-Out Watermark Editor, 6-item Tools
  *   - Real-time JPEG post-processing (RAW untouched): G9 Film Grain + Radial Vignette + 4-Style Watermark
- *   - Up to 24 custom .cube LUTs with automatic TITLE header extraction
+ *   - Up to 64 LUTs as SD-card files (A:\LUTS\1..64.S5L preferred / .cube fallback);
+ *     built-in 56 are shipped as S5L files too, so all LUTs follow the same card-file rule
  */
 #include "../sdk/gx9.h"
 #include "gx9_isp.h"
 #include "gx9_cube.h"
+#include "gx9_s5l.h"
 #include "gx9_hud.h"
 #include "gx9_grain.h"
 #include "gx9_grade.h"
@@ -50,9 +52,10 @@
                           GX9_K_Q_MENU | GX9_K_AF_AE_LOCK)
 
 #define MAX_CATS        16u
-#define MAX_LUTS        96u         /* 56 curated classics + up to 24 custom .cube + 16 spare */
+#define MAX_LUTS        64u         /* total LUT limit: 64 (all SD-card LUT files) */
 #define MAX_FAVS        32u
-#define MAX_SD_CUBES    24u
+#define MAX_SD_CUBES    64u         /* A:\LUTS\1..64.S5L / .CUB (unified SD LUT slots) */
+#define CFG_MAX_LUTS    96u         /* GX9CFG.BIN on-card layout compatibility (recipes[96]) */
 #define CAT_FAV_ID      0xffu
 #define CAT_MYLUT_ID    0xfeu
 
@@ -135,7 +138,7 @@ typedef struct {
     gx9_ui_prefs_t prefs;
     gx9_wm_cfg_t   wm;
     u16 favs[MAX_FAVS];
-    gx9_recipe_t recipes[MAX_LUTS];
+    gx9_recipe_t recipes[CFG_MAX_LUTS];
     u32 checksum;
 } gx9_cfg_t;
 
@@ -211,6 +214,7 @@ static gx9_ui_prefs_t g_prefs;
 static gx9_wm_cfg_t   g_wm;
 static u16            g_favs[MAX_FAVS];
 static gx9_recipe_t   g_recipes[MAX_LUTS];
+_Static_assert(CFG_MAX_LUTS >= MAX_LUTS, "GX9CFG.BIN recipe layout too small");
 static u32            g_cfg_dirty;
 static u32            g_cfg_wait_ticks;
 
@@ -1110,7 +1114,7 @@ static void gx9_ui_refresh_state(void)
         int fi            = (total_cat > 0u) ? fav_find(slot) : -1;
         cur_pos           = (fi >= 0) ? (u32)fi : 0u;
     } else if (cid == CAT_MYLUT_ID) {
-        g_ui.cat_name_en  = "CUSTOM .CUBE";
+        g_ui.cat_name_en  = "SD LUT";
         g_ui.cat_name_cn  = is_en ? "My LUTs" : "我的 LUT";
         g_ui.cat_color    = NOVA_RGBA(212, 168, 72, 255);
         total_cat         = g_ldr.cube_count;
@@ -2053,7 +2057,7 @@ static void gx9_reset_key_filter_state(void)
     g_ldr.heartbeat    = 0u;
 }
 
-/* ---- 7. SD Asset, LUT Pack (GX9L + NLUT + 24 Custom .CUB) & Config Loader ---- */
+/* ---- 7. SD Asset, LUT Pack (GX9L + NLUT + 8 Custom LUTs) & Config Loader ---- */
 static void gx9_load_ui_assets_from_sd(void)
 {
     if (!gx9_nova_fs_ok()) return;
@@ -2071,6 +2075,13 @@ static void gx9_load_ui_assets_from_sd(void)
     }
 }
 
+static int gx9_path_is_s5l(const char *p)
+{
+    u32 n = 0u;
+    while (p[n]) n++;
+    return (n >= 4u && p[n - 3u] == 'S' && p[n - 2u] == '5' && p[n - 1u] == 'L') ? 1 : 0;
+}
+
 static int gx9_stream_lut_blob(u32 slot_idx)
 {
     if (g_ldr.lut_count == 0u || slot_idx >= g_ldr.lut_count) return -1;
@@ -2085,11 +2096,19 @@ static int gx9_stream_lut_blob(u32 slot_idx)
         u32 ci = slot_idx - g_pack_lut_count;
         if (ci >= g_ldr.cube_count) return -3;
         g_ldr.heartbeat = 0u;
+        int ok;
         lock_scratch();
-        gx9_cube_set_work_buf(&g_band_buf[0][0]);
-        int rc = gx9_cube_load_hw(g_cube_paths[ci], g_raw_lut.nodes, 0, (char *)0);
+        if (gx9_path_is_s5l(g_cube_paths[ci])) {
+            int s = gx9_s5l_to_9x9x9(g_cube_paths[ci], g_nlut_raw_buf, (void *)&g_band_buf[0][0]);
+            ok = (s == GX9_S5L_OK);
+            if (ok) gx9_cube_pack_hw(g_raw_lut.nodes, g_nlut_raw_buf);
+        } else {
+            gx9_cube_set_work_buf(&g_band_buf[0][0]);
+            ok = (gx9_cube_load_hw(g_cube_paths[ci], g_nlut_raw_buf, g_raw_lut.nodes, 0, (char *)0) == GX9_CUBE_OK);
+        }
         unlock_scratch();
-        if (rc != GX9_CUBE_OK) {
+        g_ldr.heartbeat = 0u;
+        if (!ok) {
             g_ldr.sd_busy = 1u;
             return -4;
         }
@@ -2272,7 +2291,7 @@ static int gx9_load_nlut_pack(const char *path)
         off += c_cnt[c];
         ncats++;
     }
-    if (off == 0u || off > MAX_LUTS - MAX_SD_CUBES) return -4;
+    if (off == 0u || off > MAX_LUTS) return -4;
 
     for (u32 i = 0u; i < n_cur; i++) {
         if ((u32)g_curated_films[i].rec_idx >= count) continue;
@@ -2295,7 +2314,8 @@ static int gx9_load_nlut_pack(const char *path)
     return 0;
 }
 
-/* Scan / Rescan up to 24 custom .cube files: A:\LUTS\1..16.CUB + A:\CUSTOM1..8.CUB
+/* Scan / Rescan up to 64 SD-card LUTs: A:\LUTS\1..64.S5L/.CUB first, then A:\CUSTOM1..8.S5L/.CUB.
+ * All LUTs (built-in and user-added) live on the SD card as S5L files; total limit 64.
  * Stored under dedicated virtual category CAT_MYLUT_ID ("我的 LUT" / "My LUTs")! */
 static u32 gx9_scan_custom_cubes(void)
 {
@@ -2304,30 +2324,37 @@ static u32 gx9_scan_custom_cubes(void)
     /* Reset trailing custom LUT slots so rescan is 100% idempotent */
     g_ldr.lut_count  = g_pack_lut_count;
     g_ldr.cube_count = 0u;
+    g_loaded_slot    = 0xffffffffu;
     if (g_ldr.lut_count >= MAX_LUTS) return 0u;
 
     u32 found = 0u;
 
-    /* Pass 0: A:\LUTS\1.CUB .. A:\LUTS\16.CUB */
-    for (u32 ci = 1u; ci <= 16u && found < MAX_SD_CUBES && g_ldr.lut_count < MAX_LUTS; ci++) {
+    /* Pass 0: A:\LUTS\1..64.S5L (preferred) or A:\LUTS\1..64.CUB */
+    for (u32 ci = 1u; ci <= MAX_SD_CUBES && found < MAX_SD_CUBES && g_ldr.lut_count < MAX_LUTS; ci++) {
         char p[24];
         const char *pre = "A:\\LUTS\\";
         u32 k = 0u;
         while (pre[k]) { p[k] = pre[k]; k++; }
         if (ci >= 10u) { p[k++] = (char)('0' + (ci / 10u)); p[k++] = (char)('0' + (ci % 10u)); }
         else           { p[k++] = (char)('0' + ci); }
-        p[k++] = '.'; p[k++] = 'C'; p[k++] = 'U'; p[k++] = 'B'; p[k] = '\0';
+        p[k] = '.'; u32 sfx = k + 1u;
+        p[sfx] = 'S'; p[sfx + 1u] = '5'; p[sfx + 2u] = 'L'; p[sfx + 3u] = '\0';
 
         g_ldr.heartbeat = 0u;
-        void *cfp = fw_fopen(p, "r");
-        if (!cfp) continue;
-        fw_fclose(cfp);
-
-        for (u32 j = 0u; j <= k; j++) g_cube_paths[found][j] = p[j];
         gx9_lut_meta_t *m = &g_lut_meta[g_ldr.lut_count];
+        m->name[0] = '\0';
+        int is_s5l = gx9_s5l_title(p, m->name, 26u);
+        if (!is_s5l) {
+            p[sfx] = 'C'; p[sfx + 1u] = 'U'; p[sfx + 2u] = 'B';
+            void *cfp = fw_fopen(p, "r");
+            if (!cfp) continue;
+            fw_fclose(cfp);
+        }
+        for (u32 j = 0u; j <= sfx + 3u; j++) g_cube_paths[found][j] = p[j];
         m->cat_id = CAT_MYLUT_ID;
-        m->flags  = 1u; /* custom .cube */
-        if (!gx9_cube_peek_title(p, m->name, 26u)) {
+        m->flags  = 1u; /* custom LUT (.S5L or .cube) */
+        if (!is_s5l) { if (!gx9_cube_peek_title(p, m->name, 26u)) m->name[0] = '\0'; }
+        if (!m->name[0]) {
             const char *fb = "MY LUT ";
             u32 t = 0u; while (fb[t]) { m->name[t] = fb[t]; t++; }
             if (ci >= 10u) { m->name[t++] = (char)('0' + (ci / 10u)); m->name[t++] = (char)('0' + (ci % 10u)); }
@@ -2338,24 +2365,29 @@ static u32 gx9_scan_custom_cubes(void)
         found++;
     }
 
-    /* Pass 1: A:\CUSTOM1.CUB .. A:\CUSTOM8.CUB */
-    for (u32 ci = 1u; ci <= 8u && found < MAX_SD_CUBES && g_ldr.lut_count < MAX_LUTS; ci++) {
+    /* Pass 1: A:\CUSTOM1..8.S5L (preferred) or A:\CUSTOM1..8.CUB */
+    for (u32 ci = 1u; ci <= 8u && found < MAX_LUTS && g_ldr.lut_count < MAX_LUTS; ci++) {
         char p[24];
-        const char *t = "A:\\CUSTOM1.CUB";
+        const char *t = "A:\\CUSTOM1.S5L";
         for (u32 k = 0u; k < 15u; k++) p[k] = t[k];
         p[9] = (char)('0' + ci);
 
         g_ldr.heartbeat = 0u;
-        void *cfp = fw_fopen(p, "r");
-        if (!cfp) continue;
-        fw_fclose(cfp);
-
-        for (u32 j = 0u; j < 15u; j++) g_cube_paths[found][j] = p[j];
         gx9_lut_meta_t *m = &g_lut_meta[g_ldr.lut_count];
+        m->name[0] = '\0';
+        int is_s5l = gx9_s5l_title(p, m->name, 26u);
+        if (!is_s5l) {
+            p[11] = 'C'; p[12] = 'U'; p[13] = 'B';
+            void *cfp = fw_fopen(p, "r");
+            if (!cfp) continue;
+            fw_fclose(cfp);
+        }
+        for (u32 j = 0u; j < 15u; j++) g_cube_paths[found][j] = p[j];
         m->cat_id = CAT_MYLUT_ID;
         m->flags  = 1u;
-        if (!gx9_cube_peek_title(p, m->name, 26u)) {
-            const char *fb = "CUSTOM 1 (CUBE)";
+        if (!is_s5l) { if (!gx9_cube_peek_title(p, m->name, 26u)) m->name[0] = '\0'; }
+        if (!m->name[0]) {
+            const char *fb = is_s5l ? "CUSTOM 1 (S5L)" : "CUSTOM 1 (CUBE)";
             u32 j = 0u; while (fb[j]) { m->name[j] = fb[j]; j++; } m->name[j] = '\0';
             m->name[7] = (char)('0' + ci);
         }
@@ -2387,29 +2419,33 @@ static int gx9_load_luts_from_sd(void)
     g_active_buf      = 0u;
     g_loaded_slot     = 0xffffffffu;
 
-    void *fp = fw_fopen(LUT_PATH_SD, "r");
-    if (fp) {
-        gx9_lut_hdr_v2_t hdr;
-        if (fw_fread(&hdr, sizeof(hdr), fp) == sizeof(hdr) &&
-            hdr.magic == LUT_PACK_MAGIC && hdr.version == LUT_PACK_VER &&
-            hdr.cat_count > 0u && hdr.cat_count <= MAX_CATS &&
-            hdr.lut_count > 0u && hdr.lut_count <= MAX_LUTS - MAX_SD_CUBES) {
-            u32 cb = hdr.cat_count * (u32)sizeof(gx9_cat_t);
-            u32 db = hdr.lut_count * (u32)sizeof(gx9_lut_meta_t);
-            if (fw_fread(g_cats, cb, fp) == cb && fw_fread(g_lut_meta, db, fp) == db) {
-                g_data_offset    = (u32)sizeof(hdr) + cb + db;
-                g_ldr.cat_count  = hdr.cat_count;
-                g_ldr.lut_count  = hdr.lut_count;
-                g_pack_lut_count = hdr.lut_count;
-                g_ldr.pack_fmt   = 1u;
-            }
-        }
-        fw_fclose(fp);
-    }
-    if (g_ldr.pack_fmt == 0u) gx9_load_nlut_pack(NLUT_PATH_SD);
-
+    /* Unified S5L model (2026-12-15): scan A:\LUTS\1..64.S5L (built-in 56 are also S5L files) first.
+     * Legacy pack files (GX9LUTS.BIN / NOVALUTS.BIN) are only a fallback when no SD LUT files exist. */
     gx9_scan_custom_cubes();
+    if (g_ldr.lut_count == 0u) {
+        void *fp = fw_fopen(LUT_PATH_SD, "r");
+        if (fp) {
+            gx9_lut_hdr_v2_t hdr;
+            if (fw_fread(&hdr, sizeof(hdr), fp) == sizeof(hdr) &&
+                hdr.magic == LUT_PACK_MAGIC && hdr.version == LUT_PACK_VER &&
+                hdr.cat_count > 0u && hdr.cat_count <= MAX_CATS &&
+                hdr.lut_count > 0u && hdr.lut_count <= MAX_LUTS) {
+                u32 cb = hdr.cat_count * (u32)sizeof(gx9_cat_t);
+                u32 db = hdr.lut_count * (u32)sizeof(gx9_lut_meta_t);
+                if (fw_fread(g_cats, cb, fp) == cb && fw_fread(g_lut_meta, db, fp) == db) {
+                    g_data_offset    = (u32)sizeof(hdr) + cb + db;
+                    g_ldr.cat_count  = hdr.cat_count;
+                    g_ldr.lut_count  = hdr.lut_count;
+                    g_pack_lut_count = hdr.lut_count;
+                    g_ldr.pack_fmt   = 1u;
+                }
+            }
+            fw_fclose(fp);
+        }
+        if (g_ldr.pack_fmt == 0u) gx9_load_nlut_pack(NLUT_PATH_SD);
+    }
     if (g_ldr.lut_count == 0u) return -2;
+    if (g_ldr.cat_count == 0u) g_ldr.active_cat = CAT_MYLUT_ID;
 
     gx9_stream_lut_blob(0u);
     gx9_load_cfg_path(CFG_PATH_SD);
@@ -2842,7 +2878,7 @@ static void gx9_step_film(int delta)
 
 static void gx9_step_category(int delta)
 {
-    if (delta == 0 || g_ldr.cat_count == 0u) return;
+    if (delta == 0) return;
     /* Virtual sidebar order: [0]=CAT_FAV_ID, [1..cat_count]=built-in cats, [cat_count+1]=CAT_MYLUT_ID */
     int total = (int)g_ldr.cat_count + 2;
     int cur;
@@ -3153,7 +3189,7 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
                 gx9_apply_lut_slot(g_pack_lut_count, 1u);
                 set_toast_bi("✓ 已导入自定义 LUT", "✓ Custom LUTs Loaded");
             } else {
-                set_toast_bi("未发现 .CUB (LUTS\\1.CUB)", "No .CUB in LUTS\\1.CUB");
+                set_toast_bi("未发现 LUT (LUTS\\1.S5L)", "No LUT in LUTS\\1.S5L");
             }
             *dirty_out = DIRTY_FULL; return 1;
         }
@@ -3306,7 +3342,7 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
                     set_toast_bi("✓ 已导入自定义 LUT", "✓ Custom LUTs Loaded");
                     g_ui.page = UI_PAGE_SHELF;
                     g_ui.shelf_focus_cat = 0u;
-                } else set_toast_bi("未发现 .CUB (LUTS\\1.CUB)", "No .CUB in LUTS\\1.CUB");
+                } else set_toast_bi("未发现 LUT (LUTS\\1.S5L)", "No LUT in LUTS\\1.S5L");
             } else if (hit.param == 1u) {
                 g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
                 gx9_mark_recipe_edited();
@@ -3644,7 +3680,7 @@ static int gx9_ldr_step(void)
                             g_ui.shelf_focus_cat = 0u;
                             set_toast_bi("✓ 已导入自定义 LUT", "✓ Custom LUTs Loaded");
                         } else {
-                            set_toast_bi("未发现 .CUB (LUTS\\1.CUB)", "No .CUB in LUTS\\1.CUB");
+                            set_toast_bi("未发现 LUT (LUTS\\1.S5L)", "No LUT in LUTS\\1.S5L");
                         }
                     } else if (g_ui.shelf_tile_count > 0u) {
                         g_ui.shelf_focus_cat = 0u;
@@ -3652,7 +3688,7 @@ static int gx9_ldr_step(void)
                         set_toast_bi("请先在胶卷按 AE锁 收藏", "Press AE Lock to Favorite");
                     }
                     dirty = DIRTY_FULL;
-                } else if ((ud != 0 || dial != 0) && g_ldr.cat_count > 0u) {
+                } else if (ud != 0 || dial != 0) {
                     gx9_step_category(ud ? ud : dial);
                     dirty = DIRTY_FULL;
                 }
@@ -3662,7 +3698,7 @@ static int gx9_ldr_step(void)
                     g_ui.shelf_focus_cat = 0u;
                     g_ui.page = UI_PAGE_HOME;
                     dirty = DIRTY_FULL;
-                } else if (dial != 0 && g_ldr.cat_count > 0u) {
+                } else if (dial != 0) {
                     gx9_step_category(dial);
                     dirty = DIRTY_FULL;
                 } else if (lr < 0 && ((g_ui.shelf_sel_in_page % SHELF_COLS) == 0u || g_ui.shelf_tile_count == 0u)) {
@@ -3987,7 +4023,7 @@ static int gx9_ldr_step(void)
                             g_ui.page = UI_PAGE_SHELF;
                             g_ui.shelf_focus_cat = 0u;
                         } else {
-                            set_toast_bi("未发现 .CUB (LUTS\\1.CUB)", "No .CUB in LUTS\\1.CUB");
+                            set_toast_bi("未发现 LUT (LUTS\\1.S5L)", "No LUT in LUTS\\1.S5L");
                         }
                     } else if (g_ui.tools_row == 1u) {
                         g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
