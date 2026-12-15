@@ -1,6 +1,6 @@
 # LUT 浮窗 · nova-gx9 接入点（2026-12-15）
 
-> 状态：**已实现（离线，未上机）**（2026-12-15）。代码工作区 `../gx9-nova-gx9`（分支 `feat/lut-float`，
+> 状态：**真机首测完成（v1）；v2 修复已写卡待复核**（2026-12-15）。代码工作区 `../gx9-nova-gx9`（分支 `feat/lut-float`，
 > 基线 `nova/nova-gx9` @ `f99a3c0` = NOVA GX9 v12.0）。本文记录读完
 > `gx9-studio/src/gx9_ldr.c` / `gx9_hud.c` / `gx9_ui.c` 后的接入点与约束；
 > 版式/键位参考旧 navv A 路线 `port/gx9/navv4/nav_float.c/.h`。行号基于 `f99a3c0`。
@@ -256,7 +256,7 @@ peek / diag 复用（213-225），必须在锁内使用。
 
 ### 7.4 已知限制 / 真机前待确认
 
-- **尚未上机**；未改 SD 卡 / `dist/` 发行文件。真机验证清单见 §5（重点：关闭后无残留、Fn2 不弹 Q.MENU、AF/AE 长按误触/短按 AE 锁、custom HUD on/off、GX9CFG.BIN 持久化）。
+- **首测（v1，2026-12-15）见 §7.6**：v1 真机功能符合预期，但 Fn2 退出无效；v2 修复已写卡待复核。真机验证清单见 §5（重点：关闭后无残留、Fn2 不弹 Q.MENU、AF/AE 长按误触/短按 AE 锁、custom HUD on/off、GX9CFG.BIN 持久化）。
 - EVF/HDMI（`gx9_get_disp_geom().is_1to1 == 0`）：第一版**不绘制浮窗**（仍可长按唤起/按键/退出，只是 EVF 不显示）；后续需按卡片矩形的缩放 blit。
 - stock LV（custom HUD OFF）下卡片矩形直接覆盖 OSD 层该区域的相机原生元素（对焦框/水平仪线等），半透明玻璃透出的是取景视频；退出时清卡片矩形为透明，等相机/固件重画该区域原生 OSD。
 - 卡片内不切类别（类别由全屏菜单切换）；卡片只列当前类别行 + OFF。
@@ -270,3 +270,33 @@ peek / diag 复用（213-225），必须在锁内使用。
 - 字体实测：v2[0] lineH=24/502、v2[1] 29/502、v2[2] 38/312、wm 35/95；三套 v2 含 ASCII+中文，wm 仅 ASCII。卡片采用 v2[0]@256 行、v2[1]@180 百分比、wm@200 标题（与建议一致）。
 - 已按审计修正：`flt` 字段追加到 `gx9_ldr_state_t` 末尾（保 warm-DRAM 旧偏移）；stock LV 静止无 swap 时 12 Hz 重绘 front 的兜底（`g_last_hud_swap_tick` 在 stock present 也更新）；`gx9_close_menu_cleanly()` 清 `flt`；文档余量数字改为实测口径。
 - 仍未覆盖/已接受：stock 退出清两片 OSD 卡片矩形会抹掉该矩形内原生 OSD（等固件重绘）且 task 清 front 与 present 有理论竞态；EVF/HDMI 非 1:1 不显示；`build.sh` 工具链回退依赖 PATH 有 `arm-none-eabi-gcc`。
+
+### 7.6 真机首测与 v2 修复（2026-12-15）
+
+- **v1 首测（用户，真机 `10230b64…`，112,064 B）**：整体符合预期（唤起、取景实时、选择/强度/滚动、HUD/持久化等）；
+  **Fn2 退出无效**，仅半按快门/对焦可退出；追加需求：**SET 确认后浮窗自动隐藏**。测试后 `GX9CFG.BIN`
+  更新为 `da8f8495…`（持久化路径工作）；`GX9BOOT.RUN` 重建。
+- **根因（静态）**：
+  - 实体 Fn2/Q.MENU 不只出现在 group A（`evt+0x00`）的 `GX9_K_FN2=0x00100000`；它还可能被映射为
+    `GX9_K_DELETE(0x80)/GX9_K_Q_MENU(0x2000)/GX9_K_PLAY(0x20)`（v12 菜单的 `btn_del` 组），或出现在
+    **命令键 group D**（0x54 字节记录 `evt+0x44..0x53`，由 `KEY_PACK` 内 `record_writer` 写入，掩码来自
+    `[raw+0x3C] ← [0x05ecac60+0x40]`；raw 布局 `0x80`（旧 navv K_FN2）或 logical `0x00100000`）。
+  - v1 浮窗分支吞了 `btn_del` 却在状态机里忽略它；只读/清 group A 四字，未处理 group D。
+- **v2 修复（`gx9_ldr.c`）**：
+  - 新增 `FLT_GD_FN2_MASK (GX9_K_FN2 | GX9_K_DELETE)` 与 `flt_gd_held/flt_gd_swallow`：浮窗内读
+    `evt+0x44` 命中即 `q_push(EV_CLOSE_FLOAT)`，并清 `evt+0x44/+0x48/+0x4c/+0x50` 候选位。
+  - 浮窗关闭条件由 `do_close_float || btn_fn2` 扩为 `|| btn_del`；关闭时置 `swallow_fn2_until_release`，
+    守卫同时清 group A `GX9_K_FN2` 与 group D 候选位，直到两处都无对应位才释放。
+  - `SET` 改为：`gx9_float_apply_row(g_flt_st.sel)` 应用当前行后 `gx9_close_float_cleanly()` 自动收起；
+    半按快门仍关闭；其余交互不变。
+- **v2 构建（PASS）**：`GX9LDR.BIN` **112,176 B**，
+  `sha256 8448c9ae5fbaaa18958f1adc3b53d6cf4e6e8ace93f5620df5c33bdadd693060`；
+  `__image=0x04758000..0x04773630`，`__bss=0x04773630..0x047ded68`；
+  距 `0x047df000` 余 **0x298 = 664 B**，距 `0x047e0000` 余 **4,760 B**；0 VFP/NEON，无 `__aeabi_*div`；
+  host `test_float` / `test_host` 全 PASS。
+- **写卡**：v2 已写卡根 `F:\GX9LDR.BIN`（`cmp` 一致）；写前备份 v1 测试后状态
+  `../_backups/_card_pre_lut-float-fix1_20261215/`（含测试后的 `GX9CFG.BIN` `da8f8495…`）；原 v12 备份仍在
+  `../_backups/_card_pre_lut-float_20261215/`；保留 `NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`，清 `GX9BOOT.RUN`；
+  卡包快照 `out/card-lut-float-20261215/` 已更新。记录与复核清单见
+  [`out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
+- **待复核**：Fn2 / DEL / Q.MENU 均能关闭浮窗且不弹相机 Q.MENU；SET 应用并收起；其余回归项。

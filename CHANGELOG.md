@@ -86,6 +86,15 @@
   `../_backups/_card_pre_lut-float_20261215/`；清 `GX9BOOT.RUN`；`NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`
   未改；`cmp` 逐字节一致。卡包快照 `out/card-lut-float-20261215/`；写卡记录与上机测试清单
   [`out/hwlogs/20261215-lut-float-cardwrite/README.md`](out/hwlogs/20261215-lut-float-cardwrite/README.md)。
+- **LUT 浮窗真机首测 + v2 修复（2026-12-15）**：用户首测 v1（`10230b64…`）：整体符合预期，但 `Fn2` 退出无效
+  （仅半按对焦可退出）。分析：实体 Fn2/Q.MENU 还会出现在命令键 group D（`evt+0x44`，raw 布局 `0x80` /
+  logical `0x00100000`）或映射为 `GX9_K_DELETE/Q_MENU/PLAY`，旧实现只查 group A `GX9_K_FN2` 并忽略 `btn_del`。
+  修复：浮窗内 `btn_del` 与 group D Fn2 候选位均触发关闭并吞四字到松开（`swallow_fn2_until_release` 扩到
+  group D）；`SET` 改为应用当前行后 `gx9_close_float_cleanly()` 自动收起。**v2 构建 PASS**：`GX9LDR.BIN`
+  112,176 B / `8448c9ae…`；`__image=0x04758000..0x04773630`，`__bss=0x04773630..0x047ded68`
+  （距 `0x047df000` 余 664 B / 距 `0x047e0000` 余 4,760 B）；test_float/test_host PASS。已写卡（写前备份 v1
+  测试后状态 `_backups/_card_pre_lut-float-fix1_20261215/`；保留 `GX9CFG.BIN`，清 `GX9BOOT.RUN`）；待复核。
+  记录 [`out/hwlogs/20261215-lut-float-test1/README.md`](out/hwlogs/20261215-lut-float-test1/README.md)。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 
