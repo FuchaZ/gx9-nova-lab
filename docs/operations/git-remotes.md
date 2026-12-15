@@ -14,11 +14,11 @@
 
 | 分支 | 工作树 | 基于 / 历史 | 跟踪 | 内容 |
 |---|---|---|---|---|
-| `main` | `gx9-nova-lab`（默认分支，暂未动） | 旧 navv 文档基线 | `origin/main` | 暂落后 `feat/luminol-route`；需要时 `--ff-only` 快进 |
-| `feat/luminol-route` | `gx9-nova-lab`（当前 HEAD） | 由 `main` 前进 51 个文档提交 | `origin/feat/luminol-route` | 文档/状态/知识库：nova-gx9 迁移、LUT 浮窗接入/实现/首测/修复/复核 |
+| `main` | `gx9-nova-lab`（默认分支） | 2026-12-15 已快进到 `feat/luminol-route`（与它同一提交） | `origin/main` | 当前文档/状态/知识库（GitHub 默认页） |
+| `feat/luminol-route` | `gx9-nova-lab`（当前 HEAD） | 原由 `main` 前进 51 个文档提交；2026-12-15 已 FF 到 `main` | `origin/feat/luminol-route` | 文档/状态/知识库：nova-gx9 迁移、LUT 浮窗接入/实现/首测/修复/复核 |
 | `feat/lut-float` | `../gx9-nova-gx9`（代码 worktree） | `nova/nova-gx9` @ `f99a3c0` + `a01ebb8` + `5570fce`；与 `main` **无共同祖先** | `origin/feat/lut-float` | `gx9-studio/src/gx9_float.c/.h`、`gx9_ldr.c`、`build.sh`、`tools/test_float.c` |
 
-- 两个 `feat/*` 分支是**独立历史**（各自跟踪 `origin` 同名分支）；不要互相 merge，也不要向 `main` 发 PR。
+- `feat/luminol-route` 与 `main` 是同一文档历史（已同步）；`feat/lut-float` 是**独立历史**，不要向 `main` 发 PR。
 - `feat/lut-float` 从上游 `nova/nova-gx9` 的 `f99a3c0` 直接分叉，**历史里完整包含 nova v12.0 的提交**；它托管在我们
   原仓库 `origin` 下即可，不需要成为 `xwx-maker/nova` 的分支。
 - 若以后想向上游 `xwx-maker/nova` 提 PR：先 fork `xwx-maker/nova`（例如 `FuchaZ/nova`），把 `feat/lut-float`
@@ -29,6 +29,8 @@
 ```bash
 # 文档更新后（在 gx9-nova-lab，当前 feat/luminol-route）
 git push origin feat/luminol-route
+# 同步默认分支 main（与文档分支保持同一提交）
+git switch main && git merge --ff-only feat/luminol-route && git push origin main && git switch feat/luminol-route
 
 # 代码更新后（在 ../gx9-nova-gx9 或本仓库均可；worktree 共享 .git）
 git push origin feat/lut-float
@@ -36,9 +38,6 @@ git push origin feat/lut-float
 # 只拉上游参考（不会推到上游）
 git fetch nova
 
-# 可选：让 GitHub 默认 main 显示当前文档（快进，无 merge 提交）
-git switch main && git merge --ff-only feat/luminol-route && git push origin main
-
-# 可选：确认 nova 只读（已配置为 no_push）
+# 确认 nova 只读（已配置为 no_push）
 git remote -v   # nova ... (push) no_push
 ```
