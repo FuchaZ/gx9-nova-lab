@@ -30,8 +30,9 @@
 | 基座 | **`xwx-maker/nova` 的 `nova-gx9` 分支 v12.0**（NOVA GX9 v12.0，真机已用，功能测试无 bug） |
 | flash | nova-gx9 持久化引导固件 `GX9__V15.bin`（`0x0160`/Ver 1.6，`e74d9bc9…`）；loader `0x047e0000` → `0x04758000` |
 | 卡 | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2：Fn2/DEL/Q.MENU 退出 + SET 收起）+ `NOVAUI.BIN` `209808f1…` + `NOVALUTS.BIN` `bd14acf9…` + `LUTS/` |
-| 代码工作区 | worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 `nova/nova-gx9` @ `f99a3c0`）；本仓库保留为文档/工具/知识库 |
-| 后续路线 | **在 nova-gx9 基础上结合 luminol**（先做我们的 LUT 浮窗） |
+| 代码工作区 | worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 `nova/nova-gx9` @ `f99a3c0`；提交 `a01ebb8` + `5570fce`）；本仓库保留为文档/工具/知识库 |
+| LUT 浮窗 | ✅ **v2 真机验证通过**（2026-12-15，用户：完全符合预期）：长按 AF/AE 唤起、8 行×34 px 卡片、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 应用并收起；详见 [`docs/analysis/lut-float-nova-gx9.md`](docs/analysis/lut-float-nova-gx9.md) §7.6 |
+| 后续路线 | **在 nova-gx9 基础上结合 luminol**（LUT 浮窗已完成） |
 
 - 迁移记录：[`docs/operations/nova-gx9-migration.md`](docs/operations/nova-gx9-migration.md)、
   [`out/hwlogs/20261215-nova-gx9-migration/`](out/hwlogs/20261215-nova-gx9-migration/)。

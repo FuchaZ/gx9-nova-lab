@@ -11,6 +11,7 @@
 | Luminol 风 UI | 7 个 L1 / 48 行 / 409 值；三级焦点；中文 | 真机；pages 198/0 |
 | LUT 数据链 | 冷启动生效；S5L 17³ 四槽；强度 11 档；持久化 | 真机 |
 | A 路线浮窗 | 8 行 × 34 px、玻璃 alpha、长按连续、`Fn2` 退出 | 真机 2026-12-14 |
+| **LUT 浮窗（nova-gx9 v2）** | 长按 AF/AE 唤起、当前类别+OFF、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 应用并收起 | 真机 2026-12-15（用户：完全符合预期） |
 | Fn2 退出 / 白屏守卫 | 不再弹 Q.MENU；菜单内重启不白屏 | 真机 + 守卫日志 |
 | 冷启动唤起（O16） | navv29 在 entry 内重读 trailer；冷启动长按即可唤起 | 真机 2026-12-14 |
 | 测试债 | pages 198/0、navv5 114/0、完整构建 EXIT=0 | 离线 |
@@ -35,8 +36,8 @@ NOVA GX9 v12.0，测试无 bug）。代码 worktree `../gx9-nova-gx9`（分支 `
      默认按 §6 推荐（长按 AF/AE 唤起、当前类别+OFF、选择即生效、(52,56) 卡片）。
    - **已实现并首测 → v2 修复（2026-12-15）**：v1（`10230b64…`，112,064 B）真机首测功能符合预期，但 `Fn2` 退出无效；
      v2 `GX9LDR.BIN` **112,176 B / `8448c9ae…`**，`__bss_end=0x047ded68`（距 `0x047df000` 余 664 B）——
-     增 `DELETE/Q_MENU/PLAY` 与命令键 group D 退出 + 吞键到松开，`SET` 应用后自动收起；已写卡待复核。
-     host `test_float` / `test_host` 与 `verify_gxld.py` PASS。记录
+     增 `DELETE/Q_MENU/PLAY` 与命令键 group D 退出 + 吞键到松开，`SET` 应用后自动收起；**v2 真机复核通过
+     （2026-12-15 用户：完全符合预期）**。host `test_float` / `test_host` 与 `verify_gxld.py` PASS。记录
      [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.6、
      [`out/hwlogs/20261215-lut-float-test1/README.md`](out/hwlogs/20261215-lut-float-test1/README.md)。
 2. **结合 luminol**：读 `analysis/luminol*.md` 的结论，判断 nova-gx9 基座上可移植的 luminol

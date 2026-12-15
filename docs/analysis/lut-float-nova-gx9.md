@@ -1,6 +1,6 @@
 # LUT 浮窗 · nova-gx9 接入点（2026-12-15）
 
-> 状态：**真机首测完成（v1）；v2 修复已写卡待复核**（2026-12-15）。代码工作区 `../gx9-nova-gx9`（分支 `feat/lut-float`，
+> 状态：**真机验证通过（v2，2026-12-15 用户：完全符合预期）**。代码工作区 `../gx9-nova-gx9`（分支 `feat/lut-float`，
 > 基线 `nova/nova-gx9` @ `f99a3c0` = NOVA GX9 v12.0）。本文记录读完
 > `gx9-studio/src/gx9_ldr.c` / `gx9_hud.c` / `gx9_ui.c` 后的接入点与约束；
 > 版式/键位参考旧 navv A 路线 `port/gx9/navv4/nav_float.c/.h`。行号基于 `f99a3c0`。
@@ -256,7 +256,7 @@ peek / diag 复用（213-225），必须在锁内使用。
 
 ### 7.4 已知限制 / 真机前待确认
 
-- **首测（v1，2026-12-15）见 §7.6**：v1 真机功能符合预期，但 Fn2 退出无效；v2 修复已写卡待复核。真机验证清单见 §5（重点：关闭后无残留、Fn2 不弹 Q.MENU、AF/AE 长按误触/短按 AE 锁、custom HUD on/off、GX9CFG.BIN 持久化）。
+- **真机验证（v1 首测 + v2 复核，2026-12-15）见 §7.6**：v2 用户反馈“完全符合预期”。真机验证清单见 §5（重点：关闭后无残留、Fn2 不弹 Q.MENU、AF/AE 长按误触/短按 AE 锁、custom HUD on/off、GX9CFG.BIN 持久化）。
 - EVF/HDMI（`gx9_get_disp_geom().is_1to1 == 0`）：第一版**不绘制浮窗**（仍可长按唤起/按键/退出，只是 EVF 不显示）；后续需按卡片矩形的缩放 blit。
 - stock LV（custom HUD OFF）下卡片矩形直接覆盖 OSD 层该区域的相机原生元素（对焦框/水平仪线等），半透明玻璃透出的是取景视频；退出时清卡片矩形为透明，等相机/固件重画该区域原生 OSD。
 - 卡片内不切类别（类别由全屏菜单切换）；卡片只列当前类别行 + OFF。
@@ -271,7 +271,7 @@ peek / diag 复用（213-225），必须在锁内使用。
 - 已按审计修正：`flt` 字段追加到 `gx9_ldr_state_t` 末尾（保 warm-DRAM 旧偏移）；stock LV 静止无 swap 时 12 Hz 重绘 front 的兜底（`g_last_hud_swap_tick` 在 stock present 也更新）；`gx9_close_menu_cleanly()` 清 `flt`；文档余量数字改为实测口径。
 - 仍未覆盖/已接受：stock 退出清两片 OSD 卡片矩形会抹掉该矩形内原生 OSD（等固件重绘）且 task 清 front 与 present 有理论竞态；EVF/HDMI 非 1:1 不显示；`build.sh` 工具链回退依赖 PATH 有 `arm-none-eabi-gcc`。
 
-### 7.6 真机首测与 v2 修复（2026-12-15）
+### 7.6 真机首测、v2 修复与复核通过（2026-12-15）
 
 - **v1 首测（用户，真机 `10230b64…`，112,064 B）**：整体符合预期（唤起、取景实时、选择/强度/滚动、HUD/持久化等）；
   **Fn2 退出无效**，仅半按快门/对焦可退出；追加需求：**SET 确认后浮窗自动隐藏**。测试后 `GX9CFG.BIN`
@@ -299,4 +299,4 @@ peek / diag 复用（213-225），必须在锁内使用。
   `../_backups/_card_pre_lut-float_20261215/`；保留 `NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`，清 `GX9BOOT.RUN`；
   卡包快照 `out/card-lut-float-20261215/` 已更新。记录与复核清单见
   [`out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
-- **待复核**：Fn2 / DEL / Q.MENU 均能关闭浮窗且不弹相机 Q.MENU；SET 应用并收起；其余回归项。
+- **v2 真机复核通过（用户，2026-12-15）**：反馈 **“测试完毕，完全符合预期”**——Fn2/DEL/Q.MENU 退出、SET 应用并自动收起、半按快门退出、其余交互（唤起/选择/强度/开关/持久化等）均正常；无残留、不弹相机 Q.MENU。复核后卡上 `GX9CFG.BIN` 为 `28fa6607…`（持久化生效）。**任务收口**。

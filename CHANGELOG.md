@@ -93,8 +93,12 @@
   group D）；`SET` 改为应用当前行后 `gx9_close_float_cleanly()` 自动收起。**v2 构建 PASS**：`GX9LDR.BIN`
   112,176 B / `8448c9ae…`；`__image=0x04758000..0x04773630`，`__bss=0x04773630..0x047ded68`
   （距 `0x047df000` 余 664 B / 距 `0x047e0000` 余 4,760 B）；test_float/test_host PASS。已写卡（写前备份 v1
-  测试后状态 `_backups/_card_pre_lut-float-fix1_20261215/`；保留 `GX9CFG.BIN`，清 `GX9BOOT.RUN`）；待复核。
-  记录 [`out/hwlogs/20261215-lut-float-test1/README.md`](out/hwlogs/20261215-lut-float-test1/README.md)。
+  测试后状态 `_backups/_card_pre_lut-float-fix1_20261215/`；保留 `GX9CFG.BIN`，清 `GX9BOOT.RUN`）；后经真机复核通过（见下条）。
+- **LUT 浮窗 v2 真机复核通过（2026-12-15）**：用户确认“测试完毕，完全符合预期”（Fn2/DEL/Q.MENU 退出、
+  SET 应用后自动收起、半按快门/唤起/选择/强度/开关/持久化均正常；无残留、不弹相机 Q.MENU）。卡上
+  `GX9LDR.BIN` 保持 `8448c9ae…`（112,176 B），测试后 `GX9CFG.BIN` = `28fa6607…`。**LUT 浮窗任务收口**；
+  代码提交 `a01ebb8` + `5570fce`；下一路线：在 nova-gx9 上结合 luminol。
+  记录 [`out/hwlogs/20261215-lut-float-test1/README.md`](out/hwlogs/20261215-lut-float-test1/README.md) §6。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

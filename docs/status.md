@@ -11,11 +11,11 @@
 - **后续路线**：不再走自研 navv 载荷（旧线已归档）；**在 nova-gx9 基座上结合 luminol**
   （先做我们的 LUT 浮窗）。代码工作区：worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，
   基于 `nova/nova-gx9` @ `f99a3c0`）。
-- **LUT 浮窗已真机首测并出 v2 修复（2026-12-15）**：v1（`10230b64…`，112,064 B）真机功能总体符合预期，
-  但 `Fn2` 退出无效（仅半按对焦可退出）；已加 `DELETE/Q_MENU/PLAY`（`btn_del`）与命令键 group D
-  （`evt+0x44` 的 Fn2 候选位）退出并吞键到松开，且 `SET` 应用后自动收起 → v2 `8448c9ae…`（112,176 B，
-  `__bss_end=0x047ded68`，距 `0x047df000` 余 664 B），已写卡待复核。host `test_float` + v12 `test_host` +
-  `verify_gxld.py` 全 PASS；详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.6。
+- **LUT 浮窗 v2 真机验证通过（2026-12-15，用户：完全符合预期）**：v1（`10230b64…`）首测发现 Fn2 退出无效；
+  v2 加 `DELETE/Q_MENU/PLAY`（`btn_del`）与命令键 group D（`evt+0x44`）退出并吞键到松开，`SET` 应用后
+  自动收起 → `GX9LDR.BIN` `8448c9ae…`（112,176 B，`__bss_end=0x047ded68`，距 `0x047df000` 余 664 B）
+  真机复核**完全符合预期**。代码 `a01ebb8` + `5570fce`；详见
+  [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.6。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 
@@ -28,7 +28,7 @@
 | 现行 flash | **nova-gx9 持久化引导固件**（`GX9__V15.bin`，包头 `0x0160`/Ver 1.6，sha256 `e74d9bc9…`；`hoangphi01/novax9` loader @ `0x047e0000`）——2026-12-15 深夜迁移完成 |
 | 现行 EEPROM | policy `0x0001`（`ROM BACKUP → SD→DSC` 写回 1 字节；其余与 12-06 母版一致） |
 | 运行载荷 | `a:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C|1`；无自搬运） |
-| 卡运行时文件 | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2，2026-12-15 写卡，待复核）/ `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
+| 卡运行时文件 | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2 真机通过，2026-12-15 写卡）/ `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
 | 旧路线（已下线） | 项目固件 `GX9_minimal_v154_signed`（`0x0154`）、卡钩子 `0x8407D030`、stub `0x03E9F000`、载荷 `0x00A13000` —— 已回滚 / 被覆盖 |
 
 ## 2. 卡上状态（2026-12-15 深夜 nova-gx9；下方为迁移前 navv 记录）
@@ -41,9 +41,9 @@
 > v2 `8448c9ae…`（112,176 B）已写卡根 `GX9LDR.BIN`（`cmp` 一致）——修 `Fn2/DEL/Q.MENU` 退出（含 group D）+
 > `SET` 确认后自动收起。写前备份 v12 原版 `../_backups/_card_pre_lut-float_20261215/` 与 v1 测试后状态
 > `../_backups/_card_pre_lut-float-fix1_20261215/`；`GX9BOOT.RUN` 已清；`NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`
-> 未动（CFG 为用户测试后 `da8f8495…`）；卡包快照 `out/card-lut-float-20261215/`。首测记录/复核清单见
-> [`../out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
-> **待 v2 复核**。
+> 未动（v1 测试后 CFG `da8f8495…`；v2 测试后为 `28fa6607…`）；卡包快照 `out/card-lut-float-20261215/`。
+> 首测/修复/复核记录见 [`../out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
+> **v2 真机复核通过（2026-12-15 用户：完全符合预期）**。
 
 卡已由相机格式化并重写（`out/card-reloc-lut-20261215/`）：
 
@@ -103,6 +103,7 @@
 | 能力 | 证据 |
 |---|---|
 | **nova-gx9 v12.0（现行基座）** | 2026-12-15 真机：菜单出现；用户测试多款功能无 bug |
+| **LUT 浮窗（nova-gx9 v2）** | 真机 2026-12-15：长按 AF/AE 唤起、8 行×34 px 玻璃卡片、选择即生效、强度 ±10%、Fn2/DEL/Q.MENU 退出、SET 应用并收起、持久化；用户“完全符合预期” |
 | 卡载荷从 SD 卡启动 | 多趟真机；`entry` 日志 |
 | 7 个 L1 项 / 48 行 / 409 值；中文界面 | 真机菜单 |
 | 三级焦点（L2 分组 / L3 行）；SET=+1、AF/AE=-1 | 真机 |
@@ -140,7 +141,7 @@
 | 路线 | 状态 |
 |---|---|
 | **nova-gx9 基座（现行）** | ✅ 2026-12-15 真机运行（NOVA GX9 v12.0，功能测试无 bug）；代码工作区 `../gx9-nova-gx9` 分支 `feat/lut-float` |
-| **在 nova-gx9 上结合 luminol（后续）** | 2026-12-15 定的路线：先做我们的 LUT 浮窗（参考 A 路线实现），再接 luminol 软件层 |
+| **在 nova-gx9 上结合 luminol（后续）** | **LUT 浮窗 v2 已完成并真机通过（2026-12-15）**；下一步再接 luminol 软件层 |
 | **A 路线**（CPU raster LUT 浮窗，旧 navv 线） | ✅（旧）真机验证；8 行 × 34 px + `FGLASS` + 10% 强度档 + 长按连续 |
 | **B 路线**（OpenVG / present 前 HUD） | 可调、可见、静态定位完成；**P1 闪烁 / P2 对焦框 / P4 alpha 未收口**；FHOOK 待飞；B7 槽位冲突待修 |
 | **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口。**地基（O18）：navv32 自搬运已离线实现，待真机**。**2026-12-15 决定：改走现成 `nova-gx9` 基座**（loader 直载 `0x04758000`、无自搬运），再在其上做我们的 LUT 浮窗；步骤见 [`operations/nova-gx9-migration.md`](operations/nova-gx9-migration.md)。**代码工作区**：同级 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 remote `nova` 的 `nova/nova-gx9` @ `f99a3c0` = v12.0）|
