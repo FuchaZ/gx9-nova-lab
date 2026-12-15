@@ -116,9 +116,9 @@ class VolumeTarget:
     def reprobe(self) -> winvol.VolumeInfo:
         cur = self.probe(self.info.root)  # type: ignore[misc]
         if cur is None:
-            raise SafetyError("目标卷不可读（SD 卡被拔出、读卡器断开或盘符已变化），已中止")
+            raise SafetyError("读不到 SD 卡（可能被拔出、读卡器断开或盘符变了），已停止操作。")
         if cur.identity() != self.info.identity():
-            raise SafetyError("目标卡身份发生变化（盘符/卷标/文件系统/序列号/容量不一致），已中止")
+            raise SafetyError("SD 卡的身份发生变化（盘符、名称、格式或容量不一致），已停止操作。")
         return cur
 
 
@@ -373,10 +373,10 @@ def snapshot(root: str | Path, rels: Iterable[str]) -> dict[str, FileState]:
 def _assert_backup_root(backup_root: Path, target: VolumeTarget) -> None:
     winvol.assert_local_fixed_path(backup_root)
     if _is_under(target.root, backup_root):
-        raise SafetyError("备份目录不能放在目标 SD 卡内，请选电脑本地固定磁盘上的目录")
+        raise SafetyError("备份文件夹不能放在 SD 卡里，请选择电脑上的文件夹。")
     bdrive = winvol.drive_of_path(backup_root)
     if bdrive and target.info.drive and bdrive.upper() == target.info.drive.upper():
-        raise SafetyError(f"备份目录与目标卡在同一盘符（{bdrive}），请换到电脑本地固定磁盘")
+        raise SafetyError(f"备份文件夹不能和 SD 卡在同一个盘（{bdrive}），请换到电脑硬盘上的文件夹。")
 
 
 def build_plan(
@@ -399,8 +399,8 @@ def build_plan(
     marker = target_path(root, MARKER_NAME)
     if marker.exists() and not allow_existing_marker:
         raise SafetyError(
-            f"卡根存在未完成的写卡事务标记 {MARKER_NAME}；请先用 restore-last 从备份恢复，"
-            "或手工核对备份目录后再操作"
+            f"SD 卡上有上次没写完的标记 {MARKER_NAME}。请先用“恢复到最近一次写卡前”，"
+            "或者检查备份文件夹。"
         )
     notes_l = list(notes or [])
     warnings_l = list(warnings or [])
@@ -415,19 +415,19 @@ def build_plan(
         else:
             rel = assert_writable_rel(raw_rel)
         if rel in seen:
-            raise SafetyError(f"写卡计划中路径重复：{rel}")
+            raise SafetyError(f"要写入的文件重复了：{rel}")
         seen.add(rel)
         src_p = Path(src)
         if not src_p.is_file():
-            raise SafetyError(f"源文件不存在或不是普通文件：{src_p}")
+            raise SafetyError(f"找不到要写入的文件：{src_p}")
         if _is_under(root, src_p):
-            raise SafetyError(f"源文件不能来自目标 SD 卡自身：{src_p}")
+            raise SafetyError(f"要写入的文件不能直接放在 SD 卡上：{src_p}")
         size = src_p.stat().st_size
         digest = assets.sha256_file(src_p)
         tp = target_path(root, rel)
         cur = _file_state(tp)
         if cur.exists and cur.size == size and cur.sha256 == digest:
-            notes_l.append(f"{rel}: 卡上内容已一致，跳过")
+            notes_l.append(f"{rel}：SD 卡上的内容已经一样，跳过")
             continue
         actions.append(FileAction(rel=rel, kind="write", source=src_p, sha256=digest, size=size,
                                   reason="写入/替换"))
@@ -442,7 +442,7 @@ def build_plan(
         tp = target_path(root, rel)
         cur = _file_state(tp)
         if not cur.exists:
-            notes_l.append(f"{rel}: 卡上不存在，跳过删除")
+            notes_l.append(f"{rel}：SD 卡上没有这个文件，跳过")
             continue
         actions.append(FileAction(rel=rel, kind="delete", reason="删除/清理"))
 
@@ -450,8 +450,8 @@ def build_plan(
     need = total_new + 2 * 1024 * 1024  # 暂存副本 + 余量
     if target.info.free_bytes < need:
         raise SafetyError(
-            f"SD 卡剩余空间不足：需要约 {need:,} B（新文件 {total_new:,} B + 2 MiB 余量），"
-            f"当前剩余 {target.info.free_bytes:,} B"
+            f"SD 卡剩余空间不够：大约需要 {need:,} B，现在只剩 {target.info.free_bytes:,} B。"
+            "请清理 SD 卡或换一张卡。"
         )
     return CardPlan(target=target, actions=actions, notes=notes_l, warnings=warnings_l)
 
@@ -499,7 +499,7 @@ def _copy_verified(src: Path, dst: Path, expected_sha: Optional[str] = None) -> 
             os.fsync(fo.fileno())
         digest = h.hexdigest()
         if expected_sha is not None and digest != expected_sha.lower():
-            raise Gx9ToolError(f"复制校验失败：{src}（期望 {expected_sha[:16]}…，实际 {digest[:16]}…）")
+            raise Gx9ToolError(f"复制文件后校验不一致：{src.name}")
         os.replace(tmp, dst)
         return size, digest
     finally:
@@ -566,21 +566,20 @@ def _verify_after(plan: CardPlan, pre_snapshot: dict[str, FileState]) -> list[st
         st = cur.get(a.rel, FileState(False))
         if a.kind == "write":
             if not st.exists:
-                errors.append(f"{a.rel}: 读回时文件不存在")
+                errors.append(f"{a.rel}：写完核对时找不到这个文件")
             elif st.size != a.size or st.sha256 != a.sha256:
                 errors.append(
-                    f"{a.rel}: 读回不一致（期望 {a.size} B / {(a.sha256 or '')[:16]}…，"
-                    f"实际 {st.size} B / {(st.sha256 or '')[:16]}…）"
+                    f"{a.rel}：写入后核对不一致（应为 {a.size} B，实际 {st.size} B）"
                 )
         else:
             if st.exists:
-                errors.append(f"{a.rel}: 删除后仍存在")
+                errors.append(f"{a.rel}：删除后文件还在")
     for rel, before in pre_snapshot.items():
         if rel in action_map:
             continue
         st = cur.get(rel, FileState(False))
         if (st.exists, st.size, st.sha256) != (before.exists, before.size, before.sha256):
-            errors.append(f"未计划改动的文件发生了变化：{rel}")
+            errors.append(f"没有计划改动的文件发生了变化：{rel}")
     return errors
 
 
@@ -613,7 +612,7 @@ def _rollback(
             else:
                 if tp.exists():
                     if tp.is_dir():
-                        raise Gx9ToolError(f"目标路径是目录，无法删除：{a.rel}")
+                        raise Gx9ToolError(f"{a.rel} 是文件夹，不能当成文件删除")
                     tp.unlink()
         except Exception as exc:  # 回滚要尽量继续处理其余文件
             errors.append(f"{a.rel}: {exc}")
@@ -652,32 +651,31 @@ def commit(
     会说明失败阶段、是否已自动回滚、备份目录位置。
     """
     if confirmed is not True:
-        raise ConfirmationError("写卡需要用户明确确认（未确认，SD 卡未改动）")
+        raise ConfirmationError("写卡前需要你确认（还没有改动 SD 卡）")
     log = logger or _NULL_LOG
     target = plan.target
     info = target.info
     root = target.root
     winvol.assert_writable_volume(info)
     if not plan.actions:
-        return TransactionResult(ok=True, stage="noop", message="卡上内容已一致，无需改动（未写卡）",
+        return TransactionResult(ok=True, stage="noop", message="SD 卡上的内容已经一样，不用改动（没有写卡）。",
                                  backup_dir=None, tx_id="", rolled_back=False, card_untouched=True)
 
     # ---- 写前只读复核（尚未改动卡） ----
     marker = target_path(root, MARKER_NAME)
     stage_dir = target_path(root, STAGE_DIR_NAME)
     if marker.exists() and not allow_existing_marker:
-        raise SafetyError(f"卡根存在未完成的写卡事务标记 {MARKER_NAME}；请先用 restore-last 恢复")
+        raise SafetyError(f"SD 卡上有上次没写完的标记 {MARKER_NAME}。请先用“恢复到最近一次写卡前”。")
     if marker.exists() and marker.is_dir():
-        raise SafetyError(f"卡根 {MARKER_NAME} 是目录，无法作为事务标记；请人工检查 SD 卡")
+        raise SafetyError(f"SD 卡上的 {MARKER_NAME} 不是文件，请手动检查这张 SD 卡。")
     for a in plan.actions:
         if a.kind == "write":
             if a.source is None or not Path(a.source).is_file():
-                raise SafetyError(f"源文件不存在：{a.source}")
+                raise SafetyError(f"找不到要写入的文件：{a.source}")
             digest = assets.sha256_file(Path(a.source))
             if a.sha256 is None or digest != a.sha256:
                 raise SafetyError(
-                    f"源文件在预览后发生变化：{Path(a.source).name}（期望 {(a.sha256 or '')[:16]}…，"
-                    f"实际 {digest[:16]}…），请重新预览"
+                    f"要写入的文件在确认后发生了变化：{Path(a.source).name}，请重新查看改动清单。"
                 )
             target_path(root, a.rel)  # 重解析点/白名单复核
         else:
@@ -761,7 +759,7 @@ def commit(
         marker_content = f"GX9TOOL TX\n{tx_id}\nstage=in-progress\n"
         marker.write_text(marker_content, encoding="utf-8", newline="\n")
         if marker.read_text(encoding="utf-8") != marker_content:
-            raise Gx9ToolError("事务标记写入后读回不一致")
+            raise Gx9ToolError("写入标记后核对不一致")
         marker_written = True
 
         # ---- 3) 暂存目录 ----
@@ -787,7 +785,7 @@ def commit(
                     created_dirs.append(tp.parent)
                 staged = stage_dir / Path(*a.rel.split("/"))
                 if not staged.is_file():
-                    raise Gx9ToolError(f"暂存文件缺失：{a.rel}")
+                    raise Gx9ToolError(f"准备好的文件不见了：{a.rel}")
                 os.replace(staged, tp)
                 card_mutated = True
             else:
@@ -812,7 +810,7 @@ def commit(
         _rmtree_quiet(stage_dir)
         result = TransactionResult(
             ok=True, stage="done",
-            message=f"写卡完成，已读回校验（{len(plan.actions)} 项改动）",
+            message=f"写卡完成，已经核对写入结果（{len(plan.actions)} 项改动）。",
             backup_dir=backup_dir, tx_id=tx_id, rolled_back=False, card_untouched=False,
             actions=manifest_rows, restore_of=restore_of,
         )
@@ -831,7 +829,7 @@ def commit(
             })
             return TransactionResult(
                 ok=False, stage=stage_name,
-                message=f"写卡前失败（阶段：{stage_name}），SD 卡未被改动：{err_msg}",
+                message=f"写卡前准备没有通过，SD 卡没有被改动：{err_msg}",
                 backup_dir=backup_dir, tx_id=tx_id, rolled_back=False, card_untouched=True,
                 error=err_msg, actions=manifest_rows, restore_of=restore_of,
             )
@@ -842,7 +840,7 @@ def commit(
             _rmtree_quiet(stage_dir)
             res = TransactionResult(
                 ok=False, stage=stage_name,
-                message=f"写卡失败（阶段：{stage_name}），已自动回滚到写前状态：{err_msg}",
+                message=f"写卡没有成功，已经自动还原到写入前的状态：{err_msg}",
                 backup_dir=backup_dir, tx_id=tx_id, rolled_back=True,
                 card_untouched=(not card_mutated), error=err_msg, actions=manifest_rows,
                 restore_of=restore_of,
@@ -853,8 +851,8 @@ def commit(
 
         res = TransactionResult(
             ok=False, stage="rollback_failed",
-            message=("写卡失败且自动回滚未完全成功。请保留此 SD 卡和电脑备份，不要插回相机；"
-                     f"可用恢复功能从备份还原。失败原因：{err_msg}"),
+            message=("写卡没有成功，自动还原也没有完全成功。请保留这张 SD 卡和电脑里的备份，不要插回相机；"
+                     f"稍后可以用备份还原。原因：{err_msg}"),
             backup_dir=backup_dir, tx_id=tx_id, rolled_back=False, card_untouched=False,
             error=err_msg, rollback_errors=rb_errors, actions=manifest_rows, restore_of=restore_of,
         )
@@ -890,21 +888,21 @@ def load_transaction(backup_tx_dir: str | Path) -> dict:
     tj = d / "transaction.json"
     sh = d / "transaction.sha256"
     if not tj.is_file() or not sh.is_file():
-        raise SafetyError("备份目录缺少 transaction.json / transaction.sha256，无法恢复")
+        raise SafetyError("备份文件夹里缺少清单文件，无法还原。")
     raw = tj.read_bytes()
     actual = hashlib.sha256(raw).hexdigest()
     try:
         expected = sh.read_text(encoding="utf-8").split()[0].strip().lower()
     except (OSError, IndexError) as exc:
-        raise SafetyError(f"transaction.sha256 无法读取：{exc}") from exc
+        raise SafetyError(f"备份清单读不出来：{exc}") from exc
     if actual != expected:
-        raise SafetyError("transaction.json 校验失败（备份清单可能被修改或损坏），拒绝恢复")
+        raise SafetyError("备份清单校验失败（文件可能被改过或损坏），不能用来还原。")
     try:
         data = json.loads(raw.decode("utf-8"))
     except Exception as exc:
-        raise SafetyError(f"transaction.json 无法解析：{exc}") from exc
+        raise SafetyError(f"备份清单格式不对：{exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("actions"), list):
-        raise SafetyError("transaction.json 结构不合法，拒绝恢复")
+        raise SafetyError("备份清单格式不对，不能用来还原。")
     return data
 
 
@@ -926,7 +924,7 @@ def restore_from_backup(
       * 恢复本身也走完整事务（先备份当前卡状态、暂存、读回、失败回滚）。
     """
     if confirmed is not True:
-        raise ConfirmationError("恢复写卡需要用户明确确认（未确认，SD 卡未改动）")
+        raise ConfirmationError("还原 SD 卡前需要你确认（还没有改动 SD 卡）")
     log = logger or _NULL_LOG
     backup_dir = Path(backup_tx_dir)
     data = load_transaction(backup_dir)
@@ -943,7 +941,7 @@ def restore_from_backup(
     except (TypeError, ValueError):
         same = False
     if not same:
-        raise SafetyError("该备份不属于当前这张卡（卷身份不一致），拒绝恢复")
+        raise SafetyError("这个备份不属于当前这张 SD 卡（卡的信息对不上），不能用来还原。")
 
     root = target.root
     marker_present = (root / MARKER_NAME).exists()
@@ -959,10 +957,10 @@ def restore_from_backup(
         if existed:
             src = before_root / Path(*rel.split("/"))
             if not src.is_file():
-                raise SafetyError(f"备份中缺少原始文件，拒绝恢复：{rel}")
+                raise SafetyError(f"备份里缺少原始文件，不能还原：{rel}")
             d = assets.sha256_file(src)
             if d != str(a.get("before_sha256", "")).lower():
-                raise SafetyError(f"备份中的原始文件哈希不符：{rel}")
+                raise SafetyError(f"备份里的原始文件校验不一致，不能还原：{rel}")
             writes[rel] = src
         elif kind == "write":
             deletes.append(rel)
@@ -984,22 +982,22 @@ def restore_from_backup(
     if not marker_present and not post_ok:
         if pre_ok:
             return TransactionResult(
-                ok=True, stage="noop", message="SD 卡内容已经是那次写卡前的状态，无需恢复",
+                ok=True, stage="noop", message="SD 卡已经是写卡前的状态，不需要还原。",
                 backup_dir=None, tx_id="", rolled_back=False, card_untouched=True,
                 restore_of=backup_dir.name,
             )
         raise SafetyError(
-            "SD 卡当前内容与那次写卡事务完成后的状态不一致（可能被相机或其他工具改过），"
-            "拒绝自动恢复；请先人工核对备份目录"
+            "SD 卡现在的内容和那次写卡完成后的状态不一样（可能被相机或其他程序改过），"
+            "为了安全不自动还原。请先核对备份文件夹。"
         )
 
     plan = build_plan(
         target, writes=writes, deletes=deletes, internal_restore=True, allow_existing_marker=True,
-        notes=[f"从备份恢复：{backup_dir.name}"],
+        notes=[f"正在用备份还原：{backup_dir.name}"],
     )
     if plan.is_noop:
         return TransactionResult(
-            ok=True, stage="noop", message="SD 卡当前内容已与备份一致，无需恢复",
+            ok=True, stage="noop", message="SD 卡的内容已经和备份一样，不需要还原。",
             backup_dir=None, tx_id="", rolled_back=False, card_untouched=True,
             restore_of=backup_dir.name,
         )

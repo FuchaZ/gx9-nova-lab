@@ -137,11 +137,11 @@ class UpgradeWithPrebakedLutsTest(unittest.TestCase):
         ap = self._ap(ldr=unknown, luts_dir=None)
         with self.assertRaises(SafetyError) as cm:
             service.build_upgrade_plan(self.target, ap, include_prebaked_luts=False, catalog=self.catalog)
-        self.assertIn("不在已知哈希锚点表内", str(cm.exception))
+        self.assertIn("不在已知列表中", str(cm.exception))
         plan = service.build_upgrade_plan(self.target, ap, include_prebaked_luts=False,
                                           allow_unknown_runtime=True, catalog=self.catalog)
         try:
-            self.assertTrue(any("未知 GX9LDR.BIN" in w for w in plan.warnings))
+            self.assertTrue(any("未识别的 GX9LDR.BIN" in w for w in plan.warnings))
             self.assertIn("GX9LDR.BIN", {a.rel for a in plan.actions})
         finally:
             service.cleanup_plan(plan)

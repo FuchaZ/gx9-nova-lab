@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """LUT 烘焙适配：调用仓库 ``tools/bake_s5l_gx9.py``（不改动该脚本）+ S5L1 校验。
 
-当前模型（2026-12-15 统一 S5L）：
-  * 卡上 ``A:\\LUTS\\1.S5L .. 64.S5L``（总数上限 64；自带 56 条占 1..56，用户新 LUT 默认从 57 起）；
+当前模型（2026-12-15 纯自定义 LUT）：
+  * 卡上 ``A:\\LUTS\\1.S5L .. 64.S5L``（总数上限 64，全部为自定义 LUT，槽位从 1 起自动找空位）；
   * 本模块只负责“烘到本地目录 / 校验 / 选槽 / 生成清单”；写卡由 ``service.py`` 走 card 事务。
 """
 
@@ -67,22 +67,22 @@ def validate_s5l(path: str | Path) -> S5LInfo:
     """校验一个 S5L1 文件（大小 / magic / version / flags / CRC32）。失败抛 SafetyError。"""
     p = Path(path)
     if not p.is_file():
-        raise SafetyError(f"S5L 文件不存在：{p}")
+        raise SafetyError(f"找不到 LUT 文件：{p}")
     raw = p.read_bytes()
     if len(raw) not in (S5L17_SIZE, S5L33_SIZE):
-        raise SafetyError(f"{p.name}: 大小 {len(raw)} B 不是 17³（{S5L17_SIZE}）或 33³（{S5L33_SIZE}）")
+        raise SafetyError(f"{p.name}: 不是有效的 LUT 文件（大小不对）")
     magic, ver, flags, crc, title_b, reserved = struct.unpack_from("<4I24s24s", raw, 0)
     grid = 17 if len(raw) == S5L17_SIZE else 33
     want_flag = S5L_FLAG_YCBCR17 if grid == 17 else S5L_FLAG_YCBCR33
     if magic != S5L_MAGIC:
-        raise SafetyError(f"{p.name}: magic 不是 S5L1")
+        raise SafetyError(f"{p.name}: 不是有效的 LUT 文件（文件头不对）")
     if ver != S5L_VERSION:
-        raise SafetyError(f"{p.name}: version={ver}（期望 {S5L_VERSION}）")
+        raise SafetyError(f"{p.name}: 不是有效的 LUT 文件（版本不对）")
     if (flags & (S5L_FLAG_BEEF9 | want_flag)) != (S5L_FLAG_BEEF9 | want_flag):
-        raise SafetyError(f"{p.name}: flags=0x{flags:X} 与 {grid}³ 不符")
+        raise SafetyError(f"{p.name}: 不是有效的 LUT 文件（格式不对）")
     calc = zlib.crc32(raw[S5L_HEADER:]) & 0xFFFFFFFF
     if calc != crc:
-        raise SafetyError(f"{p.name}: CRC32 校验失败（表头 {crc:08X}，实际 {calc:08X}）")
+        raise SafetyError(f"{p.name}: LUT 文件内容损坏（校验不一致）")
     title = title_b.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
     return S5LInfo(path=p, size=len(raw), sha256=assets.sha256_file(p), grid=grid, flags=flags,
                    title=title, style=reserved[23])
@@ -125,7 +125,7 @@ def find_bake_script(repo_root: Optional[str | Path] = None) -> Path:
     for p in cands:
         if p.is_file():
             return p
-    raise ExternalToolError(f"找不到烘焙脚本：{cands[0]}", stage="bake")
+    raise ExternalToolError(f"找不到 LUT 转换工具（tools/bake_s5l_gx9.py）：{cands[0]}", stage="bake")
 
 
 _SUPPORTS_START_CACHE: dict[str, bool] = {}
@@ -154,27 +154,26 @@ def bake_batch(cubes_dir: str | Path, out_dir: str | Path, *, size: int = 17, st
     返回前逐个校验 S5L1 头与 CRC32。
     """
     if size not in (17, 33):
-        raise Gx9ToolError("--size 只能是 17 或 33")
+        raise Gx9ToolError("LUT 精度只能是 17 或 33。")
     src_dir = Path(cubes_dir)
     if not src_dir.is_dir():
-        raise Gx9ToolError(f".cube 目录不存在：{src_dir}")
+        raise Gx9ToolError(f"文件夹不存在：{src_dir}")
     dst_dir = Path(out_dir)
     dst_dir.mkdir(parents=True, exist_ok=True)
     bake_script = Path(script) if script else find_bake_script(repo_root)
 
     entries = [p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in (".cube", ".vlt")]
     if not entries:
-        raise Gx9ToolError("目录里没有 .cube 文件")
+        raise Gx9ToolError("这个文件夹里没有 .cube 文件。")
     if any(p.suffix.lower() == ".vlt" for p in entries):
-        raise ExternalToolError("当前烘焙脚本不支持 .vlt；请先把 .VLT 转成 .cube", stage="bake")
+        raise ExternalToolError("目前只支持 .cube 文件，还不支持 .vlt；请先把 .VLT 转成 .cube。", stage="bake")
     count = len(entries)
     start_slot = 1 if start is None else int(start)
     if start_slot < 1 or start_slot + count - 1 > MAX_SLOTS:
-        raise SafetyError(f"--nova-slots 共 64 槽（A:\\LUTS\\1.S5L..64.S5L）；"
-                          f"start={start_slot} + {count} 个文件超出范围")
+        raise SafetyError(f"最多只能放 64 个 LUT：现在从第 {start_slot} 个开始放 {count} 个，超出了范围。")
     supports_start = _supports_start(bake_script)
     if start_slot != 1 and not supports_start:
-        raise ExternalToolError("当前烘焙脚本不支持 --start（旧 16 槽版本）；请升级脚本或改用 start=1",
+        raise ExternalToolError("当前 LUT 转换工具版本较旧，不支持指定位置；请更新工具，或者把新 LUT 放到前面空位。",
                                 stage="bake")
 
     cmd = paths.script_command(bake_script, [
@@ -187,14 +186,14 @@ def bake_batch(cubes_dir: str | Path, out_dir: str | Path, *, size: int = 17, st
         proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=timeout)
     except subprocess.TimeoutExpired as exc:
-        raise ExternalToolError(f"烘焙超时（>{timeout}s）", stage="bake") from exc
+        raise ExternalToolError(f"转换 LUT 超时（超过 {timeout} 秒）", stage="bake") from exc
     except OSError as exc:
-        raise ExternalToolError(f"无法运行烘焙脚本：{exc}", stage="bake") from exc
+        raise ExternalToolError(f"无法运行 LUT 转换工具：{exc}", stage="bake") from exc
     summary = [ln.strip() for ln in (proc.stdout or "").splitlines()
                if ln.strip().startswith(("[BAKED]", "[WARN]"))][:64]
     if proc.returncode != 0:
         err_tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
-        raise ExternalToolError("烘焙脚本失败（退出码 %d）：%s" % (proc.returncode, " | ".join(err_tail)),
+        raise ExternalToolError("转换 LUT 失败（退出码 %d）：%s" % (proc.returncode, " | ".join(err_tail)),
                                 stage="bake", detail="\n".join(summary))
 
     outputs: list[BakedFile] = []
@@ -202,11 +201,11 @@ def bake_batch(cubes_dir: str | Path, out_dir: str | Path, *, size: int = 17, st
         name = f"{slot}.S5L"
         p = dst_dir / name
         if not p.is_file():
-            raise ExternalToolError(f"烘焙脚本没有生成预期文件 {name}", stage="verify")
+            raise ExternalToolError(f"转换后没有找到预期的 LUT 文件：{name}", stage="verify")
         info = validate_s5l(p)
         outputs.append(BakedFile(slot=slot, name=name, path=p, size=info.size, sha256=info.sha256,
                                  title=info.title, grid=info.grid, style=info.style))
-    return BakeResult(ok=True, message=f"已烘焙 {len(outputs)} 个 LUT → 槽位 {start_slot}..{start_slot + count - 1}",
+    return BakeResult(ok=True, message=f"已转换 {len(outputs)} 个 LUT（放到第 {start_slot} 到 {start_slot + count - 1} 个位置）",
                       outputs=outputs, summary=summary)
 
 
@@ -230,24 +229,24 @@ def plan_slots(occupied: Iterable[int], count: int, *, start: Optional[int] = No
                overwrite: bool = False) -> int:
     """选择连续槽位起始号。默认自动找第一段连续空闲槽；显式 start 时检查冲突/上限。"""
     if count <= 0:
-        raise Gx9ToolError("没有要写入的 LUT")
+        raise Gx9ToolError("没有要写入的 LUT。")
     occupied_set = {int(x) for x in occupied}
     if start is not None:
         s = int(start)
         if s < 1 or s + count - 1 > MAX_SLOTS:
-            raise SafetyError(f"槽位超出范围：start={s}，数量={count}（上限 64 槽）")
+            raise SafetyError(f"位置超出范围：从第 {s} 个开始放 {count} 个，最多只能有 64 个。")
         conflicts = [n for n in range(s, s + count) if n in occupied_set]
         if conflicts and not overwrite:
             raise SafetyError(
-                "LUT 槽位冲突：LUTS/" + "、".join(f"{n}.S5L" for n in conflicts) +
-                " 已存在；请用 --start 指定空闲槽位，或显式允许覆盖（会先备份旧文件）"
+                "LUT 位置冲突：LUTS/" + "、".join(f"{n}.S5L" for n in conflicts) +
+                " 已经有内容不同的文件；请换一个位置，或者允许覆盖（会先备份旧文件）。"
             )
         return s
     for s in range(1, MAX_SLOTS - count + 2):
         if all(n not in occupied_set for n in range(s, s + count)):
             return s
-    raise SafetyError(f"LUTS 槽位 1..{MAX_SLOTS} 已没有连续 {count} 个空闲槽；"
-                      "请用 --start 指定槽位并显式允许覆盖")
+    raise SafetyError(f"64 个 LUT 位置都满了，放不下连续的 {count} 个；"
+                      "请指定要替换哪个位置，并允许覆盖（会先备份旧文件）。")
 
 
 def render_manifest(entries: dict[int, tuple[str, str]]) -> str:
@@ -267,7 +266,7 @@ def collect_luts_dir(luts_dir: str | Path) -> tuple[list[BakedFile], Optional[st
     """
     d = Path(luts_dir)
     if not d.is_dir():
-        raise Gx9ToolError(f"LUTS 目录不存在：{d}")
+        raise Gx9ToolError(f"找不到 LUT 文件夹：{d}")
     out: list[BakedFile] = []
     for p in sorted(d.iterdir(), key=lambda x: x.name):
         if not p.is_file():
@@ -279,7 +278,7 @@ def collect_luts_dir(luts_dir: str | Path) -> tuple[list[BakedFile], Optional[st
         out.append(BakedFile(slot=int(m.group(1)), name=f"{int(m.group(1))}.S5L", path=p, size=info.size,
                              sha256=info.sha256, title=info.title, grid=info.grid, style=info.style))
     if not out:
-        raise Gx9ToolError(f"LUTS 目录里没有 1..64 的 S5L 文件：{d}")
+        raise Gx9ToolError(f"这个文件夹里没有可用的 LUT 文件：{d}")
     manifest_p = d / "S5L.TXT"
     manifest = manifest_p.read_text(encoding="utf-8", errors="replace") if manifest_p.is_file() else None
     return out, manifest

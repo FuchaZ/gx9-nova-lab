@@ -116,14 +116,14 @@ def find_policy_script(repo_root: str | Path, explicit: Optional[str | Path] = N
 def script_info(script: str | Path, catalog: assets.AssetCatalog = assets.DEFAULT_CATALOG) -> dict:
     p = Path(script)
     if not p.is_file():
-        raise SafetyError(f"policy 脚本不存在：{p}")
+        raise SafetyError(f"找不到解锁脚本：{p}")
     size = p.stat().st_size
     digest = assets.sha256_file(p)
     anchor = catalog.find(POLICY_SCRIPT_NAME, size, digest)
     return {
         "path": str(p), "name": p.name, "size": size, "sha256": digest,
         "known": anchor is not None,
-        "label": anchor.label if anchor else "未在已知参考哈希中（仍可使用，请确认来源可信）",
+        "label": "常见版本" if anchor else "不常见的版本（仍可使用，请确认来源可信）",
     }
 
 
@@ -135,7 +135,7 @@ def parse_policy_byte(text: str) -> Optional[int]:
 def run_policy_script(script: str | Path, args: list[str], *, timeout: int = 240) -> tuple[int, str, str]:
     p = Path(script)
     if not p.is_file():
-        raise SafetyError(f"policy 脚本不存在：{p}")
+        raise SafetyError(f"找不到解锁脚本：{p}")
     cmd = paths.script_command(p, args)
     try:
         proc = subprocess.run(
@@ -143,39 +143,39 @@ def run_policy_script(script: str | Path, args: list[str], *, timeout: int = 240
             timeout=timeout, cwd=str(p.parent),
         )
     except subprocess.TimeoutExpired as exc:
-        raise ExternalToolError(f"policy 脚本执行超时（>{timeout}s）", stage="policy") from exc
+        raise ExternalToolError(f"解锁脚本运行超时（超过 {timeout} 秒）", stage="policy") from exc
     except OSError as exc:
-        raise ExternalToolError(f"无法运行 policy 脚本：{exc}", stage="policy") from exc
+        raise ExternalToolError(f"无法运行解锁脚本：{exc}", stage="policy") from exc
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 
 def verify_dump(script: str | Path, dump: str | Path, *, timeout: int = 240) -> PolicyResult:
     dump_p = Path(dump)
     if not dump_p.is_file():
-        return PolicyResult(ok=False, stage="verify", message=f"EEPROM dump 不存在：{dump_p.name}")
+        return PolicyResult(ok=False, stage="verify", message=f"找不到这个数据文件：{dump_p.name}")
     rc, out, err = run_policy_script(script, ["--verify", str(dump_p)], timeout=timeout)
     details = sanitize_policy_output(out)
     if err.strip():
         details += [redact(x) for x in sanitize_eeprom_text(err)[:400].splitlines() if x.strip()][:4]
     ok = rc == 0 and bool(_VERIFY_PASS_RE.search(out))
-    msg = "结构校验 PASS" if ok else ("结构校验有备注（CHECK NOTES），请检查母版" if _VERIFY_FAIL_RE.search(out)
-                                      else f"结构校验未通过（退出码 {rc}）")
+    msg = "文件格式检查通过" if ok else ("文件格式有异常备注，请检查这个文件" if _VERIFY_FAIL_RE.search(out)
+                                        else f"文件格式检查没有通过（退出码 {rc}）")
     return PolicyResult(ok=ok, stage="verify", message=msg, details=details)
 
 
 def locate_policy(script: str | Path, dump: str | Path, *, timeout: int = 240) -> PolicyResult:
     dump_p = Path(dump)
     if not dump_p.is_file():
-        return PolicyResult(ok=False, stage="locate", message=f"EEPROM dump 不存在：{dump_p.name}")
+        return PolicyResult(ok=False, stage="locate", message=f"找不到这个数据文件：{dump_p.name}")
     rc, out, err = run_policy_script(script, ["--locate-policy", str(dump_p)], timeout=timeout)
     val = parse_policy_byte(out)
     details = sanitize_policy_output(out)
     ok = rc == 0 and val is not None
     if val is None:
-        msg = "未能定位 policy 字节（dump 可能未覆盖 0x03f1801a / FIX word 0xc00d）"
+        msg = "在这个文件里找不到解锁位置（文件可能不完整）"
     else:
-        desc = {0: "factory（强制 ECDSA）", 1: "accept unsigned（已解锁）"}.get(val, "unexpected")
-        msg = f"policy byte = 0x{val:02x}（{desc}）"
+        desc = {0: "原厂未解锁", 1: "已解锁"}.get(val, "状态异常")
+        msg = f"解锁状态：0x{val:02x}（{desc}）"
     return PolicyResult(ok=ok, stage="locate", message=msg, policy_value=val, details=details)
 
 
@@ -183,21 +183,21 @@ def emit_edited(script: str | Path, src: str | Path, dst: str | Path, *, timeout
     src_p = Path(src)
     dst_p = Path(dst)
     if not src_p.is_file():
-        return PolicyResult(ok=False, stage="emit", message=f"源 dump 不存在：{src_p.name}")
+        return PolicyResult(ok=False, stage="emit", message=f"找不到源文件：{src_p.name}")
     dst_p.parent.mkdir(parents=True, exist_ok=True)
     rc, out, err = run_policy_script(script, ["--emit-edited", str(src_p), str(dst_p)], timeout=timeout)
     details = sanitize_policy_output(out)
     if rc != 0 or not dst_p.is_file():
         details += [redact(x) for x in sanitize_eeprom_text(err)[:400].splitlines() if x.strip()][:4]
-        return PolicyResult(ok=False, stage="emit", message=f"生成解锁版候选失败（退出码 {rc}）", details=details)
+        return PolicyResult(ok=False, stage="emit", message=f"生成解锁文件失败（退出码 {rc}）", details=details)
     v = verify_dump(script, dst_p, timeout=timeout)
     loc = locate_policy(script, dst_p, timeout=timeout)
     details += v.details + loc.details
     ok = v.ok and loc.ok and loc.policy_value == 1
     if not ok:
-        msg = f"解锁版候选校验失败（policy={loc.policy_value!r}）"
+        msg = f"生成的解锁文件检查没通过（当前值 {loc.policy_value!r}）"
     else:
-        msg = "已生成解锁版候选：policy 0x0000 → 0x0001（仅候选文件，尚未写卡）"
+        msg = "已生成解锁版 GX9F.TXT（已验证，还没有写入 SD 卡）"
     return PolicyResult(ok=ok, stage="emit", message=msg, policy_value=loc.policy_value,
                         details=details, output_path=dst_p)
 
@@ -213,22 +213,22 @@ def prepare_unlocked_gx9f(script: str | Path, master_gx9f: str | Path,
     script_p = Path(script)
     master = Path(master_gx9f)
     if not master.is_file():
-        return PolicyResult(ok=False, stage="precheck", message=f"母版 GX9F.TXT 不存在：{master}",
+        return PolicyResult(ok=False, stage="precheck", message=f"找不到原厂 GX9F.TXT：{master}",
                             script_sha256=info["sha256"], script_known=info["known"])
     loc0 = locate_policy(script_p, master)
     if not loc0.ok or loc0.policy_value is None:
         return PolicyResult(ok=False, stage="precheck",
-                            message=f"无法在原厂母版中定位 policy 字节：{loc0.message}",
+                            message=f"无法在原厂 GX9F.TXT 里找到解锁位置：{loc0.message}",
                             details=loc0.details, script_sha256=info["sha256"], script_known=info["known"])
     if loc0.policy_value != 0:
         return PolicyResult(ok=False, stage="precheck",
-                            message=f"母版 policy 已是 0x{loc0.policy_value:02x}（应使用原厂母版 0x0000）；"
-                                    "拒绝基于非原厂母版生成解锁版",
+                            message=f"这个 GX9F.TXT 已经解锁过（当前 0x{loc0.policy_value:02x}），"
+                                    "不能用来生成解锁版；请使用原厂备份。",
                             details=loc0.details, policy_value=loc0.policy_value,
                             script_sha256=info["sha256"], script_known=info["known"])
     v0 = verify_dump(script_p, master)
     if not v0.ok:
-        return PolicyResult(ok=False, stage="precheck", message="原厂母版结构校验未通过：" + v0.message,
+        return PolicyResult(ok=False, stage="precheck", message="原厂 GX9F.TXT 检查没有通过：" + v0.message,
                             details=v0.details, policy_value=0,
                             script_sha256=info["sha256"], script_known=info["known"])
     out = Path(out_dir) / "GX9F_policy1.txt"
@@ -236,6 +236,6 @@ def prepare_unlocked_gx9f(script: str | Path, master_gx9f: str | Path,
     res.script_sha256 = info["sha256"]
     res.script_known = info["known"]
     if res.ok:
-        res.message = "已从原厂母版生成解锁版候选 GX9F_policy1.txt：policy 0x0000 → 0x0001（已验证）"
+        res.message = "已生成解锁版 GX9F.TXT（已验证，还没有写入 SD 卡）"
         res.details = (loc0.details + res.details)[:24]
     return res

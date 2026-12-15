@@ -132,7 +132,7 @@ class TransactionTest(unittest.TestCase):
         target = card.VolumeTarget(info=small, probe=lambda _r: small)
         with self.assertRaises(SafetyError) as cm:
             card.build_plan(target, writes={"GX9LDR.BIN": self.new_ldr}, deletes=[])
-        self.assertIn("空间不足", str(cm.exception))
+        self.assertIn("空间不够", str(cm.exception))
 
     def test_confirmation_required(self):
         plan = self._plan()

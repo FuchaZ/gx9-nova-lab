@@ -93,7 +93,7 @@ class ScanTest(unittest.TestCase):
         sc = self._scan()
         self.assertEqual(sc.primary_mode, "eeprom_step")
         self.assertTrue(sc.flags["eeprom_complete"])
-        self.assertIn("三件套齐全", sc.headline)
+        self.assertIn("三个都在", sc.headline)
         (self.root / "GX9U.TXT").unlink()
         sc2 = self._scan()
         self.assertEqual(sc2.primary_mode, "eeprom_step")
@@ -114,7 +114,7 @@ class ScanTest(unittest.TestCase):
         write(self.root / "GX9__V15.bin", b"unknown-fw")
         sc3 = self._scan()
         self.assertTrue(sc3.flags["fw_unknown"])
-        self.assertTrue(any("请勿用于刷机" in h for h in sc3.hints))
+        self.assertTrue(any("不要用它刷机" in h for h in sc3.hints))
 
     def test_unfinished_transaction_marker(self):
         write(self.root / "GX9LDR.BIN", self.ldr_new)

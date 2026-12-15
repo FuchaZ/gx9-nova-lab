@@ -64,10 +64,11 @@ def guess_default_assets(repo_root: Optional[str | Path] = None) -> AssetPaths:
     """按仓库本地已知位置探测默认资产（全部可选；不存在则留空）。"""
     repo = Path(repo_root) if repo_root else REPO_ROOT
     ap = AssetPaths()
-    unified = repo / "out" / "card-s5l-unified-20261215"
+    custom = repo / "out" / "card-custom-lut-only-20261215"
     ldr_candidates = [
-        unified / "GX9LDR.BIN",
+        custom / "GX9LDR.BIN",
         repo.parent / "gx9-nova-gx9" / "gx9-studio" / "out" / "GX9LDR.BIN",
+        repo / "out" / "card-s5l-unified-20261215" / "GX9LDR.BIN",
         repo / "out" / "card-lut-float-20261215" / "GX9LDR.BIN",
         repo / "out" / "card-nova-gx9-v12" / "GX9LDR.BIN",
     ]
@@ -76,6 +77,7 @@ def guess_default_assets(repo_root: Optional[str | Path] = None) -> AssetPaths:
             ap.ldr = c
             break
     for name, attr in (
+        (custom / "NOVAUI.BIN", "ui"),
         (repo / "out" / "card-nova-gx9-v12" / "NOVAUI.BIN", "ui"),
         (repo / "out" / "card-nova-gx9-v12" / "NOVALUTS.BIN", "luts"),
         (repo / "out" / "packages" / "nova-gx9" / "GX9__V15.bin", "bootfw"),
@@ -83,12 +85,13 @@ def guess_default_assets(repo_root: Optional[str | Path] = None) -> AssetPaths:
     ):
         if name.is_file():
             setattr(ap, attr, name)
-    luts_dir = unified / "LUTS"
-    if not luts_dir.is_dir():
-        latest = _latest_dir(repo / "out", "card-s5l-")
+    # 纯自定义 LUT 构建：不再默认套用旧统一卡包的 1..56 自带 LUT 目录
+    luts_dir = (custom / "LUTS") if (custom / "LUTS").is_dir() else None
+    if luts_dir is None:
+        latest = _latest_dir(repo / "out", "card-custom-lut-")
         if latest is not None and (latest / "LUTS").is_dir():
             luts_dir = latest / "LUTS"
-    if luts_dir.is_dir():
+    if luts_dir is not None and luts_dir.is_dir():
         ap.luts_dir = luts_dir
     ap.policy_script = policy.find_policy_script(repo)
     return ap
@@ -156,18 +159,23 @@ def verify_assets(ap: AssetPaths, catalog: assets.AssetCatalog = assets.DEFAULT_
 def asset_report_text(report: dict) -> str:
     lines = []
     for k, item in report["items"].items():
-        status = item["status"].upper()
-        if item["status"] == "missing" and k == "NOVALUTS.BIN":
-            status = "可选/未提供"
-        size = f"{item['size']:,} B" if item.get("size") is not None else "—"
-        sha = (item.get("sha256") or "—")[:16]
-        lines.append(f"  {k:<22} {status:<8} {size:<16} {sha}…  {item.get('label') or item.get('message', '')}")
-        if item.get("status") == "unknown" and item.get("sha256"):
-            lines.append(f"      ⚠ 实际 SHA-256：{item['sha256']}")
+        st = item.get("status")
+        if st == "ok":
+            word = "通过"
+        elif st == "unknown":
+            word = "不是已知版本"
+        elif st == "missing":
+            word = "未提供（可选）" if k == "NOVALUTS.BIN" else "未提供"
+        else:
+            word = "读不出来"
+        msg = "" if st == "ok" else (item.get("message") or "")
+        lines.append(f"  {k:<22} {word}" + (f"  {msg}" if msg else ""))
+        if st == "unknown" and item.get("sha256"):
+            lines.append(f"      SHA-256：{item['sha256']}")
     if report.get("luts_dir"):
-        lines.append(f"  预热 LUTS 目录          {report['luts_dir']}")
-    lines.append(f"  运行时资产是否可写卡：{'是' if report['overall_runtime_ok'] else '否'}")
-    return "\n".join(lines)
+        lines.append(f"  已选择的 LUT 文件夹：{report['luts_dir']}")
+    lines.append(f"  程序文件是否齐全：{'是' if report['overall_runtime_ok'] else '否'}")
+    return chr(10).join(lines)
 
 
 def load_card(drive: str) -> card.VolumeTarget:
@@ -175,7 +183,7 @@ def load_card(drive: str) -> card.VolumeTarget:
     d = winvol.normalize_drive(drive)
     info = winvol.probe_root(d + "\\")
     if info is None:
-        raise Gx9ToolError(f"找不到盘符 {d} 对应的卷（请确认读卡器已插入、盘符正确）")
+        raise Gx9ToolError(f"找不到盘符 {d}，请确认读卡器插好、盘符正确。")
     winvol.assert_writable_volume(info)
     return card.VolumeTarget(info=info, probe=winvol.probe_root)
 
@@ -185,20 +193,20 @@ def _check_runtime_assets(ap: AssetPaths, catalog: assets.AssetCatalog, allow_un
     ldr_chk = assets.check_file("GX9LDR.BIN", ap.ldr, catalog)
     ui_chk = assets.check_file("NOVAUI.BIN", ap.ui, catalog)
     if ldr_chk.status == "missing":
-        raise SafetyError("未找到 GX9LDR.BIN（请用 --assets-dir 或 --ldr 指定资产）")
+        raise SafetyError("没有找到主程序 GX9LDR.BIN，请点“修改文件…”选择它的位置。")
     if ldr_chk.status == "unreadable":
-        raise SafetyError(f"GX9LDR.BIN 无法读取：{ldr_chk.message}")
+        raise SafetyError(f"GX9LDR.BIN 读不出来：{ldr_chk.message}")
     if ldr_chk.status == "unknown" and not allow_unknown_runtime:
         raise SafetyError(
-            f"GX9LDR.BIN 不在已知哈希锚点表内（实际 {ldr_chk.size} B / {ldr_chk.sha256}）；"
-            "如确认要写入未知构建，请显式允许（CLI: --allow-unknown-runtime；GUI 会二次确认）"
+            f"无法识别 GX9LDR.BIN 的版本（不在已知列表中，实际 {ldr_chk.size} B，SHA-256 {ldr_chk.sha256}）。"
+            "如果这是你自己编译的版本，可以确认后继续写入。"
         )
     if ldr_chk.status == "unknown":
-        warnings.append(f"⚠ 写入未知 GX9LDR.BIN 构建：{ldr_chk.size} B / SHA-256 {ldr_chk.sha256}（不在锚点表内，已由用户显式允许）")
+        warnings.append(f"⚠ 正在写入未识别的 GX9LDR.BIN 版本（{ldr_chk.size} B，SHA-256 {ldr_chk.sha256}），请确认这是你自己编译的版本。")
     if ui_chk.status == "missing":
-        raise SafetyError("未找到 NOVAUI.BIN（UI 资源，运行时必需）")
+        raise SafetyError("没有找到界面文件 NOVAUI.BIN，请点“修改文件…”选择它的位置。")
     if not ui_chk.ok:
-        raise SafetyError(f"NOVAUI.BIN 校验失败：{ui_chk.message}（实际 SHA-256 {ui_chk.sha256}）")
+        raise SafetyError(f"界面文件 NOVAUI.BIN 不是正确的版本（{ui_chk.message}），请换回正确的文件。")
     luts_optional = False
     if ldr_chk.anchor is not None:
         requires_novaluts = ldr_chk.anchor.requires_novaluts
@@ -259,7 +267,7 @@ def build_upgrade_plan(
     root = target.root
     target.reprobe()
     if (root / card.MARKER_NAME).exists():
-        raise SafetyError(f"卡根存在未完成的写卡事务标记 {card.MARKER_NAME}；请先用 restore-last 恢复")
+        raise SafetyError(f"SD 卡上有上次没写完的标记 {card.MARKER_NAME}。请先用“恢复到最近一次写卡前”。")
     notes: list[str] = []
     warnings: list[str] = []
     writes: dict[str, Path] = {}
@@ -272,29 +280,29 @@ def build_upgrade_plan(
     luts_chk = assets.check_file("NOVALUTS.BIN", ap.luts, catalog)
     if requires_novaluts and ldr_chk.anchor is not None:
         if luts_chk.status == "missing":
-            raise SafetyError("当前 GX9LDR.BIN 构建需要 NOVALUTS.BIN，但未提供（请用 --luts 或 --assets-dir 指定）")
+            raise SafetyError("这个主程序版本还需要 NOVALUTS.BIN，请点“修改文件…”选择它的位置。")
         if not luts_chk.ok:
-            raise SafetyError(f"NOVALUTS.BIN 校验失败：{luts_chk.message}（实际 SHA-256 {luts_chk.sha256}）")
+            raise SafetyError(f"NOVALUTS.BIN 不是正确的版本（{luts_chk.message}），请换回正确的文件。")
         writes["NOVALUTS.BIN"] = Path(ap.luts)  # type: ignore[arg-type]
     elif ldr_chk.anchor is None:
         # 未知构建：无法判断它是否需要 NOVALUTS.BIN，不强制但明确警告
         if luts_chk.ok and luts_chk.path is not None:
             writes["NOVALUTS.BIN"] = Path(luts_chk.path)
-            notes.append("NOVALUTS.BIN 已提供且校验通过（未知构建下将一并写入）")
+            notes.append("已选择 NOVALUTS.BIN，会一起写入 SD 卡。")
         elif luts_chk.status == "unknown":
-            warnings.append(f"NOVALUTS.BIN 哈希未知，已忽略（实际 {luts_chk.sha256}）")
+            warnings.append("NOVALUTS.BIN 不是已知版本，已忽略。")
         else:
-            warnings.append("未知 GX9LDR.BIN 构建：无法判断是否需要 NOVALUTS.BIN；如该构建需要内置 LUT，请一并提供")
+            warnings.append("认不出主程序版本，无法判断是否需要 NOVALUTS.BIN；需要的话请一起选择。")
     else:
         if luts_chk.ok and luts_chk.path is not None:
             writes["NOVALUTS.BIN"] = Path(luts_chk.path)
-            notes.append("NOVALUTS.BIN 已提供且校验通过（统一 S5L 模型下仅作回退）")
+            notes.append("已选择 NOVALUTS.BIN，会一起写入 SD 卡。")
         elif luts_chk.status == "unknown":
             warnings.append(f"NOVALUTS.BIN 哈希未知，已忽略（实际 {luts_chk.sha256}）")
         else:
-            notes.append("统一 S5L 模型构建不需要 NOVALUTS.BIN（仅回退用），已省略")
+            notes.append("新版本主程序不需要 NOVALUTS.BIN，已省略。")
 
-    # 预烘焙 LUTS 目录（例如统一资产包的 1..56.S5L + S5L.TXT）
+    # 预烘焙 LUTS 目录（1..64.S5L + S5L.TXT）
     final_entries = _existing_slot_titles(root)
     luts_added = 0
     if include_prebaked_luts and ap.luts_dir and Path(ap.luts_dir).is_dir():
@@ -316,18 +324,18 @@ def build_upgrade_plan(
             luts_added += 1
         if conflicts:
             raise SafetyError(
-                "预烘焙 LUTS 目录与卡上槽位冲突（内容不同）：" + "、".join(conflicts[:8]) +
-                (f" 等 {len(conflicts)} 项" if len(conflicts) > 8 else "") +
-                "；如确认覆盖请显式允许覆盖 LUT 槽位（会先备份旧文件），或换用空卡"
+                "LUT 位置冲突：卡上已有内容不同的 " + "、".join(conflicts[:8]) +
+                (f" 等 {len(conflicts)} 个文件" if len(conflicts) > 8 else "") +
+                "。如果确认覆盖，请允许覆盖（会先备份旧文件），或者换一张空卡。"
             )
         if luts_added:
-            notes.append(f"将写入预烘焙 LUTS：{luts_added} 个 S5L 文件（槽位 {min(o.slot for o in pre)}..{max(o.slot for o in pre)}）")
+            notes.append(f"将写入已经转换好的 LUT：{luts_added} 个文件。")
     elif requires_novaluts is False:
         has_any = bool(final_entries)
         if not has_any:
             warnings.append(
-                "统一 S5L 模型构建：卡上 LUTS/ 没有 S5L 文件，且未提供预烘焙 LUTS 目录；"
-                "自带 56 条 LUT 不会显示。可用 --luts-dir 指定统一资产包的 LUTS/ 目录，或之后用 bake-lut 写入。"
+                "SD 卡的 LUTS 文件夹是空的，相机的“我的 LUT”列表会是空的。"
+                "请点“修改文件…”选择要写入的 LUT 文件夹一起写入，或者之后在“管理 LUT”里添加。"
             )
 
     # 清单（只在有 S5L 且内容会变化时写；build_plan 会自动跳过内容一致的）
@@ -336,7 +344,7 @@ def build_upgrade_plan(
         temp_dirs.append(manifest_dir)
         writes[card.LUTS_MANIFEST] = manifest_path
     else:
-        notes.append("卡上 LUTS/ 为空；未生成 S5L.TXT 清单")
+        notes.append("SD 卡上没有 LUT 文件。")
 
     deletes: list[str] = []
     if clean_legacy:
@@ -352,18 +360,18 @@ def build_upgrade_plan(
             present_legacy = []
         deletes = sorted(set(present_legacy))
         if deletes:
-            notes.append("将清理旧 navv 文件（先备份）：" + "、".join(deletes))
+            notes.append("会先备份，再清理旧版遗留文件：" + "、".join(deletes))
     else:
         present_legacy = [n for n in card.LEGACY_CLEANUP
                           if any(p.name.upper() == n.upper() and p.is_file() for p in root.iterdir())]
         if present_legacy:
-            notes.append("按设置未清理旧 navv 文件：" + "、".join(sorted(present_legacy)))
+            notes.append("按你的选择，保留这些旧版遗留文件：" + "、".join(sorted(present_legacy)))
 
-    notes.append("保留：GX9CFG.BIN、LUTS 中未被替换的文件、卡上其他用户文件（本工具不格式化、不删除照片）")
+    notes.append("相机设置 GX9CFG.BIN、其他 LUT 和 SD 卡上的照片都不会被改动。")
     if ldr_chk.anchor is not None:
-        notes.append(f"GX9LDR.BIN 构建：{ldr_chk.anchor.label}")
-    notes.append("写入后请：安全弹出 SD 卡 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）→ "
-                 "取景约 1 秒后长按 MENU/SET ≥ 0.5 秒；长按 AF/AE ≥ 0.6 秒唤出 LUT 浮窗。")
+        notes.append("主程序文件已核对。")
+    notes.append("写完后请：安全弹出 SD 卡，插回相机，拔掉电池等约 30 秒再装回开机。"
+                 "进入取景画面约 1 秒后，长按 MENU/SET 半秒以上进入 NOVA GX9；长按 AF/AE 约 0.6 秒打开 LUT 浮窗。")
 
     try:
         plan = card.build_plan(target, writes=writes, deletes=deletes, notes=notes, warnings=warnings)
@@ -388,7 +396,7 @@ def build_clean_legacy_plan(target: card.VolumeTarget) -> card.CardPlan:
             canon = card._LEGACY_UPPER.get(p.name.upper())
             if canon:
                 deletes.append(canon)
-    notes = [f"GX9CFG.BIN、LUTS/ 与用户照片不受影响；清理名单：{'、'.join(card.LEGACY_CLEANUP)}"]
+    notes = ["相机设置、其他 LUT 和照片不会受影响。会清理这些旧版遗留文件：" + "、".join(card.LEGACY_CLEANUP)]
     return card.build_plan(target, writes={}, deletes=sorted(set(deletes)), notes=notes)
 
 
@@ -406,7 +414,7 @@ def build_lut_plan(
     """构建 LUT 写卡计划（.cube 批量烘焙 或 预烘焙 LUTS 目录）。"""
     log = logger or NullLogger()
     if bool(cubes_dir) == bool(luts_dir):
-        raise Gx9ToolError("必须在 .cube 目录（--input）与预烘焙 LUTS 目录之间二选一")
+        raise Gx9ToolError("请选择 .cube 文件夹或已经转换好的 LUT 文件夹。")
     winvol.assert_writable_volume(target.info)
     root = target.root
     target.reprobe()
@@ -423,12 +431,12 @@ def build_lut_plan(
     if cubes_dir:
         src_dir = Path(cubes_dir)
         if not src_dir.is_dir():
-            raise Gx9ToolError(f".cube 目录不存在：{src_dir}")
+            raise Gx9ToolError(f"文件夹不存在：{src_dir}")
         entries = [p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in (".cube", ".vlt")]
         if not entries:
-            raise Gx9ToolError("目录里没有 .cube 文件")
+            raise Gx9ToolError("这个文件夹里没有 .cube 文件。")
         if any(p.suffix.lower() == ".vlt" for p in entries):
-            raise Gx9ToolError("当前烘焙脚本不支持 .vlt；请先把 .VLT 转成 .cube")
+            raise Gx9ToolError("目前只支持 .cube 文件，还不支持 .vlt；请先把 .VLT 转成 .cube。")
         count = len(entries)
         try:
             start_slot = lut.plan_slots(occupied.keys(), count, start=start, overwrite=overwrite)
@@ -444,9 +452,7 @@ def build_lut_plan(
         outputs = res.outputs
         for o in outputs:
             writes[f"LUTS/{o.name}"] = o.path
-        notes.append(f"烘焙 {len(outputs)} 个 .cube → 槽位 {start_slot}..{start_slot + len(outputs) - 1}（{size}³ S5L）")
-        if start_slot + len(outputs) - 1 > 56 and 57 not in occupied:
-            notes.append("提示：自带 56 条 LUT 通常占 1..56.S5L；新 LUT 默认从 57 起（若你要覆盖自带槽位请用 --start）。")
+        notes.append(f"已把 {len(outputs)} 个 .cube 文件转换成 LUT（放到第 {start_slot} 到 {start_slot + len(outputs) - 1} 个位置）。")
     else:
         pre = lut.collect_luts_dir(luts_dir)[0]  # type: ignore[arg-type]
         conflicts = []
@@ -460,10 +466,10 @@ def build_lut_plan(
                     continue
             writes[f"LUTS/{o.name}"] = o.path
         if conflicts:
-            raise SafetyError("LUT 槽位冲突（内容不同）：" + "、".join(conflicts[:8]) +
-                              "；如确认覆盖请显式允许覆盖（会先备份旧文件）")
+            raise SafetyError("LUT 位置冲突（内容不同）：" + "、".join(conflicts[:8]) +
+                              "。如果确认覆盖，请允许覆盖（会先备份旧文件）。")
         outputs = pre
-        notes.append(f"预烘焙 LUTS：{len(pre)} 个 S5L（槽位 {min(o.slot for o in pre)}..{max(o.slot for o in pre)}）")
+        notes.append(f"已选择好的 LUT：{len(pre)} 个文件。")
 
     final_entries = dict(existing_titles)
     for o in outputs:
@@ -472,8 +478,8 @@ def build_lut_plan(
         manifest_path, manifest_dir = _write_manifest_temp(final_entries)
         temp_dirs.append(manifest_dir)
         writes[card.LUTS_MANIFEST] = manifest_path
-        notes.append(f"LUTS/S5L.TXT 清单将按卡上槽位重新生成（共 {len(final_entries)} 条）")
-    notes.append("保留：其他槽位的 LUTS/*.S5L、GX9CFG.BIN 与用户文件；写卡走事务（备份/读回/失败回滚）")
+        notes.append("会自动更新 SD 卡上的 LUT 清单，让相机显示正确的名称。")
+    notes.append("相机设置、其他 LUT 和照片都不会被改动。写入前会备份，写完会核对，失败会自动还原。")
 
     try:
         plan = card.build_plan(target, writes=writes, deletes=[], notes=notes, warnings=warnings)
@@ -523,7 +529,7 @@ def inspect_restore(backup_tx_dir: str | Path, target: card.VolumeTarget) -> dic
         if existed:
             op = "还原"
         else:
-            op = "删除（该事务新增）"
+            op = "删除（这次写卡新增的文件）"
         rows.append({
             "rel": rel, "kind": a.get("kind"), "operation": op,
             "size": a.get("before_size"), "sha256": a.get("before_sha256"),
@@ -537,8 +543,8 @@ def inspect_restore(backup_tx_dir: str | Path, target: card.VolumeTarget) -> dic
         "volume_matches": same,
         "marker_present": marker_present,
         "rows": rows,
-        "notes": (["检测到未完成事务标记；恢复将允许从部分写入状态还原"] if marker_present else
-                  ["将先核对卡当前状态是否等于那次事务完成后的状态"]),
+        "notes": (["检测到上次写卡没有完成的标记，会按备份还原。"] if marker_present else
+                  ["会先核对 SD 卡当前内容，防止还原错卡。"]),
         "extra_backups": data.get("extra_backups") or [],
     }
 
@@ -549,5 +555,5 @@ def restore_last(target: card.VolumeTarget, *, backup_root: Optional[str | Path]
     br = Path(backup_root) if backup_root else default_backup_root()
     bd = Path(backup_dir) if backup_dir else card.latest_backup_dir(br)
     if bd is None:
-        raise Gx9ToolError(f"在 {br} 下没有找到任何写卡事务备份")
+        raise Gx9ToolError(f"在 {br} 里没有找到写卡前的自动备份。")
     return card.restore_from_backup(bd, target, backup_root=br, confirmed=confirmed, logger=logger)

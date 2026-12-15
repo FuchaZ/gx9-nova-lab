@@ -45,89 +45,86 @@ ASCII_EEPROM_HEADER = b"###### EEPROM DATA INFORMATION ######"
 FIRST_INSTALL_STEPS: list[dict] = [
     {
         "id": 1,
-        "title": "核对机身、固件版本与电量",
+        "title": "确认相机和电量",
         "risk": "caution",
-        "tool": "显示检查清单并记录你的确认（不连接相机、不改任何东西）。",
-        "user": "相机菜单 设置 → 版本显示：确认官方固件严格为 Ver. 1.5；电池满电（3 格）；"
-                "建议先在相机内格式化 SD 卡，再把卡插到电脑读卡器；模式转盘拨到 P。",
-        "done": "你确认：机型 DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5（0x0151），电量充足。",
+        "tool": "显示检查清单，并记录你的确认。不会连接相机，也不会改动任何文件。",
+        "user": "在相机菜单打开“设置 → 版本显示”，确认固件是 Ver. 1.5；把电池充满；"
+                "最好先在相机里格式化 SD 卡，再插到电脑；模式转盘拨到 P。",
+        "done": "你确认：相机是 DC-GX9 / GX7 Mark III，固件是 Ver. 1.5，电量充足。",
     },
     {
         "id": 2,
-        "title": "备份原厂 EEPROM（DSC→SD）",
+        "title": "备份相机里的原始数据",
         "risk": "caution",
-        "tool": "从 SD 卡根读取 GX9F.TXT / GX9A.TXT / GX9U.TXT 三件套，校验结构后复制到电脑"
-                "本地固定磁盘的“母版备份”目录（永久保存，记录 SHA-256）。",
-        "user": "关机，插卡，P 模式；同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，拨电源开关开机；"
-                "开机后松开，立即同时按 AF/AE LOCK + MENU/SET + 左方向键 进工程菜单；"
-                "选择 ROM BACKUP → DSC→SD；完成后关机取卡，插读卡器到电脑。",
-        "done": "卡根 GX9F.TXT / GX9A.TXT / GX9U.TXT 三件套齐全；工具已复制到电脑母版备份并记录 SHA-256。",
+        "tool": "从 SD 卡读取 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件，检查后备份到电脑的固定位置，并记下校验值。",
+        "user": "关机、插卡，模式转到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机；"
+                "开机后松开，马上同时按 AF/AE LOCK + MENU/SET + 左方向键 进入工程菜单；"
+                "选择 ROM BACKUP → DSC→SD；完成后关机取卡，把卡插到电脑。",
+        "done": "SD 卡里有 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件，并且已经备份到电脑。",
     },
     {
         "id": 3,
-        "title": "生成解锁版 GX9F.TXT 并写入卡根三件套",
+        "title": "生成解锁文件并写回 SD 卡",
         "risk": "danger",
-        "tool": "调用你提供的 policy 解锁脚本：校验原厂母版（policy 0x0000）→ 生成解锁版候选 "
-                "GX9F_policy1.txt（policy 0x0001，只改 1 字节）→ 验证；然后事务写卡："
-                "解锁版 GX9F.TXT + 原版 GX9A.TXT + 原版 GX9U.TXT 三件套（缺一会报“读取错误请检查此卡”）。",
-        "user": "确认电脑上的永久母版已安全保存；核对工具显示的目标卡与三件套清单后确认写卡。",
-        "done": "解锁版 policy byte = 0x01；卡根三件套齐全（写前已自动备份卡上原文件）。",
+        "tool": "用你的解锁脚本（gx9_setpolicy.py）检查原厂 GX9F.TXT，把里面 1 个字节改成解锁状态，"
+                "确认无误后把 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件写入 SD 卡（先备份，写后核对）。",
+        "user": "确认电脑里的原始数据备份已经保存好，核对程序显示的目标卡和文件清单后确认写卡。",
+        "done": "生成了解锁版 GX9F.TXT，三个文件都在 SD 卡里，并且写入前已经自动备份。",
     },
     {
         "id": 4,
-        "title": "写回 policy（SD→DSC，仅需一次）",
+        "title": "在相机上写回解锁状态",
         "risk": "danger",
-        "tool": "只给步骤与判据，不代刷、不写 EEPROM。你确认相机写回完成后，工具可代删卡根三件套"
-                "（需再次确认；删除前会先备份到电脑）。",
-        "user": "满电插卡，再按第 2 步的方法进入工程菜单；选择 ROM BACKUP → SD→DSC，等待写回完成，关机取卡。"
-                "完成后在工具里确认“写回完成”，并删除卡根三件套（电脑母版永久保留）。",
-        "done": "相机写回完成；卡根 GX9F.TXT / GX9A.TXT / GX9U.TXT 已删除。",
+        "tool": "这一步只给操作说明，本程序不会写相机。你在相机上写回完成后，程序可以帮你删除 SD 卡上的三个数据文件"
+                "（删除前会再次确认并备份到电脑）。",
+        "user": "电池满电，插卡，再按第 2 步的方法进入工程菜单；选择 ROM BACKUP → SD→DSC，等写回完成，关机取卡。"
+                "完成后回到本页确认，并删除 SD 卡上的 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑里的备份要永久保留）。",
+        "done": "相机已经写回完成；SD 卡上的三个数据文件已经删除。",
     },
     {
         "id": 5,
-        "title": "刷写修改版引导固件 GX9__V15.bin（Ver 1.6）",
+        "title": "刷写引导固件",
         "risk": "danger",
-        "tool": "校验引导固件 GX9__V15.bin（必须 e74d9bc9…，102,538,240 B）并事务写卡到卡根；"
-                "你确认相机刷写完成后，工具可代删卡根 GX9__V15.bin。本工具绝不自动刷写。",
-        "user": "关机、满电插卡：按住回放键（▶）不放，再拨电源开关开机；屏幕提示 Ver. 1.6 更新 → 确认；"
-                "等约 2 分钟（禁止断电/关机/拔卡/按键），完成后自动重启（菜单版本显示仍是 1.5，正常）；"
-                "关机取卡，立刻删除卡根 GX9__V15.bin。",
-        "done": "相机更新完成并重启；卡根 GX9__V15.bin 已删除。",
+        "tool": "检查 GX9__V15.bin 是否正确，然后写入 SD 卡。本程序不会刷写相机；你在相机上刷写完成后，"
+                "程序可以帮你删除这个文件。",
+        "user": "关机、电池满电、插卡；按住回放键（▶）不放，再拨电源开关开机；屏幕提示 Ver. 1.6 更新时点确认；"
+                "等约 2 分钟，期间不要断电、关机、拔卡或按键；相机会自动重启（版本仍显示 1.5 是正常的）；"
+                "之后关机取卡，删除 SD 卡上的 GX9__V15.bin。",
+        "done": "相机已经完成 Ver. 1.6 更新并正常重启；SD 卡上的 GX9__V15.bin 已经删除。",
     },
     {
         "id": 6,
-        "title": "写入运行卡文件并冷启动",
+        "title": "写入运行程序",
         "risk": "normal",
-        "tool": "事务写入运行卡：GX9LDR.BIN + NOVAUI.BIN（旧构建另需 NOVALUTS.BIN；可选预烘焙 LUTS/）"
-                "+ 清理旧 navv 文件；写后读回校验，失败自动回滚。",
-        "user": "插卡；拔掉电池等约 30 秒再装回电池开机（冷启动）；取景约 1 秒后长按 MENU/SET ≥ 0.5 秒进入 "
-                "NOVA GX9；需要 LUT 浮窗时长按 AF/AE ≥ 0.6 秒。",
-        "done": "读回校验 PASS；你确认看到 NOVA GX9 菜单（长按 MENU/SET）或 LUT 浮窗（长按 AF/AE）。",
+        "tool": "把 GX9LDR.BIN、NOVAUI.BIN（旧版本还需要 NOVALUTS.BIN）以及可选的 LUT 写入 SD 卡，"
+                "同时清理旧版遗留文件；写入后自动核对，失败会自动还原。",
+        "user": "插卡；拔掉电池等约 30 秒，再装回电池开机；进入取景画面约 1 秒后，长按 MENU/SET 半秒以上进入 NOVA GX9；"
+                "长按 AF/AE 约 0.6 秒打开 LUT 浮窗。",
+        "done": "写入结果核对通过；你确认能看到 NOVA GX9 菜单（长按 MENU/SET）或 LUT 浮窗（长按 AF/AE）。",
     },
 ]
 
-ROLLBACK_GUIDE = """回滚 / 恢复原厂（按影响范围分级）：
+ROLLBACK_GUIDE = """需要还原时，按下面的情况选择：
 
 A. 临时停用（不写卡）
-   · 拔掉 SD 卡，或开机时按住 DISP 1 秒跳过本次加载；相机按原厂方式启动。
-   · 也可删除/改名卡根 GX9LDR.BIN（先备份）。
+   · 拔掉 SD 卡，或者开机时按住 DISP 约 1 秒，相机就会按原厂方式启动。
+   · 也可以删除或改名 SD 卡上的 GX9LDR.BIN（先备份）。
 
-B. 还原卡内容（推荐先用工具）
-   · 用“恢复到最近一次写卡前”（电脑端备份 + 事务读回校验）还原最近一次写卡；
-   · 或把电脑里 _backups 的对应备份目录内容手工复制回卡根（GX9CFG.BIN 与 LUTS/ 保留）。
+B. 还原卡内容（推荐）
+   · 点“恢复到最近一次写卡前…”，程序会用电脑里的自动备份把 SD 卡还原。
+   · 还原前会核对备份和 SD 卡，恢复本身也会先备份当前内容。
 
-C. 彻底恢复原厂（需相机操作；工具只准备文件与校验，不代刷）
-   1) 把电脑里永久保存的【你自己的原厂母版】GX9F.TXT + GX9A.TXT + GX9U.TXT 写回卡根
-      （工具可用母版备份准备三件套；绝不能用别人的 EEPROM 备份）。
-   2) 相机工程菜单 ROM BACKUP → SD→DSC 写回 EEPROM；完成后删除卡根三件套。
-   3) 刷回松下官方 v1.5 固件（官方包 c08354c9…，命名 GX9__V15.bin，按住回放键 ▶ 开机确认更新）；
-      完成后立刻删除卡根 GX9__V15.bin。
-   4) 若相机异常/黑屏：拔电池 ≥2 分钟 → 卡根放回滚包 → 先插卡 → 按住 PLAYBACK + Q.MENU 上电 →
-      进回放模式 → 更新确认（事故态三键不可靠）。
+C. 彻底恢复原厂（需要在相机上手动操作）
+   1) 在“回滚与恢复”页点“准备相机原始数据写回文件…”，用你自己的原厂备份 GX9F.TXT、GX9A.TXT、GX9U.TXT
+      写入 SD 卡；绝对不能使用别人的备份。
+   2) 在相机工程菜单选择 ROM BACKUP → SD→DSC，把数据写回相机；完成后删除 SD 卡上的三个 TXT 文件。
+   3) 刷回松下官方 v1.5 固件：把官方 GX9__V15.bin 放到 SD 卡，按住回放键（▶）开机并确认更新；
+      完成后立刻删除 SD 卡上的 GX9__V15.bin。
+   4) 如果相机黑屏或反复重启：拔掉电池至少 2 分钟，把回滚文件放到 SD 卡，先插卡，
+      再按住 PLAYBACK + Q.MENU 开机，进入回放模式并确认更新。
 
-详细决策树与只读核对清单：docs/operations/rescue.md、docs/operations/flash.md、docs/operations/nova-gx9-migration.md。
+更详细的说明见 docs/operations/rescue.md（相机异常时按里面的顺序操作）。
 """
-
 
 def _now_iso() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -183,11 +180,11 @@ def backup_eeprom_master(card_root: str | Path, backup_root: str | Path, *, logg
     log = logger or NullLogger()
     root = Path(card_root)
     if not root.is_dir():
-        raise SafetyError(f"SD 卡根目录不可读：{root}")
+        raise SafetyError(f"读不到 SD 卡：{root}")
     broot = Path(backup_root)
     winvol.assert_local_fixed_path(broot)
     if card._is_under(root, broot):
-        raise SafetyError("母版备份目录不能放在 SD 卡内，请选电脑本地固定磁盘上的目录")
+        raise SafetyError("备份文件夹不能放在 SD 卡里，请选择电脑上的文件夹。")
     found: dict[str, Path] = {}
     missing: list[str] = []
     for name in card.EEPROM_TRIO:
@@ -196,14 +193,14 @@ def backup_eeprom_master(card_root: str | Path, backup_root: str | Path, *, logg
             missing.append(name)
             continue
         if p.stat().st_size <= 0:
-            raise SafetyError(f"{name} 是空文件，不能作为 EEPROM 母版备份")
+            raise SafetyError(f"{name} 是空文件，无法备份。")
         if not dump_structure_ok(p):
-            raise SafetyError(f"{name} 未识别到 EEPROM 备份头（###### EEPROM DATA INFORMATION ######），"
-                              "请确认是相机工程菜单 ROM BACKUP → DSC→SD 生成的文件")
+            raise SafetyError(f"{name} 看起来不是相机导出的数据文件（缺少 EEPROM 文件头）。"
+                              "请在相机工程菜单 ROM BACKUP → DSC→SD 重新导出。")
         found[name] = p
     if missing:
-        raise SafetyError("卡根缺少 EEPROM 三件套：" + "、".join(missing) +
-                          "；请在相机工程菜单 ROM BACKUP → DSC→SD 重新导出（三件套必须齐全）")
+        raise SafetyError("SD 卡里缺少这些数据文件：" + "、".join(missing) +
+                          "。请在相机工程菜单 ROM BACKUP → DSC→SD 重新导出，三个文件必须齐全。")
 
     stamp = utc_stamp()
     dest = broot / "eeprom-master" / f"{stamp}_{secrets.token_hex(2)}"
@@ -223,14 +220,14 @@ def backup_eeprom_master(card_root: str | Path, backup_root: str | Path, *, logg
         "kind": "eeprom-master",
         "created_utc": _now_iso(),
         "files": files_meta,
-        "warning": "本机 EEPROM 母版（每台机身唯一校准数据）：绝不能外传，绝不能用别人的备份。",
+        "warning": "这是你这台相机独有的原始数据：不要外传，也不要用别人的备份。",
     }
     (dest / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
                                         encoding="utf-8", newline="\n")
-    log.info(f"EEPROM 母版已备份到 {dest}（3 个文件，仅记录哈希）")
+    log.info(f"相机原始数据已备份到 {dest}（3 个文件）")
     return {
         "ok": True, "dir": str(dest), "files": files_meta,
-        "message": "三件套已复制到电脑母版备份目录。这是你的相机唯一校准数据：请永久保存，不要外传。",
+        "message": "三个文件已经备份到电脑。这是你这台相机独有的数据，请永久保存，不要外传。",
     }
 
 
@@ -259,18 +256,18 @@ def prepare_unlocked_trio(
 ) -> dict:
     """从用户母版生成解锁版 GX9F 并把三件套事务写入卡根（步骤 3）。"""
     if confirmed is not True:
-        raise ConfirmationError("写入解锁版三件套需要用户明确确认（未确认，SD 卡未改动）")
+        raise ConfirmationError("写入解锁文件前需要你确认（还没有改动 SD 卡）")
     log = logger or NullLogger()
     md = Path(master_dir)
     if not md.is_dir():
-        raise SafetyError(f"母版备份目录不存在：{md}")
+        raise SafetyError(f"备份文件夹不存在：{md}")
     master: dict[str, Path] = {}
     for name in card.EEPROM_TRIO:
         p = _find_ci(md, name)
         if p is None:
-            raise SafetyError(f"母版备份目录缺少 {name}（需要你自己的 GX9F.TXT / GX9A.TXT / GX9U.TXT）")
+            raise SafetyError(f"备份文件夹里缺少 {name}（需要你自己相机的 GX9F.TXT、GX9A.TXT、GX9U.TXT）")
         if not dump_structure_ok(p):
-            raise SafetyError(f"母版 {name} 未识别到 EEPROM 备份头，拒绝使用")
+            raise SafetyError(f"{name} 看起来不是相机导出的数据文件，无法使用。")
         master[name] = p
 
     tmp = Path(tempfile.mkdtemp(prefix="gx9tool-policy-"))
@@ -285,12 +282,12 @@ def prepare_unlocked_trio(
             "GX9U.TXT": master["GX9U.TXT"],
         }
         notes = [
-            "写入卡根三件套：GX9F.TXT（解锁版 policy 0x0001）+ 原版 GX9A.TXT + 原版 GX9U.TXT（缺一会报“读取错误请检查此卡”）",
-            "三件套是本机唯一校准数据：只在你的电脑与卡之间传输，不要外传。",
+            "将写入 SD 卡：解锁版 GX9F.TXT、原版 GX9A.TXT、GX9U.TXT（三个文件缺一不可）。",
+            "这三个文件是你相机独有的数据，只会复制到你的 SD 卡，不要外传。",
         ]
         plan = card.build_plan(target, writes=writes, deletes=[], notes=notes)
         if plan.is_noop:
-            return {"ok": True, "stage": "noop", "message": "卡根三件套已是解锁版，无需改写",
+            return {"ok": True, "stage": "noop", "message": "SD 卡上已经是解锁版文件，不用再写。",
                     "policy": pres.to_dict(), "result": None, "plan": plan}
         res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=log)
         return {"ok": res.ok, "stage": res.stage, "message": res.message, "policy": pres.to_dict(),
@@ -303,11 +300,11 @@ def delete_trio_from_card(target: card.VolumeTarget, *, confirmed: bool, backup_
                           logger=None) -> dict:
     """写回完成后删除卡根三件套（步骤 4 的清理；先备份）。"""
     if confirmed is not True:
-        raise ConfirmationError("删除卡根三件套需要用户明确确认")
+        raise ConfirmationError("删除文件前需要你确认")
     plan = card.build_plan(target, writes={}, deletes=list(card.EEPROM_TRIO),
-                           notes=["删除卡根 EEPROM 三件套（电脑母版永久保留；删除前会先备份到电脑）"])
+                           notes=["删除 SD 卡上的 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑里的备份会保留；删除前先备份）"])
     if plan.is_noop:
-        return {"ok": True, "stage": "noop", "message": "卡根没有三件套，无需删除", "result": None}
+        return {"ok": True, "stage": "noop", "message": "SD 卡上没有这三个文件，不用删除。", "result": None}
     res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=logger)
     return {"ok": res.ok, "stage": res.stage, "message": res.message, "result": res.to_dict(), "commit": res}
 
@@ -317,23 +314,23 @@ def write_boot_firmware(target: card.VolumeTarget, bootfw_path: str | Path, *, c
                         logger=None) -> dict:
     """校验引导固件并事务写入卡根 GX9__V15.bin（步骤 5 的文件准备；绝不自动刷写）。"""
     if confirmed is not True:
-        raise ConfirmationError("写入 GX9__V15.bin 需要用户明确确认")
+        raise ConfirmationError("写入固件文件前需要你确认")
     chk = assets.check_file("GX9__V15.bin", Path(bootfw_path), catalog)
     if not chk.ok or chk.anchor is None or chk.anchor.kind != "boot":
-        raise SafetyError(f"引导固件校验失败：必须是修改版引导固件 GX9__V15.bin（e74d9bc9…，102,538,240 B）。"
-                          f"实际：{chk.message}")
+        raise SafetyError(f"这个 GX9__V15.bin 不正确：需要用修改版引导固件（大小 102,538,240 B，"
+                          f"SHA-256 以 e74d9bc9 开头）。实际：{chk.message}")
     root = target.root
     if (root / card.MARKER_NAME).exists():
-        raise SafetyError(f"卡根存在未完成的写卡事务标记 {card.MARKER_NAME}；请先用 restore-last 恢复")
+        raise SafetyError(f"SD 卡上有上次没写完的标记 {card.MARKER_NAME}。请先用“恢复到最近一次写卡前”。")
     unexpected = _check_unexpected_binaries(root)
     if unexpected:
-        raise SafetyError("卡根存在其它固件/二进制文件：" + "、".join(unexpected) +
-                          "；刷机前请先移走，只保留本次需要的 GX9__V15.bin（运行卡文件可之后第 6 步再写）")
-    warnings = ["这是刷机文件：写卡后请在相机上按步骤操作（按住回放键 ▶ 开机，确认 Ver. 1.6 更新，约 2 分钟），"
-                "刷写完成后立刻删除卡根 GX9__V15.bin。本工具不会自动刷写。"]
+        raise SafetyError("SD 卡上还有别的固件或二进制文件：" + "、".join(unexpected) +
+                          "。刷机前请先把它们移走，只保留本次要用的 GX9__V15.bin（运行程序可以第 6 步再写入）。")
+    warnings = ["这是刷机文件：写卡后请按步骤在相机上完成 Ver. 1.6 更新（按住回放键 ▶ 开机，约 2 分钟），"
+                "完成后立刻删除 SD 卡上的 GX9__V15.bin。本程序不会自动刷写。"]
     plan = card.build_plan(target, writes={"GX9__V15.bin": Path(bootfw_path)}, deletes=[], warnings=warnings)
     if plan.is_noop:
-        return {"ok": True, "stage": "noop", "message": "卡根 GX9__V15.bin 已是同一引导固件，无需重写",
+        return {"ok": True, "stage": "noop", "message": "SD 卡上的 GX9__V15.bin 已经是同一个文件，不用重写。",
                 "result": None, "plan": plan}
     res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=logger)
     return {"ok": res.ok, "stage": res.stage, "message": res.message, "result": res.to_dict(),
@@ -344,16 +341,16 @@ def delete_boot_firmware(target: card.VolumeTarget, *, confirmed: bool, backup_r
                          catalog: assets.AssetCatalog = assets.DEFAULT_CATALOG, logger=None) -> dict:
     """刷写完成后删除卡根 GX9__V15.bin（只删已知引导固件哈希，避免误删未知文件）。"""
     if confirmed is not True:
-        raise ConfirmationError("删除卡根 GX9__V15.bin 需要用户明确确认")
+        raise ConfirmationError("删除 GX9__V15.bin 前需要你确认")
     root = target.root
     fw = root / "GX9__V15.bin"
     if not fw.is_file():
-        return {"ok": True, "stage": "noop", "message": "卡根没有 GX9__V15.bin，无需删除", "result": None}
+        return {"ok": True, "stage": "noop", "message": "SD 卡上没有 GX9__V15.bin，不用删除。", "result": None}
     chk = assets.check_file("GX9__V15.bin", fw, catalog)
     if not (chk.ok and chk.anchor is not None and chk.anchor.kind == "boot"):
-        raise SafetyError("卡根 GX9__V15.bin 不是已知的引导固件（e74d9bc9…），为安全起见未删除；请人工核对")
+        raise SafetyError("SD 卡上的 GX9__V15.bin 不是已知的引导固件（SHA-256 应以 e74d9bc9 开头），为了安全没有删除，请你自己核对。")
     plan = card.build_plan(target, writes={}, deletes=["GX9__V15.bin"],
-                           notes=["删除刷写完成的引导固件包（避免以后误触发更新提示）"])
+                           notes=["删除已经用完的固件文件（避免以后开机又提示更新）"])
     if plan.is_noop:
         return {"ok": True, "stage": "noop", "message": "卡根没有 GX9__V15.bin，无需删除", "result": None}
     res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=logger)
@@ -375,7 +372,7 @@ def write_runtime_card(
 ) -> dict:
     """步骤 6 / 升级：事务写运行卡（写后读回，失败自动回滚）。"""
     if confirmed is not True:
-        raise ConfirmationError("写入运行卡需要用户明确确认")
+        raise ConfirmationError("写入运行程序前需要你确认")
     plan = service.build_upgrade_plan(
         target, ap, clean_legacy=clean_legacy, include_prebaked_luts=include_prebaked_luts,
         overwrite_luts=overwrite_luts, allow_unknown_runtime=allow_unknown_runtime,
@@ -383,7 +380,7 @@ def write_runtime_card(
     )
     try:
         if plan.is_noop:
-            return {"ok": True, "stage": "noop", "message": "卡上运行文件已是最新，无需写入",
+            return {"ok": True, "stage": "noop", "message": "SD 卡上的运行程序已经是最新，不用写入。",
                     "result": None, "plan": plan}
         res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=logger)
         return {"ok": res.ok, "stage": res.stage, "message": res.message, "result": res.to_dict(),
@@ -403,41 +400,41 @@ def prepare_recovery_trio(
 ) -> dict:
     """回滚 C：把用户自己的原厂母版三件套写回卡根（供相机 SD→DSC 写回 EEPROM）。"""
     if confirmed is not True:
-        raise ConfirmationError("准备原厂 EEPROM 写回三件套需要用户明确确认")
+        raise ConfirmationError("写入相机原始数据前需要你确认")
     md = Path(master_dir)
     if not md.is_dir():
-        raise SafetyError(f"母版目录不存在：{md}")
+        raise SafetyError(f"备份文件夹不存在：{md}")
     master: dict[str, Path] = {}
     for name in card.EEPROM_TRIO:
         p = _find_ci(md, name)
         if p is None:
-            raise SafetyError(f"母版目录缺少 {name}；写回原厂需要三件套齐全")
+            raise SafetyError(f"备份文件夹里缺少 {name}；恢复到原厂需要三个文件齐全。")
         if not dump_structure_ok(p):
-            raise SafetyError(f"{name} 未识别到 EEPROM 备份头，拒绝写入")
+            raise SafetyError(f"{name} 看起来不是相机导出的数据文件，不能用于恢复。")
         master[name] = p
-    notes = ["原厂 EEPROM 写回三件套（必须是你自己的原厂母版；写回后在相机工程菜单 ROM BACKUP → SD→DSC 执行）"]
+    notes = ["写入 SD 卡的是你自己的原厂数据备份。写入后请在相机工程菜单选择 ROM BACKUP → SD→DSC 写回。"]
     if policy_script:
         loc = policy.locate_policy(policy_script, master["GX9F.TXT"])
         if loc.ok and loc.policy_value == 0:
-            notes.append("已核对 GX9F.TXT policy byte = 0x00（原厂状态）")
+            notes.append("已确认 GX9F.TXT 是原厂未解锁状态。")
         elif loc.ok and loc.policy_value == 1:
-            raise SafetyError("该 GX9F.TXT 的 policy 已是 0x01（解锁版），不是原厂母版；拒绝用于恢复原厂")
+            raise SafetyError("这个 GX9F.TXT 是解锁版（0x01），不是原厂备份，不能用来恢复原厂。")
         else:
-            raise SafetyError(f"无法核对 GX9F.TXT 的 policy（{loc.message}）；请提供 policy 脚本或改用正确的原厂母版")
+            raise SafetyError(f"无法确认 GX9F.TXT 是不是原厂备份（{loc.message}）；请选择解锁脚本，或者换用你自己的原厂备份。")
     manifest_p = md / "manifest.json"
     if manifest_p.is_file():
         try:
             man = json.loads(manifest_p.read_text(encoding="utf-8"))
             listed = {x["name"]: x["sha256"] for x in man.get("files", [])}
             if all(listed.get(n, "").lower() == assets.sha256_file(master[n]) for n in card.EEPROM_TRIO):
-                notes.append("母版三件套与本工具登记的 eeprom-master 清单哈希一致")
+                notes.append("备份里的三个文件与当时记录的校验值一致。")
             else:
-                notes.append("⚠ 母版文件与同目录 manifest.json 记录不一致；请确认是否你自己修改过")
+                notes.append("⚠ 这些备份文件与当时记录的校验值不一致，请确认是不是你自己改过。")
         except Exception:
             pass
     plan = card.build_plan(target, writes=master, deletes=[], notes=notes)
     if plan.is_noop:
-        return {"ok": True, "stage": "noop", "message": "卡根三件套已与原厂母版一致，无需写入",
+        return {"ok": True, "stage": "noop", "message": "SD 卡上的文件已经和原厂备份一样，不用写入。",
                 "result": None, "plan": plan}
     res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=logger)
     return {"ok": res.ok, "stage": res.stage, "message": res.message, "result": res.to_dict(),
@@ -455,20 +452,20 @@ def prepare_official_firmware(
 ) -> dict:
     """回滚 C：把官方固件 v1.5（c08354c9…）写为卡根 GX9__V15.bin（由用户在相机回放更新）。"""
     if confirmed is not True:
-        raise ConfirmationError("准备官方固件回滚包需要用户明确确认")
+        raise ConfirmationError("写入官方固件前需要你确认")
     chk = assets.check_file("GX9__V15.bin", Path(official_fw_path), catalog)
     if not chk.ok or chk.anchor is None or chk.anchor.kind != "official":
-        raise SafetyError("官方固件校验失败：必须是官方 v1.5 包 GX9__V15.bin（c08354c9…，102,538,240 B）。"
-                          f"实际：{chk.message}")
+        raise SafetyError(f"这个 GX9__V15.bin 不是官方 v1.5 固件（SHA-256 应以 c08354c9 开头，"
+                          f"大小 102,538,240 B）。实际：{chk.message}")
     unexpected = _check_unexpected_binaries(target.root)
     if unexpected:
-        raise SafetyError("卡根存在其它固件/二进制文件：" + "、".join(unexpected) +
-                          "；回滚刷写前请先移走，只保留本次需要的 GX9__V15.bin")
-    warnings = ["这是回滚官方固件用的固件包：写卡后按住回放键 ▶ 开机确认更新；刷完立刻删除卡根 GX9__V15.bin。"
-                "彻底恢复原厂请先完成原厂 EEPROM 母版写回（见 docs/operations/rescue.md）。"]
+        raise SafetyError("SD 卡上还有别的固件或二进制文件：" + "、".join(unexpected) +
+                          "。刷回官方固件前请先移走，只保留本次要用的 GX9__V15.bin。")
+    warnings = ["这是用来恢复原厂的官方固件：写卡后按住回放键 ▶ 开机并确认更新，完成后立刻删除 SD 卡上的 GX9__V15.bin。"
+                "恢复原厂前请先写回你自己的原厂数据备份（见 docs/operations/rescue.md）。"]
     plan = card.build_plan(target, writes={"GX9__V15.bin": Path(official_fw_path)}, deletes=[], warnings=warnings)
     if plan.is_noop:
-        return {"ok": True, "stage": "noop", "message": "卡根已是同一官方固件，无需重写", "result": None}
+        return {"ok": True, "stage": "noop", "message": "SD 卡上已经是同一个官方固件，不用重写。", "result": None}
     res = card.commit(plan, backup_root=Path(backup_root), confirmed=True, logger=logger)
     return {"ok": res.ok, "stage": res.stage, "message": res.message, "result": res.to_dict(), "plan": plan,
             "commit": res}
@@ -511,7 +508,7 @@ class GuideSession:
 
     def mark_done(self, step: int, note: str = "") -> None:
         if step < 1 or step > len(FIRST_INSTALL_STEPS):
-            raise Gx9ToolError(f"步骤号不合法：{step}")
+            raise Gx9ToolError(f"没有第 {step} 步")
         completed = set(int(x) for x in self.state.get("completed", []))
         completed.add(step)
         self.state["completed"] = sorted(completed)

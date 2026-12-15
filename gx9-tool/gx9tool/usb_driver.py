@@ -180,18 +180,20 @@ def _to_int_or_none(v) -> Optional[int]:
 def classify_devices(devices: list[dict]) -> DriverStatus:
     """把设备列表归为 8 类状态之一（人话文案 + 可操作下一步）。"""
     n = len(devices)
-    base_hints_absent = [
-        "请先关机、拔电池 ≥10 秒；装回电池后按住 AF/AE LOCK + PLAYBACK + → 开机（service mode）。",
-        "正常 P 模式枚举为 04DA:2372，不是 04DA:2370；service mode 约 4 分钟后会自动关机。",
-        "本工具主流程（升级/首次安装/写运行卡）不需要 USB 驱动；只有仓库 usb/ 的 service mode 只读核对需要。",
-    ]
     if n == 0:
-        return DriverStatus(code="absent", headline="未检测到 service 模式相机（04DA:2370）",
-                            detail="USB 上没有枚举到 04DA:2370。", device_count=0, hints=base_hints_absent)
+        return DriverStatus(
+            code="absent", headline="没有检测到相机（04DA:2370）",
+            detail="电脑上没有发现处于 service mode 的相机。", device_count=0,
+            hints=[
+                "如果要使用这个功能：先关机、拔掉电池等 10 秒以上；装回电池，同时按住 AF/AE LOCK + PLAYBACK + → 开机。",
+                "然后用 USB 线把相机连到电脑。service mode 大约 4 分钟后会自动关机。",
+                "只是更新 SD 卡或首次安装的话，不需要连接相机，也不用管这个页面。",
+            ],
+        )
     if n > 1:
-        return DriverStatus(code="multiple", headline=f"检测到 {n} 台 service 模式相机（04DA:2370）",
-                            detail="同时连接了多台相机。", device_count=n,
-                            hints=["请只连接一台 GX9 后重新检测。"])
+        return DriverStatus(code="multiple", headline=f"发现了 {n} 台相机，请只连接一台",
+                            detail="电脑上同时连接了多台处于 service mode 的相机。", device_count=n,
+                            hints=["只保留一台相机连接到电脑，然后重新检查。"])
     d = devices[0]
     st = str(d.get("Status", "")).strip()
     svc = str(d.get("Service", "")).strip()
@@ -201,38 +203,39 @@ def classify_devices(devices: list[dict]) -> DriverStatus:
     if svc_l == "winusb":
         if st_u == "OK" and pc in (0, None):
             return DriverStatus(
-                code="ready", headline="service 模式相机已就绪（04DA:2370，WinUSB 驱动已绑定）",
-                detail=f"Status={st}，驱动服务=WinUSB。", device_count=1, service=svc, problem_code=pc,
-                hints=["可直接使用仓库 usb/ 的只读工具（如 usb/gx9_usb_read.py --list）；本工具不会自动连接相机。"],
+                code="ready", headline="相机已连接，驱动正常（04DA:2370）",
+                detail="已经找到相机，WinUSB 驱动也装好了。", device_count=1, service=svc, problem_code=pc,
+                hints=["现在可以使用 usb/ 文件夹里的只读检查工具；本程序不会自动连接相机。"],
             )
         return DriverStatus(
-            code="device_error", headline="04DA:2370 已绑定 WinUSB，但设备状态异常",
-            detail=f"Status={st}，ProblemCode={pc}。", device_count=1, service=svc, problem_code=pc,
-            hints=["请重新插拔 USB 线或换一个 USB 口；仍异常时重启相机再进 service mode。"],
+            code="device_error", headline="相机已连接，但状态异常",
+            detail=f"Windows 报告设备状态异常（状态 {st or '未知'}，问题代码 {pc if pc is not None else '未知'}）。",
+            device_count=1, service=svc, problem_code=pc,
+            hints=["重新插拔 USB 线，或者换一个 USB 口；还不行就重启相机再试。"],
         )
     if svc_l == "usbccgp":
         return DriverStatus(
-            code="other_driver", headline="04DA:2370 当前由复合设备驱动（usbccgp）管理",
-            detail="这不是 WinUSB；可能是相机处于复合接口模式或该接口是父节点。",
+            code="other_driver", headline="相机用的是系统复合驱动，不是 WinUSB",
+            detail="Windows 现在把相机当作复合设备（usbccgp）管理。",
             device_count=1, service=svc, problem_code=pc,
-            hints=["不要盲目替换复合设备驱动；先确认相机处于 service mode（04DA:2370 单独接口）再重试。",
-                   "若确认需要 WinUSB，可在 Zadig 高级步骤里只对 04DA:2370 接口替换。"],
+            hints=["不要盲目替换驱动；先确认相机处于 service mode（04DA:2370）后再重新检查。",
+                   "如果确认需要安装 WinUSB，可以在 Zadig 里只对 04DA:2370 这个设备替换驱动。"],
         )
     if pc == 28 or svc_l in ("", "unknown") or st_u != "OK":
         return DriverStatus(
-            code="missing_driver", headline="检测到 04DA:2370，但尚未绑定 WinUSB 驱动",
-            detail=f"Status={st or '未知'}，ProblemCode={pc if pc is not None else '未知'}，驱动服务={svc or '无'}。",
+            code="missing_driver", headline="检测到相机（04DA:2370），但还没装 WinUSB 驱动",
+            detail="Windows 已经发现相机，只是驱动还没有装好。",
             device_count=1, service=svc, problem_code=pc, can_install=True,
             hints=[
-                "点击“一键安装驱动编排”：工具会先展示本地 Zadig 的路径与 SHA-256，确认后启动 Zadig。",
-                "在 Zadig 窗口：Options → List All Devices → 选 04DA:2370（不要选错设备）→ 目标驱动 WinUSB → Install/Replace Driver。",
-                "安装完成后工具会自动轮询 PnP 状态，变为“已就绪”即成功。",
+                "点“安装 WinUSB 驱动（启动 Zadig）…”，程序会先显示 Zadig 的位置和 SHA-256，确认后启动它。",
+                "在 Zadig 窗口里：Options → List All Devices → 选择 04DA:2370（不要选错设备）→ 目标驱动选 WinUSB → 点 Install/Replace Driver。",
+                "装好后程序会自动检查，状态变成“相机已连接”就成功了。",
             ],
         )
     return DriverStatus(
-        code="other_driver", headline=f"04DA:2370 当前绑定了其他驱动：{svc or '未知'}",
-        detail=f"Status={st}，ProblemCode={pc}。", device_count=1, service=svc, problem_code=pc,
-        hints=["不要盲目替换驱动。请在 Zadig 中确认目标设备是 04DA:2370、目标驱动为 WinUSB 后再替换。"],
+        code="other_driver", headline=f"相机现在用的是别的驱动：{svc or '未知'}",
+        detail="这个驱动不是 WinUSB。", device_count=1, service=svc, problem_code=pc,
+        hints=["不要盲目替换驱动。请先确认设备是 04DA:2370，再用 Zadig 改成 WinUSB。"],
     )
 
 
@@ -242,9 +245,9 @@ def detect_usb_driver(runner: Optional[Callable[..., tuple[int, str, str]]] = No
     plat = os.name if platform is None else platform
     if plat != "nt":
         return DriverStatus(
-            code="unsupported", headline="当前不是 Windows，无法查询 PnP 驱动状态",
-            detail="本工具的驱动安装编排仅支持 Windows；主流程（写卡）不依赖 USB 驱动。",
-            hints=["在 Windows 10/11 上运行本工具可检测 04DA:2370 与 WinUSB 绑定。"],
+            code="unsupported", headline="当前系统不是 Windows，无法检查驱动状态",
+            detail="驱动检查只支持 Windows。更新 SD 卡和首次安装都不依赖这里的驱动。",
+            hints=["在 Windows 10/11 上运行本程序，可以检查相机并安装 WinUSB 驱动。"],
         )
     run = runner or _default_runner
     cmd = [_powershell_exe(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -252,19 +255,19 @@ def detect_usb_driver(runner: Optional[Callable[..., tuple[int, str, str]]] = No
     try:
         rc, out, err = run(cmd, timeout)
     except Exception as exc:
-        return DriverStatus(code="unknown", headline="无法运行 PowerShell 查询 PnP 状态",
+        return DriverStatus(code="unknown", headline="无法检查驱动状态（PowerShell 没有正常运行）",
                             detail=redact(f"{exc.__class__.__name__}: {exc}")[:300],
-                            hints=["请确认系统有 Windows PowerShell（Get-PnpDevice）；或改用命令行手动检测。"])
+                            hints=["请确认系统里有 Windows PowerShell，或者稍后重试。"])
     if rc != 0:
         detail = redact((err or out or "").strip())[:300]
-        return DriverStatus(code="unknown", headline=f"PowerShell 查询失败（退出码 {rc}）",
-                            detail=detail, hints=["请确认系统有 Windows PowerShell 5.1+ 与 PnpDevice 模块。"])
+        return DriverStatus(code="unknown", headline="检查驱动状态失败",
+                            detail=detail, hints=["请确认系统里有 Windows PowerShell；也可以重启程序后再试。"])
     try:
         devices = parse_pnp_json(out)
     except Exception as exc:
-        return DriverStatus(code="unknown", headline="无法解析 PnP 查询结果",
+        return DriverStatus(code="unknown", headline="读取检测结果失败",
                             detail=redact(f"{exc.__class__.__name__}: {exc}；输出片段：{(out or '')[:120]}"),
-                            hints=["请确认 PowerShell 输出为 UTF-8 JSON；可尝试设置 GX9TOOL_POWERSHELL 指向 powershell.exe。"])
+                            hints=["请重试；如果一直失败，请确认系统里的 Windows PowerShell 能正常使用。"])
     return classify_devices(devices)
 
 
@@ -299,15 +302,14 @@ def find_zadig(repo_root: Optional[str | Path] = None, explicit: Optional[str | 
     if explicit:
         p = Path(explicit)
         if not p.is_file():
-            raise Gx9ToolError(f"指定的 Zadig 不存在：{p}")
-        items.append((p, "用户指定路径"))
+            raise Gx9ToolError(f"找不到这个 Zadig 文件：{p}")
+        items.append((p, "你填写的位置"))
     else:
         env_p = (env.get("GX9TOOL_ZADIG") or "").strip()
         if env_p:
-            items.append((Path(env_p), "环境变量 GX9TOOL_ZADIG"))
-        items.append((repo / "tools" / "zadig" / "zadig.exe",
-                      "项目本地 tools/zadig/（已被 .gitignore 排除，不入库）"))
-        items.append((cache / "zadig.exe", "用户缓存下载（已通过 SHA-256 校验才会存在）"))
+            items.append((Path(env_p), "环境变量 GX9TOOL_ZADIG 指定的位置"))
+        items.append((repo / "tools" / "zadig" / "zadig.exe", "程序旁边的 tools/zadig 文件夹"))
+        items.append((cache / "zadig.exe", "以前下载并校验过的 Zadig"))
     for p, src in items:
         if p is not None and p.is_file():
             digest, size = _sha256_and_size(p)
@@ -337,14 +339,14 @@ def load_zadig_manifest(path: str | Path) -> list[dict]:
     """
     p = Path(path)
     if not p.is_file():
-        raise Gx9ToolError(f"Zadig 来源清单不存在：{p}")
+        raise Gx9ToolError(f"找不到 Zadig 下载清单：{p}")
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except Exception as exc:
-        raise Gx9ToolError(f"Zadig 来源清单无法解析：{exc}") from exc
+        raise Gx9ToolError(f"Zadig 下载清单格式不对：{exc}") from exc
     srcs = data.get("sources") if isinstance(data, dict) else data
     if not isinstance(srcs, list) or not srcs:
-        raise Gx9ToolError("Zadig 来源清单为空或格式不合法")
+        raise Gx9ToolError("Zadig 下载清单是空的，或者格式不对")
     out: list[dict] = []
     for i, s in enumerate(srcs):
         if not isinstance(s, dict):
@@ -382,13 +384,13 @@ def download_zadig(url: str, sha256: str, *, dest_dir: Optional[str | Path] = No
                    max_bytes: int = 32 * 1024 * 1024) -> ZadigCandidate:
     """下载 Zadig 到用户缓存：必须确认、只接受 https、流式计算 SHA-256，匹配才落盘。"""
     if confirmed is not True:
-        raise ConfirmationError("下载驱动工具需要用户明确确认（未下载、未改动任何文件）")
+        raise ConfirmationError("下载前需要你确认（还没有下载任何文件）")
     u = str(url or "").strip()
     digest_want = str(sha256 or "").strip().lower()
     if not u.lower().startswith("https://"):
-        raise SafetyError("只允许从 https:// 来源下载 Zadig")
+        raise SafetyError("只能从 https:// 开头的安全地址下载 Zadig")
     if not _SHA_RE.match(digest_want):
-        raise SafetyError("缺少合法的期望 SHA-256（64 位十六进制），拒绝下载未知二进制")
+        raise SafetyError("下载清单里缺少正确的 SHA-256，为了安全不下载。")
     dest = Path(dest_dir) if dest_dir else default_data_dir() / "drivers"
     dest.mkdir(parents=True, exist_ok=True)
     part = dest / "zadig.exe.part"
@@ -410,7 +412,7 @@ def download_zadig(url: str, sha256: str, *, dest_dir: Optional[str | Path] = No
                         chunk = chunk.encode("utf-8")
                     size += len(chunk)
                     if size > max_bytes:
-                        raise SafetyError(f"下载文件超过大小上限（{max_bytes:,} B），已中止")
+                        raise SafetyError("下载的文件太大，已中止。")
                     h.update(chunk)
                     fo.write(chunk)
                 fo.flush()
@@ -424,9 +426,9 @@ def download_zadig(url: str, sha256: str, *, dest_dir: Optional[str | Path] = No
                     pass
         digest = h.hexdigest()
         if expected_size is not None and size != expected_size:
-            raise SafetyError(f"下载文件大小不符（期望 {expected_size} B，实际 {size} B），已丢弃")
+            raise SafetyError("下载的文件大小不对，已删除。")
         if digest != digest_want:
-            raise SafetyError(f"下载文件 SHA-256 不匹配（期望 {digest_want[:16]}…，实际 {digest[:16]}…），已丢弃")
+            raise SafetyError("下载的文件校验值不对，已删除。")
         os.replace(part, final)
         return ZadigCandidate(path=final, source=f"下载：{u}", size=size, sha256=digest)
     finally:
@@ -470,19 +472,19 @@ def install_driver_via_zadig(
     """
     log = logger or NullLogger()
     if confirmed is not True:
-        raise ConfirmationError("启动驱动安装需要用户明确确认")
+        raise ConfirmationError("启动驱动安装前需要你确认")
     if status.code == "ready":
         return DriverInstallResult(ok=True, code="already_ready", message="WinUSB 驱动已就绪，无需安装",
                                    status=status, launched=False)
     if status.code != "missing_driver":
-        raise SafetyError(f"当前驱动状态为 {status.code}（{status.headline}），不适合自动启动 Zadig 安装")
+        raise SafetyError(f"当前状态不适合启动 Zadig 安装：{status.headline}")
     zp = Path(zadig_path)
     if not zp.is_file():
-        raise Gx9ToolError(f"本地 Zadig 不存在：{zp}")
+        raise Gx9ToolError(f"找不到 Zadig：{zp}")
     digest, size = _sha256_and_size(zp)
     if expected_sha256 and digest != expected_sha256.strip().lower():
         raise SafetyError(
-            f"Zadig 文件 SHA-256 与期望不一致（期望 {expected_sha256[:16]}…，实际 {digest[:16]}…），拒绝启动"
+            "Zadig 的校验值和填写的不一样，已停止启动。"
         )
     launch = launcher or (lambda p: subprocess.Popen([str(p)]))
     probe_fn = probe or (lambda: detect_usb_driver())
@@ -490,7 +492,7 @@ def install_driver_via_zadig(
     try:
         launch(zp)
     except Exception as exc:
-        msg = f"启动 Zadig 失败：{exc}"
+        msg = f"无法启动 Zadig：{exc}"
         log.error(msg)
         return DriverInstallResult(ok=False, code="launch_failed", message=msg, status=status,
                                    launched=False, zadig_sha256=digest)
@@ -511,7 +513,7 @@ def install_driver_via_zadig(
         if i < attempts - 1:
             sleeper(interval)
     waited = (attempts - 1) * interval
-    msg = f"等待超时（约 {waited:.0f}s）：尚未检测到 WinUSB 就绪（当前：{last.headline}）"
+    msg = f"等了约 {waited:.0f} 秒还没有装好（当前状态：{last.headline}）。请检查 Zadig 窗口是否还开着，装好后再点一次检查。"
     log.warn(msg)
     return DriverInstallResult(ok=False, code="timeout", message=msg, status=last, launched=True,
                                zadig_sha256=digest, waited_seconds=waited)

@@ -114,7 +114,7 @@ class GuideSessionTest(unittest.TestCase):
 
     def test_rollback_guide_text(self):
         text = guide.rollback_guide_text()
-        for kw in ("临时停用", "还原卡内容", "彻底恢复原厂", "rescue.md", "绝不能"):
+        for kw in ("临时停用", "还原卡内容", "彻底恢复原厂", "rescue.md", "绝对不能"):
             self.assertIn(kw, text)
 
 

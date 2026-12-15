@@ -103,10 +103,10 @@ def scan_card(volume: VolumeInfo, catalog: assets.AssetCatalog = assets.DEFAULT_
         if u in known_root:
             entry = FileEntry(name=p.name, size=size)
         else:
-            entry = FileEntry(name=p.name, size=size, role="other", detail="其他文件（本工具不改动）")
+            entry = FileEntry(name=p.name, size=size, role="other", detail="其他文件（程序不会改动）")
             # 未知 .bin/.upd 只列名，不计算哈希（可能是用户照片/其他文件）
             if u.endswith(".BIN") or u.endswith(".UPD"):
-                entry.detail = "未识别的固件/二进制文件（本工具不会修改；刷机前请确认卡根只放需要的固件包）"
+                entry.detail = "认不出的二进制文件（程序不会改动；刷机前请确认 SD 卡只放需要的文件）"
             scan.files.append(entry)
             continue
 
@@ -117,54 +117,54 @@ def scan_card(volume: VolumeInfo, catalog: assets.AssetCatalog = assets.DEFAULT_
             flags["has_runtime"] = True
             if chk.ok and chk.anchor is not None:
                 flags["runtime_known"] = True
-                entry.detail = f"已知构建：{chk.anchor.label}" + ("" if chk.anchor.verified_hw else "（未上机）")
+                entry.detail = f"已安装：{chk.anchor.label}"
             else:
                 flags["runtime_unknown"] = True
-                entry.detail = "未知构建（不在锚点表内）：写入需显式确认"
+                entry.detail = "认不出的版本（不在已知列表里），写入前需要再确认"
         elif u == "NOVAUI.BIN":
             chk = assets.check_file("NOVAUI.BIN", p, catalog)
             entry.sha256 = chk.sha256
             entry.role = "ui"
             flags["has_ui"] = True
             flags["ui_known"] = chk.ok
-            entry.detail = chk.message
+            entry.detail = "已核对" if chk.ok else ("不是已知版本" if chk.status == "unknown" else chk.message)
         elif u == "NOVALUTS.BIN":
             chk = assets.check_file("NOVALUTS.BIN", p, catalog)
             entry.sha256 = chk.sha256
             entry.role = "luts"
             flags["has_novaluts"] = True
             flags["novaluts_known"] = chk.ok
-            entry.detail = chk.message
+            entry.detail = "已核对" if chk.ok else ("不是已知版本" if chk.status == "unknown" else chk.message)
         elif u == "GX9__V15.BIN":
             chk = assets.check_file("GX9__V15.bin", p, catalog)
             entry.sha256 = chk.sha256
             entry.role = "firmware"
             if chk.ok and chk.anchor is not None and chk.anchor.kind == "boot":
                 flags["has_boot_fw"] = True
-                entry.detail = "修改版引导固件 GX9__V15.bin（Ver 1.6）：刷写完成后必须删除"
+                entry.detail = "引导固件 GX9__V15.bin（Ver. 1.6）：用完要删除"
             elif chk.ok and chk.anchor is not None and chk.anchor.kind == "official":
                 flags["has_official_fw"] = True
-                entry.detail = "官方固件 v1.5 回滚包：仅彻底回滚原厂时使用，刷写完成后必须删除"
+                entry.detail = "官方固件 v1.5：只在恢复原厂时使用，用完要删除"
             else:
                 flags["fw_unknown"] = True
-                entry.detail = "未知固件包（哈希不在锚点表）：请勿用于刷机"
+                entry.detail = "认不出的固件文件：请不要用它刷机"
         elif u in card.EEPROM_TRIO:
             entry.role = "eeprom"
-            entry.detail = "本机 EEPROM 备份（每台机身唯一校准数据，绝不能外传/不要用别人的）"
+            entry.detail = "相机原始数据备份（你这台相机独有，不要外传，也不要用别人的）"
             if not _read_eeprom_header_ok(p):
-                entry.detail += "；⚠ 未识别到 EEPROM 头"
+                entry.detail += "；⚠ 文件头不对"
             flags["eeprom_files"].append(u)
         elif u in card.LEGACY_CLEANUP:
             entry.role = "legacy"
-            entry.detail = "旧 navv 路线残留，升级时需要清理（先备份）"
+            entry.detail = "旧版程序留下的文件，更新时会清理（先备份）"
             flags["legacy_files"].append(u)
         elif u == "GX9CFG.BIN":
             entry.role = "config"
-            entry.detail = "相机运行时配置：升级时保留，不删除"
+            entry.detail = "相机设置：会保留，不删除"
             flags["cfg_present"] = True
         elif u == card.MARKER_NAME:
             entry.role = "marker"
-            entry.detail = "未完成的写卡事务标记（建议先恢复）"
+            entry.detail = "上次写卡没有完成的标记（建议先还原）"
             flags["marker_present"] = True
         scan.files.append(entry)
 
@@ -219,87 +219,86 @@ def scan_card(volume: VolumeInfo, catalog: assets.AssetCatalog = assets.DEFAULT_
 
     if flags["marker_present"]:
         scan.primary_mode = "unfinished_transaction"
-        scan.headline = "检测到未完成的写卡事务（卡根 GX9TOOL.TMP）：卡内容可能不完整"
-        hints.append("请使用“恢复到最近一次写卡前”（restore-last）从电脑端备份还原，或先人工核对备份目录。")
-        hints.append("不要在未恢复前把卡插回相机。")
+        scan.headline = "上一次写卡没有完成（SD 卡里有中断标记）"
+        hints.append("请先用“恢复到最近一次写卡前”还原，或者查看备份文件夹。")
+        hints.append("在还原之前，不要把这张卡插回相机。")
         modes.extend(["unfinished_transaction", "recovery"])
         actions.append("restore-last")
     elif flags["eeprom_files"]:
         scan.primary_mode = "eeprom_step"
         if flags["eeprom_complete"]:
-            scan.headline = "EEPROM 步骤卡：GX9F.TXT / GX9A.TXT / GX9U.TXT 三件套齐全"
-            hints.append("这是工程菜单 ROM BACKUP 备份/写回用卡：三件套含本机唯一校准数据，绝不能外传或使用别人的。")
-            hints.append("写回（SD→DSC）后请删除卡根三件套；电脑端母版永久保留。")
+            scan.headline = "SD 卡里放着相机的数据文件（GX9F.TXT / GX9A.TXT / GX9U.TXT，三个都在）"
+            hints.append("这些文件用于工程菜单的 ROM BACKUP 备份/写回，是你这台相机独有的数据，不能外传，也不要用别人的。")
+            hints.append("在相机上写回（SD→DSC）后，请删除 SD 卡上的这三个文件；电脑里的备份要永久保留。")
             modes.extend(["eeprom_step", "recovery"])
         else:
             missing = [n for n in card.EEPROM_TRIO if n not in flags["eeprom_files"]]
-            scan.headline = "EEPROM 步骤卡：三件套不完整（缺少 " + "、".join(missing) + "）"
+            scan.headline = "相机的数据文件不完整（缺少 " + "、".join(missing) + "）"
             hints.append("缺少：" + "、".join(missing) +
-                         "。ROM BACKUP → SD→DSC 需要三件套齐全，否则相机会提示“读取错误请检查此卡”。")
+                         "。相机工程菜单的 ROM BACKUP → SD→DSC 需要三个文件都在 SD 卡里，否则相机会提示“读取错误请检查此卡”。")
             modes.extend(["eeprom_step", "recovery"])
     elif flags["has_boot_fw"] or flags["has_official_fw"] or flags["fw_unknown"]:
         scan.primary_mode = "firmware_residue"
         if flags["has_boot_fw"]:
-            scan.headline = "卡根残留修改版引导固件 GX9__V15.bin（Ver 1.6，哈希 e74d9bc9…）"
-            hints.append("刷写（回放键 ▶ 开机，确认 Ver 1.6 更新）完成后必须立刻删除卡根 GX9__V15.bin，避免以后误触发更新。")
+            scan.headline = "SD 卡上有引导固件 GX9__V15.bin（Ver. 1.6）"
+            hints.append("在相机上按住回放键 ▶ 开机，确认 Ver. 1.6 更新。更新完成后请立刻删除 SD 卡上的 GX9__V15.bin，避免以后开机又弹出更新提示。")
             modes.extend(["firmware_residue", "first_install", "recovery"])
         elif flags["has_official_fw"]:
-            scan.headline = "卡根是官方固件 v1.5（c08354c9…）回滚包"
-            hints.append("仅用于彻底回滚原厂（先写回自己的原厂 EEPROM 母版）；刷写完成后必须删除卡根 GX9__V15.bin。")
+            scan.headline = "SD 卡上是官方固件 v1.5（恢复原厂用）"
+            hints.append("只在彻底恢复原厂时使用：先用你自己的原厂数据写回相机，再用它刷回官方固件；刷完后删除 SD 卡上的 GX9__V15.bin。")
             modes.extend(["firmware_residue", "recovery"])
         else:
-            scan.headline = "卡根有未知固件包 GX9__V15.bin（哈希不在锚点表内）"
-            hints.append("请勿用于刷机！请核对哈希并移走该文件（官方 v1.5 为 c08354c9…，引导固件为 e74d9bc9…）。")
+            scan.headline = "SD 卡上有一个认不出的固件文件 GX9__V15.bin"
+            hints.append("这个文件不是已知的固件，请不要用它刷机。请核对文件，或者先把它移走。")
             modes.extend(["firmware_residue"])
         actions.append("remove_firmware_residue")
     elif flags["has_runtime"]:
         if flags["runtime_known"]:
             scan.primary_mode = "upgrade"
-            scan.headline = "已检测到 NOVA GX9 运行时：推荐“升级 / 更新卡文件”（约 30 秒 + 拔电池冷启动）"
-            hints.append("升级不需要重新刷机；写入前会自动备份卡上现有文件，写后读回校验，失败自动回滚。")
+            scan.headline = "SD 卡上已经安装 NOVA GX9，可以更新"
+            hints.append("更新不需要重新刷机：程序会把新文件写入 SD 卡，先备份，写完自动核对，失败自动还原。")
             modes.extend(["upgrade"])
             actions.append("upgrade")
         else:
             scan.primary_mode = "unknown_runtime"
-            scan.headline = "检测到未知的 GX9LDR.BIN 构建（不在已知哈希锚点表内）"
-            hints.append("已显示实际 SHA-256；写入未知构建需要额外二次确认。若这是你从源码构建的版本，可继续升级。")
+            scan.headline = "认不出 SD 卡上的主程序版本（GX9LDR.BIN）"
+            hints.append("这个主程序的 SHA-256 不在已知列表里。如果这是你自己编译的版本，可以继续，但写入前会再确认一次。")
             modes.extend(["upgrade_unknown"])
             actions.append("upgrade")
     elif flags["has_ui"] or flags["has_novaluts"] or flags["luts_s5l_count"] or flags["luts_cube_count"]:
         scan.primary_mode = "first_install"
-        scan.headline = "未检测到 GX9LDR.BIN：若机身从未安装过请走首次安装向导；已解锁机身可直接写运行卡"
-        hints.append("首次安装需要先在相机工程菜单备份 EEPROM、解锁 policy 并刷写一次引导固件（见向导 6 步）。")
+        scan.headline = "SD 卡上有 NOVA 文件，但缺少主程序 GX9LDR.BIN"
+        hints.append("如果相机从未安装过 NOVA GX9，请按“首次安装准备”的 6 步操作；已经安装过的相机可以直接写入运行程序。")
         modes.extend(["first_install", "write_runtime"])
         actions.extend(["write_runtime", "first_install_guide"])
     else:
         scan.primary_mode = "first_install"
-        scan.headline = "空卡或未检测到 NOVA 文件：首次安装请走 6 步向导（备份 EEPROM → 解锁 policy → 写回 → 刷引导固件 → 写运行卡）"
-        hints.append("仅适用于 DC-GX9 / GX7 Mark III（MC282）官方固件 v1.5（0x0151）。")
+        scan.headline = "还没有安装 NOVA GX9：请按“首次安装准备”的 6 步操作"
+        hints.append("仅适用于 DC-GX9 / GX7 Mark III（官方固件 v1.5）。")
         modes.extend(["first_install"])
         actions.append("first_install_guide")
 
     if flags["legacy_files"]:
-        hints.append("检测到旧 navv 残留文件：" + "、".join(flags["legacy_files"]) +
-                     "；升级时可一并清理（会先备份）。GX9CFG.BIN 保留。")
+        hints.append("SD 卡上有旧版程序留下的文件：" + "、".join(flags["legacy_files"]) +
+                     "；更新时可以一起清理（会先备份）。相机设置 GX9CFG.BIN 会保留。")
         modes.append("clean_legacy")
         actions.append("clean_legacy")
     if scan.primary_mode != "unfinished_transaction":
         if runtime_anchor is not None:
             if runtime_anchor.requires_novaluts and not flags["has_novaluts"]:
-                hints.append(f"⚠ 当前 GX9LDR.BIN（{runtime_anchor.label}）需要卡根 NOVALUTS.BIN，但卡上没有；请一并写入。")
+                hints.append("当前主程序版本还需要 NOVALUTS.BIN，但 SD 卡上没有，请一并写入。")
             if (not runtime_anchor.requires_novaluts) and flags["has_runtime"]:
                 if flags["luts_s5l_count"] == 0:
-                    hints.append("统一 S5L 模型：卡上尚无 LUTS/*.S5L；自带 56 条与自定义 LUT 都以 S5L 文件放卡"
-                                 "（可从统一资产包的 LUTS/ 目录写入）。")
+                    hints.append("新版本主程序不再需要 NOVALUTS.BIN；自定义 LUT 要放在 SD 卡的 LUTS 文件夹里（1..64.S5L，目前还没有检测到）。")
                 if not flags["has_ui"]:
-                    hints.append("⚠ 卡根缺少 NOVAUI.BIN（UI 资源）；运行时需要它。")
+                    hints.append("⚠ SD 卡上缺少界面文件 NOVAUI.BIN，运行时需要它。")
         if flags["has_runtime"] and not flags["has_ui"]:
             if not any("NOVAUI.BIN" in h for h in hints):
-                hints.append("⚠ 卡根缺少 NOVAUI.BIN（UI 资源）；运行时需要它。")
+                hints.append("⚠ SD 卡上缺少界面文件 NOVAUI.BIN，运行时需要它。")
     if flags["stage_dir_present"] and not flags["marker_present"]:
-        hints.append("检测到遗留的暂存目录 GX9TMP（上次事务未清理完毕）；下次写卡会自动清理。")
+        hints.append("SD 卡上有上次写卡留下的临时文件夹 GX9TMP，下次写卡时会自动清理。")
     if volume.fs_supported is False:
-        hints.append(f"⚠ 文件系统 {volume.fs_type} 不受支持（仅 FAT32/exFAT）；建议先在相机内格式化。")
+        hints.append(f"⚠ 文件系统 {volume.fs_type} 不受支持（需要 FAT32 或 exFAT）；请先在相机里格式化。")
 
     scan.modes = list(dict.fromkeys(modes))
     scan.recommended_actions = list(dict.fromkeys(actions))

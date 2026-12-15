@@ -76,6 +76,17 @@ class AssetCatalog:
 RUNTIME_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="GX9LDR.BIN",
+        sha256="b8af53c414840fe10f7188165b772b36e76b7b661d5c15b9babb31e1ec192b2c",
+        size=105108,
+        label="纯自定义 LUT 模型构建（b8af53c4…，自维护分支 feat/custom-lut-only，未上机）",
+        kind="runtime",
+        verified_hw=False,
+        requires_novaluts=False,
+        note="NOVA GX9 v12.0 + LUT 浮窗 v2 + 纯自定义 SD LUT：A:\\LUTS\\1..64.S5L/.cube 全部为自定义 LUT，"
+             "无内置 56 款/7 分类；不需要 NOVALUTS.BIN / GX9LUTS.BIN。旧 CFG 升级仅保留 prefs/wm。",
+    ),
+    Anchor(
+        key="GX9LDR.BIN",
         sha256="1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b",
         size=113404,
         label="统一 S5L LUT 模型构建（1c1fb91e…，17³ 大块读取修复；已写卡待上机）",
@@ -268,7 +279,7 @@ def check_file(key: str, path: Optional[Path], catalog: AssetCatalog = DEFAULT_C
                           anchor=anchor, message=anchor.label)
     return AssetCheck(
         key=key, path=p, exists=True, size=size, sha256=digest, status="unknown",
-        message=f"不在已知哈希锚点表内（实际 {size} B / {digest[:16]}…）",
+        message=f"不是已知版本（实际 {size} B，SHA-256 {digest[:16]}…）",
     )
 
 

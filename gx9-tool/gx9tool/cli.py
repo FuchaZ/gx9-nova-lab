@@ -821,8 +821,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         log.warn(f"已取消：{exc}")
         return 2
     except SafetyError as exc:
-        print(f"安全护栏拒绝：{exc}", file=sys.stderr)
-        log.error(f"安全护栏拒绝：{exc}")
+        print(f"已停止：{exc}", file=sys.stderr)
+        log.error(f"已停止：{exc}")
         return 3
     except Gx9ToolError as exc:
         print(f"错误：{exc}", file=sys.stderr)
