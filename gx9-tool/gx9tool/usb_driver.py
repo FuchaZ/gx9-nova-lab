@@ -272,7 +272,8 @@ def detect_usb_driver(runner: Optional[Callable[..., tuple[int, str, str]]] = No
 
 
 def _repo_root() -> Path:
-    return Path(__file__).resolve().parent.parent.parent
+    from . import paths
+    return paths.repo_root()
 
 
 def _sha256_and_size(path: Path) -> tuple[str, int]:

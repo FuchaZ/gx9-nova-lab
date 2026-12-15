@@ -42,6 +42,23 @@ python gx9-tool/gx9_tool.py --help
 
 在 `gx9-tool/` 目录下运行也可以（`cd gx9-tool && python gx9_tool.py ...`）。
 
+### 单文件 exe
+
+已构建单文件 Windows exe：**`gx9-tool/dist/gx9工具.exe`**（约 12.6 MiB，x64，无 Python 环境也可运行；本地产物不入库）。
+
+- 内嵌 Python 运行时、tkinter 与 `tools/bake_s5l_gx9.py`，LUT 烘焙无需外部 Python；
+- **不内嵌**固件/UI/LUT/驱动等资产：exe 位于仓库 `gx9-tool/dist/` 时会向上自动找到仓库 `out/`
+  （或 `--assets-dir` / `--ui` / `--luts-dir` 指定；移动 exe 到别处可设 `GX9TOOL_REPO_ROOT`）；
+  policy 脚本与 Zadig 仍由用户自备；
+- 双击无参数启动 GUI；也支持命令行：`gx9工具.exe --help`、`gx9工具.exe selftest`、`gx9工具.exe scan`；
+- 修改源码后重建：`python gx9-tool/build_exe.py`（需要 `python -m pip install pyinstaller`）。
+
+```bash
+python gx9-tool/build_exe.py      # → gx9-tool/dist/gx9工具.exe（onefile，console 入口）
+```
+
+当前构建：13,253,042 B / SHA-256 `2de22e5120c1362d6427a1cba851a16b890769078404f3f8ef170bb5a1e09b19`。
+
 ### 常用命令行（与 GUI 同源）
 
 所有会写卡的子命令**默认只做只读预览**；确认清单后加 `--apply --confirm-word GX9` 才会真正写卡：
@@ -238,7 +255,9 @@ python gx9_tool.py selftest
   `--overwrite`/`--overwrite-luts`；空卡/已有 1..56 时默认从空闲槽开始，不自动替换自带 LUT。
 - **恢复后的空 `LUTS/` 目录**：若恢复删除了所有 LUT 文件，可能留下空 `LUTS/` 目录（无害，相机忽略空目录）；不自动删目录。
 - **GUI**：只在 Windows 桌面初始化冒烟；未做自动化 UI 点击测试；外观较朴素（按要求“能跑通初版”）。
-- **打包**：未打包 exe；需要 Python 3.10+ 环境运行。无外部依赖（tkinter 为标准库）。
+- **打包**：支持 PyInstaller onefile 打包（`python gx9-tool/build_exe.py` → `gx9-tool/dist/gx9工具.exe`，console 入口；
+  内嵌 Python/tkinter 与 `bake_s5l_gx9.py`，不内嵌固件/UI/LUT/驱动资产）。Windows 10/11 x64 本地构建验证
+  `--help`/`scan`/`selftest` 通过；未在其它 Windows 版本或杀软环境验证。源码运行仍需 Python 3.10+。
 - **未知构建判定**：未知 `GX9LDR.BIN` 无法判断是否需要 `NOVALUTS.BIN`，工具给警告而非强制；`NOVAUI.BIN` 始终必须命中锚点。
 - **并行维护的锚点**：`docs/` 与 `out/` 正在其他会话更新；若出现新的构建哈希，需在 `gx9tool/assets.py` 增补锚点
   （否则默认拒绝写入，可显式允许未知构建）。

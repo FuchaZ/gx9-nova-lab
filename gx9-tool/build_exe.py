@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""构建 gx9工具 的单文件 Windows exe（PyInstaller onefile，console 入口）。
+
+用法：
+    python gx9-tool/build_exe.py
+    python gx9-tool/build_exe.py --name gx9-tool
+
+产物：``gx9-tool/dist/gx9工具.exe``（单文件；内含 Python 运行时、tkinter 与
+``tools/bake_s5l_gx9.py``，因此 LUT 烘焙无需外部 Python）。固件/UI/LUT 资产不内嵌，
+默认从 exe 所在目录向上查找仓库 ``out/``（或使用 ``--assets-dir`` / 环境变量）。
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main() -> int:
+    here = Path(__file__).resolve().parent
+    repo_root = here.parent
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--name", default="gx9工具", help="exe 文件名（不含 .exe；默认 gx9工具）")
+    args = ap.parse_args()
+
+    entry = here / "gx9_tool.py"
+    bake_script = repo_root / "tools" / "bake_s5l_gx9.py"
+    if not entry.is_file():
+        raise SystemExit(f"找不到入口：{entry}")
+    if not bake_script.is_file():
+        raise SystemExit(f"找不到烘焙脚本：{bake_script}")
+
+    try:
+        import PyInstaller  # noqa: F401
+    except ImportError:
+        raise SystemExit("缺少 PyInstaller：请先 `python -m pip install pyinstaller`")
+
+    dist_dir = here / "dist"
+    work_dir = here / "build"
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
+
+    cmd = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm", "--clean", "--onefile", "--console",
+        "--name", args.name,
+        "--distpath", str(dist_dir),
+        "--workpath", str(work_dir),
+        "--specpath", str(work_dir),
+        "--paths", str(here),
+        "--collect-submodules", "gx9tool",
+        "--add-data", f"{bake_script}{os.pathsep}tools",
+        str(entry),
+    ]
+    print("[build_exe] " + " ".join(cmd))
+    proc = subprocess.run(cmd, cwd=str(here))
+    if proc.returncode != 0:
+        raise SystemExit(f"PyInstaller 失败，退出码 {proc.returncode}")
+
+    exe = dist_dir / f"{args.name}.exe"
+    if not exe.is_file():
+        raise SystemExit(f"未找到产物：{exe}")
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    print(f"\n[OK] {exe}")
+    print(f"     size = {exe.stat().st_size:,} B  sha256 = {digest}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import assets, card, lut, policy, winvol
+from . import assets, card, lut, paths, policy, winvol
 from .errors import Gx9ToolError, SafetyError
 from .logutil import NullLogger, default_backup_root
 
@@ -35,7 +35,7 @@ __all__ = [
     "inspect_restore",
 ]
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+REPO_ROOT = paths.repo_root()
 
 
 @dataclass

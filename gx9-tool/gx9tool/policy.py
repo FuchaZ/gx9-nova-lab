@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from . import assets
+from . import assets, paths
 from .errors import ExternalToolError, Gx9ToolError, SafetyError
 from .logutil import redact, sanitize_eeprom_text
 
@@ -136,7 +136,7 @@ def run_policy_script(script: str | Path, args: list[str], *, timeout: int = 240
     p = Path(script)
     if not p.is_file():
         raise SafetyError(f"policy 脚本不存在：{p}")
-    cmd = [sys.executable, "-I", str(p), *args]
+    cmd = paths.script_command(p, args)
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",

@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional
 
-from . import assets
+from . import assets, paths
 from .errors import ExternalToolError, Gx9ToolError, SafetyError
 
 __all__ = [
@@ -117,11 +117,15 @@ class BakeResult:
 
 
 def find_bake_script(repo_root: Optional[str | Path] = None) -> Path:
-    root = Path(repo_root) if repo_root else Path(__file__).resolve().parent.parent.parent
-    p = root / "tools" / "bake_s5l_gx9.py"
-    if not p.is_file():
-        raise ExternalToolError(f"找不到烘焙脚本：{p}", stage="bake")
-    return p
+    cands: list[Path] = []
+    if getattr(sys, "frozen", False):
+        cands.append(paths.bundle_dir() / "tools" / "bake_s5l_gx9.py")
+    root = Path(repo_root) if repo_root else paths.repo_root()
+    cands.append(root / "tools" / "bake_s5l_gx9.py")
+    for p in cands:
+        if p.is_file():
+            return p
+    raise ExternalToolError(f"找不到烘焙脚本：{cands[0]}", stage="bake")
 
 
 _SUPPORTS_START_CACHE: dict[str, bool] = {}
@@ -132,7 +136,7 @@ def _supports_start(script: Path) -> bool:
     if key in _SUPPORTS_START_CACHE:
         return _SUPPORTS_START_CACHE[key]
     try:
-        proc = subprocess.run([sys.executable, "-I", str(script), "--help"], capture_output=True,
+        proc = subprocess.run(paths.script_command(script, ["--help"]), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60)
         supported = "--start" in (proc.stdout or "")
     except Exception:
@@ -173,8 +177,10 @@ def bake_batch(cubes_dir: str | Path, out_dir: str | Path, *, size: int = 17, st
         raise ExternalToolError("当前烘焙脚本不支持 --start（旧 16 槽版本）；请升级脚本或改用 start=1",
                                 stage="bake")
 
-    cmd = [sys.executable, "-I", str(bake_script), "--batch", str(src_dir), "--out-dir", str(dst_dir),
-           "--nova-slots", "--size", str(size)]
+    cmd = paths.script_command(bake_script, [
+        "--batch", str(src_dir), "--out-dir", str(dst_dir),
+        "--nova-slots", "--size", str(size),
+    ])
     if supports_start:
         cmd += ["--start", str(start_slot)]
     try:
