@@ -36,6 +36,15 @@
   构建 PASS：`GX9LDR.BIN` **105,108 B / `b8af53c4…`**，`__bss_end=0x047dc134`（距 `0x047df000` 余 **16,076 B**，
   0 FPU）；`test_host` / `test_float` / `sim_ui` PASS（UI 预览已核对）。**尚未真机验证/写卡**。
   详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.7 及后续记录（待补）。
+- **NOVAUI.BIN 精简 A/B/C（2026-12-15）**：新工具 `tools/repack_novaui.py`（Windows 纯 Python，无 macOS 依赖）
+  从原版 `209808f1…`（321,924 B）重打包：A 去 12 个胶卷罐保留 1 个 → **268,448 B / `a99444c8…`**；B + 字体
+  f0/f1/f2 4→2-bit AA → **162,125 B / `c510ca44…`**；C + 按 `src/*.c`+`*.h`（24 文件，字符串字面量 296 个非 ASCII
+  字符）裁未用字形 → **137,190 B / `6b6ae414…`**（较原版 −184,734 B，−57%）。`sim_ui` 验证：原版/A/B/C 均 exit 0
+  且各生成 14 个 PPM；A 与原版逐文件 md5 一致（逐像素相同）；B 与 C 渲染逐文件一致（相对原版仅 5 个 UI/HUD 页面
+  有 2-bit 灰阶差异）。C 覆盖 `build.sh` 实际编译源 + 头文件的 288 个非 ASCII 字符串字符（f0/f1 直含全部 288；
+  f2 直含 201/288，其余 87 走既有 fallback）；全 `src/` 口径下 296 个字符中 6 个（`之双奥心约轴`，仅见未编译的
+  `gx9_ovl.c`）原版即无字形。快照 `out/card-custom-lut-only-20261215/NOVAUI.BIN` 已换 C（`out/novaui-opt/` 保留
+  A/B/C 变体与 `MANIFEST.txt`）；`gx9-tool` UI 锚点表新增 C 版（保留原版）。**尚未上机验证/写卡**。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 

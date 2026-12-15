@@ -110,7 +110,8 @@
 | `GX9LDR.BIN`（统一 S5L LUT，旧） | 110.7 KiB | NOVA GX9 + LUT 浮窗 v2 + 统一 SD 卡 S5L LUT（上限 64；真机通过 2026-12-15；已被纯自定义构建取代） | `1c1fb91e96f6589a…` | `feat/lut-float` 分支（历史构建） |
 | `GX9LDR.BIN`（LUT 浮窗 v2） | 110 KiB | NOVA GX9 + LUT 浮窗 v2 主程序（需要 `NOVALUTS.BIN`） | `8448c9ae5fbaaa18…` | `feat/lut-float-card` / 历史构建 |
 | `GX9LDR.BIN`（基础 v12.0） | 103 KiB | NOVA GX9 v12.0 主程序（无浮窗） | `e3e71b60755095c5…` | [`xwx-maker/nova` v12.0 release](https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v12.0) |
-| `NOVAUI.BIN` | 314 KiB | 双语字库 / UI 资源 | `209808f15dab6429…` | 同上（xwx-maker/nova v12.0 release） |
+| **`NOVAUI.BIN`（精简版 C）** | 134 KiB | 双语字库 / UI 资源（137,190 B；去 12 胶卷罐 + 2-bit 字体 + 裁未用字形） | **`6b6ae41496337066…`** | `python tools/repack_novaui.py --in <原版> --level C --out <输出>`（本仓库工具，Windows 可跑） |
+| `NOVAUI.BIN`（原版） | 314 KiB | 双语字库 / UI 资源（13 胶卷罐 + 4-bit 字体） | `209808f15dab6429…` | 同上（xwx-maker/nova v12.0 release） |
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
 | `NOVALUTS.BIN` | 704 KiB | 旧 NLUT 内置库（纯自定义构建不需要；仅旧构建回退） | `bd14acf9eec5be24…` | 同上（xwx-maker/nova v12.0 / novax9 release） |
 
@@ -137,7 +138,7 @@
 1. 备份卡根现有的 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN`、`GX9CFG.BIN`。
 2. 把以下文件复制到 **SD 卡根目录**（不要放进文件夹）：
    - `GX9LDR.BIN`：纯自定义 LUT 构建（`b8af53c4…`，105,108 B；`feat/custom-lut-only` 分支，**尚未真机验证**）；回退可用统一 S5L 构建（`1c1fb91e…`，113,404 B，真机通过 2026-12-15）、已验证 v2（`8448c9ae…`，112,176 B，需配 `NOVALUTS.BIN`）或基础 v12.0（`e3e71b60…`）
-   - `NOVAUI.BIN`（`209808f1…`）
+   - `NOVAUI.BIN`：精简版 C（`6b6ae414…`，137,190 B）或原版（`209808f1…`，321,924 B）都可以
    - `LUTS/`：放你自己的自定义 LUT（`1.S5L..64.S5L`，最多 **64** 个；`.cube` 放 `1.CUB..64.CUB` 或卡根 `CUSTOM1..8.CUB` 也可直接识别）；不需要 `NOVALUTS.BIN`；以前的 56 个内置 S5L 不用再拷，拷了也会当作普通自定义 LUT 显示
    - **配置兼容**：旧 `GX9CFG.BIN` 升级到纯自定义构建时只保留界面/水印设置；旧内置槽位的收藏与 LUT 配方会被重置（新版本会自动写回 `GX9CFG.BIN`）
 3. 如果之前用过旧的 navv 路线，清理卡根旧文件：`NOVAHOLD.CFG`、`NOVAHOLD.LOG`、`NOVALANG.BIN`、
@@ -202,7 +203,7 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 
 #### 第 6 步：拷入卡运行时文件并冷启动
 
-1. 把 `GX9LDR.BIN`（纯自定义 LUT 构建 `b8af53c4…`，105,108 B）、`NOVAUI.BIN`（`209808f1…`）复制到 SD 卡根目录，
+1. 把 `GX9LDR.BIN`（纯自定义 LUT 构建 `b8af53c4…`，105,108 B）、`NOVAUI.BIN`（精简版 C `6b6ae414…`，137,190 B）复制到 SD 卡根目录，
    并把你的自定义 LUT（`1.S5L..64.S5L`，最多 64 个）放进卡根 `LUTS/`（不需要 `NOVALUTS.BIN`；旧版 v2 可回退使用 `8448c9ae…` + `NOVALUTS.BIN`）。
 2. 插回 SD 卡，**拔掉电池等约 30 秒**再装回电池开机（彻底冷启动）。
 3. 取景约 1 秒后，**长按 `MENU/SET` ≥ 0.5 秒**进入 NOVA GX9；如需极简 HUD，到 **显示 → 极简取景 HUD** 打开。
@@ -223,7 +224,7 @@ cd gx9-nova-gx9/gx9-studio
 - 依赖：`arm-none-eabi-gcc`（本机或 `gx9-studio/toolchain/`）与 `python3` / `python`；
   构建末尾自动运行 `tools/verify_gxld.py`（GXLD 头 / 内存上限 / 零 FPU）。
 - 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（2026-12-15 纯自定义构建余 16,076 B；统一 S5L 构建余 3,160 B；v2 为 664 B）。
-- 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 从 `xwx-maker/nova` v12.0 release 获取（纯自定义 UI 由代码绘制 LUT 图标，不再使用其中的 13 个胶卷罐精灵）；LUT 用
+- 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 可用 `xwx-maker/nova` v12.0 release 的原版（`209808f1…`），或用本仓库 `tools/repack_novaui.py` 生成的精简版 C（`6b6ae414…`，137,190 B；纯自定义 UI 由代码绘制 LUT 图标，无需 13 个胶卷罐精灵）；LUT 用
   `tools/bake_s5l_gx9.py` 从 `.cube` 烘焙（旧统一 S5L 构建的 `1..56.S5L` 由 `tools/nova_builtin_to_s5l.py` 生成）。
 
 <a id="usage"></a>

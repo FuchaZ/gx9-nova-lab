@@ -1,0 +1,114 @@
+NOVAUI.BIN repack variants (levels A / B / C)
+=============================================
+generated : 2026-12-15
+source    : ../gx9-nova-gx9/gx9-studio/dist/NOVAUI.BIN
+            321,924 B  sha256 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb
+tool      : tools/repack_novaui.py  (Python stdlib only; re-parses + self-checks the output)
+tests     : tools/test_repack_novaui.py
+
+commands
+--------
+  python tools/repack_novaui.py --in <NOVAUI.BIN> --level A --out out/novaui-opt/NOVAUI_A.BIN
+  python tools/repack_novaui.py --in <NOVAUI.BIN> --level B --out out/novaui-opt/NOVAUI_B.BIN
+  python tools/repack_novaui.py --in <NOVAUI.BIN> --level C --out out/novaui-opt/NOVAUI_C.BIN --prune-src ../gx9-nova-gx9/gx9-studio/src
+
+variants
+--------
+  level  file            bytes    delta      sha256
+  orig   (reference)     321,924            209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb
+  A      NOVAUI_A.BIN    268,448  -53,476    a99444c82192780cf7dfc8abc4201bab4fdc483214ef567205320a7b204c7e52
+  B      NOVAUI_B.BIN    162,125  -159,799   c510ca44df2c23e595aaca044f72f4d1d6c9b7fbd832cc4a0a9811876a2eb1c1
+  C      NOVAUI_C.BIN    137,190  -184,734   6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23
+
+level definitions
+-----------------
+  A  drop 12 of the 13 canister sprites (keep can0, 4,456 B); badge/home/wm/m43 copied verbatim;
+     the three UI fonts stay 4-bit but are repacked tightly (the source font segments carry
+     2/1/1 trailing zero pad bytes, hence -53,476 B instead of -53,472 B).
+  B  A + convert UI fonts f0/f1/f2 from 4-bit AA to 2-bit AA:
+     q2 = (q4*3 + 7) // 15, flags bit0 cleared; row bytes (w+3)>>2, 4 px per byte MSB-first.
+     The Futura watermark font (wm) and the M43 crest are untouched (verbatim).
+  C  B + drop every non-ASCII glyph not present in a C string literal of
+     ../gx9-nova-gx9/gx9-studio/src/*.c + *.h (comments and char constants skipped).
+     Scan result: 24 files, 296 distinct non-ASCII code points.  ASCII glyphs are always kept;
+     pruning is per font (f0/f1/f2 independently).  All 13 canisters are still required in the
+     source pack; can_count=1 in the output because gx9_ui_init_assets() rejects can_count=0.
+     Note: the whole src/ tree is scanned (not only the build.sh inputs); this keeps 2 extra
+     glyphs (ge2 "格" U+683C, feng1 "风" U+98CE) that only appear in the uncompiled gx9_ovl.c.
+
+C final layout (total 137,190 B; header 108 B; can_count=1; can_off[1..12]=0)
+-----------------------------------------------------------------------------
+  segment  offset    size     note
+  font0        108   28,141   385 glyphs (was 502; 2-bit; 384 non-empty + 1 empty space)
+  font1     28,249   39,656   385 glyphs (was 502; 2-bit)
+  font2     67,905   38,473   298 glyphs (was 312; 2-bit)
+  badge    106,378    3,544   verbatim
+  home0    109,922    2,072   verbatim
+  home1    111,994    2,072   verbatim
+  home2    114,066    2,072   verbatim
+  can0     116,138    4,456   verbatim
+  wm       120,594   13,900   verbatim (Futura 4-bit font)
+  m43      134,494    2,696   verbatim
+
+verification
+------------
+1) tool self-check (before and after writing):
+   magic 0x4955564E, version 4, total == file size, segment offsets in range / contiguous /
+   fixed order, glyph tables strictly ascending by codepoint, empty glyphs off=0 with no data,
+   no glyph-data overlap, flags/2-bit data policy per level, C: no non-ASCII glyph outside the
+   scanned source charset and no source-string glyph lost.
+2) sim_ui host renderer (../gx9-nova-gx9/gx9-studio/tools/sim_ui.c):
+   build: gcc -O2 -w -o sim_ui.exe tools/sim_ui.c -lm   (run in a temp cwd containing out/)
+   - original, A, B, C: all exit 0, 14 PPM files each.
+   - A vs original: 14/14 PPM files byte-identical md5.
+   - C vs B: 14/14 PPM files byte-identical md5 (pruning unused glyphs changes no pixel).
+   - B/C vs original: 9/14 identical, 5 UI/HUD PPMs differ (2-bit AA greyscale is expected):
+       v11_ui_display_hud.ppm, v11_ui_tools_5row.ppm, v11_ui_wm_preview.ppm,
+       v12_ui_home.ppm, v12_ui_shelf.ppm
+   md5(original) == md5(A), 14 files:
+     6ad6faed8cbfdbccb1d602a8e66a894f  v11_ui_display_hud.ppm
+     eb7f01ddc3ee4a28fa55dce61189ad14  v11_ui_tools_5row.ppm
+     7c3a2d6fbf8b8d1d9d988b6accc098d4  v11_ui_wm_preview.ppm
+     c7f343a35d35fd41615ea3752e9d2f28  v11_wm_fuji_land.ppm
+     d9180fb9ceb305455a5c8190aa4f8873  v11_wm_fuji_port.ppm
+     ac455d4b251b0f4b977589215aeffbe8  v11_wm_hassy_land.ppm
+     21c69687779d4218924fb5d024f3665b  v11_wm_hassy_port.ppm
+     a14e10198f767d7f151ce288ad6b0954  v12_hud_A_86pct.ppm
+     7c208ba52723dc12df79248bc848fe2d  v12_hud_M_low16.ppm
+     6b50f136d2da7a1d52a49e251970a943  v12_hud_S_afc.ppm
+     2e02edb1bef21d75130518d8ca5ba399  v12_hud_fn_open.ppm
+     a630731199b51f39c82603ee5cfb6f68  v12_ui_home.ppm
+     4622201af7b8c2966f049cecc8da1013  v12_ui_shelf.ppm
+     d4088fafe86403fb583255d103924da2  v12_wm_2band_circle.ppm
+   md5(B == C) for the 5 files that differ from the original:
+     bf7eba82b652051626c99257a4bcaaa7  v11_ui_display_hud.ppm
+     43f41b5d080c11f72ab341adbeadb296  v11_ui_tools_5row.ppm
+     c1c055ade752d77eac83720b5dfba017  v11_ui_wm_preview.ppm
+     bdbef8e54a5b5adb8056fa7ad3a5c07d  v12_ui_home.ppm
+     8f3e278f34a91bf3c05ef938afcff45c  v12_ui_shelf.ppm
+3) source-string glyph coverage (level C):
+   - all src/*.c + *.h: 296 non-ASCII code points; 290 have a glyph in the original fonts and
+     all 290 survive in C (no new missing glyphs).  The other 6 are missing from the original
+     fonts already: U+4E4B U+53CC U+5965 U+5FC3 U+7EA6 U+8F74 (zhi/shuang/ao/xin/yue/zhou;
+     they only appear in the uncompiled gx9_ovl.c).
+   - build.sh compiled sources + headers (10 .c + *.h): 288 non-ASCII code points, covered
+     288/288.  f0/f1 contain all 288 directly; f2 contains 201/288 directly and the other 87
+     resolve through the firmware's existing font fallback (f2 -> f1 -> f0).
+
+integration
+-----------
+  - out/card-custom-lut-only-20261215/NOVAUI.BIN replaced with C (6b6ae414...);
+    SHA256SUMS.txt recalculated: only the NOVAUI.BIN line changed (GX9LDR.BIN and LUTS unchanged).
+  - gx9-tool/gx9tool/assets.py UI_ANCHORS: C anchor added first, original 209808f1 anchor kept.
+  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN b8af53c4...) which no
+    longer draws the 13 canister sprites.
+
+residual risk / follow-up
+-------------------------
+  - Not yet written to an SD card or validated on the camera.
+  - C is valid only while every non-ASCII glyph shown by the UI comes from the scanned source
+    strings.  Runtime text such as user SD LUT titles/file names (S5L title, .cube name) that
+    uses a pruned glyph would render as a missing glyph.  Built-in S5L titles in this card
+    pack are ASCII.
+  - If a future firmware adds new non-ASCII UI strings, re-run level C with that source tree
+    (and add a new anchor), or ship level B (162,125 B) which keeps the full charset.

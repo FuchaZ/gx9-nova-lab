@@ -141,9 +141,17 @@ RUNTIME_ANCHORS: tuple[Anchor, ...] = (
 UI_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="NOVAUI.BIN",
+        sha256="6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23",
+        size=137190,
+        label="NOVAUI 精简版 A/B/C（最终 C：6b6ae414…，去 12 罐 + 2-bit 字体 + 裁未用字形；纯自定义 LUT 构建用）",
+        kind="ui",
+        note="从 209808f1… 重打包：A 去 12 胶卷罐（268,448 B）→ B 字体 4→2-bit（162,125 B）→ C 裁未用字形（137,190 B）；sim_ui 渲染验证通过",
+    ),
+    Anchor(
+        key="NOVAUI.BIN",
         sha256="209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb",
         size=321924,
-        label="NOVA GX9 UI 资源（209808f1…）",
+        label="NOVA GX9 UI 资源（209808f1…，原版 13 罐 + 4-bit 字体）",
         kind="ui",
     ),
 )
