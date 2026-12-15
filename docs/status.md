@@ -44,7 +44,17 @@
   有 2-bit 灰阶差异）。C 覆盖 `build.sh` 实际编译源 + 头文件的 288 个非 ASCII 字符串字符（f0/f1 直含全部 288；
   f2 直含 201/288，其余 87 走既有 fallback）；全 `src/` 口径下 296 个字符中 6 个（`之双奥心约轴`，仅见未编译的
   `gx9_ovl.c`）原版即无字形。快照 `out/card-custom-lut-only-20261215/NOVAUI.BIN` 已换 C（`out/novaui-opt/` 保留
-  A/B/C 变体与 `MANIFEST.txt`）；`gx9-tool` UI 锚点表新增 C 版（保留原版）。**尚未上机验证/写卡**。
+  A/B/C 变体与 `MANIFEST.txt`）；`gx9-tool` UI 锚点表新增 C 版（保留原版）。C 版已上机测试（用户：未发现问题）。
+- **NOVAUI.BIN 精简版 M（MiSans 中文字库扩充，2026-12-15 深夜）**：新工具 `tools/rebuild_novaui_misans.py`
+  （Pillow + fontTools）以 C 版为底重建：f0/f1/f2 全部汉字改为 MiSans-Medium（本机 `MiSans-Medium.ttf`，字号 =
+  原 CJK 步进 17/21/25，baseline 20/25/32），ASCII Barlow 与 13 个符号保留（MiSans 缺 ▶◀）；新增 320 个汉字
+  （`out/novaui-opt/misans_extra_chars.txt`：本地 LUT 名/标题用字 25 + 原版缺的源码字 6 + 文档/源码高频常用字 289），
+  三字体各 597 个 CJK。**NOVAUI_M.BIN = 252,979 B / `c0cd1728…`**（较 C +115,789 B；`NOVAUI_MAX_SZ` 323,584
+  余 **70,605 B**）。`sim_ui` 验证：M exit 0 / 14 PPM，相对 C 仅 5 个 UI/HUD 页面字形不同（水印/HUD 英文页一致）；
+  字形预览确认 理光负片/理光正片 三套字体均可完整显示。卡上 `NOVAUI.BIN` 已换 M；卡包快照
+  `out/card-custom-lut-only-20261215/` 同步（`LUTS` 含 `16.S5L` 理光负片、`17.S5L` 理光正片，共 17 个 LUT）；
+  `gx9-tool` UI 锚点表新增 M 版（保留 C 与原版）。LUT 上限 64（`MAX_LUTS`/`MAX_SD_CUBES`）与 NOVAUI 大小上限
+  （`NOVAUI_MAX_SZ`）互相独立，扩字不影响 LUT 槽位。**M 版尚未上机验证**。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 

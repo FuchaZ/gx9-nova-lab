@@ -10,7 +10,7 @@
 |---|---|---|
 | `hwlogs/<日期>-<批次>/` | 真机日志：`NOVAHOLD.LOG`、`NOVAHOLD.CFG`、`GX9BOOT.RUN`，每个目录一个 `README.md` | ✅ 文本 |
 | `font-w300/` | 中文字体 wght 300 实验产物（截图、语言包、补丁） | ✅ |
-| `novaui-opt/` | `NOVAUI.BIN` 精简版 A/B/C 产物与 `MANIFEST.txt`（`tools/repack_novaui.py` 生成） | ✅ |
+| `novaui-opt/` | `NOVAUI.BIN` 精简版 A/B/C/M 产物、MiSans 扩充字清单与 `MANIFEST.txt`（`tools/repack_novaui.py` / `tools/rebuild_novaui_misans.py` 生成） | ✅ |
 | `card-*/` | 逐次实验卡包（含回滚备份） | ❌ `.gitignore` |
 | `GX9*.BIN` / `GX9LDR*.BIN` | 构建产物（`GX9LDR_NAVV4.BIN` 等） | ❌ 大二进制 |
 | `packages/`、`fw15/`、`mem/` | 造包、解密组件、内存 dump | ❌ |

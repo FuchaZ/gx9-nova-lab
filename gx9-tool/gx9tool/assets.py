@@ -141,9 +141,18 @@ RUNTIME_ANCHORS: tuple[Anchor, ...] = (
 UI_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="NOVAUI.BIN",
+        sha256="c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e",
+        size=252979,
+        label="NOVAUI 精简版 M（MiSans 中文字库，c0cd1728…；C + 全部汉字改 MiSans-Medium + 320 常用字共 597 汉字；纯自定义 LUT 构建用）",
+        kind="ui",
+        note="基于 C（6b6ae414…）重建：f0/f1/f2 全部汉字换 MiSans-Medium（3 套各 597 汉字），ASCII 与 13 个符号不变；"
+             "新增 320 常用字（含 理/负）；sim_ui 验证通过，余量 70,605 B（NOVAUI_MAX_SZ 323,584）",
+    ),
+    Anchor(
+        key="NOVAUI.BIN",
         sha256="6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23",
         size=137190,
-        label="NOVAUI 精简版 A/B/C（最终 C：6b6ae414…，去 12 罐 + 2-bit 字体 + 裁未用字形；纯自定义 LUT 构建用）",
+        label="NOVAUI 精简版 C（6b6ae414…，A/B/C 三级中间版：去 12 罐 + 2-bit 字体 + 裁未用字形；保留回退）",
         kind="ui",
         note="从 209808f1… 重打包：A 去 12 胶卷罐（268,448 B）→ B 字体 4→2-bit（162,125 B）→ C 裁未用字形（137,190 B）；sim_ui 渲染验证通过",
     ),

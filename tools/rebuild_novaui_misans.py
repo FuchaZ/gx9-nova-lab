@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""rebuild_novaui_misans.py -- rebuild a repacked NOVAUI.BIN with MiSans-Medium CJK glyphs.
+
+Input: an already repacked 2-bit NOVAUI.BIN (level A/B/C output with can_count=1, e.g.
+``out/novaui-opt/NOVAUI_C.BIN``).  Every CJK glyph (U+4E00..U+9FFF) in f0/f1/f2 is
+replaced by a freshly rasterised glyph from the given MiSans TTF; ASCII glyphs (Barlow) and
+the 13 non-CJK symbol glyphs are kept byte-for-byte (MiSans has no U+25B6/U+25C0, and the
+Barlow ASCII face is part of the UI design).  Non-font segments (badge/home/can0/wm/m43)
+are copied verbatim, the pack layout is the same as the repack tool's output (2-bit AA,
+tight glyph tables, can_count=1, header 108 B).
+
+Extra CJK characters listed in ``--extra-chars-file`` are added as well (one UTF-8
+character per occurrence, ``#`` comment lines ignored; every extra must be a CJK codepoint
+and must exist in the font's cmap).  All three fonts share the union of the base CJK set
+and the extra set, so f2 (which originally carried only a subset) gets every glyph too.
+
+Rasterisation rules (matched to the existing fonts' metrics):
+  * pixel size = the font's CJK advance width (f0=17, f1=21, f2=25)
+  * advance is kept (17/21/25) so UI text widths do not change
+  * horizontal offset bx = (adv - w) // 2
+  * vertical offset by = baseline - h, where baseline = max(by+h) of the base CJK glyphs
+    (f0=20, f1=25, f2=32)
+  * alpha quantised like the 4-bit -> 2-bit conversion: q4 = round(a/17), q2 = (q4*3+7)//15
+  * 2-bit packing: (w+3)>>2 bytes per row, 4 pixels per byte MSB-first, flags bit0 = 0
+
+Requires Pillow (PIL) and fontTools (cmap coverage check); standard library otherwise.
+
+Usage:
+  python tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN \
+      --font "C:/Users/<user>/AppData/Roaming/misyrup/fonts/MiSans-Medium.ttf" \
+      --extra-chars-file out/novaui-opt/misans_extra_chars.txt \
+      --out out/novaui-opt/NOVAUI_M.BIN
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import sys
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import repack_novaui as R  # noqa: E402
+
+NOVAUI_MAX_SZ = 323584  # firmware gx9_ui.h: max A:\NOVAUI.BIN size
+CJK_LO, CJK_HI = 0x4E00, 0x9FFF
+ALPHA_THRESHOLD = 16
+
+
+def is_cjk(cp: int) -> bool:
+    return CJK_LO <= cp <= CJK_HI
+
+
+@dataclass(frozen=True)
+class FontMetrics:
+    index: int
+    adv: int      # CJK advance in this font
+    baseline: int  # glyph bottom row (by + h)
+    size: int     # raster pixel size (em)
+
+
+def plan_metrics(index: int, font: R.Font) -> FontMetrics:
+    cjk = [g for g in font.glyphs if is_cjk(g.cp) and not g.is_empty]
+    if not cjk:
+        raise R.RepackError(f"font{index}: no CJK glyphs to derive metrics from")
+    adv = Counter(g.adv for g in cjk).most_common(1)[0][0]
+    baseline = max(g.by + g.h for g in cjk)
+    return FontMetrics(index=index, adv=adv, baseline=baseline, size=adv)
+
+
+class Rasterizer:
+    """MiSans rasteriser producing NOVAUI 2-bit glyphs."""
+
+    def __init__(self, font_path: Path):
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+        except ImportError as exc:  # pragma: no cover - environment dependent
+            raise R.RepackError("Pillow is required (pip install pillow)") from exc
+        self._Image = Image
+        self._ImageDraw = ImageDraw
+        self._ImageFont = ImageFont
+        self.font_path = str(font_path)
+        self._fonts: dict[int, object] = {}
+
+    def _font(self, size: int):
+        if size not in self._fonts:
+            self._fonts[size] = self._ImageFont.truetype(self.font_path, size)
+        return self._fonts[size]
+
+    def _raster_alpha(self, ch: str, size: int):
+        Image, ImageDraw = self._Image, self._ImageDraw
+        font = self._font(size)
+        pad = size * 2
+        img = Image.new("L", (pad * 2, pad * 2), 0)
+        ImageDraw.Draw(img).text((pad, pad), ch, font=font, fill=255)
+        img = img.point(lambda v: v if v >= ALPHA_THRESHOLD else 0)
+        bbox = img.getbbox()
+        if bbox is None:
+            return None, 0, 0
+        crop = img.crop(bbox)
+        return crop, crop.width, crop.height
+
+    def glyph(self, ch: str, m: FontMetrics, line_h: int) -> R.Glyph:
+        cp = ord(ch)
+        size = m.size
+        crop, w, h = self._raster_alpha(ch, size)
+        # Shrink the raster size if the tight bitmap would exceed the advance / line box.
+        while crop is not None and (w > m.adv or h > m.baseline) and size > 8:
+            size -= 1
+            crop, w, h = self._raster_alpha(ch, size)
+        if crop is None or w == 0 or h == 0:
+            raise R.RepackError(f"U+{cp:04X} ({ch}): empty raster")
+        if w > 255 or h > 255:
+            raise R.RepackError(f"U+{cp:04X} ({ch}): raster {w}x{h} too large")
+        bx = max(0, (m.adv - w) // 2)
+        by = m.baseline - h
+        if by < 0:
+            by = 0
+        if by + h > line_h:
+            raise R.RepackError(f"U+{cp:04X} ({ch}): glyph box {by}+{h} exceeds line_h {line_h}")
+        pixels = crop.tobytes()
+        rb2 = (w + 3) >> 2
+        data = bytearray(rb2 * h)
+        for y in range(h):
+            row = pixels[y * w:(y + 1) * w]
+            base = y * rb2
+            for x, a in enumerate(row):
+                q4 = min(15, (a + 8) // 17)
+                q2 = (q4 * 3 + 7) // 15
+                if q2:
+                    data[base + (x >> 2)] |= q2 << (6 - ((x & 3) << 1))
+        return R.Glyph(cp=cp, bx=bx, by=by, w=w, h=h, adv=m.adv, flags=0, data=bytes(data))
+
+
+def load_extra_chars(path: Path) -> set[int]:
+    cps: set[int] = set()
+    for ln, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        for ch in s:
+            cp = ord(ch)
+            if cp <= 0x7F:
+                raise R.RepackError(f"{path}:{ln}: ASCII character {ch!r} in extra charset")
+            if not is_cjk(cp):
+                raise R.RepackError(f"{path}:{ln}: non-CJK character U+{cp:04X} ({ch}) in extra charset")
+            cps.add(cp)
+    return cps
+
+
+def font_cmap(path: Path) -> set[int]:
+    try:
+        from fontTools.ttLib import TTFont
+    except ImportError as exc:  # pragma: no cover
+        raise R.RepackError("fontTools is required for cmap coverage check (pip install fonttools)") from exc
+    tt = TTFont(str(path))
+    return set(tt.getBestCmap().keys())
+
+
+def rebuild(base: R.Pack, raster: Rasterizer, extra: set[int]) -> tuple[bytes, list[dict]]:
+    if base.can_count != 1 or len(base.cans) != 1:
+        raise R.RepackError("base pack must be a repacked level A/B/C output (can_count=1)")
+    new_fonts: list[R.Font] = []
+    stats: list[dict] = []
+    all_cjk: set[int] = set(extra)
+    for font in base.fonts:
+        all_cjk |= {g.cp for g in font.glyphs if is_cjk(g.cp)}
+    for i, font in enumerate(base.fonts):
+        m = plan_metrics(i, font)
+        base_cjk = {g.cp for g in font.glyphs if is_cjk(g.cp)}
+        final_cjk = all_cjk
+        glyphs: list[R.Glyph] = []
+        replaced = 0
+        for g in font.glyphs:
+            if is_cjk(g.cp):
+                glyphs.append(raster.glyph(chr(g.cp), m, font.line_h))
+                replaced += 1
+            else:
+                glyphs.append(g)
+        added = 0
+        for cp in sorted(final_cjk - base_cjk):
+            glyphs.append(raster.glyph(chr(cp), m, font.line_h))
+            added += 1
+        glyphs.sort(key=lambda g: g.cp)
+        if len({g.cp for g in glyphs}) != len(glyphs):
+            raise R.RepackError(f"font{i}: duplicate code points after rebuild")
+        new_fonts.append(R.Font(line_h=font.line_h, pad=font.pad, pad2=font.pad2, glyphs=glyphs))
+        stats.append({"font": i, "cjk_old": len(base_cjk), "cjk_new": len(final_cjk),
+                      "replaced": replaced, "added": added, "metrics": m})
+    pack = R.Pack(header=base.header, fonts=new_fonts, badge=base.badge,
+                  homes=list(base.homes), cans=[base.cans[0]], wm=base.wm, m43=base.m43,
+                  layout=[], can_count=1)
+    blob = R.build_pack(pack, "B")
+    return blob, stats
+
+
+def verify(blob: bytes, base: R.Pack, extra: set[int], cmap: set[int]) -> list[str]:
+    problems = list(R.selfcheck_structure(blob))
+    if problems:
+        return problems
+    out = R.parse_pack(blob, "output")
+    if len(blob) > NOVAUI_MAX_SZ:
+        problems.append(f"size {len(blob)} exceeds NOVAUI_MAX_SZ {NOVAUI_MAX_SZ}")
+    if out.can_count != 1 or len(out.cans) != 1:
+        problems.append("can_count is not 1")
+    for name in ("badge", "wm", "m43"):
+        if getattr(out, name) != getattr(base, name):
+            problems.append(f"{name} segment changed")
+    for i in range(3):
+        if out.homes[i] != base.homes[i]:
+            problems.append(f"home{i} segment changed")
+    if out.cans[0] != base.cans[0]:
+        problems.append("can0 segment changed")
+    all_base_cjk: set[int] = set(extra)
+    for f in base.fonts:
+        all_base_cjk |= {g.cp for g in f.glyphs if is_cjk(g.cp)}
+    for i in range(3):
+        sf, of = base.fonts[i], out.fonts[i]
+        if (of.line_h, of.pad, of.pad2) != (sf.line_h, sf.pad, sf.pad2):
+            problems.append(f"font{i}: header fields changed")
+        s_map = {g.cp: g for g in sf.glyphs}
+        o_map = {g.cp: g for g in of.glyphs}
+        exp_cjk = all_base_cjk
+        got_cjk = {cp for cp in o_map if is_cjk(cp)}
+        if got_cjk != exp_cjk:
+            problems.append(f"font{i}: CJK set mismatch (got {len(got_cjk)}, want {len(exp_cjk)})")
+        # non-CJK glyphs must be byte-identical to the base
+        for cp, sg in s_map.items():
+            if is_cjk(cp):
+                continue
+            og = o_map.get(cp)
+            if og is None or (og.bx, og.by, og.w, og.h, og.adv, og.flags, og.data) != (
+                    sg.bx, sg.by, sg.w, sg.h, sg.adv, sg.flags, sg.data):
+                problems.append(f"font{i}: non-CJK U+{cp:04X} changed")
+        for cp in exp_cjk:
+            g = o_map.get(cp)
+            if g is None:
+                problems.append(f"font{i}: missing CJK U+{cp:04X}")
+                continue
+            if g.flags & 1:
+                problems.append(f"font{i}: U+{cp:04X} not 2-bit")
+            if g.is_empty or len(g.data) != g.glyph_size() or not any(g.data):
+                problems.append(f"font{i}: U+{cp:04X} has empty/bad glyph data")
+        for cp in sorted(extra):
+            if cp not in cmap:
+                problems.append(f"MiSans missing extra U+{cp:04X}")
+    for cp in (0x7406, 0x8D1F):  # 理, 负 -- the two chars needed by the Ricoh LUT names
+        for i in range(3):
+            if cp not in {g.cp for g in out.fonts[i].glyphs}:
+                problems.append(f"font{i}: required U+{cp:04X} missing")
+    return problems
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description="Rebuild NOVAUI.BIN with MiSans-Medium CJK glyphs (+ extra charset).")
+    ap.add_argument("--in", dest="in_path", required=True, help="base NOVAUI.BIN (level C / 2-bit output)")
+    ap.add_argument("--font", required=True, help="MiSans TTF/OTF path")
+    ap.add_argument("--extra-chars-file", required=True, help="UTF-8 text with extra CJK characters")
+    ap.add_argument("--out", required=True, help="output NOVAUI.BIN path")
+    ap.add_argument("--quiet", action="store_true")
+    args = ap.parse_args(argv)
+
+    in_path = Path(args.in_path)
+    font_path = Path(args.font)
+    out_path = Path(args.out)
+    try:
+        data = in_path.read_bytes()
+        base = R.parse_pack(data, str(in_path))
+        if not font_path.is_file():
+            raise R.RepackError(f"font file not found: {font_path}")
+        extra = load_extra_chars(Path(args.extra_chars_file))
+        if not extra:
+            raise R.RepackError("extra charset is empty")
+        cmap = font_cmap(font_path)
+        missing = sorted(cp for cp in extra if cp not in cmap)
+        if missing:
+            raise R.RepackError("MiSans lacks chars: " + "".join(chr(c) for c in missing))
+        base_cjk: set[int] = set()
+        for f in base.fonts:
+            base_cjk |= {g.cp for g in f.glyphs if is_cjk(g.cp)}
+        missing_base = sorted(cp for cp in base_cjk if cp not in cmap)
+        if missing_base:
+            raise R.RepackError("MiSans lacks base CJK chars: " + "".join(chr(c) for c in missing_base))
+        raster = Rasterizer(font_path)
+        blob, stats = rebuild(base, raster, extra)
+    except R.RepackError as exc:
+        print(f"rebuild_novaui_misans: {exc}", file=sys.stderr)
+        return 1
+
+    problems = verify(blob, base, extra, cmap)
+    if problems:
+        print(f"rebuild_novaui_misans: self-check FAILED ({len(problems)}); {out_path} not written:",
+              file=sys.stderr)
+        for p in problems:
+            print(f"  - {p}", file=sys.stderr)
+        return 1
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(blob)
+        on_disk = out_path.read_bytes()
+    except OSError as exc:
+        print(f"rebuild_novaui_misans: cannot write {out_path}: {exc}", file=sys.stderr)
+        return 1
+    if on_disk != blob or verify(on_disk, base, extra, cmap):
+        print("rebuild_novaui_misans: on-disk verification failed", file=sys.stderr)
+        return 1
+
+    if not args.quiet:
+        out_pack = R.parse_pack(on_disk, "output")
+        print(f"input : {in_path}  {len(data)} B  sha256 {hashlib.sha256(data).hexdigest()}")
+        print(f"font  : {font_path}")
+        print(f"extra : {len(extra)} chars ({args.extra_chars_file})")
+        print(f"output: {out_path}  {len(on_disk)} B  sha256 {hashlib.sha256(on_disk).hexdigest()}  "
+              f"({len(on_disk) - len(data):+,} B), budget left {NOVAUI_MAX_SZ - len(on_disk):,} B "
+              f"of {NOVAUI_MAX_SZ:,}")
+        sizes = {n: s for n, _, s in out_pack.layout}
+        for st in stats:
+            i = st["font"]
+            m: FontMetrics = st["metrics"]
+            print(f"  font{i}: CJK {st['cjk_old']} -> {st['cjk_new']} "
+                  f"(replaced {st['replaced']}, added {st['added']}); "
+                  f"adv={m.adv} baseline={m.baseline} size={m.size}; segment {sizes[f'font{i}']} B")
+        print("selfcheck: PASS (structure, 2-bit fonts, MiSans CJK set, Barlow/symbols untouched, "
+              "per-font ascending tables, <= NOVAUI_MAX_SZ)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

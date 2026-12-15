@@ -1,16 +1,20 @@
-NOVAUI.BIN repack variants (levels A / B / C)
-=============================================
+NOVAUI.BIN repack variants (levels A / B / C) + MiSans variant M
+==================================================================
 generated : 2026-12-15
 source    : ../gx9-nova-gx9/gx9-studio/dist/NOVAUI.BIN
             321,924 B  sha256 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb
-tool      : tools/repack_novaui.py  (Python stdlib only; re-parses + self-checks the output)
-tests     : tools/test_repack_novaui.py
+tools     : tools/repack_novaui.py            (A/B/C, pure Python stdlib; re-parses + self-checks the output)
+            tools/rebuild_novaui_misans.py    (M, Pillow + fontTools; rebuilds CJK glyphs from MiSans-Medium.ttf)
+tests     : tools/test_repack_novaui.py  (8 tests)
 
 commands
 --------
   python tools/repack_novaui.py --in <NOVAUI.BIN> --level A --out out/novaui-opt/NOVAUI_A.BIN
   python tools/repack_novaui.py --in <NOVAUI.BIN> --level B --out out/novaui-opt/NOVAUI_B.BIN
   python tools/repack_novaui.py --in <NOVAUI.BIN> --level C --out out/novaui-opt/NOVAUI_C.BIN --prune-src ../gx9-nova-gx9/gx9-studio/src
+  python tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN \
+      --font "C:/Users/<user>/AppData/Roaming/misyrup/fonts/MiSans-Medium.ttf" \
+      --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out out/novaui-opt/NOVAUI_M.BIN
 
 variants
 --------
@@ -19,9 +23,10 @@ variants
   A      NOVAUI_A.BIN    268,448  -53,476    a99444c82192780cf7dfc8abc4201bab4fdc483214ef567205320a7b204c7e52
   B      NOVAUI_B.BIN    162,125  -159,799   c510ca44df2c23e595aaca044f72f4d1d6c9b7fbd832cc4a0a9811876a2eb1c1
   C      NOVAUI_C.BIN    137,190  -184,734   6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23
+  M      NOVAUI_M.BIN    252,979  +115,789   c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e  (vs orig -68,945)
 
-level definitions
------------------
+level definitions (A/B/C)
+-------------------------
   A  drop 12 of the 13 canister sprites (keep can0, 4,456 B); badge/home/wm/m43 copied verbatim;
      the three UI fonts stay 4-bit but are repacked tightly (the source font segments carry
      2/1/1 trailing zero pad bytes, hence -53,476 B instead of -53,472 B).
@@ -36,8 +41,56 @@ level definitions
      Note: the whole src/ tree is scanned (not only the build.sh inputs); this keeps 2 extra
      glyphs (ge2 "格" U+683C, feng1 "风" U+98CE) that only appear in the uncompiled gx9_ovl.c.
 
-C final layout (total 137,190 B; header 108 B; can_count=1; can_off[1..12]=0)
------------------------------------------------------------------------------
+M definition (MiSans CJK variant, based on C)
+---------------------------------------------
+  - Base = NOVAUI_C.BIN (137,190 B).  Every CJK glyph (U+4E00..U+9FFF) in f0/f1/f2 is
+    re-rasterised from MiSans-Medium.ttf (MiSans Medium, 29,758 glyphs, upem 1000; on this
+    machine C:/Users/FuChaZ/AppData/Roaming/misyrup/fonts/MiSans-Medium.ttf).
+  - Metrics matched to the C fonts: pixel size = the font's CJK advance (f0=17, f1=21,
+    f2=25); CJK advance kept (17/21/25) so UI text widths do not change; baseline 20/25/32;
+    bx = (adv - w) // 2; by = baseline - h.  Alpha is quantised like the 4-bit->2-bit
+    conversion (q4 = round(a/17) = (a+8)//17 clamped 15, q2 = (q4*3+7)//15) and stored 2-bit.
+  - ASCII glyphs (Barlow) and the 13 non-CJK symbols are kept byte-for-byte: MiSans has no
+    U+25B6/U+25C0 (the UI keeps the original PingFang triangles).  Only CJK is MiSans.
+  - Extra CJK: 320 characters from out/novaui-opt/misans_extra_chars.txt
+    (25 from local LUT file names/titles under D:/LUMIXs5/已转换lut, 6 firmware source-string
+    chars missing from the original fonts (U+4E4B U+53CC U+5965 U+5FC3 U+7EA6 U+8F74), 289
+    most frequent common CJK from the repo docs+firmware-source corpus).  All three fonts
+    share the union: 597 CJK glyphs each (f0 277->597, f1 277->597, f2 190->597; +320/+320/+407).
+  - Required by the two imported LUT names: U+7406 理, U+5149 光, U+8D1F 负, U+7247 片,
+    U+6B63 正 are all present in f0/f1/f2; 理光负片 / 理光正片 render completely.
+
+M layout (252,979 B; header 108 B; can_count=1; can_off[1..12]=0)
+-------------------------------------------------------------------
+  segment  offset    size     note
+  font0        108   50,926   597 CJK + 95 ASCII + 13 symbols; 2-bit
+  font1     51,034   71,915   597 CJK + 95 ASCII + 13 symbols; 2-bit
+  font2    122,949   99,218   597 CJK + 95 ASCII + 13 symbols; 2-bit
+  badge    222,167    3,544   verbatim
+  home0    225,711    2,072   verbatim
+  home1    227,783    2,072   verbatim
+  home2    229,855    2,072   verbatim
+  can0     231,927    4,456   verbatim
+  wm       236,383   13,900   verbatim (Futura 4-bit font)
+  m43      250,283    2,696   verbatim
+  budget: NOVAUI_MAX_SZ = 323,584 -> 70,605 B left (room for ~170 more CJK chars in all 3 fonts)
+
+M verification
+--------------
+  - rebuild tool self-check (in memory and on disk): structure (magic/version/total/offsets,
+    ascending glyph tables, no overlap), every CJK glyph 2-bit with data, CJK set = union
+    (597 per font), ASCII and 13 symbol glyphs byte-identical to C, required U+7406/U+8D1F
+    present, total <= NOVAUI_MAX_SZ 323,584.
+  - sim_ui host renderer: NOVAUI_M.BIN exit 0, 14 PPM files.  M vs C: 9/14 identical (all
+    watermark outputs, HUD English pages, 2-band circle) and 5 UI/HUD pages differ because
+    the Chinese glyphs changed to MiSans (v11_ui_display_hud, v11_ui_tools_5row,
+    v11_ui_wm_preview, v12_ui_home, v12_ui_shelf).
+  - glyph preview rendered from NOVAUI_M glyph data with the firmware 2-bit LUT
+    {0,96,188,255}: f0/f1 show "理光负片 理光正片 我的 LUT 收藏 相机设置", f2 shows
+    "理光正片 光正片" -- all chars present and legible, no missing glyphs.
+
+C final layout (137,190 B)
+--------------------------
   segment  offset    size     note
   font0        108   28,141   385 glyphs (was 502; 2-bit; 384 non-empty + 1 empty space)
   font1     28,249   39,656   385 glyphs (was 502; 2-bit)
@@ -50,8 +103,8 @@ C final layout (total 137,190 B; header 108 B; can_count=1; can_off[1..12]=0)
   wm       120,594   13,900   verbatim (Futura 4-bit font)
   m43      134,494    2,696   verbatim
 
-verification
-------------
+verification (A/B/C)
+--------------------
 1) tool self-check (before and after writing):
    magic 0x4955564E, version 4, total == file size, segment offsets in range / contiguous /
    fixed order, glyph tables strictly ascending by codepoint, empty glyphs off=0 with no data,
@@ -65,7 +118,7 @@ verification
    - B/C vs original: 9/14 identical, 5 UI/HUD PPMs differ (2-bit AA greyscale is expected):
        v11_ui_display_hud.ppm, v11_ui_tools_5row.ppm, v11_ui_wm_preview.ppm,
        v12_ui_home.ppm, v12_ui_shelf.ppm
-   md5(original) == md5(A), 14 files:
+   - md5(original) == md5(A), 14 files:
      6ad6faed8cbfdbccb1d602a8e66a894f  v11_ui_display_hud.ppm
      eb7f01ddc3ee4a28fa55dce61189ad14  v11_ui_tools_5row.ppm
      7c3a2d6fbf8b8d1d9d988b6accc098d4  v11_ui_wm_preview.ppm
@@ -80,7 +133,7 @@ verification
      a630731199b51f39c82603ee5cfb6f68  v12_ui_home.ppm
      4622201af7b8c2966f049cecc8da1013  v12_ui_shelf.ppm
      d4088fafe86403fb583255d103924da2  v12_wm_2band_circle.ppm
-   md5(B == C) for the 5 files that differ from the original:
+   - md5(B == C) for the 5 files that differ from the original:
      bf7eba82b652051626c99257a4bcaaa7  v11_ui_display_hud.ppm
      43f41b5d080c11f72ab341adbeadb296  v11_ui_tools_5row.ppm
      c1c055ade752d77eac83720b5dfba017  v11_ui_wm_preview.ppm
@@ -89,26 +142,37 @@ verification
 3) source-string glyph coverage (level C):
    - all src/*.c + *.h: 296 non-ASCII code points; 290 have a glyph in the original fonts and
      all 290 survive in C (no new missing glyphs).  The other 6 are missing from the original
-     fonts already: U+4E4B U+53CC U+5965 U+5FC3 U+7EA6 U+8F74 (zhi/shuang/ao/xin/yue/zhou;
-     they only appear in the uncompiled gx9_ovl.c).
+     fonts already: U+4E4B U+53CC U+5965 U+5FC3 U+7EA6 U+8F74 (only in uncompiled gx9_ovl.c;
+     M adds them).
    - build.sh compiled sources + headers (10 .c + *.h): 288 non-ASCII code points, covered
      288/288.  f0/f1 contain all 288 directly; f2 contains 201/288 directly and the other 87
      resolve through the firmware's existing font fallback (f2 -> f1 -> f0).
 
-integration
------------
-  - out/card-custom-lut-only-20261215/NOVAUI.BIN replaced with C (6b6ae414...);
-    SHA256SUMS.txt recalculated: only the NOVAUI.BIN line changed (GX9LDR.BIN and LUTS unchanged).
-  - gx9-tool/gx9tool/assets.py UI_ANCHORS: C anchor added first, original 209808f1 anchor kept.
-  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN b8af53c4...) which no
-    longer draws the 13 canister sprites.
+integration / card state
+------------------------
+  - out/card-custom-lut-only-20261215/NOVAUI.BIN = M (c0cd1728ea083137...);
+    SHA256SUMS.txt recalculated (20 lines): GX9LDR.BIN b8af53c4... and all 17 LUT files
+    unchanged.
+  - card LUTS: 1..15 (existing English titles) + 16.S5L = 理光负片 (baked from
+    ../../../LUMIXs5/已转换lut/源文件/★精选相机模拟LUT（基于标准导入）/理光负片GR_Neg.cube,
+    sha256 85e3eaf08ee1aacac4218b0711eec5c1a795870eedfc6ae802733e14aff210ab) +
+    17.S5L = 理光正片 (from 理光正片GR_Posi.cube, sha256
+    0e4f59121355e2e95d2f3d49e2db83b49880bbfadcfdfb29edf3a223d0fced97); both 22,660 B,
+    17^3 S5L1, title = 4-char UTF-8 name; S5L.TXT lists 17 entries.
+  - gx9-tool/gx9tool/assets.py UI_ANCHORS: M anchor added first (252,979 B / c0cd1728...),
+    C (6b6ae414...) and original (209808f1...) anchors kept.
+  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN b8af53c4...).
+  - LUT count limit (MAX_LUTS = MAX_SD_CUBES = 64 in gx9_ldr.c) is independent of NOVAUI
+    size (NOVAUI_MAX_SZ = 323,584 in gx9_ui.h); expanding the charset does not reduce slots.
 
 residual risk / follow-up
 -------------------------
-  - Not yet written to an SD card or validated on the camera.
-  - C is valid only while every non-ASCII glyph shown by the UI comes from the scanned source
-    strings.  Runtime text such as user SD LUT titles/file names (S5L title, .cube name) that
-    uses a pruned glyph would render as a missing glyph.  Built-in S5L titles in this card
-    pack are ASCII.
-  - If a future firmware adds new non-ASCII UI strings, re-run level C with that source tree
-    (and add a new anchor), or ship level B (162,125 B) which keeps the full charset.
+  - M has not been validated on the camera yet (validated on host sim_ui + glyph preview).
+  - 597 CJK chars: covers the firmware UI strings, the 25 local LUT-name chars and the 289
+    most frequent docs chars.  Arbitrary user CJK LUT names outside this set still miss
+    glyphs; append chars to misans_extra_chars.txt and re-run rebuild_novaui_misans.py
+    (70,605 B headroom = about 170 more chars in all three fonts, or more if only f0/f1).
+  - MiSans-Medium glyph shapes differ slightly from the original PingFang SC; advances and
+    baselines are unchanged and sim_ui renders all pages without errors.
+  - If firmware UI strings change, re-run repack_novaui.py --level C and then
+    rebuild_novaui_misans.py, update the anchors and docs.

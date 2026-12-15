@@ -180,7 +180,8 @@ gx9-tool/
 | `GX9LDR.BIN` | 112,176 B | `8448c9ae5fbaaa18958f1adc3b53d6cf4e6e8ace93f5620df5c33bdadd693060` | LUT 浮窗 v2（真机验证通过）；需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 113,356 B | `0092f0b0282bbe1996c80d94b70fd7e86a0fa000e77bf57305b21ad59ec6bd53` | LUT 浮窗 v2 + 旧 16 槽 S5L 离线构建；需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 105,868 B | `e3e71b60755095c5ef973d3c1f7265957f01b108436d02e90b148ecd9393b5fb` | NOVA GX9 v12.0 基础版；需要 `NOVALUTS.BIN` |
-| `NOVAUI.BIN` | 137,190 B | `6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23` | UI 资源精简版 C（A/B/C 三级最终版：A 去 12 罐 268,448 B、B +2-bit 字体 162,125 B、C +裁未用字形 137,190 B；纯自定义 LUT 构建用，必需） |
+| `NOVAUI.BIN` | 252,979 B | `c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e` | UI 资源精简版 M（C + 全部汉字改 MiSans-Medium + 320 常用字，三套字体各 597 汉字；纯自定义 LUT 构建用，当前卡，必需） |
+| `NOVAUI.BIN` | 137,190 B | `6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23` | UI 资源精简版 C（A/B/C 三级中间版：A 去 12 罐 268,448 B、B +2-bit 字体 162,125 B、C +裁未用字形 137,190 B；保留回退） |
 | `NOVAUI.BIN` | 321,924 B | `209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb` | UI 资源原版（13 罐 + 4-bit 字体；仍可用） |
 | `NOVALUTS.BIN` | 721,120 B | `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8` | 内置 LUT 库；统一 S5L 模型下仅回退（可省略） |
 | `GX9__V15.bin` | 102,538,240 B | `e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918` | 修改版持久化引导固件（Ver 1.6 / `0x0160`），首次安装步骤 5 |
