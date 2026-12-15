@@ -54,6 +54,9 @@
   `GX9__V15.bin`（`0x0160` / Ver 1.6，`e74d9bc9…`）→ 卡根 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`
   → 拔电池 30 s → 长按 MENU/SET → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。
   基座 = `xwx-maker/nova` `nova-gx9` 分支 v12.0（loader `0x047e0000` → `0x04758000`）。
+- **代码工作区**：本仓库加 remote `nova`（`xwx-maker/nova`），fetch `nova/nova-gx9`（`f99a3c0`，v12.0）
+  后开 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，tracking `nova/nova-gx9`）——浮窗改动在那边做，
+  本仓库继续做文档/工具/知识库；两边共享同一个 `.git`。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 
