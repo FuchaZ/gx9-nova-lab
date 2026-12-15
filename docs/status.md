@@ -34,7 +34,7 @@
   HOME 卡片 / LUT 列表（`我的 LUT` + `★ 收藏`）用代码绘制的 3×3 网格+S 曲线 LUT 图标替代 `NOVAUI.BIN` 的 13 个胶卷罐
   精灵（无需重打包 `NOVAUI.BIN`）；文案避开旧字库缺字（列/表/总 等）。浮窗行标签 `S5L`/`CUB`，水印/HUD 文案改为 LUT。
   构建 PASS：`GX9LDR.BIN` **105,108 B / `b8af53c4…`**，`__bss_end=0x047dc134`（距 `0x047df000` 余 **16,076 B**，
-  0 FPU）；`test_host` / `test_float` / `sim_ui` PASS（UI 预览已核对）。**尚未真机验证/写卡**。
+  0 FPU）；`test_host` / `test_float` / `sim_ui` PASS（UI 预览已核对）。（后已写卡测试；其浮窗/HUD 2-bit+UTF-8 缺陷由 2026-12-16 `985690ae…` 修复版取代，见下。）
   详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.7 及后续记录（待补）。
 - **NOVAUI.BIN 精简 A/B/C（2026-12-15）**：新工具 `tools/repack_novaui.py`（Windows 纯 Python，无 macOS 依赖）
   从原版 `209808f1…`（321,924 B）重打包：A 去 12 个胶卷罐保留 1 个 → **268,448 B / `a99444c8…`**；B + 字体
@@ -54,7 +54,7 @@
   字形预览确认 理光负片/理光正片 三套字体均可完整显示。卡上 `NOVAUI.BIN` 已换 M；卡包快照
   `out/card-custom-lut-only-20261215/` 同步（`LUTS` 含 `16.S5L` 理光负片、`17.S5L` 理光正片，共 17 个 LUT）；
   `gx9-tool` UI 锚点表新增 M 版（保留 C 与原版）。LUT 上限 64（`MAX_LUTS`/`MAX_SD_CUBES`）与 NOVAUI 大小上限
-  （`NOVAUI_MAX_SZ`）互相独立，扩字不影响 LUT 槽位。**M 版尚未上机验证**。
+  （`NOVAUI_MAX_SZ`）互相独立，扩字不影响 LUT 槽位。**M 版真机验证通过（2026-12-16 用户：浮窗与菜单都能显示）**。
 - **浮窗/HUD 字体渲染修复（2026-12-16）**：用户实测 2-bit 字库（C/M）下 LUT 浮窗看似只有 15 个 LUT——实为
   `gx9_float.c` 文本渲染只按 4-bit 读字形且逐字节 ASCII：浮窗所有 f0/f1 文本碎裂、`理光负片/理光正片` 两行空白
   （`sim_ui` 不含 `gx9_float.c` 故此前未暴露；宿主调用 `gx9_s5l_title` 已确认 15/16/17 均可读）。修 `gx9_float.c`
@@ -64,7 +64,7 @@
   PASS / 0 FPU）。宿主验证：`test_host` ALL PASS、`test_float` ALL PASS；浮窗宿主渲染 `NOVAUI_M.BIN` 确认
   理光负片/理光正片、英文行名、`1/17`、`S5L` 标签与强度值均正常；`sim_ui` 14 PPM 与修复前逐文件一致（ASCII 路径
   无回归）。卡上 `GX9LDR.BIN` 已换 `985690ae…`（`LUTS` 17 个、`NOVAUI.BIN`=M 不变）；`gx9-tool` 新增 GX9LDR 锚点
-  （保留 `b8af53c4…` 等旧锚点）；卡包快照同步。**尚未真机验证**。
+  （保留 `b8af53c4…` 等旧锚点）；卡包快照同步。**真机验证通过（2026-12-16 用户：浮窗与菜单都能显示）**。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 

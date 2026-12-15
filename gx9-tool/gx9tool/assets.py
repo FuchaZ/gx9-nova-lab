@@ -78,9 +78,9 @@ RUNTIME_ANCHORS: tuple[Anchor, ...] = (
         key="GX9LDR.BIN",
         sha256="985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248",
         size=106256,
-        label="纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（985690ae…，feat/custom-lut-only，未上机）",
+        label="纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（985690ae…，feat/custom-lut-only，真机验证通过 2026-12-16）",
         kind="runtime",
-        verified_hw=False,
+        verified_hw=True,
         requires_novaluts=False,
         note="在 b8af53c4… 之上修复 gx9_float.c（浮窗文本支持 2-bit 字形 flags 与 UTF-8 解码）和 gx9_hud.c"
              "（同 2-bit/UTF-8；非 ASCII 片名改用 f0 按行高缩放）；配合 NOVAUI_M.BIN（MiSans 597 汉字）。"
@@ -155,10 +155,11 @@ UI_ANCHORS: tuple[Anchor, ...] = (
         key="NOVAUI.BIN",
         sha256="c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e",
         size=252979,
-        label="NOVAUI 精简版 M（MiSans 中文字库，c0cd1728…；C + 全部汉字改 MiSans-Medium + 320 常用字共 597 汉字；纯自定义 LUT 构建用）",
+        label="NOVAUI 精简版 M（MiSans 中文字库，c0cd1728…；C + 全部汉字改 MiSans-Medium + 320 常用字共 597 汉字；真机验证通过 2026-12-16）",
         kind="ui",
+        verified_hw=True,
         note="基于 C（6b6ae414…）重建：f0/f1/f2 全部汉字换 MiSans-Medium（3 套各 597 汉字），ASCII 与 13 个符号不变；"
-             "新增 320 常用字（含 理/负）；sim_ui 验证通过，余量 70,605 B（NOVAUI_MAX_SZ 323,584）",
+             "新增 320 常用字（含 理/负）；sim_ui 与 2026-12-16 真机验证通过（浮窗与菜单中文显示正常），余量 70,605 B（NOVAUI_MAX_SZ 323,584）",
     ),
     Anchor(
         key="NOVAUI.BIN",

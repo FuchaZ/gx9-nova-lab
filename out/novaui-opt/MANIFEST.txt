@@ -161,7 +161,8 @@ integration / card state
     17^3 S5L1, title = 4-char UTF-8 name; S5L.TXT lists 17 entries.
   - gx9-tool/gx9tool/assets.py UI_ANCHORS: M anchor added first (252,979 B / c0cd1728...),
     C (6b6ae414...) and original (209808f1...) anchors kept.
-  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN b8af53c4...).
+  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN 985690ae...; see firmware fix
+    below; old b8af53c4... anchor kept).
   - LUT count limit (MAX_LUTS = MAX_SD_CUBES = 64 in gx9_ldr.c) is independent of NOVAUI
     size (NOVAUI_MAX_SZ = 323,584 in gx9_ui.h); expanding the charset does not reduce slots.
 
@@ -182,12 +183,15 @@ firmware fix (2026-12-16, LUT float card / HUD 2-bit + UTF-8)
   - Host verification: tools/test_float.c ALL PASS; tools/test_host.c ALL PASS; float-card render
     with NOVAUI_M.BIN shows 理光负片/理光正片 and all ASCII rows/tags/1/17/80% correctly;
     sim_ui 14 PPM md5 unchanged vs before the firmware fix.
+  - On-camera 2026-12-16: user test passed -- the LUT float card and the menu show all 17 LUTs
+    including the Chinese names 理光负片 / 理光正片 (GX9LDR 985690ae... + NOVAUI_M c0cd1728...).
   - Card pack / card: out/card-custom-lut-only-20261215/GX9LDR.BIN = 985690ae...; SHA256SUMS.txt
     20 lines (only GX9LDR.BIN line changed); anchors updated (985690ae on top, b8af53c4 kept).
 
 residual risk / follow-up
 -------------------------
-  - M has not been validated on the camera yet (validated on host sim_ui + glyph preview).
+  - M (c0cd1728...) and the 985690ae... firmware were validated on the camera on 2026-12-16
+    (user: test passed, float card and menu both show the Chinese LUT names).
   - 597 CJK chars: covers the firmware UI strings, the 25 local LUT-name chars and the 289
     most frequent docs chars.  Arbitrary user CJK LUT names outside this set still miss
     glyphs; append chars to misans_extra_chars.txt and re-run rebuild_novaui_misans.py
