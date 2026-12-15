@@ -1,0 +1,10 @@
+{
+  "_comment": "复制本文件为 zadig_sources.json 并填入你自己核验过的 https 来源与 SHA-256。gx9工具 不内置任何 Zadig 下载地址或哈希；下载前会再次展示 URL/SHA-256 并需要你输入确认词 GX9。",
+  "sources": [
+    {
+      "url": "https://example.invalid/REPLACE-WITH-YOUR-VERIFIED-ZADIG-URL",
+      "sha256": "REPLACE_WITH_64_HEX_SHA256_OF_THE_EXACT_ZADIG_EXE",
+      "note": "替换为真实来源说明（例如官方发布页与许可：Zadig / libwdi 为 GPLv3）"
+    }
+  ]
+}

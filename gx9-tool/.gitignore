@@ -1,0 +1,8 @@
+# gx9工具 本地忽略项（不修改仓库根 .gitignore）
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 用户本地填入的 Zadig 来源清单（模板见 zadig_sources.example.json）
+zadig_sources.json
