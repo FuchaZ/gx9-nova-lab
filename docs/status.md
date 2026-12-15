@@ -9,8 +9,8 @@
 - **现行基座 = `xwx-maker/nova` 的 `nova-gx9` 分支 v12.0**（NOVA GX9 v12.0）：真机菜单出现，
   功能测试无 bug（`out/hwlogs/20261215-nova-gx9-migration/`）。
 - **后续路线**：不再走自研 navv 载荷（旧线已归档）；**在 nova-gx9 基座上结合 luminol**
-  （先做我们的 LUT 浮窗）。代码工作区：worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，
-  基于 `nova/nova-gx9` @ `f99a3c0`）。
+  （先做我们的 LUT 浮窗）。代码工作区：worktree `../gx9-nova-gx9`（现行分支 `feat/custom-lut-only`，
+  基于 `feat/lut-float` @ `3365315`；`feat/lut-float` 基于 `nova/nova-gx9` @ `f99a3c0`）。
 - **LUT 浮窗 v2 真机验证通过（2026-12-15，用户：完全符合预期）**：v1（`10230b64…`）首测发现 Fn2 退出无效；
   v2 加 `DELETE/Q_MENU/PLAY`（`btn_del`）与命令键 group D（`evt+0x44`）退出并吞键到松开，`SET` 应用后
   自动收起 → `GX9LDR.BIN` `8448c9ae…`（112,176 B，`__bss_end=0x047ded68`，距 `0x047df000` 余 664 B）
@@ -27,6 +27,15 @@
   已改 S5L 17³ 大块读取并重写卡（`1c1fb91e…`，备份 `_card_pre_s5l_fastread_20261215/`）；
   **真机复测通过（2026-12-15 用户：本轮完全正常）**。
   详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.7。
+- **纯自定义 LUT 构建（2026-12-15，`feat/custom-lut-only` 分支，未上机）**：在 `feat/lut-float`（`3365315`）之上
+  移除内置 56 款/7 分类与 `NOVALUTS.BIN`/`GX9LUTS.BIN` 回退（删 `g_curated_films[]`、`gx9_load_nlut_pack()`、
+  `g_pack_lut_count`）；LUT 全部来自 `A:\LUTS\1..64.S5L/.CUB` 与卡根 `CUSTOM1..8.S5L/.CUB`，上限 64；CFG 升为
+  `CFG_VER 11`（旧 v9/v10 只保留 prefs/wm，清空旧槽位 favs/recipes 并写回）。UI（`gx9_ui.c`）改为纯自定义 LUT：
+  HOME 卡片 / LUT 列表（`我的 LUT` + `★ 收藏`）用代码绘制的 3×3 网格+S 曲线 LUT 图标替代 `NOVAUI.BIN` 的 13 个胶卷罐
+  精灵（无需重打包 `NOVAUI.BIN`）；文案避开旧字库缺字（列/表/总 等）。浮窗行标签 `S5L`/`CUB`，水印/HUD 文案改为 LUT。
+  构建 PASS：`GX9LDR.BIN` **105,108 B / `b8af53c4…`**，`__bss_end=0x047dc134`（距 `0x047df000` 余 **16,076 B**，
+  0 FPU）；`test_host` / `test_float` / `sim_ui` PASS（UI 预览已核对）。**尚未真机验证/写卡**。
+  详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.7 及后续记录（待补）。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 

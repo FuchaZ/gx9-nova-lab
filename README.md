@@ -71,8 +71,9 @@
   剩余张数、画质、白平衡与开尔文、EV 补偿拨盘；原厂 `Fn` 抽屉弹出时自动避让。
 - **实时 9×9×9 硬件 3D LUT**：实时取景（LCD/EVF）与机内直出 JPEG 同步生效；支持 0–100% 强度与
   96 个独立胶卷配方记忆（自动保存到 `GX9CFG.BIN`）。
-- **最多 64 个 LUT（统一为 SD 卡 S5L 文件）**：自带 56 条经典胶片也是 SD 卡上的 S5L 文件（`A:\LUTS\1..56.S5L`，
-  22.6 KB/张）+ 8 个空位；胶卷架常驻 `★ 收藏` 与 `我的 LUT`，往 `LUTS\` 放 `N.S5L` 即可增删/替换 LUT（`.cube` 仅兼容回退）。
+- **最多 64 个自定义 LUT（纯自定义 LUT 构建）**：`feat/custom-lut-only` 分支构建（`b8af53c4…`，105,108 B，未上机）
+  不再内置 56 款胶卷与 7 大分类；`A:\LUTS\1..64.S5L`（22.6 KB/张；`.cube` 兼容回退）全部是你自己的 LUT，
+  UI 只剩 `★ 收藏` 与 `我的 LUT`，使用代码绘制的 LUT 图标（不依赖 `NOVAUI.BIN` 胶卷罐精灵）。
 - **独立胶卷微调 + 专业调整 + 8 色段 HSL**：13-bit 线性 RGB 白平衡、8 套 28 段 Tone Curve、
   曝光 / 对比度 / 阴影 / 高光 / 黑白色阶 / 饱和度 / 光学暗角、24 色标准色卡与矢量图。
 - **零拉伸 M43 直出水印画框**：20MP 双条带 1:1 映射（0.000% 畸变、无接缝），等距窄边框 + M43 标识 +
@@ -95,7 +96,7 @@
 1. **一次性准备**：首次安装时给相机写 1 字节的 EEPROM policy，并刷入修改版持久化引导固件 `GX9__V15.bin`。
    从此每次开机，引导固件里的 loader 都会去 SD 卡根目录找 `GX9LDR.BIN`。
 2. **卡载荷只改 RAM**：`GX9LDR.BIN` 在内存里运行，不改相机固件或校准数据；关机 / 拔电池即清空。
-3. **设置存在卡上**：界面、LUT 选择与强度等保存在卡根的 `GX9CFG.BIN`；`NOVAUI.BIN` / `LUTS/` 提供 UI 与 S5L LUT 数据（`NOVALUTS.BIN` 仅旧版回退）。
+3. **设置存在卡上**：界面、LUT 选择与强度等保存在卡根的 `GX9CFG.BIN`；`NOVAUI.BIN` / `LUTS/` 提供 UI 与 LUT 数据。纯自定义 LUT 构建（`feat/custom-lut-only`）不使用 `NOVALUTS.BIN`；从旧版升级时旧配置只保留界面/水印设置（收藏与 LUT 配方槽重置）。
 4. **没卡就回原厂**：没有卡或没有 `GX9LDR.BIN`，相机就按原厂方式启动；`GX9BOOT.RUN` 连续 3 次启动失败会自动熔断跳过加载。
 
 <a id="files"></a>
@@ -105,12 +106,13 @@
 |---|---:|---|---|---|
 | `GX9__V15.bin` | 97.8 MiB | 修改版持久化引导固件（`0x0160` / Ver 1.6，仅首次刷写一次） | `e74d9bc906cd3903…` | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) |
 | `gx9_setpolicy.py` | 15 KB | EEPROM policy 解锁脚本 | `0b182759bd1b5629…` | 同上（novax9 v0.1.0 release） |
-| **`GX9LDR.BIN`（本仓库 v2）** | 110 KiB | **NOVA GX9 + LUT 浮窗 v2 主程序** | **`8448c9ae5fbaaa18…`** | [从源码构建](#build-from-source)（`feat/lut-float` 分支） |
-| **`GX9LDR.BIN`（源码构建，统一 S5L LUT）** | 110.7 KiB | **NOVA GX9 + LUT 浮窗 v2 + 统一 SD 卡 S5L LUT（上限 64；真机通过 2026-12-15）** | **`1c1fb91e96f6589a…`** | 同上（2026-12-15 工作树构建） |
+| **`GX9LDR.BIN`（纯自定义 LUT 构建）** | 102.6 KiB | **NOVA GX9 + LUT 浮窗 v2 + 纯自定义 SD LUT（无内置胶卷/7 分类；上限 64；未上机）** | **`b8af53c414840fe1…`** | [从源码构建](#build-from-source)（`feat/custom-lut-only` 分支，2026-12-15） |
+| `GX9LDR.BIN`（统一 S5L LUT，旧） | 110.7 KiB | NOVA GX9 + LUT 浮窗 v2 + 统一 SD 卡 S5L LUT（上限 64；真机通过 2026-12-15；已被纯自定义构建取代） | `1c1fb91e96f6589a…` | `feat/lut-float` 分支（历史构建） |
+| `GX9LDR.BIN`（LUT 浮窗 v2） | 110 KiB | NOVA GX9 + LUT 浮窗 v2 主程序（需要 `NOVALUTS.BIN`） | `8448c9ae5fbaaa18…` | `feat/lut-float-card` / 历史构建 |
 | `GX9LDR.BIN`（基础 v12.0） | 103 KiB | NOVA GX9 v12.0 主程序（无浮窗） | `e3e71b60755095c5…` | [`xwx-maker/nova` v12.0 release](https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v12.0) |
 | `NOVAUI.BIN` | 314 KiB | 双语字库 / UI 资源 | `209808f15dab6429…` | 同上（xwx-maker/nova v12.0 release） |
-| `LUTS/1..56.S5L` | 56 × 22,660 B | 自带 56 条 S5L LUT（Classic Chrome … V-Log to 709） | 见 `out/card-s5l-unified-20261215/SHA256SUMS.txt` | `python tools/nova_builtin_to_s5l.py --out-dir <卡>/LUTS`（或卡包快照） |
-| `NOVALUTS.BIN` | 704 KiB | 旧 NLUT 内置库（统一 S5L 模型不再需要；仅无 S5L 文件时回退） | `bd14acf9eec5be24…` | 同上（xwx-maker/nova v12.0 / novax9 release） |
+| `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
+| `NOVALUTS.BIN` | 704 KiB | 旧 NLUT 内置库（纯自定义构建不需要；仅旧构建回退） | `bd14acf9eec5be24…` | 同上（xwx-maker/nova v12.0 / novax9 release） |
 
 - 完整 SHA-256 与来源核对见 [`docs/analysis/nova-gx9.md`](docs/analysis/nova-gx9.md) §3.1；本仓库**不随附**二进制（`out/` 不入库）。
 - 引导层资产（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN`）与 `hoangphi01/novax9` v0.1.0 release 同名资产逐字节同 hash；其许可为 GPLv3，**不随本仓库分发**。
@@ -133,10 +135,11 @@
 适用于已经刷过 `GX9__V15.bin`（novax9 持久化引导固件）的相机——**不需要再刷机**。
 
 1. 备份卡根现有的 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN`、`GX9CFG.BIN`。
-2. 把以下 3 个文件复制到 **SD 卡根目录**（不要放进文件夹）：
-   - `GX9LDR.BIN`：统一 S5L 构建（`1c1fb91e…`，113,404 B；当前源码构建，真机复测通过 2026-12-15）；回退可用已验证 v2（`8448c9ae…`，112,176 B，需配原 `NOVALUTS.BIN`）或基础 v12.0（`e3e71b60…`）
+2. 把以下文件复制到 **SD 卡根目录**（不要放进文件夹）：
+   - `GX9LDR.BIN`：纯自定义 LUT 构建（`b8af53c4…`，105,108 B；`feat/custom-lut-only` 分支，**尚未真机验证**）；回退可用统一 S5L 构建（`1c1fb91e…`，113,404 B，真机通过 2026-12-15）、已验证 v2（`8448c9ae…`，112,176 B，需配 `NOVALUTS.BIN`）或基础 v12.0（`e3e71b60…`）
    - `NOVAUI.BIN`（`209808f1…`）
-   - `LUTS/`：放 56 个自带 S5L（`1.S5L..56.S5L`，由 `tools/nova_builtin_to_s5l.py` 生成/卡包快照复制）；LUT 总数上限 **64**（新 S5L 模型不需要 `NOVALUTS.BIN`；新增 S5L 从 `57.S5L` 起）
+   - `LUTS/`：放你自己的自定义 LUT（`1.S5L..64.S5L`，最多 **64** 个；`.cube` 放 `1.CUB..64.CUB` 或卡根 `CUSTOM1..8.CUB` 也可直接识别）；不需要 `NOVALUTS.BIN`；以前的 56 个内置 S5L 不用再拷，拷了也会当作普通自定义 LUT 显示
+   - **配置兼容**：旧 `GX9CFG.BIN` 升级到纯自定义构建时只保留界面/水印设置；旧内置槽位的收藏与 LUT 配方会被重置（新版本会自动写回 `GX9CFG.BIN`）
 3. 如果之前用过旧的 navv 路线，清理卡根旧文件：`NOVAHOLD.CFG`、`NOVAHOLD.LOG`、`NOVALANG.BIN`、
    `NOVAUI.CFG`、`NOVAUI.LUT`、`GX9BOOT.RUN`。`GX9CFG.BIN` 可保留。
 4. 安全弹出 SD 卡，插回相机；**拔掉电池等约 30 秒**，再装回电池开机（GX9 的电源开关是软关机，必须冷启动）。
@@ -199,8 +202,8 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 
 #### 第 6 步：拷入卡运行时文件并冷启动
 
-1. 把 `GX9LDR.BIN`（统一 S5L 构建 `1c1fb91e…`，113,404 B）、`NOVAUI.BIN`（`209808f1…`）复制到 SD 卡根目录，
-   并把 56 个自带 S5L（`1.S5L..56.S5L`）放进卡根 `LUTS/`（LUT 总数上限 64；旧版 v2 可回退使用 `8448c9ae…` + `NOVALUTS.BIN`）。
+1. 把 `GX9LDR.BIN`（纯自定义 LUT 构建 `b8af53c4…`，105,108 B）、`NOVAUI.BIN`（`209808f1…`）复制到 SD 卡根目录，
+   并把你的自定义 LUT（`1.S5L..64.S5L`，最多 64 个）放进卡根 `LUTS/`（不需要 `NOVALUTS.BIN`；旧版 v2 可回退使用 `8448c9ae…` + `NOVALUTS.BIN`）。
 2. 插回 SD 卡，**拔掉电池等约 30 秒**再装回电池开机（彻底冷启动）。
 3. 取景约 1 秒后，**长按 `MENU/SET` ≥ 0.5 秒**进入 NOVA GX9；如需极简 HUD，到 **显示 → 极简取景 HUD** 打开。
 4. **长按 `AF/AE` ≥ 0.6 秒**唤出 LUT 浮窗。
@@ -208,20 +211,20 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 <a id="build-from-source"></a>
 ### 从源码构建
 
-不用发布二进制，也可以从 `feat/lut-float` 分支（= `xwx-maker/nova` `nova-gx9` @ `f99a3c0` + 本项目的 LUT 浮窗提交）自行构建：
+不用发布二进制，也可以从 `feat/custom-lut-only` 分支（= `feat/lut-float` 的统一 S5L 基础 + 纯自定义 LUT 改造：移除内置 56 款/7 分类与 NLUT/GX9L 回退，UI 改为纯自定义 LUT 卡片与代码绘制的 LUT 图标）自行构建：
 
 ```bash
-git clone -b feat/lut-float https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9
+git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9
 cd gx9-nova-gx9/gx9-studio
 ./build.sh
-# → out/GX9LDR.BIN（113,404 B，SHA-256 1c1fb91e…；上一版 v2 为 112,176 B / 8448c9ae…）
+# → out/GX9LDR.BIN（105,108 B，SHA-256 b8af53c4…；统一 S5L 构建为 113,404 B / 1c1fb91e…；v2 为 112,176 B / 8448c9ae…）
 ```
 
 - 依赖：`arm-none-eabi-gcc`（本机或 `gx9-studio/toolchain/`）与 `python3` / `python`；
   构建末尾自动运行 `tools/verify_gxld.py`（GXLD 头 / 内存上限 / 零 FPU）。
-- 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（2026-12-15 统一 S5L 构建余 3,160 B；v2 为 664 B）。
-- 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 从 `xwx-maker/nova` v12.0 release 获取，`LUTS/1..56.S5L` 用
-  `tools/nova_builtin_to_s5l.py` 生成（`NOVALUTS.BIN` 仅旧版回退需要）。
+- 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（2026-12-15 纯自定义构建余 16,076 B；统一 S5L 构建余 3,160 B；v2 为 664 B）。
+- 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 从 `xwx-maker/nova` v12.0 release 获取（纯自定义 UI 由代码绘制 LUT 图标，不再使用其中的 13 个胶卷罐精灵）；LUT 用
+  `tools/bake_s5l_gx9.py` 从 `.cube` 烘焙（旧统一 S5L 构建的 `1..56.S5L` 由 `tools/nova_builtin_to_s5l.py` 生成）。
 
 <a id="usage"></a>
 ## 使用说明
@@ -255,27 +258,26 @@ cd gx9-nova-gx9/gx9-studio
 
 | 场景 | 实体按键 / 波轮 | 全屏触摸 |
 |---|---|---|
-| **主菜单（Home）** | `↑↓←→` 移动焦点；焦在胶卷时波轮切换胶卷、焦在浓度时波轮调浓度（0–100%）；`DISP` 进胶卷架；`AF/AE LOCK` 收藏；`SET` 进入子菜单或开关 LUT | 点胶卷两侧 `◀ ▶` 切胶卷、点图标开关、点分类标签进胶卷架、点 `★` 收藏、拖动浓度条 |
-| **胶卷架（双栏）** | 左侧分类 `↑↓` / 波轮（含 `★ 收藏` 与 `我的 LUT`），`→` / `SET` 进入右侧 4×3 网格；`↑↓←→` 选胶卷，`SET` 装载并返回，`AF/AE LOCK` 收藏 | 点击分类、点击胶卷预览（再点确认装载） |
-| **胶卷微调 / 专业调整 / HSL** | `↑↓` 选参数行，`←→` 或波轮调节；`DISP` 隐藏菜单全屏对比实时取景；`AF/AE LOCK` 归零 / 重置；`DEL` 返回 | 直接拖动滑块、点 8 色段色块切换 HSL 通道 |
+| **主菜单（Home）** | `↑↓←→` 移动焦点；焦在 LUT 时波轮切换 LUT、焦在浓度时波轮调浓度（0–100%）；`DISP` 进 LUT 列表；`AF/AE LOCK` 收藏；`SET` 进入子菜单或开关 LUT | 点 LUT 两侧 `◀ ▶` 切 LUT、点图标开关、点列表标签进 LUT 列表、点 `★` 收藏、拖动浓度条 |
+| **LUT 列表（双栏）** | 左侧列表 `↑↓` / 波轮（`★ 收藏` 与 `我的 LUT`），`→` / `SET` 进入右侧 4×3 LUT 网格；`↑↓←→` 选 LUT，`SET` 装载并返回，`AF/AE LOCK` 收藏 | 点击列表、点击 LUT 预览（再点确认装载） |
+| **LUT 微调 / 专业调整 / HSL** | `↑↓` 选参数行，`←→` 或波轮调节；`DISP` 隐藏菜单全屏对比实时取景；`AF/AE LOCK` 归零 / 重置；`DEL` 返回 | 直接拖动滑块、点 8 色段色块切换 HSL 通道 |
 | **显示设置** | 第 1 行 `语言 / Language` 切换中英；可调 8 套主题、界面缩放、导航栏、极简取景 HUD、水印开关与编辑 | 点左侧主题色圆点换肤、点右侧设置行 |
 
 完整菜单说明以基座文档为准：[`xwx-maker/nova` README](https://github.com/xwx-maker/nova/blob/nova-gx9/README.md)。
 
-### 自带 / 自定义 LUT（S5L，上限 64）
+### 自定义 LUT（纯自定义构建，S5L / .cube，上限 64）
 
-- **LUT 总数上限 64**；所有 LUT 都放在 SD 卡 `A:\LUTS\1.S5L .. 64.S5L`（自带 56 条占 `1..56`，
-  新增放 `57..64` 或替换现有槽；`.cube` / 卡根 `CUSTOM1..8` 仅兼容回退）。
-- 在 GX9 上打开 NOVA GX9 菜单 → `DISP` 进 **胶卷架** → 左侧分类选 **`我的 LUT`** → `SET` 或点击装载；
-  所有 LUT 统一显示在该列表（侧栏为 ★ 收藏 与 我的 LUT 两个标签）。
-- 自带 56 条已转换为 S5L（title 为原精选名，如 `Classic Chrome` … `V-Log to 709`），由
-  [`tools/nova_builtin_to_s5l.py`](tools/nova_builtin_to_s5l.py) 从 `NOVALUTS.BIN` 生成，逐条读回校验 bit-exact。
+- **LUT 总数上限 64**；纯自定义构建（`feat/custom-lut-only`）不再内置 56 款胶卷与 7 大分类：
+  SD 卡 `A:\LUTS\1.S5L .. 64.S5L`（`.cube` 可放 `1.CUB .. 64.CUB`，或卡根 `CUSTOM1..8.CUB`）全部是你自己的 LUT。
+- 打开 NOVA GX9 菜单 → `DISP` 进 **LUT 列表** → 左侧选 **`我的 LUT`** → `SET` 或点击装载；
+  侧栏为 `★ 收藏` 与 `我的 LUT` 两个标签，卡片图标是代码绘制的 LUT 图标（不依赖 `NOVAUI.BIN` 胶卷罐精灵）。
+- 浮窗（长按 `AF/AE`）同样只显示当前列表（收藏 / 我的 LUT），行标签为 `S5L` / `CUB`；HUD 与水印显示自定义 LUT 名。
 - 添加 `.cube` LUT：用 [`tools/bake_s5l_gx9.py`](tools/bake_s5l_gx9.py) 离线烘焙为 S5L（17³，22,660 B/张，
-  比机内直接解析 `.cube` 快约 20×），建议从 57 号槽开始：
+  比机内直接解析 `.cube` 快约 20×），槽位从 1 起自动找空位（也可以直接放 `.cube`）：
   ```bash
-  python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <SD卡>/LUTS --nova-slots --start 57 --size 17
+  python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <SD卡>/LUTS --nova-slots --size 17
   ```
-  放到 `A:\LUTS\57.S5L..` 即可；`LUTS` 里 S5L 文件总数不超过 64 个。`.cube` 直接放 `A:\LUTS\1..64.CUB`
+  放到 `A:\LUTS\1.S5L..` 即可；`LUTS` 里 S5L 文件总数不超过 64 个。`.cube` 直接放 `A:\LUTS\1..64.CUB`
   仍可兜底（较慢，不推荐）。
 - 旧卡根 `LUT00..03.S5L` 请改名/复制为 `A:\LUTS\1.S5L` 等编号。
 
@@ -344,7 +346,7 @@ cd gx9-nova-gx9/gx9-studio
 - 文件是否在 **SD 卡根目录**（不能套在文件夹里）；
 - 是否清理了旧 navv 文件（`NOVAHOLD.CFG`、`NOVALANG.BIN` 等）或旧版的 `GX9BOOT.RUN`；
 - 是否真的冷启动（拔电池约 30 秒）；
-- 卡根是否同时有 `GX9LDR.BIN` + `NOVAUI.BIN` + `LUTS/1..56.S5L`（总数 ≤ 64），且校验与[文件清单](#files)一致；
+- 卡根是否同时有 `GX9LDR.BIN` + `NOVAUI.BIN` + `LUTS/1..64.S5L`（自定义，总数 ≤ 64；也可以没有 LUT，界面会显示空态），且校验与[文件清单](#files)一致；
 - 若是把卡换到别的电脑上改过文件，先在相机内重新插卡 / 格式化后再试。
 仍无法解决时，到 [Issues](https://github.com/FuchaZ/gx9-nova-lab/issues) 反馈（附相机型号、固件版本与卡根文件列表）。
 </details>
@@ -375,8 +377,8 @@ cd gx9-nova-gx9/gx9-studio
 <details>
 <summary><b>支持什么 SD 卡？卡上需要哪些文件？</b></summary>
 
-普通 SD 卡即可（建议相机内格式化；拔卡前安全弹出）。统一 S5L 模型卡根需要
-`GX9LDR.BIN` + `NOVAUI.BIN` + `LUTS/1..56.S5L`（合计 LUT 上限 **64**）；`NOVALUTS.BIN` 仅旧版回退需要；
+普通 SD 卡即可（建议相机内格式化；拔卡前安全弹出）。纯自定义 LUT 构建卡根需要
+`GX9LDR.BIN` + `NOVAUI.BIN` + 你的 `LUTS/1..64.S5L`（合计 LUT 上限 **64**，可为空）；不需要 `NOVALUTS.BIN`；
 `GX9CFG.BIN` 运行时自动生成。
 </details>
 
@@ -384,7 +386,7 @@ cd gx9-nova-gx9/gx9-studio
 ## 已知限制（v12.0 基座 + LUT 浮窗 v2）
 
 - **基座 v12.0**：HUD 闪光灯图标暂固定默认样式；测光模式图标固定多重测光；实时直方图 / 对焦模式 / 实体 EV 拨盘 / Fn 抽屉避让基于 v1.5 反汇编与主机测试，特殊档位或镜头下的边界情况欢迎反馈；横拍画框水印为实现 0% 拉伸会轻微裁切上下边缘（可用「角标文字」或「复古日期」，RAW 不动）；EVF 下自定义 HUD 按视口缩放，原生 Fn 抽屉避让仅 3:2 背屏生效。
-- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，统一为 SD 卡 S5L 文件（自带 56 条也是 S5L）；统一 S5L 构建真机复测通过（2026-12-15 用户：本轮完全正常），`__bss_end` 距 `0x047df000` 余 3,160 B（已验证 v2 为 664 B）；单槽缓存，A→B→A 会重读约 22.6 KB；单台国行 GX9 验证。
+- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，统一为 SD 卡文件；纯自定义 LUT 构建（`b8af53c4…`，105,108 B）仅通过构建与 host 测试（`__bss_end` 距 `0x047df000` 余 16,076 B），**尚待真机验证**；旧统一 S5L 构建（`1c1fb91e…`）真机复测通过（2026-12-15）；单槽缓存，A→B→A 会重读约 22.6 KB；单台国行 GX9 验证。
 - 完整清单与判据：[`docs/open-issues.md`](docs/open-issues.md)（现行路线 N1–N6 与历史表）。
 
 <a id="developers"></a>
@@ -410,8 +412,9 @@ cd gx9-nova-gx9/gx9-studio
 | 位置 | 内容 |
 |---|---|
 | `main` / `feat/luminol-route` | 文档 / 工具 / 知识库基线（本 README 所在分支） |
-| `feat/lut-float` | 可构建源码树：`xwx-maker/nova` 的 `nova-gx9` @ `f99a3c0` + `a01ebb8` + `5570fce` + `3365315`（统一 S5L LUT，上限 64、自带 56 条 S5L；含 `gx9-studio/`：`gx9_float.c/.h`、`gx9_s5l.c/.h`、`gx9_ldr.c`、`gx9_cube.c/.h`、`build.sh`、`tools/`） |
-| `../gx9-nova-gx9/` | 本地代码 worktree（分支 `feat/lut-float`，与 `gx9-studio/` 对应） |
+| `feat/lut-float` | 可构建源码树（历史 / PR #2）：`xwx-maker/nova` 的 `nova-gx9` @ `f99a3c0` + `a01ebb8` + `5570fce` + `3365315`（统一 S5L LUT，上限 64、自带 56 条 S5L） |
+| `feat/custom-lut-only` | 可构建源码树（**现行，纯自定义 LUT**）：在 `feat/lut-float` 之上移除内置 56 款/7 分类与 NLUT/GX9L 回退，UI 改为纯自定义 LUT（`b8af53c4…`，105,108 B，未上机）；含 `gx9_float.c/.h`、`gx9_s5l.c/.h`、`gx9_ldr.c`、`gx9_cube.c/.h`、`gx9_ui.c/.h`、`build.sh`、`tools/` |
+| `../gx9-nova-gx9/` | 本地代码 worktree（分支 `feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `port/gx9/` | 旧 navv 路线载荷源码（2026-12-15 归档，仅历史参考） |
 | `tools/` · `usb/` | 解包 / 造包 / 验签 / 审计 / 反汇编；service-mode 工具（慎用） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |
