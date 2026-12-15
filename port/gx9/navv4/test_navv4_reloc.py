@@ -52,6 +52,7 @@ _entry = _sym("entry")
 BODY_OFF = (_body_lma - LMA_BASE) if (_body_lma is not None and _body_lma > LMA_BASE + 8) else 0
 BODY_LEN = _body_len or 0            # bytes to copy: __body_len (not the padded raw tail)
 ENTRY_VMA = ((_entry & ~1) if _entry is not None else None) or (LMA_BASE + 8)
+VMA_BASE = _sym("__body_vma") or 0x04770000   # linker's body VMA (navv35: 0x04759000)
 
 _orig_hook_add = None
 
@@ -65,7 +66,7 @@ def _install_split(uc):
 
     def hook_add(htype, callback, user_data=None, begin=1, end=0, aux1=0, aux2=0):
         if htype == UC_HOOK_CODE and begin == FW_LO and end == FW_HI:
-            orig(htype, callback, user_data, FW_LO, 0x0476FFFF)
+            orig(htype, callback, user_data, FW_LO, VMA_BASE - 1)
             orig(htype, callback, user_data, 0x047F0000, FW_HI)
             return 0
         return orig(htype, callback, user_data, begin, end, aux1, aux2)

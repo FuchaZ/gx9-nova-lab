@@ -22,8 +22,8 @@
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | **navv34c DIAG 镜像 `a62f35e9…`，261,468 B**（= navv34b + `dbg_stage()` 卡上 breadcrumb `a:\NOVADBG.TXT`）；body VMA `0x04770000` |
-| `NOVAHOLD.CFG` | 189 B（navv29 正常卡配置，但 **`FLOAT=0`**：O19 二分①，跳过浮窗预读 8 次 `nav_lut_table`；`QUIET=1 … LUTAPPLY=2 LUTKEEP=1`） |
+| `GX9LDR.BIN` | **navv35 VMA 实验镜像 `8b251539…`，261,468 B**（= navv34c + body VMA `0x04759000`；`0x04758000..0x04759000` 留给 DIAG）；body VMA **`0x04759000`** |
+| `NOVAHOLD.CFG` | 189 B（navv29 正常卡配置：`QUIET=1 … LUTAPPLY=2 LUTKEEP=1` + **`FLOAT=1`**） |
 | `NOVALANG.BIN` | 67,536 B / `d9b59638…` |
 | `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.LUT` / `NOVAUI.CFG` | LUT 全套（`LUTSEL=5` = Kodak 5207） |
 
@@ -39,8 +39,11 @@
 `cnry*` **仍全零** → 尾部 RAM 记录不跨这次重启/软关机循环保留（RAM 记录方案作废）。
 **FLOAT=0 趟**（`out/hwlogs/20261215-float0-flight/`）：仍重启；**`NOVAHOLD.LOG` = 0 字节**（被
 `p_file_write(LOG_PATH,…)` 截断打开后没写完；此前 `FLOAT=1` 每次都写完 4871 B）→ `FLOAT` 改变了
-死点时序（去掉 8 次预读不修好，反而挂在写日志中途）。已写卡 **navv34c `a62f35e9…`**（+ `dbg_stage()`
-每 stage 覆盖写 `a:\NOVADBG.TXT` 1 字节，跨重启保留）待飞：内容 `'4'/'5'/'6'` 指示死点。
+死点时序（去掉 8 次预读不修好，反而挂在写日志中途）。
+**navv34c 趟**（`out/hwlogs/20261215-navv34c-flight/`）：`NOVADBG.TXT = '6'` → entry 走完 stage 1→6
+后重启；同一 `FLOAT=0` 上趟 0 字节日志、这趟 4871 B → 重启是**时序竞态**（异步触发）。已排除
+浮窗预读。已写卡 **navv35 `8b251539…`（VMA 移到 `0x04759000`，CFG 回 `FLOAT=1`）** 待飞：
+不重启 → 地址段假设成立；仍重启 → 排除该段，转还原压缩项。
 
 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`；前一版（无 LUT 文件）成功趟的卡包是
 `out/card-reloc-20261215/`（navv32 镜像 `3f31938d…`）。

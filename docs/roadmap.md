@@ -52,6 +52,11 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
      （`p_file_write(LOG_PATH)` 截断后没写完；FLOAT=1 时都写完 4871 B）→ 死点移到写 LOG 中途。
      已写卡 navv34c `a62f35e9…`（261,468 B，CFG 保持 `FLOAT=0`；+ `dbg_stage()` 写
      `a:\NOVADBG.TXT` 卡 breadcrumb，跨重启保留）待飞定位 stage（'4'/'5'/'6'）。
+   - navv34c 趟（`out/hwlogs/20261215-navv34c-flight/`）：`NOVADBG.TXT='6'`、日志 4871 B（`fl=0`、
+     `lutn=12 lutsel=5`、`apcalls=3`）→ entry 走完 stage 1→6 后重启；同 `FLOAT=0` 上趟 0 字节 vs
+     这趟 4871 B → **时序竞态**。排除浮窗预读。**已写卡 navv35 `8b251539…`（VMA 移到
+     `0x04759000`，CFG 回 `FLOAT=1`；改 `nova_payload_gx9.ld`/`check_navv4.py`/`test_navv4_reloc.py`）**
+     待飞：不重启 → 地址段假设成立；仍重启 → 排除该段，转还原压缩项。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload

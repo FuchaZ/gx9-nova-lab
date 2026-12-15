@@ -30,6 +30,11 @@
   FLOAT=1 都写完 4871 B）→ 死点移到写 LOG 中途，`FLOAT` 改变时序但不修好。写卡 **navv34c
   `a62f35e9…`（261,468 B）**：每个 stage `dbg_stage()` 覆盖写 1 字节到 `a:\NOVADBG.TXT`（卡上
   breadcrumb，跨重启保留）→ 下一趟定位 stage（'4'/'5'/'6'）。分析见 §9。
+- **navv34c 趟**（`out/hwlogs/20261215-navv34c-flight/`）：`NOVADBG.TXT = '6'`（1 B）、日志 4871 B
+  （`fl=0`、`lutn=12 lutsel=5`、`apcalls=3`）→ entry 走完 stage 1→6 后重启；同一 FLOAT=0 上趟
+  0 字节 vs 这趟 4871 B → 死点是**时序竞态**（异步触发）；排除浮窗预读。**navv35 `8b251539…`
+  （261,468 B）**：body VMA 从 `0x04770000` 移到 `0x04759000`（`0x04758000..0x04759000` 留给 DIAG；
+  CFG 回 `FLOAT=1`），已写卡待飞：不重启 → 地址段假设成立；仍重启 → 排除该段。分析见 §10。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

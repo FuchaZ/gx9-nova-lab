@@ -113,3 +113,17 @@ navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)�
   在每个 stage 点 `p_file_write("a:\\NOVADBG.TXT", &'0'+n, 1)`（entry 自己的 p_file_write，非钩子
   上下文）。内容 = 死前到达的最后 stage：'4' → stage4 后（写 boot-lut 附近）；'5' → stage5 后
   （写 boot-key 前后）；'6' → quiet 分支 `log_entry()` 之后；'1'..'3' → 更早。
+
+## 10. navv34c 趟（卡上 breadcrumb）与 navv35 VMA 实验（2026-12-15 下午）
+
+- 卡：navv34c `a62f35e9…`（261,468 B）+ `FLOAT=0` CFG，已飞（`out/hwlogs/20261215-navv34c-flight/`）。
+- `NOVADBG.TXT = '6'`（1 B）→ entry 走完 stage 1→6（含 quiet 分支 `log_entry()` 与 stage6 poke）
+  → 重启。日志 4871 B 完整写出（`fl=0`、`lutn=12 lutsel=5 lutld=0`、`apst=0 apprep=0`、
+  `apcalls=3 apbl=3 apwrite=3`、`kh_n=5`、`cnry*` 全零）。
+- 与上一趟（同 `FLOAT=0`、navv34b、`NOVAHOLD.LOG` 0 字节）对比：**死点是时序竞态** —— 上一趟撞在
+  写 LOG 中途，这一趟撞在 stage6 之后。**排除 FLOAT 浮窗预读**（FLOAT=0 一样走到 6 后重启）。
+- 下一步（navv35 `8b251539…`，261,468 B，已写卡）：把 body VMA 从 `0x04770000` 移到
+  `0x04759000`（窗 `0x04758000..0x047F0000`；`0x04758000..0x04759000` 留给 DIAG 记录/桩）；
+  CFG 回 `FLOAT=1`。改动：`port/gx9/nova_payload_gx9.ld`、`check_navv4.py`（`VMA_BASE`）、
+  `test_navv4_reloc.py`（FW hook 拆分改用 `VMA_BASE - 1`）。FAST=1 构建 EXIT=0、门禁 0 failed。
+  不重启 → 地址段假设成立；仍重启 → 排除该段，转还原压缩项（S5L 流式 / `BAND_H` 48）。

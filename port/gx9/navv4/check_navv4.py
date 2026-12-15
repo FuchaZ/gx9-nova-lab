@@ -45,7 +45,7 @@ import check_min                                            # noqa: E402
 import check_ui                                             # noqa: E402
 
 LMA_BASE = 0x00A13000          # loader read address (GXLD + .boot + body LMA image)
-VMA_BASE = 0x04770000          # body VMA (plugin window)
+VMA_BASE = 0x04759000          # body VMA (navv35: 0x04758000..0x047F0000 window; 0x04758000..9000 kept for DIAG)
 PAYLOAD_BASE = VMA_BASE        # legacy alias: the VMA-side checks below use this
 SLOT_END = 0x047F0000          # plugin window end (= postboot1 base)
 HOLE_END = 0x047F0000          # kept for the info line; same bound
@@ -440,7 +440,7 @@ def main() -> int:
        "__body_lma follows .boot (LMA_BASE + 8 + boot size)",
        hex(syms.get("__body_lma", {}).get("value", 0)))
     ck(syms.get("__body_vma", {}).get("value") == VMA_BASE,
-       "__body_vma == body VMA (0x04770000)", hex(syms.get("__body_vma", {}).get("value", 0)))
+       "__body_vma == body VMA (0x04759000)", hex(syms.get("__body_vma", {}).get("value", 0)))
     lma_end = max(p["paddr"] + p["filesz"] for p in check_ui.phdrs(elf) if p["filesz"])
     ck(size_word == lma_end - LMA_BASE, "size word == LMA extent of the loaded image",
        f"0x{size_word:X}")
