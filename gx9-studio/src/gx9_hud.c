@@ -217,7 +217,7 @@ static void hud_cw_sincos(int deg, int *sin_q8, int *cos_q8)
 static inline u16 hud_rd16(const u8 *p) { return (u16)p[0] | ((u16)p[1] << 8); }
 static inline u32 hud_rd32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
 
-typedef struct { u16 cp; u8 w, h, adv; i8 bx, by; u32 off; } hud_gl_t;
+typedef struct { u16 cp; u8 w, h, adv, flags; i8 bx, by; u32 off; } hud_gl_t;
 
 static int hud_find_glyph(const u8 *fb, u16 cp, hud_gl_t *out, const u8 **blob_out, u16 *lh_out)
 {
@@ -241,6 +241,7 @@ static int hud_find_glyph(const u8 *fb, u16 cp, hud_gl_t *out, const u8 **blob_o
             out->w   = e[8];
             out->h   = e[9];
             out->adv = e[10];
+            out->flags = e[11];
             *blob_out = tbl + (u32)cnt * 12u;
             *lh_out = lh;
             return 1;
@@ -254,21 +255,52 @@ static int hud_find_glyph(const u8 *fb, u16 cp, hud_gl_t *out, const u8 **blob_o
 static inline u32 hud_gl_a(const hud_gl_t *g, const u8 *blob, int sx, int sy)
 {
     if (sx < 0 || sy < 0 || sx >= (int)g->w || sy >= (int)g->h) return 0u;
-    u32 rb = ((u32)g->w + 1u) >> 1;
-    u8 b = blob[g->off + (u32)sy * rb + ((u32)sx >> 1)];
-    return (((sx & 1) == 0) ? ((u32)b >> 4) : ((u32)b & 15u)) * 17u;
+    if (g->flags & 1u) {
+        u32 rb = ((u32)g->w + 1u) >> 1;
+        u8 b = blob[g->off + (u32)sy * rb + ((u32)sx >> 1)];
+        return (((sx & 1) == 0) ? ((u32)b >> 4) : ((u32)b & 15u)) * 17u;
+    }
+    {
+        static const u8 lut2[4] = { 0u, 96u, 188u, 255u };
+        u32 rb = ((u32)g->w + 3u) >> 2;
+        u8 b = blob[g->off + (u32)sy * rb + ((u32)sx >> 2)];
+        u32 sh = 6u - ((u32)(sx & 3) << 1);
+        return lut2[(b >> sh) & 3u];
+    }
 }
 
 /* Measure ASCII string rendered with font fb at scale_q8 (256=1.0) and extra letter tracking */
+/* UTF-8 decode (same logic as gx9_ui.c utf8_next): returns next codepoint, advances *pp. */
+static u16 hud_utf8_next(const char **pp)
+{
+    const u8 *p = (const u8 *)(*pp);
+    u8 c = *p++;
+    if (c == 0u) { *pp = (const char *)(p - 1); return 0u; }
+    if (c < 0x80u) { *pp = (const char *)p; return (u16)c; }
+    if ((c & 0xe0u) == 0xc0u && p[0]) {
+        u16 cp = (u16)(((c & 0x1fu) << 6) | (p[0] & 0x3fu));
+        *pp = (const char *)(p + 1);
+        return cp;
+    }
+    if ((c & 0xf0u) == 0xe0u && p[0] && p[1]) {
+        u16 cp = (u16)(((c & 0x0fu) << 12) | ((p[0] & 0x3fu) << 6) | (p[1] & 0x3fu));
+        *pp = (const char *)(p + 2);
+        return cp;
+    }
+    if ((c & 0xf8u) == 0xf0u && p[0] && p[1] && p[2]) { *pp = (const char *)(p + 3); return '?'; }
+    *pp = (const char *)p;
+    return '?';
+}
+
 static int hud_measure_text(const u8 *fb, const char *s, int scale_q8, int track_px)
 {
     if (!fb || !s || !*s) return 0;
     int w = 0, n = 0;
     while (*s) {
-        u16 cp = (u8)*s++;
+        u16 cp = hud_utf8_next(&s);
         hud_gl_t g; const u8 *blob = 0; u16 lh = 0;
         if (hud_find_glyph(fb, cp, &g, &blob, &lh)) w += ((int)g.adv * scale_q8 + 128) >> 8;
-        else w += (8 * scale_q8) >> 8;
+        else w += (((cp > 0x7fu) ? 16 : 8) * scale_q8) >> 8;
         n++;
     }
     if (n > 1) w += (n - 1) * track_px;
@@ -292,10 +324,10 @@ static void hud_draw_text(const hud_cv_t *c, const u8 *fb, const char *s, int x,
     int inv_s_q8 = 65536 / scale_q8;
 
     while (*s) {
-        u16 cp = (u8)*s++;
+        u16 cp = hud_utf8_next(&s);
         hud_gl_t g; const u8 *blob = 0;
         if (!hud_find_glyph(fb, cp, &g, &blob, &lh)) {
-            cx += ((8 * scale_q8) >> 8) + track_px;
+            cx += ((((cp > 0x7fu) ? 16 : 8) * scale_q8) >> 8) + track_px;
             continue;
         }
         if (g.w > 0u && g.h > 0u) {
@@ -766,7 +798,15 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
     /* === C. TOP-LEFT SUBTLE FILM WHISPER INSIDE 4:3 (ZERO box, pure optical text!) === */
     if (st->lut_enabled && st->film_name[0]) {
         hud_fill_ellipse(&cv, 64, 24, 4, 3, c_gold);
-        hud_draw_text(&cv, fwm, st->film_name, 76, 15, 134, 1, HUD_RGBA(248, 250, 254, 236), 0, 1);
+        const u8 *nfb = fwm;
+        int nsc = 134;
+        int has_hi = 0;
+        for (const u8 *q = (const u8 *)st->film_name; *q; q++) if (*q >= 0x80u) { has_hi = 1; break; }
+        if (has_hi && g_hud_f0) {
+            u16 lw_f = hud_rd16(fwm), lw_0 = hud_rd16(g_hud_f0);
+            if (lw_0) { nfb = g_hud_f0; nsc = (int)((134u * (u32)lw_f + (u32)(lw_0 / 2u)) / (u32)lw_0); }
+        }
+        hud_draw_text(&cv, nfb, st->film_name, 76, 15, nsc, 1, HUD_RGBA(248, 250, 254, 236), 0, 1);
     }
 
     /* === D. BOTTOM ZERO-BOX FLOATING READOUT (Shutter · Aperture · ISO · Equal-Height Live Histogram) === */

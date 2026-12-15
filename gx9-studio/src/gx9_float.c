@@ -132,7 +132,7 @@ static inline u32 flt_rd32(const u8 *p)
     return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
 }
 
-typedef struct { u16 cp; u8 w, h, adv; signed char bx, by; u32 off; } flt_gl_t;
+typedef struct { u16 cp; u8 w, h, adv, flags; signed char bx, by; u32 off; } flt_gl_t;
 
 static int flt_find_glyph(const u8 *fb, u16 cp, flt_gl_t *out, const u8 **blob_out, u16 *lh_out)
 {
@@ -153,6 +153,7 @@ static int flt_find_glyph(const u8 *fb, u16 cp, flt_gl_t *out, const u8 **blob_o
             out->w   = e[8];
             out->h   = e[9];
             out->adv = e[10];
+            out->flags = e[11];
             *blob_out = tbl + (u32)cnt * 12u;
             *lh_out = lh;
             return 1;
@@ -166,9 +167,40 @@ static int flt_find_glyph(const u8 *fb, u16 cp, flt_gl_t *out, const u8 **blob_o
 static inline u32 flt_gl_a(const flt_gl_t *g, const u8 *blob, int sx, int sy)
 {
     if (sx < 0 || sy < 0 || sx >= (int)g->w || sy >= (int)g->h) return 0u;
-    u32 rb = ((u32)g->w + 1u) >> 1;
-    u8 b = blob[g->off + (u32)sy * rb + ((u32)sx >> 1)];
-    return (((sx & 1) == 0) ? ((u32)b >> 4) : ((u32)b & 15u)) * 17u;
+    if (g->flags & 1u) {
+        u32 rb = ((u32)g->w + 1u) >> 1;
+        u8 b = blob[g->off + (u32)sy * rb + ((u32)sx >> 1)];
+        return (((sx & 1) == 0) ? ((u32)b >> 4) : ((u32)b & 15u)) * 17u;
+    }
+    {
+        static const u8 lut2[4] = { 0u, 96u, 188u, 255u };
+        u32 rb = ((u32)g->w + 3u) >> 2;
+        u8 b = blob[g->off + (u32)sy * rb + ((u32)sx >> 2)];
+        u32 sh = 6u - ((u32)(sx & 3) << 1);
+        return lut2[(b >> sh) & 3u];
+    }
+}
+
+/* UTF-8 decode (same logic as gx9_ui.c utf8_next): returns next codepoint, advances *pp. */
+static u16 flt_utf8_next(const char **pp)
+{
+    const u8 *p = (const u8 *)(*pp);
+    u8 c = *p++;
+    if (c == 0u) { *pp = (const char *)(p - 1); return 0u; }
+    if (c < 0x80u) { *pp = (const char *)p; return (u16)c; }
+    if ((c & 0xe0u) == 0xc0u && p[0]) {
+        u16 cp = (u16)(((c & 0x1fu) << 6) | (p[0] & 0x3fu));
+        *pp = (const char *)(p + 1);
+        return cp;
+    }
+    if ((c & 0xf0u) == 0xe0u && p[0] && p[1]) {
+        u16 cp = (u16)(((c & 0x0fu) << 12) | ((p[0] & 0x3fu) << 6) | (p[1] & 0x3fu));
+        *pp = (const char *)(p + 2);
+        return cp;
+    }
+    if ((c & 0xf8u) == 0xf0u && p[0] && p[1] && p[2]) { *pp = (const char *)(p + 3); return '?'; }
+    *pp = (const char *)p;
+    return '?';
 }
 
 static int flt_measure_text(const u8 *fb, const char *s, int scale_q8, int track_px)
@@ -176,10 +208,10 @@ static int flt_measure_text(const u8 *fb, const char *s, int scale_q8, int track
     if (!fb || !s || !*s) return 0;
     int w = 0, n = 0;
     while (*s) {
-        u16 cp = (u8)*s++;
+        u16 cp = flt_utf8_next(&s);
         flt_gl_t g; const u8 *blob = 0; u16 lh = 0;
         if (flt_find_glyph(fb, cp, &g, &blob, &lh)) w += ((int)g.adv * scale_q8 + 128) >> 8;
-        else w += (8 * scale_q8) >> 8;
+        else w += (((cp > 0x7fu) ? 16 : 8) * scale_q8) >> 8;
         n++;
     }
     if (n > 1) w += (n - 1) * track_px;
@@ -211,10 +243,10 @@ static void flt_draw_text(const flt_cv_t *c, const u8 *fb, const char *s, int x,
     int inv_s_q8 = 65536 / scale_q8;
 
     while (*s) {
-        u16 cp = (u8)*s++;
+        u16 cp = flt_utf8_next(&s);
         flt_gl_t g; const u8 *blob = 0; u16 lh2 = 0;
         if (!flt_find_glyph(fb, cp, &g, &blob, &lh2)) {
-            cx += ((8 * scale_q8) >> 8) + track_px;
+            cx += ((((cp > 0x7fu) ? 16 : 8) * scale_q8) >> 8) + track_px;
             continue;
         }
         if (g.w > 0u && g.h > 0u) {
