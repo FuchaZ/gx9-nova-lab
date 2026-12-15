@@ -2668,6 +2668,18 @@ static void sb_x8(sbuf *s, u32 v)
     for (sh = 28; sh >= 0; sh -= 4) { if (!s->n) return; s->p[0] = hx[(v >> sh) & 15u]; s->p++; s->n--; }
 }
 
+/* navv34c (2026-12-15): card-side breadcrumb for O19.  The tail RAM record (0x047580C0..)
+ * reads back as a dead record on the next boot on every flight, so the stage is ALSO written
+ * into a one-byte file on the card: this runs at entry's own stage points with p_file_write,
+ * the same call the when=boot-* lines already use (no hook context, no new I/O site).  The
+ * card keeps the last stage across a reset.  A 0-byte NOVAHOLD.LOG (FLOAT=0 flight) means a
+ * LOG write was cut short, so this file says which stage had been reached before it died. */
+static void dbg_stage(u32 n)
+{
+    char c = (char)('0' + n);
+    (void)p_file_write("a:\\NOVADBG.TXT", &c, 1u);
+}
+
 static void log_emit(u32 final)
 {
     /* navv24: 4096 -> 8192.  GPXPROBE writes 24 sample words (6 back before/after, 6 front
@@ -4069,6 +4081,7 @@ int entry(u32 status)
         p_poke32(0x047580C4u, 1u);            /* stage 1: after init_mem */
         p_poke32(0x047580F0u, 0u);
         p_poke32(0x047580F4u, 0u);
+        dbg_stage(1u);                         /* navv34c: card breadcrumb (stage 1) */
         nav_seal_rc = (u32)vrc;
         /* navv26: the loader counters were read before init_mem() (which just zeroed st). */
         st.bg_prev = bg_prev;
@@ -4100,6 +4113,7 @@ int entry(u32 status)
     st.prev_khh = pkhh; st.prev_kh_rc = pkh_rc; st.prev_done = pdone;
     cfg_load();
     p_poke32(0x047580C4u, 2u);                 /* stage 2: cfg_load done */
+    dbg_stage(2u);                             /* navv34c: card breadcrumb (stage 2) */
     st.khreq = cfg.persist;
     st.keyhook = 0xFFu;                 /* not asked until the install block runs */
     /* N12: a previous PERSIST flight may have left the resident key hook in RAM (power-off does
@@ -4150,6 +4164,7 @@ int entry(u32 status)
     /* navv25 FDLPROBE: independent of FLOAT/GFXPROBE -- read the FDL globals once, entry task. */
     if (cfg.fdlprobe) fdl_probe_run();
     p_poke32(0x047580C4u, 3u);                 /* stage 3: float/FDL preload done */
+    dbg_stage(3u);                             /* navv34c: card breadcrumb (stage 3) */
     /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
      * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are the
      * Interface page's rows by definition (nav_store owns them), so they are applied before PAGE=
@@ -4336,6 +4351,7 @@ int entry(u32 status)
         }
     }
     p_poke32(0x047580C4u, 4u);                 /* stage 4: LUT load/install done */
+    dbg_stage(4u);                             /* navv34c: card breadcrumb (stage 4) */
     (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot-lut\n", 23u);
     nav_lut_ui_sync();                 /* the page's two rows follow sel/strength, not the seed */
     /* navv15 LUT3D_HOOK: the call-site experiment.  Refuse the combination with LUTAPPLY:
@@ -4370,6 +4386,7 @@ int entry(u32 status)
      * produced one yet.  A key held across the boot still waits for its release. */
     if (st.keyhook == 0u && cfg.keyaddr && p_peek32(cfg.keyaddr) == 0u) st.kh_armed = 1u;
     p_poke32(0x047580C4u, 5u);                 /* stage 5: keyhook install done */
+    dbg_stage(5u);                             /* navv34c: card breadcrumb (stage 5) */
     (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot-key\n", 23u);
 
     /* navv9 QUIET: the silent load is done -- image side and key hook armed, the display never
@@ -4385,6 +4402,7 @@ int entry(u32 status)
         if (cfg.ldronce) loader_disarm();      /* navv30: one load per RAM lifetime */
         log_entry();
         p_poke32(0x047580C4u, 6u);             /* stage 6: quiet entry returning (navv34b) */
+        dbg_stage(6u);                         /* navv34c: card breadcrumb (stage 6) */
         return (int)V_QUIET;
     }
 
@@ -4458,6 +4476,7 @@ int entry(u32 status)
 
     if (cfg.ldronce) loader_disarm();         /* navv30: one load per RAM lifetime */
         p_poke32(0x047580C4u, 6u);             /* stage 6: quiet entry done */
+        dbg_stage(6u);                         /* navv34c: card breadcrumb (stage 6) */
     if (!st.done) log_entry();                                /* keep a release log if we lost the race */
     return (int)V_HOOKED;
 }

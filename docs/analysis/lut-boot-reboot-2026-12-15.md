@@ -97,3 +97,19 @@ navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)�
 - 下一步（二分 ①，不改镜像）：卡上 `NOVAHOLD.CFG` `FLOAT=1→FLOAT=0`（跳过 `nav_float_enter()`
   的 8 次 `nav_lut_table` 预读；`FTARGET=1` 保留无影响）。不重启 → 浮窗预读路径嫌疑；仍重启
   → 排除该路径，转二分②（还原压缩项）/③（VMA 段）。
+
+## 9. FLOAT=0 趟（2026-12-15 下午）
+
+- 卡：navv34b 镜像 + `NOVAHOLD.CFG` 改 `FLOAT=0`（189 B）。
+- 操作者：仍重启。`out/hwlogs/20261215-float0-flight/`：`NOVAHOLD.LOG` = **0 字节**（sha
+  `e3b0c442…`，相机写），而此前 FLOAT=1 的每一趟都写完 4871 B 的 `when=install verdict=QUIET-READY`
+  日志。
+- 0 字节 = `p_file_write(LOG_PATH, …)` 的 `fs_open(…,1,1)` 截断成功、`fs_write` 未完成 → 重启点
+  在 entry 的某次写 LOG 中途。entry 写 `LOG_PATH` 的点只有三处：stage4 后 `when=boot-lut`、
+  stage5 后 `when=boot-key`、quiet 分支 `log_entry()`（整份 4871 B）。去掉 `nav_float_enter()`
+  的 8 次预读改变了整个 entry 的时序。
+- 结论：**`FLOAT=0` 仍重启、不修好**；浮窗预读不是唯一触发。RAM 记录不跨重启保留 → 加**卡上
+  breadcrumb**：navv34c `a62f35e9…`（261,468 B，已写卡，CFG 保持 `FLOAT=0`）的 `dbg_stage(n)`
+  在每个 stage 点 `p_file_write("a:\\NOVADBG.TXT", &'0'+n, 1)`（entry 自己的 p_file_write，非钩子
+  上下文）。内容 = 死前到达的最后 stage：'4' → stage4 后（写 boot-lut 附近）；'5' → stage5 后
+  （写 boot-key 前后）；'6' → quiet 分支 `log_entry()` 之后；'1'..'3' → 更早。

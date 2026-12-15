@@ -22,8 +22,8 @@
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | **navv34b DIAG 镜像 `1d7b2e50…`，261,420 B**（= navv34 旧序 `c582e594…` 修读写顺序 + quiet `stage=6`）；body VMA `0x04770000` |
-| `NOVAHOLD.CFG` | 189 B（navv29 正常卡配置：`QUIET=1 … LUTAPPLY=2 LUTKEEP=1 FLOAT=1`） |
+| `GX9LDR.BIN` | **navv34c DIAG 镜像 `a62f35e9…`，261,468 B**（= navv34b + `dbg_stage()` 卡上 breadcrumb `a:\NOVADBG.TXT`）；body VMA `0x04770000` |
+| `NOVAHOLD.CFG` | 189 B（navv29 正常卡配置，但 **`FLOAT=0`**：O19 二分①，跳过浮窗预读 8 次 `nav_lut_table`；`QUIET=1 … LUTAPPLY=2 LUTKEEP=1`） |
 | `NOVALANG.BIN` | 67,536 B / `d9b59638…` |
 | `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.LUT` / `NOVAUI.CFG` | LUT 全套（`LUTSEL=5` = Kodak 5207） |
 
@@ -37,8 +37,10 @@
 被清；`canary_prev()` magic 不符即全零）。
 **第二趟（不拔电池/软关机）**（`out/hwlogs/20261215-navv34b-soft/`）：仍重启（`apcalls=4 apbl=4`），
 `cnry*` **仍全零** → 尾部 RAM 记录不跨这次重启/软关机循环保留（RAM 记录方案作废）。
-下一步：卡上 CFG 已改 **`FLOAT=0`**（O19 二分①，跳过浮窗预读 8 次 `nav_lut_table`；镜像仍
-navv34b `1d7b2e50…`），待飞一趟；不重启→浮窗预读嫌疑，仍重启→排除。
+**FLOAT=0 趟**（`out/hwlogs/20261215-float0-flight/`）：仍重启；**`NOVAHOLD.LOG` = 0 字节**（被
+`p_file_write(LOG_PATH,…)` 截断打开后没写完；此前 `FLOAT=1` 每次都写完 4871 B）→ `FLOAT` 改变了
+死点时序（去掉 8 次预读不修好，反而挂在写日志中途）。已写卡 **navv34c `a62f35e9…`**（+ `dbg_stage()`
+每 stage 覆盖写 `a:\NOVADBG.TXT` 1 字节，跨重启保留）待飞：内容 `'4'/'5'/'6'` 指示死点。
 
 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`；前一版（无 LUT 文件）成功趟的卡包是
 `out/card-reloc-20261215/`（navv32 镜像 `3f31938d…`）。
@@ -54,7 +56,8 @@ navv34b `1d7b2e50…`），待飞一趟；不重启→浮窗预读嫌疑，仍�
   gate 37/0、order 28/0、quiet 19/0、store 37/0、FHOOK 20/0、novahold 非像素 2/2。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
 - 仓库发布镜像：**navv29 `9bac30be…`**（发布基线，当前唯一真机可用版本）；
-  **navv34b DIAG 镜像 `1d7b2e50…`，261,420 B**（卡上现行；`stage`/心跳记录修序 + quiet `stage=6`）；
+  **navv34c DIAG 镜像 `a62f35e9…`，261,468 B**（卡上现行；= navv34b + 卡上 breadcrumb `NOVADBG.TXT`）；
+  navv34b DIAG 镜像 `1d7b2e50…`，261,420 B（`stage`/心跳记录修序 + quiet `stage=6`）；
   navv34 DIAG 旧序 `c582e594…`（261,420 B；`cnryc=1` 自污染假值）；
   navv33 自搬运镜像 `cda844d5…`，261,372 B（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B）；
   navv32 镜像 `3f31938d…`；navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）。

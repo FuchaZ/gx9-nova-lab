@@ -48,6 +48,10 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
      `cnry*` **仍全零** → 尾部 RAM 记录不跨重启/软关机保留（方案作废）。**下一步：卡上 CFG 已改
      `FLOAT=0`**（O19 二分①，跳过浮窗预读 8 次 `nav_lut_table`；镜像仍 navv34b）：不重启 → 浮窗
      预读嫌疑；仍重启 → 排除，转二分②/③。
+   - FLOAT=0 趟（`out/hwlogs/20261215-float0-flight/`）：**仍重启**；`NOVAHOLD.LOG` **0 字节**
+     （`p_file_write(LOG_PATH)` 截断后没写完；FLOAT=1 时都写完 4871 B）→ 死点移到写 LOG 中途。
+     已写卡 navv34c `a62f35e9…`（261,468 B，CFG 保持 `FLOAT=0`；+ `dbg_stage()` 写
+     `a:\NOVADBG.TXT` 卡 breadcrumb，跨重启保留）待飞定位 stage（'4'/'5'/'6'）。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload

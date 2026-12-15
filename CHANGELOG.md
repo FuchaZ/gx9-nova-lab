@@ -26,6 +26,10 @@
   （`apcalls=4 apwrite=4 apbl=4`、`cnry*` 仍全零）。说明尾部 RAM 记录不跨这次重启/软关机保留
   （RAM 记录方案作废）。下一步：卡上 `NOVAHOLD.CFG` 的 `FLOAT=1`→`FLOAT=0`（O19 二分①，不改镜像），
   待飞：不重启 → 浮窗预读嫌疑；仍重启 → 排除。分析见 §8。
+- **FLOAT=0 趟**（`out/hwlogs/20261215-float0-flight/`）：仍重启，`NOVAHOLD.LOG` **0 字节**（之前
+  FLOAT=1 都写完 4871 B）→ 死点移到写 LOG 中途，`FLOAT` 改变时序但不修好。写卡 **navv34c
+  `a62f35e9…`（261,468 B）**：每个 stage `dbg_stage()` 覆盖写 1 字节到 `a:\NOVADBG.TXT`（卡上
+  breadcrumb，跨重启保留）→ 下一趟定位 stage（'4'/'5'/'6'）。分析见 §9。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

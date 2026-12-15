@@ -2395,8 +2395,22 @@
   * PAYLOAD-RULES 8 -- each write replaces the old content)
   * ========================================================================= */
  typedef struct { char *p; u32 n; } sbuf;
-@@ -1030,28 +2670,71 @@
+@@ -1028,30 +2668,85 @@
+     for (sh = 28; sh >= 0; sh -= 4) { if (!s->n) return; s->p[0] = hx[(v >> sh) & 15u]; s->p++; s->n--; }
+ }
  
++/* navv34c (2026-12-15): card-side breadcrumb for O19.  The tail RAM record (0x047580C0..)
++ * reads back as a dead record on the next boot on every flight, so the stage is ALSO written
++ * into a one-byte file on the card: this runs at entry's own stage points with p_file_write,
++ * the same call the when=boot-* lines already use (no hook context, no new I/O site).  The
++ * card keeps the last stage across a reset.  A 0-byte NOVAHOLD.LOG (FLOAT=0 flight) means a
++ * LOG write was cut short, so this file says which stage had been reached before it died. */
++static void dbg_stage(u32 n)
++{
++    char c = (char)('0' + n);
++    (void)p_file_write("a:\\NOVADBG.TXT", &c, 1u);
++}
++
  static void log_emit(u32 final)
  {
 -    static char log[2300];
@@ -2471,7 +2485,7 @@
      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
      sb_s(&s, " idx="); sb_d(&s, st.idx);
      sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
-@@ -1060,7 +2743,14 @@
+@@ -1060,7 +2755,14 @@
      sb_s(&s, " stride="); sb_d(&s, st.stride);
      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
@@ -2486,7 +2500,7 @@
  
      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
-@@ -1075,6 +2765,14 @@
+@@ -1075,6 +2777,14 @@
      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
      sb_s(&s, " waited="); sb_d(&s, st.waited);
      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
@@ -2501,7 +2515,7 @@
      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
  
      sb_s(&s, "\nui="); sb_s(&s, ui_title());
-@@ -1100,22 +2798,354 @@
+@@ -1100,22 +2810,354 @@
      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
@@ -2861,7 +2875,7 @@
      sb_s(&s, " m_prev=0x"); sb_x8(&s, cfg.key_prev);
      sb_s(&s, " m_next=0x"); sb_x8(&s, cfg.key_next);
  
-@@ -1177,7 +3207,18 @@
+@@ -1177,7 +3219,18 @@
          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
          if (d < 0) break;
@@ -2881,7 +2895,7 @@
          any = 1; i++;
      }
      *ok = (int)any;
-@@ -1195,15 +3236,86 @@
+@@ -1195,15 +3248,86 @@
      cfg.keyaddr = DEF_KEYADDR;
      cfg.key_up = DEF_KEY_UP; cfg.key_down = DEF_KEY_DOWN; cfg.key_set = DEF_KEY_SET;
      cfg.key_back = DEF_KEY_BACK; cfg.key_afae = DEF_KEY_AFAE;
@@ -2970,7 +2984,7 @@
  }
  
  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
-@@ -1271,12 +3383,82 @@
+@@ -1271,12 +3395,82 @@
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_back)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "KEY_AFAE")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_afae)) { cfg.keys++; got = 1; }
@@ -3053,7 +3067,7 @@
          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
-@@ -1287,6 +3469,106 @@
+@@ -1287,6 +3481,106 @@
              if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val2)) { cfg.keys++; got = 1; }
          } else if ((k = key_match(cfgbuf, i, "VAL3")) != 0) {
              if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.val3)) { cfg.keys++; got = 1; }
@@ -3160,7 +3174,7 @@
          }
          while (cfgbuf[i] && cfgbuf[i] != '\n') i++;
          if (cfgbuf[i]) i++;
-@@ -1294,14 +3576,355 @@
+@@ -1294,14 +3588,355 @@
      return got;
  }
  
@@ -3518,7 +3532,7 @@
  }
  
  /* ===========================================================================
-@@ -1326,40 +3949,261 @@
+@@ -1326,40 +3961,264 @@
  __attribute__((section(".text.entry"), used))
  int entry(u32 status)
  {
@@ -3647,6 +3661,7 @@
 +        p_poke32(0x047580C4u, 1u);            /* stage 1: after init_mem */
 +        p_poke32(0x047580F0u, 0u);
 +        p_poke32(0x047580F4u, 0u);
++        dbg_stage(1u);                         /* navv34c: card breadcrumb (stage 1) */
 +        nav_seal_rc = (u32)vrc;
 +        /* navv26: the loader counters were read before init_mem() (which just zeroed st). */
 +        st.bg_prev = bg_prev;
@@ -3678,6 +3693,7 @@
 +    st.prev_khh = pkhh; st.prev_kh_rc = pkh_rc; st.prev_done = pdone;
      cfg_load();
 +    p_poke32(0x047580C4u, 2u);                 /* stage 2: cfg_load done */
++    dbg_stage(2u);                             /* navv34c: card breadcrumb (stage 2) */
 +    st.khreq = cfg.persist;
 +    st.keyhook = 0xFFu;                 /* not asked until the install block runs */
 +    /* N12: a previous PERSIST flight may have left the resident key hook in RAM (power-off does
@@ -3728,6 +3744,7 @@
 +    /* navv25 FDLPROBE: independent of FLOAT/GFXPROBE -- read the FDL globals once, entry task. */
 +    if (cfg.fdlprobe) fdl_probe_run();
 +    p_poke32(0x047580C4u, 3u);                 /* stage 3: float/FDL preload done */
++    dbg_stage(3u);                             /* navv34c: card breadcrumb (stage 3) */
      /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
 -     * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are PAGE 0's
 -     * rows by definition (nav_store owns them), so they are applied before PAGE= can switch away. */
@@ -3796,7 +3813,7 @@
  
      /* The payload runs from the card-mount callback, which is not ordered against display init, so
       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
-@@ -1392,6 +4236,16 @@
+@@ -1392,6 +4251,16 @@
       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
       *    another task may already be in hook_swap; with t0 == 0 that call would read
       *    `ticks - 0 >= HOLD` and release immediately. */
@@ -3813,7 +3830,7 @@
      st.t0 = p_ticks();
      iw = install();
      if (iw) {
-@@ -1403,13 +4257,149 @@
+@@ -1403,13 +4272,152 @@
      st.rr = cfg.rerender;
      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
  
@@ -3896,6 +3913,7 @@
 +        }
 +    }
 +    p_poke32(0x047580C4u, 4u);                 /* stage 4: LUT load/install done */
++    dbg_stage(4u);                             /* navv34c: card breadcrumb (stage 4) */
 +    (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot-lut\n", 23u);
 +    nav_lut_ui_sync();                 /* the page's two rows follow sel/strength, not the seed */
 +    /* navv15 LUT3D_HOOK: the call-site experiment.  Refuse the combination with LUTAPPLY:
@@ -3930,6 +3948,7 @@
 +     * produced one yet.  A key held across the boot still waits for its release. */
 +    if (st.keyhook == 0u && cfg.keyaddr && p_peek32(cfg.keyaddr) == 0u) st.kh_armed = 1u;
 +    p_poke32(0x047580C4u, 5u);                 /* stage 5: keyhook install done */
++    dbg_stage(5u);                             /* navv34c: card breadcrumb (stage 5) */
 +    (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot-key\n", 23u);
 +
 +    /* navv9 QUIET: the silent load is done -- image side and key hook armed, the display never
@@ -3945,6 +3964,7 @@
 +        if (cfg.ldronce) loader_disarm();      /* navv30: one load per RAM lifetime */
 +        log_entry();
 +        p_poke32(0x047580C4u, 6u);             /* stage 6: quiet entry returning (navv34b) */
++        dbg_stage(6u);                         /* navv34c: card breadcrumb (stage 6) */
 +        return (int)V_QUIET;
 +    }
 +
@@ -3965,7 +3985,7 @@
              st.why = why;
              st.verdict = V_REFUSE;
              log_entry();
-@@ -1418,22 +4408,56 @@
+@@ -1418,22 +4426,57 @@
          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
  
@@ -4029,6 +4049,7 @@
 +
 +    if (cfg.ldronce) loader_disarm();         /* navv30: one load per RAM lifetime */
 +        p_poke32(0x047580C4u, 6u);             /* stage 6: quiet entry done */
++        dbg_stage(6u);                         /* navv34c: card breadcrumb (stage 6) */
      if (!st.done) log_entry();                                /* keep a release log if we lost the race */
      return (int)V_HOOKED;
  }
