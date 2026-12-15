@@ -5,7 +5,7 @@
   <img alt="官方固件：v1.5 (0x0151)" src="https://img.shields.io/badge/官方固件-v1.5%20(0x0151)-3fb950?style=flat-square">
   <img alt="基座：NOVA GX9 v12.0" src="https://img.shields.io/badge/基座-NOVA%20GX9%20v12.0-f47e2c?style=flat-square">
   <img alt="增强：LUT 浮窗 v2" src="https://img.shields.io/badge/增强-LUT%20浮窗%20v2-8b72c4?style=flat-square">
-  <img alt="许可：MIT + Commons Clause（禁止商用）" src="https://img.shields.io/badge/许可-MIT%20%2B%20Commons%20Clause%20(禁止商用)-c8625c?style=flat-square">
+  <img alt="许可：AGPL-3.0" src="https://img.shields.io/badge/许可-AGPL--3.0-c8625c?style=flat-square">
 </p>
 
 <p align="center">
@@ -48,7 +48,7 @@
   <img alt="NOVA GX9 3:2 极简 HUD" src="https://raw.githubusercontent.com/xwx-maker/nova/nova-gx9/docs/gx9-studio/images/v12_hud_A_86pct.png" width="48%">
   <img alt="NOVA GX9 中文主菜单" src="https://raw.githubusercontent.com/xwx-maker/nova/nova-gx9/docs/gx9-studio/images/sim_home_cn.png" width="48%">
 </p>
-<p align="center"><sub>基座 NOVA GX9 v12.0 的界面截图（来自 <a href="https://github.com/xwx-maker/nova">xwx-maker/nova</a>，MIT + Commons Clause）。LUT 浮窗 v2 为本项目在取景画面上的叠加卡片。</sub></p>
+<p align="center"><sub>基座 NOVA GX9 v12.0 的界面截图（来自 <a href="https://github.com/xwx-maker/nova">xwx-maker/nova</a>，AGPL-3.0）。LUT 浮窗 v2 为本项目在取景画面上的叠加卡片。</sub></p>
 
 <a id="what-you-get"></a>
 ## 你能得到什么
@@ -430,12 +430,12 @@ LUT 浮窗 v2 的真机记录见 [`out/hwlogs/20261215-lut-float-test1/README.md
   `gx9_setpolicy.py` 与 `NOVALUTS.BIN`。我们使用的引导层文件与其 v0.1.0 release 同名资产**逐字节同 hash**；
   其许可自 2026-12-14 起为 **GPLv3**，引导层资产只在本地 `out/` 使用，**不随本仓库分发**。
 - **应用层基座：`xwx-maker/nova`**（`nova-gx9` 分支 v12.0）— NOVA GX9 源码与界面 / 资产，
-  `frxncyyy/nova` 的 fork；许可 **MIT + Commons Clause**（免费使用与修改，**禁止销售**）。
+  `frxncyyy/nova` 的 fork；`nova-gx9` 分支自 `16430e9` 起为 **AGPL-3.0**（`main` 分支与上游父项目仍为 MIT + Commons Clause）。
 - **上游父项目：`frxncyyy/nova`** — GX80 / GX85 的 NOVA 原版（MIT + Commons Clause）。
 - **参考套件：`LumiMod/Luminol`**（MIT）— S5L1 容器格式与软件层模式参考（下一路线）。
 - **早期参考实现：`angelevil-code/gx9-nova-menu`**（MIT + Commons Clause）— 旧 navv 路线的对照来源。
 - **旁证：`Muyky/gx9-film-test`** — GX9 纯 RAM 实现的 JPEG/颜色层面旁证。
-- **本项目原创代码与文档**：MIT（见 [`LICENSE`](LICENSE)）；派生自 NOVA 的文件保留上游许可与出处（见 [`NOTICE`](NOTICE)）。
+- **本项目原创代码与文档**：**AGPL-3.0**（见 [`LICENSE`](LICENSE)）；派生自 NOVA 等上游的文件保留各自上游许可与出处（见 [`NOTICE`](NOTICE)）。
 
 本项目是**非官方社区项目**，与 Panasonic Corporation 无任何关联，也未获其授权或背书；Panasonic、LUMIX 是
 Panasonic Holdings Corporation 的商标。项目按「现状（AS-IS）」提供，不附带任何明示或暗示的担保；

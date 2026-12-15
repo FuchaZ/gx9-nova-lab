@@ -70,8 +70,9 @@ S5L）在 `src/gx9_s5l.c/.h`、`src/gx9_cube.c/.h`、`src/gx9_ldr.c`、`build.sh
 4. **官方固件、密钥、EEPROM/RAM dump 一律不入库**（`.gitignore` 已排除 `firmware/`、
    `repo/`、`.nova-src/`、`out/` 下的大二进制）。
 5. **引导层资产（novax9，GPLv3）只在本地 `out/` 使用/留存，不随本仓库分发**；如需再分发，
-   按其 GPLv3 条款处理（见 [`../NOTICE`](../NOTICE)）。应用层（xwx-maker/nova、
-   frxncyyy/nova）为 MIT + Commons Clause，禁止销售。
+   按其 GPLv3 条款处理（见 [`../NOTICE`](../NOTICE)）。应用层 `xwx-maker/nova`
+   的 `nova-gx9` 分支与本仓库为 AGPL-3.0；上游父项目 `frxncyyy/nova` 及
+   `nova-gx9` 的 `main` 分支仍为 MIT + Commons Clause，禁止销售。
 6. **社区分享 / 外部 issue（如 novax9 的过缓冲屏 replay 思路）只记为“参考线索”**，
    未在本机复验前不进“已验证”，见 [`open-issues.md`](open-issues.md) 的“参考线索”。
 7. 地址类结论的最低门槛：字节级原始数据 + 可信度分级（见

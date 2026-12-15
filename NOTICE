@@ -29,17 +29,20 @@ Files in this repository that are derived from or based on NOVA include
 
 - Project: NOVA (xwx-maker/nova, a fork of frxncyyy/nova)
 - URL: https://github.com/xwx-maker/nova
-- Branch: `nova-gx9` (release `nova-gx9-v12.0`, commit `f99a3c0`)
-- License: MIT License + Commons Clause License Condition v1.0 (inherits the
-  frxncyyy/nova license; the `main` branch keeps the upstream GX80/GX85 code)
+- Branch: `nova-gx9` (release `nova-gx9-v12.0`, commit `f99a3c0`; license
+  switched to GNU AGPL-3.0 in commit `16430e9` on 2026-12-15)
+- License: GNU Affero General Public License v3.0 (AGPL-3.0) from commit
+  `16430e9`; the `main` branch and upstream `frxncyyy/nova` keep the original
+  MIT License + Commons Clause License Condition v1.0
 
-Our current code worktree `../gx9-nova-gx9` is based on `nova/nova-gx9` at
-`f99a3c0` plus our commits `a01ebb8` and `5570fce` (LUT floating card:
+Our current code worktree `../gx9-nova-gx9` is based on `nova/nova-gx9` plus
+our commits `a01ebb8`, `5570fce` and `6addb68` (PR #1 — LUT floating card:
 `gx9-studio/src/gx9_float.c/.h`, `gx9-studio/src/gx9_ldr.c`, `build.sh`,
-`tools/test_float.c`). Those modifications are distributed under the same
-MIT + Commons Clause terms and retain the upstream attribution. The worktree
-is not vendored into this repository; it is tracked on its own branch
-(`feat/lut-float`) in this repository's `origin`.
+`tools/test_float.c`). Those modifications are contributed under, and
+distributed as part of, AGPL-3.0 (confirmed under AGPL-3.0 for PR #1) and
+retain the upstream attribution. The worktree is not vendored into this
+repository; it is tracked on the PR branch `feat/lut-float-card` in the
+`FuchaZ/nova` fork.
 
 ## Boot layer: NOVAX9 (hoangphi01/novax9)
 
@@ -97,5 +100,7 @@ This repository does **not** contain:
 
 ## Original work
 
-Original code and documentation in this repository are licensed under the MIT
-License (see LICENSE), except where a file states otherwise.
+Original code and documentation in this repository are licensed under the GNU
+Affero General Public License v3.0 (AGPL-3.0, see LICENSE), except where a file
+states otherwise. Files derived from upstream projects (see above) retain their
+upstream licenses and attribution.
