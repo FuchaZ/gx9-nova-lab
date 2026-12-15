@@ -19,27 +19,26 @@
 | 与独立路线的交叉验证记录 | 商业用途授权 |
 
 四个项目（本体 / 参考实现 / 同类型 / 上游父项目）的关系与引用规则见
-[`docs/project-map.md`](docs/project-map.md)。**本仓库是唯一开发基线**：载荷源码、
-构建脚本、门禁、真机实验与文档全部在这里；`gx9-nova-menu`、`novax9`、`frxncyyy/nova`
-都是只读参考。
+[`docs/project-map.md`](docs/project-map.md)。**本仓库是文档/工具/知识库基线**（历史 navv
+载荷源码、构建脚本、门禁、真机实验与文档都在这里）；2026-12-15 起现行基座是
+`xwx-maker/nova` 的 `nova-gx9` 分支，代码工作在 worktree `../gx9-nova-gx9`（见 §2）。
 
-## 2. 当前状态（2026-12-15）
+## 2. 当前状态（2026-12-15 深夜）
 
 | 项 | 值 |
 |---|---|
-| 固件 | `GX9_minimal_v154_signed`（`0x0154`）：`0x8407D030` 卡钩子 + `0x03E9F000` 152 B stub |
-| 卡载荷 | **发布基线 navv29 `9bac30be…`，259,008 B**（当前唯一真机可用版本）；`QUIET=1` 静默加载，长按 AF/AE 唤出浮窗，`Fn2` 退出。当前测试卡是 navv33 自搬运 + LUT 文件（开机重启，见 `docs/status.md` §2 / O19） |
-| 构建基线 | 完整构建 **EXIT=0**（navv33：静态 570/0、pages 198/0、navv5 114/0、edit 19/0、gate 37/0、FHOOK 20/0 等），镜像 `cda844d5…` 261,372 B；卡包 `out/card-reloc-lut-20261215/` |
-| 真机 | 菜单 / LUT / S5L 切换 / A 路线浮窗 ✅；**冷启动唤起（O16）✅**；**O18：根因已定位；navv32 自搬运（VMA `0x04770000`）在无 LUT 文件时真机通过；加 LUT 文件后开机重启（O19，未解）**；navv29 + 同一套卡文件正常 |
+| 基座 | **`xwx-maker/nova` 的 `nova-gx9` 分支 v12.0**（NOVA GX9 v12.0，真机已用，功能测试无 bug） |
+| flash | nova-gx9 持久化引导固件 `GX9__V15.bin`（`0x0160`/Ver 1.6，`e74d9bc9…`）；loader `0x047e0000` → `0x04758000` |
+| 卡 | `GX9LDR.BIN` `e3e71b60…` + `NOVAUI.BIN` `209808f1…` + `NOVALUTS.BIN` `bd14acf9…` + `LUTS/` |
+| 代码工作区 | worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 `nova/nova-gx9` @ `f99a3c0`）；本仓库保留为文档/工具/知识库 |
+| 后续路线 | **在 nova-gx9 基础上结合 luminol**（先做我们的 LUT 浮窗） |
 
-- 卡载荷是一套 **NOVA 菜单 + 实时 3D LUT**：7 个 L1 项 / 48 行 / 409 值，中文界面；
-  LUT 4 个 S5L 17³ 槽、强度 0–100%（10% 一档）、选择与强度持久化。
-- **A 路线（CPU raster）LUT 浮窗已真机可用**：8 行 × 34 px、玻璃 alpha、长按连续。
-- **B 路线（OpenVG）作为可选升级**：VG 可调、像素上屏已证；闪烁（P1）、对焦框（P2）、
-  alpha（P4）未收口，FHOOK 待飞。
+- 迁移记录：[`docs/operations/nova-gx9-migration.md`](docs/operations/nova-gx9-migration.md)、
+  [`out/hwlogs/20261215-nova-gx9-migration/`](out/hwlogs/20261215-nova-gx9-migration/)。
+- 旧 navv 路线（自研 payload `navv29`–`navv35`、O18/O19）已归档（见 `docs/status.md` 历史段）。
 
-完整状态、已验证能力与限制见 [`docs/status.md`](docs/status.md)；
-未解问题与判据见 [`docs/open-issues.md`](docs/open-issues.md)。
+完整状态见 [`docs/status.md`](docs/status.md)；后续路线见 [`docs/roadmap.md`](docs/roadmap.md)；
+未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
 ## 3. 快速开始（只读，不碰相机）
 

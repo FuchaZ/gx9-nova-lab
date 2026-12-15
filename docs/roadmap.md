@@ -16,7 +16,22 @@
 | 测试债 | pages 198/0、navv5 114/0、完整构建 EXIT=0 | 离线 |
 | OpenVG P3 | 真 `eglQuerySurface` = `0x847F818C`，`dpy ∈ {1,2}` | 静态 A 级 |
 
-## 2. 现在（按优先级）
+## 2. 新路线（2026-12-15 深夜 迁移后）
+
+**现行基座**：`xwx-maker/nova` 的 `nova-gx9` 分支 v12.0（`0x04758000` 固定链接、无自搬运；真机
+NOVA GX9 v12.0，测试无 bug）。代码 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`）。
+
+**后续路线：在 nova-gx9 基座上结合 luminol**（2026-12-15 用户定）：
+
+1. **LUT 浮窗**（先做）：读 `gx9-studio/src/gx9_ldr.c`（主循环/钩子）、`gx9_hud.c`/`gx9_ovl.c`
+   （OSD 绘制）、`gx9_ui.c`（输入/菜单）→ 定接入点；参考 `port/gx9/navv4/nav_float.c`（8 行×34 px、
+   `FGLASS`、10% 强度档、长按连续、Fn2 退出）。约束 image ≤ 224 KiB、`__bss_end ≤ 0x047df000`
+   （v12 余 ~10.9 KiB）。
+2. **结合 luminol**：读 `analysis/luminol*.md` 的结论，判断 nova-gx9 基座上可移植的 luminol
+   软件层模式。
+3. 构建/真机：`gx9-studio/build.sh`（arm-none-eabi-gcc）+ `tools/verify_gxld.py`；SD 卡冷启动验证。
+
+## 2b. 旧 navv 路线待办（已归档，2026-12-15 迁 nova-gx9 后不再执行）
 
 ### P0 · O18：Wi-Fi 连接卡死/复位
 

@@ -1,8 +1,18 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-15 更新 O18 定位）。本文是“现在是什么状态”的唯一事实源。
+> 状态：**现行**（2026-12-15 深夜更新：迁移 nova-gx9 完成）。本文是“现在是什么状态”的唯一事实源。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
 > 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
+
+## 0. 当前路线（2026-12-15 深夜）
+
+- **现行基座 = `xwx-maker/nova` 的 `nova-gx9` 分支 v12.0**（NOVA GX9 v12.0）：真机菜单出现，
+  功能测试无 bug（`out/hwlogs/20261215-nova-gx9-migration/`）。
+- **后续路线**：不再走自研 navv 载荷（旧线已归档）；**在 nova-gx9 基座上结合 luminol**
+  （先做我们的 LUT 浮窗）。代码工作区：worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，
+  基于 `nova/nova-gx9` @ `f99a3c0`）。
+- 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
+  `out/hwlogs/20261215-*`，为历史记录。
 
 ## 1. 固件与加载
 
@@ -16,7 +26,7 @@
 | 卡运行时文件 | `GX9LDR.BIN` `e3e71b60…` / `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
 | 旧路线（已下线） | 项目固件 `GX9_minimal_v154_signed`（`0x0154`）、卡钩子 `0x8407D030`、stub `0x03E9F000`、载荷 `0x00A13000` —— 已回滚 / 被覆盖 |
 
-## 2. 卡上状态（2026-12-15 晚，navv33 自搬运 + LUT 试验）
+## 2. 卡上状态（2026-12-15 深夜 nova-gx9；下方为迁移前 navv 记录）
 
 > **2026-12-15 深夜更新**：nova-gx9 迁移完成 —— 回滚官方 1.5 → policy 解锁（SD→DSC 写回）→ 刷
 > `GX9__V15.bin`（Ver 1.6）→ SD 三件套 → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。现卡文件：
@@ -59,7 +69,11 @@
 > （5×u32）改为 `init_mem()` 后直接写 `st.cn_*`（entry 栈帧 176→160 B）。
 > navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）；navv30 LDRONCE 已并入。
 
-## 3. 构建与测试基线（navv32 自搬运，2026-12-15）
+## 3. 构建与测试基线（历史：旧 navv 路线；现行 nova-gx9 见 worktree）
+
+- **现行（nova-gx9）**：源码在 worktree `../gx9-nova-gx9/gx9-studio/`；`build.sh`
+  （arm-none-eabi-gcc）→ `GX9LDR.BIN`（image ≤ 224 KiB、`__bss_end ≤ 0x047df000`）；本地尚未构建。
+- 以下为旧 navv 路线（历史）：
 
 - 完整构建 **EXIT=0**（navv33）：静态 **570/0**、pages 198/0、navv5 114/0、edit 19/0、
   gate 37/0、order 28/0、quiet 19/0、store 37/0、FHOOK 20/0、novahold 非像素 2/2。
@@ -71,10 +85,11 @@
   navv33 自搬运镜像 `cda844d5…`，261,372 B（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B）；
   navv32 镜像 `3f31938d…`；navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）。
 
-## 4. 已验证能力（本机真机）
+## 4. 已验证能力（本机真机；历史：旧 navv 路线）
 
 | 能力 | 证据 |
 |---|---|
+| **nova-gx9 v12.0（现行基座）** | 2026-12-15 真机：菜单出现；用户测试多款功能无 bug |
 | 卡载荷从 SD 卡启动 | 多趟真机；`entry` 日志 |
 | 7 个 L1 项 / 48 行 / 409 值；中文界面 | 真机菜单 |
 | 三级焦点（L2 分组 / L3 行）；SET=+1、AF/AE=-1 | 真机 |
@@ -89,6 +104,8 @@
 | OpenVG 可调、像素上屏（B 路线） | `F0AD14FF` 逐字节吻合；`VGMIX` 可见 |
 
 ## 5. 已知限制
+
+> **旧 navv 路线的限制（下表）已随迁移归档**；现行基座 nova-gx9 上暂未观察到问题。
 
 | 限制 | 说明 | 跟踪 |
 |---|---|---|
@@ -109,7 +126,9 @@
 
 | 路线 | 状态 |
 |---|---|
-| **A 路线**（CPU raster LUT 浮窗） | ✅ **现行可用**，真机验证；8 行 × 34 px + `FGLASS` + 10% 强度档 + 长按连续 |
+| **nova-gx9 基座（现行）** | ✅ 2026-12-15 真机运行（NOVA GX9 v12.0，功能测试无 bug）；代码工作区 `../gx9-nova-gx9` 分支 `feat/lut-float` |
+| **在 nova-gx9 上结合 luminol（后续）** | 2026-12-15 定的路线：先做我们的 LUT 浮窗（参考 A 路线实现），再接 luminol 软件层 |
+| **A 路线**（CPU raster LUT 浮窗，旧 navv 线） | ✅（旧）真机验证；8 行 × 34 px + `FGLASS` + 10% 强度档 + 长按连续 |
 | **B 路线**（OpenVG / present 前 HUD） | 可调、可见、静态定位完成；**P1 闪烁 / P2 对焦框 / P4 alpha 未收口**；FHOOK 待飞；B7 槽位冲突待修 |
 | **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口。**地基（O18）：navv32 自搬运已离线实现，待真机**。**2026-12-15 决定：改走现成 `nova-gx9` 基座**（loader 直载 `0x04758000`、无自搬运），再在其上做我们的 LUT 浮窗；步骤见 [`operations/nova-gx9-migration.md`](operations/nova-gx9-migration.md)。**代码工作区**：同级 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 remote `nova` 的 `nova/nova-gx9` @ `f99a3c0` = v12.0）|
 | **参考实现** | `angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51/stage 2），只读参考，未在本机复验；**`xwx-maker/nova` `nova-gx9` 分支**（NOVA GX9 v12.0/v9.0，GX9 v1.5，loader 直载 `0x04758000` 无自搬运）—— 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) |

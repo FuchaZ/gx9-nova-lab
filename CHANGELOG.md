@@ -54,6 +54,9 @@
   `GX9__V15.bin`（`0x0160` / Ver 1.6，`e74d9bc9…`）→ 卡根 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`
   → 拔电池 30 s → 长按 MENU/SET → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。
   基座 = `xwx-maker/nova` `nova-gx9` 分支 v12.0（loader `0x047e0000` → `0x04758000`）。
+- **状态刷新（2026-12-15 深夜）**：`status.md` 加 §0 当前路线（现行基座 nova-gx9 v12.0；后续路线 =
+  在其上结合 luminol）；`roadmap.md` 新路线置于 §2（旧 navv 待办标为 §2b 已归档）；`open-issues.md`
+  注记旧线归档；`README.md` §2 当前状态改为 nova-gx9。
 - **代码工作区**：本仓库加 remote `nova`（`xwx-maker/nova`），fetch `nova/nova-gx9`（`f99a3c0`，v12.0）
   后开 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，tracking `nova/nova-gx9`）——浮窗改动在那边做，
   本仓库继续做文档/工具/知识库；两边共享同一个 `.git`。
