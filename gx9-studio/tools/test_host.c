@@ -554,6 +554,52 @@ static void test_watermark_zero_stretch(void)
     printf("  [PASS] gx9_post v12.0: 0.000%% aspect stretch across all 36 (4:3/3:2/16:9/1:1 x 3 styles x 3 sizes) 2-band gallery watermarks!\n");
 }
 
+/* 2026-12-16: watermark CJK fallback (Futura ASCII + NOVAUI f0/f1 CJK).  Needs a NOVAUI.BIN
+ * that contains the Chinese glyphs (e.g. out/novaui-opt/NOVAUI_M.BIN); opt-in via argv[2]. */
+static void test_watermark_cjk(const char *ui_path)
+{
+    FILE *f = fopen(ui_path, "rb");
+    assert(f != NULL);
+    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+    assert(sz > 108);
+    u8 *blob = (u8 *)malloc((size_t)sz);
+    assert(blob != NULL && fread(blob, 1, (size_t)sz, f) == (size_t)sz);
+    fclose(f);
+    assert(blob[0] == 0x4e && blob[1] == 0x56 && blob[2] == 0x55 && blob[3] == 0x49); /* "NVUI" */
+    const u8 *f0  = blob + post_rd32(blob + 12);
+    const u8 *f1  = blob + post_rd32(blob + 16);
+    const u8 *fm  = blob + post_rd32(blob + 100);
+    const u8 *m43 = blob + post_rd32(blob + 104);
+    gx9_post_set_aa_font(fm);
+    gx9_post_set_cjk_fonts(f0, f1);
+    gx9_post_set_m43_mask(m43);
+
+    int w_cjk      = wm_measure_aa_tracked("理光负片", 400, 3);
+    int w_ascii    = wm_measure_aa_tracked("My LUT 01", 400, 3);
+    gx9_post_set_cjk_fonts((const u8 *)0, (const u8 *)0);
+    int w_cjk_nofb = wm_measure_aa_tracked("理光负片", 400, 3);
+    int w_ascii2   = wm_measure_aa_tracked("My LUT 01", 400, 3);
+    gx9_post_set_cjk_fonts(f0, f1);
+    assert(w_cjk > w_cjk_nofb && w_cjk > 0);       /* fallback glyphs advance by CJK width */
+    assert(w_ascii == w_ascii2);                   /* ASCII Futura path is not affected */
+
+    u32 w = 640u, h = 480u;
+    u8 *y = (u8 *)malloc(w * h), *c = (u8 *)malloc(w * h);
+    assert(y != NULL && c != NULL);
+    memset(y, 120, w * h); memset(c, 0, w * h);
+    gx9_live_exif_t ex = { 597, 1366, 640u, 2000u, 1u, 1u, 1u, 1u };
+    gx9_wm_cfg_t wmc = { 1, WM_STYLE_HASSY_WHITE, WM_POS_BR, WM_CONTENT_NOVA_FILM, WM_SIZE_MEDIUM,
+                         WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
+    gx9_post_apply_watermark_orient(y, c, 0u, w, h, w, 0u, h, &wmc, (const gx9_gallery_geom_t *)0,
+                                    "理光负片", "'26 12 16", &ex, WM_ORIENT_LANDSCAPE);
+    int dark = 0;
+    for (u32 i = 0u; i < w * h; i++) if (y[i] < 100u) dark++;
+    assert(dark > 100);
+    free(y); free(c); free(blob);
+    printf("  [PASS] gx9_post watermark CJK fallback: 理光负片 width=%d (no-fallback %d), %d dark px\n",
+           w_cjk, w_cjk_nofb, dark);
+}
+
 int main(int argc, char **argv)
 {
     printf("Running NOVAX9-Port v12.0 host verification suite...\n");
@@ -565,6 +611,7 @@ int main(int argc, char **argv)
     test_grain_and_post();
     test_watermark_zero_stretch();
     test_custom_hud();
+    if (argc > 2) test_watermark_cjk(argv[2]);
     printf("ALL v12.0 HOST TESTS PASSED!\n");
     return 0;
 }

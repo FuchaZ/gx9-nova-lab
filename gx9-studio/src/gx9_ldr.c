@@ -2049,6 +2049,7 @@ static void gx9_load_ui_assets_from_sd(void)
     if (gx9_ui_init_assets(g_nvui_mem, nr)) {
         g_ldr.ui_assets_ok = 1u;
         gx9_post_set_aa_font(gx9_ui_get_font_wm());    /* Bind Hasselblad-style Futura-Medium AA font! */
+        gx9_post_set_cjk_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u)); /* CJK fallback for watermark text */
         gx9_post_set_m43_mask(gx9_ui_get_m43_mask());  /* Bind user's Micro Four Thirds 4-bar crest! */
         gx9_hud_set_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u), gx9_ui_get_font_wm());
         gx9_float_set_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u), gx9_ui_get_font_wm());

@@ -240,6 +240,7 @@ int main(int argc, char **argv)
     fclose(f);
     if (!gx9_ui_init_assets(blob, (u32)sz)) { fprintf(stderr, "Invalid NOVAUI.BIN v4!\n"); return 1; }
     gx9_post_set_aa_font(gx9_ui_get_font_wm());
+    gx9_post_set_cjk_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u));
     gx9_post_set_m43_mask(gx9_ui_get_m43_mask());
     gx9_hud_set_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u), gx9_ui_get_font_wm());
     printf("  [INFO] Loaded NOVAUI.BIN v4: font_wm=%s, m43_mask=%s\n",

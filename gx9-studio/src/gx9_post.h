@@ -99,8 +99,9 @@ typedef struct {
     u32 y_step_b1_q16; /* Q16 vertical step for Band 1 in fallback 2-band mode */
 } gx9_gallery_geom_t;
 
-/* Bind Hasselblad-style geometric AA font (Futura-Medium) and M43 4-bar crest alpha mask from NOVAUI.BIN */
+/* Bind Hasselblad-style geometric AA font (Futura-Medium), CJK fallback fonts (f0/f1) and M43 4-bar crest alpha mask from NOVAUI.BIN */
 void gx9_post_set_aa_font(const u8 *font_v2_block);
+void gx9_post_set_cjk_fonts(const u8 *f0, const u8 *f1);
 void gx9_post_set_m43_mask(const u8 *m43_mask_block);
 
 /* Zero-FPU Panasonic APEX, ISO & Focal-Length formatters + option label helpers */
