@@ -82,6 +82,10 @@
   接入点/基线构建/字体，并修正 `flt` 字段追加末尾（保 warm-DRAM 偏移）与 stock 静止取景 12 Hz 重绘兜底。
   **未上机/未写卡**。
   接入点/实现全文 [`docs/analysis/lut-float-nova-gx9.md`](docs/analysis/lut-float-nova-gx9.md) §7。
+- **写卡待飞（2026-12-15）**：用户授权后，卡根 `GX9LDR.BIN` 写入 `10230b64…`（112,064 B）；写前备份
+  `../_backups/_card_pre_lut-float_20261215/`；清 `GX9BOOT.RUN`；`NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`
+  未改；`cmp` 逐字节一致。卡包快照 `out/card-lut-float-20261215/`；写卡记录与上机测试清单
+  [`out/hwlogs/20261215-lut-float-cardwrite/README.md`](out/hwlogs/20261215-lut-float-cardwrite/README.md)。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

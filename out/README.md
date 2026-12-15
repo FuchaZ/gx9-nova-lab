@@ -18,6 +18,7 @@
 
 | 目录 | 内容 | 结论 |
 |---|---|---|
+| `hwlogs/20261215-lut-float-cardwrite/` | LUT 浮窗新镜像写卡记录（未飞）：`GX9LDR.BIN` `10230b64…`（112,064 B）；清 `GX9BOOT.RUN`，备份 `_backups/_card_pre_lut-float_20261215/`；附上机清单 | 待真机 |
 | `hwlogs/20261215-navv35-flight/` | navv35 趟（VMA `0x04759000`）：仍重启；`NOVADBG='4'`、LOG 0 字节 | VMA 移位不修好；仍是时序竞态 → 待决定下一步 |
 | `hwlogs/20261215-navv34c-flight/` | navv34c 趟：`NOVADBG.TXT='6'` → entry 走到 stage6 后重启；日志 4871 B | 排除浮窗预读；写卡 navv35（VMA `0x04759000`）待飞 |
 | `hwlogs/20261215-float0-flight/` | FLOAT=0 趟（navv34b）：仍重启；`NOVAHOLD.LOG` **0 字节**（写 LOG 截断后挂） | 死点变化 → navv34c `NOVADBG.TXT` breadcrumb 定位 |

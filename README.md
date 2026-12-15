@@ -29,7 +29,7 @@
 |---|---|
 | 基座 | **`xwx-maker/nova` 的 `nova-gx9` 分支 v12.0**（NOVA GX9 v12.0，真机已用，功能测试无 bug） |
 | flash | nova-gx9 持久化引导固件 `GX9__V15.bin`（`0x0160`/Ver 1.6，`e74d9bc9…`）；loader `0x047e0000` → `0x04758000` |
-| 卡 | `GX9LDR.BIN` `e3e71b60…` + `NOVAUI.BIN` `209808f1…` + `NOVALUTS.BIN` `bd14acf9…` + `LUTS/` |
+| 卡 | `GX9LDR.BIN` `10230b64…`（112,064 B，LUT 浮窗构建）+ `NOVAUI.BIN` `209808f1…` + `NOVALUTS.BIN` `bd14acf9…` + `LUTS/` |
 | 代码工作区 | worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 `nova/nova-gx9` @ `f99a3c0`）；本仓库保留为文档/工具/知识库 |
 | 后续路线 | **在 nova-gx9 基础上结合 luminol**（先做我们的 LUT 浮窗） |
 

@@ -28,7 +28,7 @@
 | 现行 flash | **nova-gx9 持久化引导固件**（`GX9__V15.bin`，包头 `0x0160`/Ver 1.6，sha256 `e74d9bc9…`；`hoangphi01/novax9` loader @ `0x047e0000`）——2026-12-15 深夜迁移完成 |
 | 现行 EEPROM | policy `0x0001`（`ROM BACKUP → SD→DSC` 写回 1 字节；其余与 12-06 母版一致） |
 | 运行载荷 | `a:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C|1`；无自搬运） |
-| 卡运行时文件 | `GX9LDR.BIN` `e3e71b60…` / `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
+| 卡运行时文件 | `GX9LDR.BIN` `10230b64…`（112,064 B，LUT 浮窗构建，2026-12-15 写卡）/ `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
 | 旧路线（已下线） | 项目固件 `GX9_minimal_v154_signed`（`0x0154`）、卡钩子 `0x8407D030`、stub `0x03E9F000`、载荷 `0x00A13000` —— 已回滚 / 被覆盖 |
 
 ## 2. 卡上状态（2026-12-15 深夜 nova-gx9；下方为迁移前 navv 记录）
@@ -36,6 +36,12 @@
 > **2026-12-15 深夜更新**：nova-gx9 迁移完成 —— 回滚官方 1.5 → policy 解锁（SD→DSC 写回）→ 刷
 > `GX9__V15.bin`（Ver 1.6）→ SD 三件套 → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。现卡文件：
 > `GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN` + `LUTS/`。以下为回滚前记录。
+
+> **2026-12-15 写卡（LUT 浮窗）**：卡根 `GX9LDR.BIN` 已替换为 `10230b64…`（112,064 B，`cmp` 校验一致）；
+> 写前备份 `../_backups/_card_pre_lut-float_20261215/`，`GX9BOOT.RUN` 已清；`NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`
+> 未动；卡包快照 `out/card-lut-float-20261215/`。记录与上机清单见
+> [`../out/hwlogs/20261215-lut-float-cardwrite/README.md`](../out/hwlogs/20261215-lut-float-cardwrite/README.md)。
+> **待真机测试**。
 
 卡已由相机格式化并重写（`out/card-reloc-lut-20261215/`）：
 
