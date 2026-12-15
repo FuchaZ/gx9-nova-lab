@@ -405,9 +405,17 @@ int main(int argc, char **argv)
     if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 222 + 44, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: theme swatch 7\n"); return 2; }
     st.page = UI_PAGE_TOOLS;
     if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
-    printf("  [PASS] v11.0 Full-screen touch hit-test verified (9-row Display + Minimal HUD + clean 5-row Tools)!\n");
+    st.peek = 1u;
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 40,  (int)PEEK_Y + 26, &hit) || hit.kind != UI_HIT_FILM_PREV) { fprintf(stderr, "Touch FAIL: peek prev\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 340, (int)PEEK_Y + 26, &hit) || hit.kind != UI_HIT_FILM_NEXT) { fprintf(stderr, "Touch FAIL: peek next\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 400, 200, &hit) || hit.kind != UI_HIT_PEEK) { fprintf(stderr, "Touch FAIL: peek return\n"); return 2; }
+    st.peek = 0u;
+    printf("  [PASS] v14.1 Full-screen touch hit-test verified (Display + Tools + Fn1 Peek bar)!\n");
 
-    /* === Render ALL v12.0 Visual Verification Previews === */
+    /* === Render ALL v14.1 Visual Verification Previews === */
+    static u32 live_bg_clean[UI_SCR_W * UI_SCR_H];
+    memcpy(live_bg_clean, live_bg, sizeof(live_bg_clean));
+
     /* Simulate Panasonic's 3 real native right-edge touch tabs (Color Filter / < / Fn) in live_bg at x=814..863, y=206..434
      * so we visually prove ZERO overlap when preserve_fn=1 leaves them untouched! */
     for (u32 t = 0; t < 3u; t++) {
@@ -428,7 +436,7 @@ int main(int argc, char **argv)
     hst.bat_pct       = 86u;
     hst.ev_valid      = 1u;
     hst.ev_thirds     = -2; /* -0.7 EV */
-    hst.vignette      = -4; /* Subtle live optical vignette preview */
+    hst.show_lut_badge = 1;
     hst.hist_valid    = 1u;
     hst.mode_kind     = HUD_MODE_A;
     hst.qual_mode     = HUD_QUAL_JPG;
@@ -467,23 +475,22 @@ int main(int argc, char **argv)
         u32 v = (sm * 240u) / (hmax * 4u);
         hst.hist[i] = (u8)((v > 255u) ? 255u : v);
     }
-    render_hud_preview("out/v12_hud_A_86pct.ppm", live_bg, &hst);
+    render_hud_preview("out/v14_hud_normal.ppm", live_bg, &hst);
 
-    /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV */
+    /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV + Vignette -5 */
     hst.mode_kind = HUD_MODE_S; strcpy(hst.mode_str, "S");
     strcpy(hst.af_str, "AFC"); hst.is_mf = 0u;
     hst.qual_mode = HUD_QUAL_RAW; strcpy(hst.wb_str, "5200K");
     hst.flash_mode = HUD_FLASH_AUTO; hst.meter_mode = HUD_METER_CENTER;
-    hst.ev_thirds = 3; hst.bat_pct = 62u; hst.vignette = 0;
+    hst.ev_thirds = 3; hst.bat_pct = 62u;
     render_hud_preview("out/v12_hud_S_afc.ppm", live_bg, &hst);
-
     /* M mode: BOTH Shutter & Aperture underlines + MF + R+J + CLD + Flash ON + Spot metering + 16% Red Battery */
     hst.mode_kind = HUD_MODE_M; strcpy(hst.mode_str, "M");
     strcpy(hst.af_str, "MF"); hst.is_mf = 1u;
     hst.qual_mode = HUD_QUAL_RAWJ; strcpy(hst.wb_str, "CLD");
     hst.flash_mode = HUD_FLASH_ON; hst.meter_mode = HUD_METER_SPOT;
-    hst.ev_thirds = 0; hst.bat_pct = 16u;
-    render_hud_preview("out/v12_hud_M_low16.ppm", live_bg, &hst);
+    hst.ev_thirds = 5; hst.bat_pct = 16u; hst.shots_left = 9999;
+    render_hud_preview("out/v14_hud_M.ppm", live_bg, &hst);
 
     /* Expanded native Fn4..Fn8 drawer auto-yield preview (right x=708..863 untouched, histogram shifts cleanly!) */
     static u32 live_bg_fn[UI_SCR_W * UI_SCR_H];
@@ -506,8 +513,8 @@ int main(int argc, char **argv)
     strcpy(hst.af_str, "AFS"); hst.is_mf = 0u;
     hst.qual_mode = HUD_QUAL_JPG; strcpy(hst.wb_str, "AWB");
     hst.flash_mode = HUD_FLASH_OFF; hst.meter_mode = HUD_METER_MULTI;
-    hst.ev_thirds = -2; hst.bat_pct = 93u; hst.vignette = -4; hst.fn_drawer_open = 1u;
-    render_hud_preview("out/v12_hud_fn_open.ppm", live_bg_fn, &hst);
+    hst.ev_thirds = -2; hst.bat_pct = 93u; hst.fn_drawer_open = 1u;
+    render_hud_preview("out/v14_hud_fn_open.ppm", live_bg_fn, &hst);
     hst.fn_drawer_open = 0u;
 
     /* 2. Direct-Out JPEG Watermarks: Equal 3-Side Narrow Borders + +1 Larger Futura Font + 0.000% Stretch 2-Band! */
@@ -568,6 +575,32 @@ int main(int argc, char **argv)
     st.wm.style = WM_STYLE_HASSY_WHITE;
     render_full(&st, "out/v11_ui_wm_preview.ppm", NULL);
 
-    printf("Rendered all v11.0 simulator previews successfully!\n");
+    /* 6. v14.1 Fn1 Fullscreen Film Preview Bar (720x52 over clean photo backdrop) */
+    {
+        static u32 peek_ovl[UI_SCR_W * UI_SCR_H];
+        static u32 peek_bar[PEEK_W * PEEK_H];
+        memset(peek_ovl, 0, sizeof(peek_ovl));
+        gx9_ui_state_t pst = st;
+        pst.peek = 1u;
+        pst.lut_enabled = 1u;
+        pst.film_name = "Classic Chrome";
+        pst.rec.strength = 85u;
+        pst.prefs.lang = UI_LANG_CN;
+        gx9_ui_render_peek_bar(&pst, peek_bar);
+        for (u32 y = 0u; y < PEEK_H; y++) {
+            for (u32 x = 0u; x < PEEK_W; x++) {
+                peek_ovl[(PEEK_Y + y) * UI_SCR_W + (PEEK_X + x)] = peek_bar[y * PEEK_W + x];
+            }
+        }
+        save_ppm_rgba("out/v14_fn1_peek.ppm", peek_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
+    }
+
+    /* 7. v14.1 Home Page (Fn1 Preview keycap) & Adjust Page (Vignette direction cue) */
+    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_STRENGTH; st.prefs.lang = UI_LANG_CN;
+    render_full(&st, "out/v13_ui_home_fn1.ppm", NULL);
+    st.page = UI_PAGE_ADJUST; st.adj_row = 7u; st.adj_scroll = 3u; st.rec.vignette = -4; st.prefs.lang = UI_LANG_EN;
+    render_full(&st, "out/v13_ui_adjust_vig_en.ppm", NULL);
+
+    printf("Rendered all v14.1 simulator previews successfully!\n");
     return 0;
 }

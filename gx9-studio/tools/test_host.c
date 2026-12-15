@@ -11,6 +11,7 @@
 #include "../src/gx9_grade.h"
 #include "../src/gx9_post.h"
 #include "../src/gx9_hud.h"
+#include "../src/gx9_ui.h"
 
 void *fw_fopen(const char *path, const char *mode) { return fopen(path, mode); }
 int   fw_fclose(void *fp) { return fclose((FILE *)fp); }
@@ -23,6 +24,7 @@ int   fw_fsize(void *fp) { long cur = ftell((FILE *)fp); fseek((FILE *)fp, 0, SE
 #include "../src/gx9_grade.c"
 #include "../src/gx9_post.c"
 #include "../src/gx9_hud.c"
+#include "../src/gx9_ui.c"
 
 static void test_isp(void)
 {
@@ -349,6 +351,63 @@ static void test_grain_and_post(void)
            vig_center, vig_corner);
 }
 
+#include "../src/gx9_live.h"
+static void test_live_controls(void)
+{
+    u8 e[0x54], orig[0x54];
+    memset(e,0xaf,sizeof e);
+    e[0x3d]=1; e[0x3f]=0xff; e[0x40]=2;
+    memcpy(orig,e,sizeof e);
+    int f,r;
+    gx9_read_dials(e,&f,&r);
+    assert(f==-1 && r==3);
+    orig[0x3d]=orig[0x3f]=orig[0x40]=0;
+    for (unsigned i=0x10;i<=0x1c;i+=4) orig[i]=0xa0;
+    assert(!memcmp(e,orig,sizeof e));
+    assert(!gx9_qmenu_visible(3,56,0) && !gx9_qmenu_visible(12,9,0));
+    assert(gx9_qmenu_visible(12,10,0) && gx9_qmenu_visible(0,8,1));
+    assert(!gx9_qmenu_visible(0,7,1));
+    gx9_live_exif_t ex={0};
+    assert(gx9_manual_ev(512,1792,512,1536,&ex,0)==3);
+    assert(gx9_manual_ev(512,1792,512,1877,&ex,0)==-1);
+    assert(gx9_manual_ev(512,4096,512,0,&ex,0)==15);
+    assert(gx9_manual_ev(512,0,512,4096,&ex,0)==-15);
+    assert(gx9_manual_ev(0,0,512,1536,&ex,5)==5);
+    assert(gx9_manual_ev(512,1792,0,16384,&ex,5)==5);
+    ex.av_ok=ex.tv_ok=1; ex.av_apex256=512; ex.tv_apex256=2048;
+    assert(gx9_manual_ev(512,1792,0,16384,&ex,5)==-3);
+    assert(gx9_flash_icon(0,0,2)==HUD_FLASH_OFF && gx9_flash_icon(4,0,6)==HUD_FLASH_OFF);
+    assert(gx9_flash_icon(4,0,2)==HUD_FLASH_ON && gx9_flash_icon(4,0,5)==HUD_FLASH_SLOW);
+    assert(gx9_flash_icon(4,1,4)==HUD_FLASH_AUTO);
+    assert(gx9_meter_icon(0)==HUD_METER_SPOT && gx9_meter_icon(2)==HUD_METER_CENTER);
+    assert(gx9_meter_icon(1)==HUD_METER_MULTI && gx9_meter_icon(255)==HUD_METER_MULTI);
+    puts("  [PASS] dial isolation, Q.MENU thresholds, manual EV, flash and metering mappings");
+}
+
+static void test_strength_repeat(void)
+{
+    gx9_strength_hold_t h={0};
+    u32 start=0xffffff80u; /* Cross tick wrap. */
+    for (int d=-1;d<=1;d+=2) {
+        u32 k=d>0?GX9_K_DOWN:GX9_K_UP;
+        assert(!gx9_strength_repeat(&h,start,k,d,1));
+        assert(!gx9_strength_repeat(&h,start+349,k,0,1));
+        assert(gx9_strength_repeat(&h,start+350,k,0,1)==d);
+        assert(!gx9_strength_repeat(&h,start+439,k,0,1));
+        assert(gx9_strength_repeat(&h,start+440,k,0,1)==d);
+        assert(gx9_strength_repeat(&h,start+950,k,0,1)==d);
+        assert(gx9_strength_repeat(&h,start+1000,k,0,1)==d);
+        assert(!gx9_strength_repeat(&h,start+1001,0,0,1));
+        assert(!gx9_strength_repeat(&h,start+1600,k,0,1));
+        for (int i=0;i<3;i++) {
+            assert(!gx9_strength_repeat(&h,0,k,d,1));
+            assert(!gx9_strength_repeat(&h,500,k|(i==1?GX9_K_SHUTTER_HALF:i==2?GX9_K_UP|GX9_K_DOWN:0),0,i!=0));
+            assert(!gx9_strength_repeat(&h,900,k,0,1));
+        }
+    }
+    puts("  [PASS] strength repeat: tap, delay, acceleration, release, exit, shutter, opposing keys, tick wrap");
+}
+
 static void test_custom_hud(void)
 {
     u32 *fb = malloc(864u * 480u * 4u);
@@ -356,7 +415,7 @@ static void test_custom_hud(void)
     gx9_hud_state_t hst;
     memset(&hst, 0, sizeof(hst));
     hst.lut_enabled = 1u; hst.bat_pct = 86u; hst.ev_valid = 1u; hst.ev_thirds = -2;
-    hst.vignette = -4; hst.hist_valid = 1u; hst.mode_kind = HUD_MODE_A;
+    hst.show_lut_badge = 1; hst.hist_valid = 1u; hst.mode_kind = HUD_MODE_A;
     hst.qual_mode = HUD_QUAL_JPG; hst.flash_mode = HUD_FLASH_AUTO; hst.meter_mode = HUD_METER_MULTI;
     hst.is_stabilized = 1u; hst.preserve_fn = 1u; hst.shots_left = 1842u;
     strcpy(hst.mode_str, "A"); strcpy(hst.af_str, "AFS"); strcpy(hst.wb_str, "AWB");
@@ -371,21 +430,21 @@ static void test_custom_hud(void)
     assert((fb[100u * 864u + 862u] & 0xffu) == 255u);
     assert((fb[300u * 864u + 840u] & 0xffu) == 0u);
     assert((fb[240u * 864u + 432u] & 0xffu) == 0u);
-    /* Verify A-mode yellow underline appears under Aperture (x=334, y=468) and NOT under Shutter (x=188, y=468)! */
-    u32 u_av = fb[468u * 864u + 334u];
-    u32 u_tv = fb[468u * 864u + 188u];
+    /* Verify A-mode yellow underline appears under Aperture (x=282, y=468) and NOT under Shutter (x=154, y=468)! */
+    u32 u_av = fb[468u * 864u + 282u];
+    u32 u_tv = fb[468u * 864u + 154u];
     assert(((u_av >> 24) & 255u) > 200u && ((u_av >> 16) & 255u) > 160u);
     assert((u_tv & 0xffu) < 100u);
-    /* Verify S-mode yellow underline appears under Shutter (x=188, y=468) and NOT under Aperture (x=334, y=468)! */
+    /* Verify S-mode yellow underline appears under Shutter (x=154, y=468) and NOT under Aperture (x=282, y=468)! */
     hst.mode_kind = HUD_MODE_S; strcpy(hst.mode_str, "S");
     gx9_hud_render_full(&hst, fb);
-    assert(((fb[468u * 864u + 188u] >> 24) & 255u) > 200u);
-    assert((fb[468u * 864u + 334u] & 0xffu) < 100u);
+    assert(((fb[468u * 864u + 154u] >> 24) & 255u) > 200u);
+    assert((fb[468u * 864u + 282u] & 0xffu) < 100u);
     /* Verify M-mode yellow underline appears under BOTH Shutter AND Aperture! */
     hst.mode_kind = HUD_MODE_M; strcpy(hst.mode_str, "M");
     gx9_hud_render_full(&hst, fb);
-    assert(((fb[468u * 864u + 188u] >> 24) & 255u) > 200u);
-    assert(((fb[468u * 864u + 334u] >> 24) & 255u) > 200u);
+    assert(((fb[468u * 864u + 154u] >> 24) & 255u) > 200u);
+    assert(((fb[468u * 864u + 282u] >> 24) & 255u) > 200u);
     /* Verify Apple Green pixel appears inside battery ring at 86% */
     int green_px = 0, red_px = 0;
     for (u32 y = 10u; y < 50u; y++) {
@@ -409,25 +468,131 @@ static void test_custom_hud(void)
     assert(red_px >= 12);
     /* Verify Fn-drawer expanded mode (fn_drawer_open=1): ENTIRE x=708..863 across y=0..479 is 100% transparent! */
     hst.fn_drawer_open = 1u;
-    hst.vignette = -6;
     gx9_hud_render_full(&hst, fb);
     for (u32 y = 0u; y < 480u; y++) {
         for (u32 x = HUD_FN_OPEN_X0; x < 864u; x++) {
             assert((fb[y * 864u + x] & 0xffu) == 0u);
         }
     }
-    /* Verify shifted histogram still renders cleanly in x=576..696, y=442..466! */
+    /* Verify shifted histogram still renders cleanly in x=474..578, y=442..466! */
     int hist_px = 0;
     for (u32 y = 442u; y <= 466u; y++) {
-        for (u32 x = 576u; x < 696u; x++) {
+        for (u32 x = 474u; x < 578u; x++) {
             if ((fb[y * 864u + x] & 0xffu) > 100u) hist_px++;
         }
     }
     assert(hist_px >= 100);
 
+    hst.fn_drawer_open = 0u;
+    gx9_hud_render_full(&hst, fb);
+    for (int y=60;y<430;y++) for (int x=48;x<816;x++)
+        assert((fb[y*864+x]&255u)==0);
+    assert(gx9_hud_get_hist_diag() != NULL);
+
     free(fb);
-    printf("  [PASS] gx9_hud v12.0: circle mode + A/S/M underlines + preserved native Fn strip + Fn-open auto-yield + Apple battery ring (green=%dpx, red=%dpx, hist=%dpx)\n",
+    printf("  [PASS] gx9_hud v14.1: circle mode + A/S/M underlines + preserved native Fn strip + Fn-open auto-yield + Apple battery ring (green=%dpx, red=%dpx, hist=%dpx)\n",
            green_px, red_px, hist_px);
+}
+
+static void test_fn1_peek_bar(void)
+{
+    u8 *ui_blob = NULL;
+    FILE *fu = fopen("out/NOVAUI.BIN", "rb");
+    if (fu) {
+        fseek(fu, 0, SEEK_END);
+        long sz = ftell(fu);
+        fseek(fu, 0, SEEK_SET);
+        if (sz > 100 && sz <= (long)NOVAUI_MAX_SZ) {
+            ui_blob = malloc((size_t)sz);
+            if (ui_blob && fread(ui_blob, 1, (size_t)sz, fu) == (size_t)sz) {
+                gx9_ui_init_assets(ui_blob, (u32)sz);
+            }
+        }
+        fclose(fu);
+    }
+
+    assert(ui_blob && g_pack.ready);
+    const u8 *wm = gx9_ui_get_font_wm();
+    gx9_hud_set_fonts(gx9_ui_get_font_v2(0),gx9_ui_get_font_v2(1),wm);
+    assert(hud_measure_text(wm,"23:59",134,0)<=46);
+    assert(hud_measure_text(wm,"+5.0",136,0)<=46);
+    gx9_hud_state_t h = {0};
+    h.shots_left=9999;
+    h.preserve_fn=1;
+    u32 *frame = calloc(UI_SCR_H*UI_SCR_W,4);
+    assert(frame);
+    for (int drawer=0; drawer<2; drawer++) {
+        h.fn_drawer_open=drawer;
+        gx9_hud_render_full(&h,frame);
+        int count=0, center=drawer?644:730;
+        for (int y=440;y<470;y++) for (int x=center-39;x<=center+39;x++)
+            count += (frame[y*864+x] & 255)>100;
+        assert(count>60);
+        for (int y=0;y<480;y++) {
+            int start=drawer?708:(y>=200 && y<440 ? 800 : 864);
+            for(int x=start;x<864;x++) assert(!(frame[y*864+x]&255));
+        }
+    }
+    free(frame);
+    gx9_hud_set_fonts(NULL,NULL,NULL);
+    u32 *peek_buf = malloc(PEEK_W * PEEK_H * 4u);
+    assert(peek_buf != NULL);
+
+    gx9_ui_state_t st;
+    memset(&st, 0, sizeof(st));
+    gx9_recipe_reset(&st.rec);
+    st.peek = 1u;
+    st.lut_enabled = 1u;
+    st.film_name = "CLASSIC CHROME";
+    st.rec.strength = 75u;
+    st.prefs.theme = UI_THEME_GOLD;
+    st.prefs.lang = UI_LANG_EN;
+
+    gx9_ui_render_peek_bar(&st, peek_buf);
+
+    /* Verify non-empty foreground pixels in BOTH film name zone (x=56..350) & percentage badge zone (x=460..548) */
+    int name_fg = 0, pct_fg = 0;
+    u32 bar_bg  = RGBA(12, 14, 20, 232);
+    u32 pill_bg = RGBA(24, 28, 38, 235);
+    for (u32 y = 8u; y < 44u; y++) {
+        for (u32 x = 56u; x < 350u; x++) {
+            if (peek_buf[y * PEEK_W + x] != bar_bg) name_fg++;
+        }
+    }
+    for (u32 y = 8u; y < 37u; y++) {
+        for (u32 x = 460u; x < 548u; x++) {
+            if (peek_buf[y * PEEK_W + x] != pill_bg) pct_fg++;
+        }
+    }
+    assert(name_fg >= 40);
+    assert(pct_fg >= 30);
+    u32 pct[106*34];
+    for (int y=0;y<34;y++) memcpy(pct+y*106,peek_buf+(y+9)*PEEK_W+446,106*4);
+    st.prefs.lang=UI_LANG_CN;
+    gx9_ui_render_peek_bar(&st,peek_buf);
+    for (int y=0;y<34;y++) assert(!memcmp(pct+y*106,peek_buf+(y+9)*PEEK_W+446,106*4));
+    assert(peek_buf[38*PEEK_W+500]!=peek_buf[38*PEEK_W+536]);
+
+    gx9_ui_hit_t hit;
+    assert(gx9_ui_hit_test(&st, (int)PEEK_X + 40,  (int)PEEK_Y + 26, &hit) && hit.kind == UI_HIT_FILM_PREV);
+    assert(gx9_ui_hit_test(&st, (int)PEEK_X + 340, (int)PEEK_Y + 26, &hit) && hit.kind == UI_HIT_FILM_NEXT);
+    assert(gx9_ui_hit_test(&st, (int)PEEK_X + 450, (int)PEEK_Y + 26, &hit) && hit.kind == UI_HIT_PEEK);
+    assert(gx9_ui_hit_test(&st, 400, 200, &hit) && hit.kind == UI_HIT_PEEK);
+
+    assert(gx9_ui_hit_test(&st, PEEK_X+439, PEEK_Y+26, &hit) && hit.kind==UI_HIT_FILM_NEXT);
+    assert(gx9_ui_hit_test(&st, PEEK_X+440, PEEK_Y+26, &hit) && hit.kind==UI_HIT_PEEK);
+    st.peek=0;
+    st.page=UI_PAGE_ADJUST;
+    u32 probe[16*16];
+    for (int v=-9;v<=9;v++) {
+        st.rec.vignette=(i8)v;
+        gx9_ui_render_rect(&st,ADJ_LV_X+14,ADJ_LV_Y+ADJ_LV_H-32,16,16,0,probe);
+        for (unsigned i=0;i<256;i++) assert(probe[i]==0);
+    }
+    free(peek_buf);
+    free(ui_blob);
+    printf("  [PASS] gx9_ui v14.1: 720x52 Fn1 peek bar rendered (name_fg=%dpx, pct_fg=%dpx) & peek touch hit-test verified!\n",
+           name_fg, pct_fg);
 }
 
 static void test_watermark_zero_stretch(void)
@@ -458,14 +623,17 @@ static void test_watermark_zero_stretch(void)
 
 int main(int argc, char **argv)
 {
-    printf("Running NOVAX9-Port v12.0 host verification suite...\n");
+    printf("Running NOVAX9-Port v14.1 host verification suite...\n");
     test_isp();
     test_cube_file();
     if (argc > 1) test_novaluts(argv[1]);
     test_grade_and_vscope();
     test_grain_and_post();
     test_watermark_zero_stretch();
+    test_strength_repeat();
+    test_live_controls();
     test_custom_hud();
-    printf("ALL v12.0 HOST TESTS PASSED!\n");
+    test_fn1_peek_bar();
+    printf("ALL v14.1 HOST TESTS PASSED!\n");
     return 0;
 }
