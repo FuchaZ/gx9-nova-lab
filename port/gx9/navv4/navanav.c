@@ -4060,7 +4060,15 @@ int entry(u32 status)
         /* navv33 (2026-12-15): the O18 canary record lives in the tail (0x047580C0), outside
          * .bss, so init_mem() does not clear it -- read it straight into st instead of five
          * entry locals (entry frame 176 -> 160 B, back to the navv29 size). */
+        /* navv34 DIAG (2026-12-15): O19 heartbeat record in the tail (0x047580C0.., RAM
+         * survives the reset).  canary_prev() just read the previous flight's numbers;
+         * arm a fresh record for THIS flight: +0x04 stage, +0x30 keyhook wraps,
+         * +0x34 apply probes.  Read back at the next entry (cnryc/cnryg/cnryst). */
         canary_prev(&st.cn_calls, &st.cn_chg, &st.cn_state, &st.cn_b0, &st.cn_u0);
+        p_poke32(0x047580C0u, 0x59524E43u);   /* "CNRY" magic */
+        p_poke32(0x047580C4u, 1u);            /* stage 1: after init_mem */
+        p_poke32(0x047580F0u, 0u);
+        p_poke32(0x047580F4u, 0u);
         nav_seal_rc = (u32)vrc;
         /* navv26: the loader counters were read before init_mem() (which just zeroed st). */
         st.bg_prev = bg_prev;
@@ -4091,6 +4099,7 @@ int entry(u32 status)
     st.prev_kh_n = pkh_n; st.prev_kh0 = pkh0; st.prev_kha = pkha;
     st.prev_khh = pkhh; st.prev_kh_rc = pkh_rc; st.prev_done = pdone;
     cfg_load();
+    p_poke32(0x047580C4u, 2u);                 /* stage 2: cfg_load done */
     st.khreq = cfg.persist;
     st.keyhook = 0xFFu;                 /* not asked until the install block runs */
     /* N12: a previous PERSIST flight may have left the resident key hook in RAM (power-off does
@@ -4140,6 +4149,7 @@ int entry(u32 status)
     }
     /* navv25 FDLPROBE: independent of FLOAT/GFXPROBE -- read the FDL globals once, entry task. */
     if (cfg.fdlprobe) fdl_probe_run();
+    p_poke32(0x047580C4u, 3u);                 /* stage 3: float/FDL preload done */
     /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
      * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are the
      * Interface page's rows by definition (nav_store owns them), so they are applied before PAGE=
@@ -4325,6 +4335,7 @@ int entry(u32 status)
             (void)nav_lut_apply_retry();
         }
     }
+    p_poke32(0x047580C4u, 4u);                 /* stage 4: LUT load/install done */
     (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot-lut\n", 23u);
     nav_lut_ui_sync();                 /* the page's two rows follow sel/strength, not the seed */
     /* navv15 LUT3D_HOOK: the call-site experiment.  Refuse the combination with LUTAPPLY:
@@ -4358,6 +4369,7 @@ int entry(u32 status)
      * kw==0 sample lost the very first AF/AE hold on a first cold boot when the key scan had not
      * produced one yet.  A key held across the boot still waits for its release. */
     if (st.keyhook == 0u && cfg.keyaddr && p_peek32(cfg.keyaddr) == 0u) st.kh_armed = 1u;
+    p_poke32(0x047580C4u, 5u);                 /* stage 5: keyhook install done */
     (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot-key\n", 23u);
 
     /* navv9 QUIET: the silent load is done -- image side and key hook armed, the display never
@@ -4372,6 +4384,7 @@ int entry(u32 status)
         st.verdict = V_QUIET;
         if (cfg.ldronce) loader_disarm();      /* navv30: one load per RAM lifetime */
         log_entry();
+        p_poke32(0x047580C4u, 6u);             /* stage 6: quiet entry returning (navv34b) */
         return (int)V_QUIET;
     }
 
@@ -4444,6 +4457,7 @@ int entry(u32 status)
     }
 
     if (cfg.ldronce) loader_disarm();         /* navv30: one load per RAM lifetime */
+        p_poke32(0x047580C4u, 6u);             /* stage 6: quiet entry done */
     if (!st.done) log_entry();                                /* keep a release log if we lost the race */
     return (int)V_HOOKED;
 }

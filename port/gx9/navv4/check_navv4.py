@@ -781,6 +781,8 @@ def main() -> int:
     # navv31 O18 canary: the tail slot 0x04758040 (stub) and 0x047580C0 (its RAM record) are
     # the probe's own code/data in the same FF-tail window as the relays above; never flash.
     allowed |= {0x04758040, 0x047580C0}
+    # navv34 diagnostics: heartbeat/stage words in the same tail record area (0x047580C0..)
+    allowed |= {0x047580C4, 0x047580F0, 0x047580F4}
     # navv25 FDLPROBE: the five .data words the FDL reverse-engineering named.  The probe only
     # READS them (and dereferences a plausible pointer), never writes; entry task only.
     allowed |= {0x07DF2A74, 0x07DF29FC, 0x07DF2A64, 0x07DF2A58, 0x07DF2A00}

@@ -20,6 +20,7 @@ __attribute__((used, noinline)) int keyhook_wrap(u32 ks)
 {
     int r = ((int (*)(u32))(KH_SCAN | 1u))(ks);
     kh_calls++;
+    p_poke32(0x047580F0u, p_peek32(0x047580F0u) + 1u);   /* navv34 DIAG heartbeat: keyhook wraps */
     nav_keyhook_event(ks);
     return r;
 }

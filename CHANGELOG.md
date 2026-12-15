@@ -6,6 +6,19 @@
 
 ## 2026-12-15
 
+### navv34 DIAG / navv34b：尾部 stage + 心跳（O19 定位到 `entry` 返回后）
+
+- **navv34 DIAG**（`c582e594…`，261,420 B）：entry 在尾部 RAM `0x047580C0..` 写 stage（1–6）与心跳
+  （`+0x30` keyhook wrap、`+0x34` apply probe），下次 entry 的 `canary_prev()` 读进日志
+  `cnryc/cnryg/cnryst`。首趟日志 `out/hwlogs/20261215-navv34-diag/`：`when=install
+  verdict=QUIET-READY`，`cnryc=1` 为自污染假值（写记录在 `canary_prev()` 之前，读到本趟自己的
+  `stage=1`）。本趟实际把 stage 写到 5、`F0=3`、`F4=2`。日志由本趟 quiet 分支写出 → **entry 已完整
+  返回 V_QUIET 之前所有步骤**，O19 重启点在 `entry` 返回之后。
+- **navv34b**（`1d7b2e50…`，261,420 B，已写卡，`out/card-navv34-diag-20261215/`）：读/写顺序修正
+  + quiet 分支 `log_entry()` 后补 `stage=6`；`v4-edits.patch` 重生成（44/18/4/8/3）；FAST=1 构建
+  EXIT=0、门禁 0 failed。下一趟预期 `cnryc=5 cnryg=3 cnryst=2`（旧序趟终值+心跳验证）；再一趟读
+  navv34b 自身（预期 `cnryc=6`）。分析见 [`docs/analysis/lut-boot-reboot-2026-12-15.md`] §6。
+
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 
 - **navv32 自搬运（VMA `0x04770000`）+ 无 LUT 文件**：真机通过 —— `when=final

@@ -22,7 +22,7 @@
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | **navv33 自搬运镜像 `cda844d5…`，261,372 B**（= navv32 + entry 栈 176→160 B）；body VMA `0x04770000` |
+| `GX9LDR.BIN` | **navv34b DIAG 镜像 `1d7b2e50…`，261,420 B**（= navv34 旧序 `c582e594…` 修读写顺序 + quiet `stage=6`）；body VMA `0x04770000` |
 | `NOVAHOLD.CFG` | 189 B（navv29 正常卡配置：`QUIET=1 … LUTAPPLY=2 LUTKEEP=1 FLOAT=1`） |
 | `NOVALANG.BIN` | 67,536 B / `d9b59638…` |
 | `NOVALUTS.BIN` / `LUT00..03.S5L` / `NOVAUI.LUT` / `NOVAUI.CFG` | LUT 全套（`LUTSEL=5` = Kodak 5207） |
@@ -30,6 +30,10 @@
 **当前状态**：navv32/33 自搬运在**无 LUT 文件**时真机通过（`out/hwlogs/20261215-navv32-flight/`）；
 一旦卡上有 LUT 文件，**开机未按键即重启**（未解，见 `docs/analysis/lut-boot-reboot-2026-12-15.md`，
 证据 `out/hwlogs/20261215-lut-reboot/`）。**navv29 `9bac30be…` + 同一套卡文件正常**（LUT 生效）。
+**navv34 DIAG**（`out/hwlogs/20261215-navv34-diag/`）：日志表明 `entry` 已完整执行到 quiet 分支末尾
+（`when=install verdict=QUIET-READY`），重启点在 `return V_QUIET` 之后；旧序构建 `cnryc=1` 是
+自污染假值。已写卡 **navv34b `1d7b2e50…`**（读/写顺序修正 + quiet `stage=6`），待飞一趟读真值
+（预期 `cnryc=5 cnryg=3 cnryst=2`）。
 
 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`；前一版（无 LUT 文件）成功趟的卡包是
 `out/card-reloc-20261215/`（navv32 镜像 `3f31938d…`）。
@@ -45,7 +49,9 @@
   gate 37/0、order 28/0、quiet 19/0、store 37/0、FHOOK 20/0、novahold 非像素 2/2。
 - OSDOFF 套件缺 `out/ramdump/A1-liveview.BIN` 与 `out/loader_gx9.bin` 时明确 SKIP。
 - 仓库发布镜像：**navv29 `9bac30be…`**（发布基线，当前唯一真机可用版本）；
-  **navv33 自搬运镜像 `cda844d5…`，261,372 B**（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B）；
+  **navv34b DIAG 镜像 `1d7b2e50…`，261,420 B**（卡上现行；`stage`/心跳记录修序 + quiet `stage=6`）；
+  navv34 DIAG 旧序 `c582e594…`（261,420 B；`cnryc=1` 自污染假值）；
+  navv33 自搬运镜像 `cda844d5…`，261,372 B（VMA `0x04770000`，`_end=0x047E10C8`，余 61,240 B）；
   navv32 镜像 `3f31938d…`；navv31 canary 镜像 `4280ed97…`（260,940 B，`CANARY` 默认 0）。
 
 ## 4. 已验证能力（本机真机）

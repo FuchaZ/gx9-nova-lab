@@ -55,3 +55,21 @@ navv29 对照（#4）用的就是同一套卡文件：`NOVALUTS.BIN`(17,704 B)�
 - 卡已由相机格式化并重写为：navv33 `cda844d5…`（261,372 B）+ 189 B CFG + 全套 LUT/语言包（`out/card-reloc-lut-20261215/`）。
 - 格式化前整卡备份：`../_backups/_card_pre_format_20261215/`（DCIM/PRIVATE/根文件）。
 - 成功那趟（#1）镜像/CFG/LOG：`out/hwlogs/20261215-navv32-flight/`。
+
+## 6. navv34 DIAG 趟（2026-12-15 下午，已飞）
+
+- 第一版 navv34 DIAG（`c582e594…`，261,420 B）：entry 内在 `0x047580C0..` 写 stage（1=init 后、
+  2=cfg 后、3=float/FDL 预读后、4=LUT 安装后、5=keyhook 后、6=entry 完成）与心跳
+  （`+0x30` keyhook wrap 次数、`+0x34` apply probe 次数），下次 entry 的 `canary_prev()` 读出并记
+  `cnryc/cnryg/cnryst`。
+- 实测日志 `out/hwlogs/20261215-navv34-diag/`（4871 B）：`when=install verdict=QUIET-READY
+  lutn=12 lutsel=5 apcalls=2 apwrite=2 kh_n=3`，`cnryc=1 cnryg=0 cnryst=0 cnryb0=FFFFFFFF`。
+  **`cnryc=1` 是假读数**：该构建把清零/写 `stage=1` 放在 `canary_prev()` 之前，`canary_prev()`
+  读到本趟自己刚写的值。本趟（旧序构建）随后继续写道 **stage 5 / 心跳 F0=3、F4=2**（RAM 留存），
+  下次开机才是真读数。
+- **已修（navv34b `1d7b2e50…`，261,420 B）**：记录写入挪到 `canary_prev()` 之后；quiet 分支
+  `log_entry()` 后补 `stage=6`；`v4-edits.patch` 重生成（44/18/4/8/3）；FAST=1 构建 EXIT=0。
+  已写卡（`out/card-navv34-diag-20261215/`）。下一趟预期 `cnryc=5 cnryg=3 cnryst=2`（旧序趟终值）；
+  再一趟才读 navv34b 自身（预期 `cnryc=6` + 心跳累计）。
+- 读数同时说明：**entry 已完整执行到 quiet 分支末尾并写出日志**，重启点应在 `return V_QUIET`
+  之后（旧序趟也因为日志确实由该趟写出而成立）。

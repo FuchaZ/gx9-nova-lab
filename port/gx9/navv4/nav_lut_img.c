@@ -548,6 +548,7 @@ void nav_lut_apply_probe(unsigned char *sec, u32 lr)
 
     if (!g_apply_armed || !sec) return;
     g_apply_calls++;
+    p_poke32(0x047580F4u, p_peek32(0x047580F4u) + 1u);   /* navv34 DIAG heartbeat: apply probes */
     lrc = lr & ~1u;
     if (lrc == 0x0403F322u || lrc == 0x8403F322u) g_apply_bl++;
     else if (lrc == 0x0403E07Au || lrc == 0x8403E07Au) g_apply_bw++;
