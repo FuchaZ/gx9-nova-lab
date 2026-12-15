@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 from . import assets, card, lut, paths, policy, winvol
 from .errors import Gx9ToolError, SafetyError
@@ -230,6 +230,25 @@ def _existing_slot_titles(root: Path) -> dict[int, tuple[str, str]]:
     return out
 
 
+def _lut_glyph_warnings(titles: Iterable[str], ui_path: Optional[Path]) -> list[str]:
+    """Warn when LUT titles contain non-ASCII characters the NOVAUI font pack cannot draw."""
+    if ui_path is None:
+        return []
+    p = Path(ui_path)
+    if not p.is_file():
+        return []
+    missing = lut.missing_title_chars(titles, p)
+    if not missing:
+        return []
+    detail = "；".join(f"「{t}」缺 {m}" for t, m in missing[:8])
+    more = f" 等共 {len(missing)} 个" if len(missing) > 8 else ""
+    return [
+        "LUT 名称含当前 NOVAUI.BIN 字库没有的字符（相机菜单/浮窗/水印上不会显示）：" + detail + more +
+        "。请运行 tools/rebuild_novaui_misans.py 并加 --lut-dir <LUT 文件夹> --update-extra-file "
+        "自动补字重建 NOVAUI_M.BIN（详见 tools/README.md），更新锚点后再写卡。"
+    ]
+
+
 def _write_manifest_temp(final_entries: dict[int, tuple[str, str]]) -> tuple[Path, Path]:
     d = Path(tempfile.mkdtemp(prefix="gx9tool-manifest-"))
     p = d / "S5L.TXT"
@@ -345,6 +364,9 @@ def build_upgrade_plan(
         writes[card.LUTS_MANIFEST] = manifest_path
     else:
         notes.append("SD 卡上没有 LUT 文件。")
+
+    warnings.extend(_lut_glyph_warnings(
+        [t for _n, t in final_entries.values()], Path(ap.ui) if ap.ui else None))
 
     deletes: list[str] = []
     if clean_legacy:
@@ -480,6 +502,13 @@ def build_lut_plan(
         writes[card.LUTS_MANIFEST] = manifest_path
         notes.append("会自动更新 SD 卡上的 LUT 清单，让相机显示正确的名称。")
     notes.append("相机设置、其他 LUT 和照片都不会被改动。写入前会备份，写完会核对，失败会自动还原。")
+
+    ui_check = root / "NOVAUI.BIN"
+    if not ui_check.is_file():
+        guess_ui = guess_default_assets().ui
+        if guess_ui is not None:
+            ui_check = guess_ui
+    warnings.extend(_lut_glyph_warnings([t for _n, t in final_entries.values()], ui_check))
 
     try:
         plan = card.build_plan(target, writes=writes, deletes=[], notes=notes, warnings=warnings)

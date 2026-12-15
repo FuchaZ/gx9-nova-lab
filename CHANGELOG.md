@@ -4,6 +4,33 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-16
+
+### 中文 LUT 名全链路补齐：浮窗/HUD 修复 + 水印中文回退 + NOVAUI_M 601 汉字/自动补字
+
+- **浮窗/HUD 2-bit + UTF-8 修复（`985690ae…`，106,256 B）**：`gx9_float.c` 按 glyph flags 读 2-bit
+  (`{0,96,188,255}`) 并按 UTF-8 解码；`gx9_hud.c` 同 2-bit/UTF-8，HUD 非 ASCII 片名改用 `f0` 按行高缩放。
+  真机验证通过（2026-12-16：浮窗与菜单都能显示中文 LUT 名）。
+- **水印中文回退（`c55b8ddd…`，106,592 B）**：`gx9_post.c` 的水印文字（`wm_measure_aa_tracked` /
+  `wm_draw_aa_tracked`）改为 `wm_utf8_next` 按码点解码；Futura `wm` 优先（纯 ASCII 路径不变），
+  缺字时依次查 NOVAUI `f1`(20pt) / `f0`(16pt)（`gx9_post_set_cjk_fonts`，`gx9_ldr.c` / `sim_ui.c` 绑定），
+  2-bit 字形 LUT `{0,96,188,255}`。`test_host.c` 新增中文水印断言（`理光负片` 宽度 169 vs 无回退 109）；
+  `verify_gxld` PASS（`__bss_end=0x047dc708`，距 `0x047df000` 余 10,488 B），`test_host` / `test_float` /
+  `sim_ui` 全部 PASS（原版与旧 M 的 14 个 PPM md5 与改动前一致）。
+- **中文 LUT 名称缺字自动补字 + NOVAUI_M 601 汉字（`fbc83da5…`，254,326 B）**：
+  `tools/rebuild_novaui_misans.py` 新增 `--lut-dir <PATH>`（递归扫描 `.S5L/.cube/.CUB` 标题 CJK 字）与
+  `--update-extra-file`（重建成功后自动追加新字到 `out/novaui-opt/misans_extra_chars.txt`），`--font`
+  缺省探测 `%APPDATA%` / `%LOCALAPPDATA%`；`gx9-tool` 的 `build_upgrade_plan` / `build_lut_plan` 新增
+  NOVAUI 字库缺字警告（`lut.ui_font_chars` / `missing_title_chars`）。扫描卡包 + 本地
+  `D:/LUMIXs5/已转换lut` 共 337 个 LUT 文件，补出缺字 `丽塔宝炮`（extra 320→324）；`NOVAUI_M.BIN`
+  三套字体各 601 CJK，自检 PASS，`sim_ui` exit 0 且 14 个 PPM md5 与旧 M 逐文件一致；余量 69,258 B。
+  新增 `tools/test_rebuild_novaui_misans.py`（4 项 OK）、`gx9-tool/gx9tool/tests/test_lut_glyphs.py`
+  （4 项 OK）；`gx9-tool` 全套 110 项 OK（1 跳过）。
+- **产物/锚点/文档**：卡包快照 `out/card-custom-lut-only-20261215/` 同步 `GX9LDR.BIN c55b8ddd…` +
+  `NOVAUI.BIN fbc83da5…`（`SHA256SUMS.txt` 重算）；`gx9-tool/gx9tool/assets.py` 新增
+  `GX9LDR.BIN c55b8ddd…` 与 `NOVAUI.BIN fbc83da5…` 锚点（保留旧锚点）；README/`docs/status.md`/
+  `gx9-tool/README.md`/`tools/README.md`/`out/novaui-opt/MANIFEST.txt` 同步。F: 卡尚未写入新固件/字库。
+
 ## 2026-12-15
 
 ### 上机复测通过：统一 SD 卡 S5L LUT（上限 64，自带 56 条 S5L）（2026-12-15）

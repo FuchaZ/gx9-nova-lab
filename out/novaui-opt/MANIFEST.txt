@@ -1,11 +1,12 @@
 NOVAUI.BIN repack variants (levels A / B / C) + MiSans variant M
 ==================================================================
-generated : 2026-12-15
+generated : 2026-12-16
 source    : ../gx9-nova-gx9/gx9-studio/dist/NOVAUI.BIN
             321,924 B  sha256 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb
 tools     : tools/repack_novaui.py            (A/B/C, pure Python stdlib; re-parses + self-checks the output)
             tools/rebuild_novaui_misans.py    (M, Pillow + fontTools; rebuilds CJK glyphs from MiSans-Medium.ttf)
 tests     : tools/test_repack_novaui.py  (8 tests)
+            tools/test_rebuild_novaui_misans.py (4 tests; LUT-title scan + auto extra + rebuild)
 
 commands
 --------
@@ -14,7 +15,8 @@ commands
   python tools/repack_novaui.py --in <NOVAUI.BIN> --level C --out out/novaui-opt/NOVAUI_C.BIN --prune-src ../gx9-nova-gx9/gx9-studio/src
   python tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN \
       --font "C:/Users/<user>/AppData/Roaming/misyrup/fonts/MiSans-Medium.ttf" \
-      --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out out/novaui-opt/NOVAUI_M.BIN
+      --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out out/novaui-opt/NOVAUI_M.BIN \
+      [--lut-dir <LUT folder>] [--update-extra-file]
 
 variants
 --------
@@ -23,7 +25,8 @@ variants
   A      NOVAUI_A.BIN    268,448  -53,476    a99444c82192780cf7dfc8abc4201bab4fdc483214ef567205320a7b204c7e52
   B      NOVAUI_B.BIN    162,125  -159,799   c510ca44df2c23e595aaca044f72f4d1d6c9b7fbd832cc4a0a9811876a2eb1c1
   C      NOVAUI_C.BIN    137,190  -184,734   6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23
-  M      NOVAUI_M.BIN    252,979  +115,789   c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e  (vs orig -68,945)
+  M      NOVAUI_M.BIN    254,326  +117,136   fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427  (vs orig -67,598)
+  M(prev) NOVAUI_M.BIN   252,979  +115,789   c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e  (vs orig -68,945; kept as anchor)
 
 level definitions (A/B/C)
 -------------------------
@@ -52,34 +55,37 @@ M definition (MiSans CJK variant, based on C)
     conversion (q4 = round(a/17) = (a+8)//17 clamped 15, q2 = (q4*3+7)//15) and stored 2-bit.
   - ASCII glyphs (Barlow) and the 13 non-CJK symbols are kept byte-for-byte: MiSans has no
     U+25B6/U+25C0 (the UI keeps the original PingFang triangles).  Only CJK is MiSans.
-  - Extra CJK: 320 characters from out/novaui-opt/misans_extra_chars.txt
-    (25 from local LUT file names/titles under D:/LUMIXs5/已转换lut, 6 firmware source-string
-    chars missing from the original fonts (U+4E4B U+53CC U+5965 U+5FC3 U+7EA6 U+8F74), 289
-    most frequent common CJK from the repo docs+firmware-source corpus).  All three fonts
-    share the union: 597 CJK glyphs each (f0 277->597, f1 277->597, f2 190->597; +320/+320/+407).
+  - Extra CJK: 324 characters from out/novaui-opt/misans_extra_chars.txt
+    (initial 320: 25 from local LUT file names/titles under D:/LUMIXs5/已转换lut, 6 firmware
+    source-string chars missing from the original fonts (U+4E4B U+53CC U+5965 U+5FC3 U+7EA6
+    U+8F74), 289 most frequent common CJK from the repo docs+firmware-source corpus; +4
+    appended by --lut-dir/--update-extra-file on 2026-12-16 for LUT-title coverage: 丽塔宝炮).
+    All three fonts share the union: 601 CJK glyphs each (f0 277->601, f1 277->601, f2 190->601;
+    +324/+324/+411).
   - Required by the two imported LUT names: U+7406 理, U+5149 光, U+8D1F 负, U+7247 片,
     U+6B63 正 are all present in f0/f1/f2; 理光负片 / 理光正片 render completely.
 
-M layout (252,979 B; header 108 B; can_count=1; can_off[1..12]=0)
+M layout (254,326 B; header 108 B; can_count=1; can_off[1..12]=0)
 -------------------------------------------------------------------
   segment  offset    size     note
-  font0        108   50,926   597 CJK + 95 ASCII + 13 symbols; 2-bit
-  font1     51,034   71,915   597 CJK + 95 ASCII + 13 symbols; 2-bit
-  font2    122,949   99,218   597 CJK + 95 ASCII + 13 symbols; 2-bit
-  badge    222,167    3,544   verbatim
-  home0    225,711    2,072   verbatim
-  home1    227,783    2,072   verbatim
-  home2    229,855    2,072   verbatim
-  can0     231,927    4,456   verbatim
-  wm       236,383   13,900   verbatim (Futura 4-bit font)
-  m43      250,283    2,696   verbatim
-  budget: NOVAUI_MAX_SZ = 323,584 -> 70,605 B left (room for ~170 more CJK chars in all 3 fonts)
+  font0        108   51,234   601 CJK + 95 ASCII + 13 symbols; 2-bit
+  font1     51,342   72,348   601 CJK + 95 ASCII + 13 symbols; 2-bit
+  font2    123,690   99,824   601 CJK + 95 ASCII + 13 symbols; 2-bit
+  badge    223,514    3,544   verbatim
+  home0    227,058    2,072   verbatim
+  home1    229,130    2,072   verbatim
+  home2    231,202    2,072   verbatim
+  can0     233,274    4,456   verbatim
+  wm       237,730   13,900   verbatim (Futura 4-bit font)
+  m43      251,630    2,696   verbatim
+  budget: NOVAUI_MAX_SZ = 323,584 -> 69,258 B left (room for ~165 more CJK chars in all 3 fonts)
+  (previous 597-char M c0cd1728... was 252,979 B / 70,605 B left)
 
 M verification
 --------------
   - rebuild tool self-check (in memory and on disk): structure (magic/version/total/offsets,
     ascending glyph tables, no overlap), every CJK glyph 2-bit with data, CJK set = union
-    (597 per font), ASCII and 13 symbol glyphs byte-identical to C, required U+7406/U+8D1F
+    (601 per font), ASCII and 13 symbol glyphs byte-identical to C, required U+7406/U+8D1F
     present, total <= NOVAUI_MAX_SZ 323,584.
   - sim_ui host renderer: NOVAUI_M.BIN exit 0, 14 PPM files.  M vs C: 9/14 identical (all
     watermark outputs, HUD English pages, 2-band circle) and 5 UI/HUD pages differ because
@@ -88,6 +94,9 @@ M verification
   - glyph preview rendered from NOVAUI_M glyph data with the firmware 2-bit LUT
     {0,96,188,255}: f0/f1 show "理光负片 理光正片 我的 LUT 收藏 相机设置", f2 shows
     "理光正片 光正片" -- all chars present and legible, no missing glyphs.
+  - 2026-12-16 601-char M (fbc83da5...): rebuild self-check PASS on disk; sim_ui exit 0 and
+    14/14 PPM md5 byte-identical to the 597-char M (c0cd1728...): the 4 added glyphs (丽塔宝炮)
+    are not used by the simulated page strings, so existing pages are unchanged.
 
 C final layout (137,190 B)
 --------------------------
@@ -148,21 +157,25 @@ verification (A/B/C)
      288/288.  f0/f1 contain all 288 directly; f2 contains 201/288 directly and the other 87
      resolve through the firmware's existing font fallback (f2 -> f1 -> f0).
 
-integration / card state
-------------------------
-  - out/card-custom-lut-only-20261215/NOVAUI.BIN = M (c0cd1728ea083137...);
-    SHA256SUMS.txt recalculated (20 lines): GX9LDR.BIN b8af53c4... and all 17 LUT files
-    unchanged.
+integration / card state (updated 2026-12-16)
+----------------------------------------------
+  - out/card-custom-lut-only-20261215/GX9LDR.BIN = c55b8ddddd818b2f... (106,592 B, watermark
+    CJK fallback) + NOVAUI.BIN = fbc83da59640c3ea... (254,326 B, 601 CJK); SHA256SUMS.txt
+    recalculated (20 lines): only GX9LDR.BIN and NOVAUI.BIN changed; all 17 LUT files unchanged.
+  - Earlier snapshot: NOVAUI.BIN = M (c0cd1728ea083137...) + GX9LDR.BIN = 985690ae...
+    (both validated on camera 2026-12-16).
   - card LUTS: 1..15 (existing English titles) + 16.S5L = 理光负片 (baked from
     ../../../LUMIXs5/已转换lut/源文件/★精选相机模拟LUT（基于标准导入）/理光负片GR_Neg.cube,
     sha256 85e3eaf08ee1aacac4218b0711eec5c1a795870eedfc6ae802733e14aff210ab) +
     17.S5L = 理光正片 (from 理光正片GR_Posi.cube, sha256
     0e4f59121355e2e95d2f3d49e2db83b49880bbfadcfdfb29edf3a223d0fced97); both 22,660 B,
     17^3 S5L1, title = 4-char UTF-8 name; S5L.TXT lists 17 entries.
-  - gx9-tool/gx9tool/assets.py UI_ANCHORS: M anchor added first (252,979 B / c0cd1728...),
-    C (6b6ae414...) and original (209808f1...) anchors kept.
-  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN 985690ae...; see firmware fix
-    below; old b8af53c4... anchor kept).
+  - gx9-tool/gx9tool/assets.py: UI_ANCHORS adds the 601-char M anchor first (254,326 B /
+    fbc83da5...), keeping old M (252,979 B / c0cd1728...), C (6b6ae414...) and original
+    (209808f1...) anchors; RUNTIME_ANCHORS adds GX9LDR.BIN c55b8ddd... first, keeping
+    985690ae... and older anchors.
+  - Firmware: pure custom-LUT build (feat/custom-lut-only, GX9LDR.BIN c55b8ddd...; watermark
+    CJK fallback on top of 985690ae...; old anchors kept).
   - LUT count limit (MAX_LUTS = MAX_SD_CUBES = 64 in gx9_ldr.c) is independent of NOVAUI
     size (NOVAUI_MAX_SZ = 323,584 in gx9_ui.h); expanding the charset does not reduce slots.
 
@@ -188,14 +201,44 @@ firmware fix (2026-12-16, LUT float card / HUD 2-bit + UTF-8)
   - Card pack / card: out/card-custom-lut-only-20261215/GX9LDR.BIN = 985690ae...; SHA256SUMS.txt
     20 lines (only GX9LDR.BIN line changed); anchors updated (985690ae on top, b8af53c4 kept).
 
+watermark CJK fallback + automatic extra chars (2026-12-16)
+------------------------------------------------------------
+  - Watermark (gx9_post.c): wm_measure_aa_tracked / wm_draw_aa_tracked decode UTF-8 per codepoint
+    (wm_utf8_next) and resolve glyphs Futura wm first, then NOVAUI f1 (20pt) / f0 (16pt) scaled by
+    line height (gx9_post_set_cjk_fonts, bound from gx9_ldr.c after NOVAUI load). ASCII path only
+    differs where list text intentionally keeps Futura; CJK fallback also uses jmp_any font lookup
+    with 16px default width for missing non-ASCII. 2-bit glyph LUT {0,96,188,255} matches HUD.
+  - Firmware: GX9LDR.BIN 106,592 B / sha256
+    c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd
+    (__bss_end=0x047dc708, 10,488 B below 0x047df000; verify_gxld PASS, 0 FPU).
+  - Host: test_host.c adds wm CJK fallback assertions (理光负片 width 169 vs 109, 839 dark px)
+    and runs with NOVAUI_M.BIN as argv[2]; test_float PASS; sim_ui 14 PPM md5 unchanged for both
+    original NOVAUI and old M; host render of HASSY/FUJI/DARK/CORNER watermarks with NOVAUI_M
+    shows 理光负片 mixed with ASCII correctly.
+  - Auto extra chars: tools/rebuild_novaui_misans.py --lut-dir <PATH> (recursive .S5L/.cube/.CUB
+    title scan) + --update-extra-file (append only newly discovered CJK to misans_extra_chars.txt
+    after a successful verified rebuild); --font defaults to %APPDATA%/LOCALAPPDATA
+    misyrup/fonts/MiSans-Medium.ttf. tests: tools/test_rebuild_novaui_misans.py (4 OK) and
+    tools/test_repack_novaui.py unchanged. gx9-tool: lut.ui_font_chars / missing_title_chars +
+    _lut_glyph_warnings in build_upgrade_plan / build_lut_plan; tests/test_lut_glyphs.py (4 OK),
+    full suite 110 OK (1 skip).
+  - 601 CJK chars: covers firmware UI strings, local LUT-name chars (added 丽塔宝炮) and common
+    docs chars. Arbitrary user CJK LUT names outside this set still miss glyphs: run
+    tools/rebuild_novaui_misans.py ... --lut-dir <LUT folder> --update-extra-file (69,258 B
+    headroom), rebuild NOVAUI_M.BIN, add the new anchor in gx9-tool assets UI_ANCHORS.
+  - 2026-12-16 card snapshot has the new pair; F: card was NOT rewritten in this step (needs user
+    confirmation). On-camera validation of fbc83da5... + c55b8ddd... is still pending.
+
 residual risk / follow-up
 -------------------------
   - M (c0cd1728...) and the 985690ae... firmware were validated on the camera on 2026-12-16
-    (user: test passed, float card and menu both show the Chinese LUT names).
-  - 597 CJK chars: covers the firmware UI strings, the 25 local LUT-name chars and the 289
-    most frequent docs chars.  Arbitrary user CJK LUT names outside this set still miss
-    glyphs; append chars to misans_extra_chars.txt and re-run rebuild_novaui_misans.py
-    (70,605 B headroom = about 170 more chars in all three fonts, or more if only f0/f1).
+    (user: test passed, float card and menu both show the Chinese LUT names). New pair
+    (fbc83da5... + c55b8ddd...) is host-verified only until written to a card and tested.
+  - 601 CJK chars: covers the firmware UI strings, the 24 local LUT-name/title chars (newly
+    including 丽塔宝炮) and the 289 most frequent docs chars. Arbitrary user CJK LUT names outside
+    this set still miss glyphs; append chars to misans_extra_chars.txt and re-run
+    rebuild_novaui_misans.py (69,258 B headroom = about 165 more chars in all three fonts, or
+    more if only f0/f1).
   - MiSans-Medium glyph shapes differ slightly from the original PingFang SC; advances and
     baselines are unchanged and sim_ui renders all pages without errors.
   - If firmware UI strings change, re-run repack_novaui.py --level C and then

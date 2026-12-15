@@ -1,6 +1,6 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-15 深夜更新：迁移 nova-gx9 完成 + LUT 浮窗通过 + 文档口径同步）。本文是“现在是什么状态”的唯一事实源。
+> 状态：**现行**（2026-12-16 更新：水印中文回退 + NOVAUI_M 601 汉字/自动补字工具 + 锚点同步）。本文是“现在是什么状态”的唯一事实源。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
 > 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
@@ -65,6 +65,27 @@
   理光负片/理光正片、英文行名、`1/17`、`S5L` 标签与强度值均正常；`sim_ui` 14 PPM 与修复前逐文件一致（ASCII 路径
   无回归）。卡上 `GX9LDR.BIN` 已换 `985690ae…`（`LUTS` 17 个、`NOVAUI.BIN`=M 不变）；`gx9-tool` 新增 GX9LDR 锚点
   （保留 `b8af53c4…` 等旧锚点）；卡包快照同步。**真机验证通过（2026-12-16 用户：浮窗与菜单都能显示）**。
+- **中文 LUT 名全链路补齐：水印中文回退 + NOVAUI_M 601 汉字 + 自动补字（2026-12-16）**：
+  - **水印中文回退**：在 `985690ae…` 之上给 `gx9_post.c` 的 `wm_measure_aa_tracked` / `wm_draw_aa_tracked`
+    加 `wm_utf8_next`（按码点解码 UTF-8）与 `gx9_post_set_cjk_fonts(f0, f1)` 回退——Futura `wm` 优先
+    （纯 ASCII/符号路径不变），缺字时依次查 NOVAUI `f1`(20pt) / `f0`(16pt) 并按其 `line_h` 换算缩放、
+    2-bit 字形 `lut2={0,96,188,255}`；`gx9_ldr.c` 加载 NOVAUI 时绑定，`sim_ui.c` 同步。重建
+    **GX9LDR.BIN = 106,592 B / `c55b8ddd…`**（`__bss_end=0x047dc708`，距 `0x047df000` 余 10,488 B；
+    `verify_gxld` PASS / 0 FPU / 10 trampolines）。验证：`test_host` 新增中文水印断言（`理光负片` 宽度
+    169 vs 无回退 109，839 暗像素）ALL PASS；`test_float` ALL PASS；`sim_ui` 原版与旧 M 的 14 个 PPM md5
+    改动前后逐文件一致；宿主渲染 HASSY/FUJI/DARK/CORNER 四种样式确认 `理光负片` 与 ASCII 混排正常。
+  - **自动补字工具**：`tools/rebuild_novaui_misans.py` 新增 `--lut-dir <PATH>`（递归扫描 `.S5L/.cube/.CUB`
+    标题 CJK 字）与 `--update-extra-file`（重建成功后把新增字自动追加 `misans_extra_chars.txt`），`--font`
+    缺省探测 `%APPDATA%` / `%LOCALAPPDATA%`；新增 `tools/test_rebuild_novaui_misans.py`（4 项 OK，含端到端
+    自动补字重建）。`gx9-tool` 新增 `lut.ui_font_chars` / `lut.missing_title_chars` 与写卡计划缺字警告
+    （`build_upgrade_plan` / `build_lut_plan`），新增 `tests/test_lut_glyphs.py`（4 项），全套 110 项 OK（1 跳过）。
+  - **NOVAUI_M 重建**：用新工具扫描卡包 + 本地 `D:/LUMIXs5/已转换lut` 共 337 个 LUT 文件，补出缺字
+    `丽塔宝炮`（extra 320→324）→ **NOVAUI_M.BIN = 254,326 B / `fbc83da5…`**（三套字体各 601 CJK，较 C
+    +117,136 B，`NOVAUI_MAX_SZ` 323,584 余 **69,258 B**；self-check PASS；`sim_ui` exit 0，14 个 PPM md5
+    与旧 M 逐文件一致）。
+  - 卡包快照 `out/card-custom-lut-only-20261215/` 已同步 `GX9LDR.BIN c55b8ddd…` + `NOVAUI.BIN fbc83da5…`
+    （`SHA256SUMS.txt` 重算）；`gx9-tool` 锚点表新增 `c55b8ddd…`（保留 `985690ae…`）与 `fbc83da5…`（保留旧 M
+    `c0cd1728…` / C / 原版）。**F: 卡尚未写入新固件/字库（待用户确认写卡）。**
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 

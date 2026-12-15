@@ -36,11 +36,12 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Iterable, Optional
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -152,6 +153,102 @@ def load_extra_chars(path: Path) -> set[int]:
     return cps
 
 
+def _decode_s5l_title(path: Path) -> str:
+    """Read the UTF-8 title field of an S5L1 file (header bytes 16..39)."""
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(40)
+    except OSError:
+        return ""
+    if len(head) < 40:
+        return ""
+    return head[16:40].split(b"\x00", 1)[0].decode("utf-8", errors="ignore")
+
+
+def _decode_cube_title(path: Path) -> str:
+    """Read a .cube/.CUB TITLE header (same rule as tools/bake_s5l_gx9.py; else file stem)."""
+    title = path.stem
+    try:
+        with path.open("r", encoding="utf-8", errors="ignore") as fh:
+            for raw in fh:
+                s = raw.lstrip("\ufeff").strip()
+                if not s or s.startswith("#"):
+                    continue
+                parts = s.split()
+                key = parts[0].upper()
+                if key == "TITLE":
+                    title = s[5:].strip().strip('"').strip("'")
+                elif key in ("LUT_3D_SIZE", "LUT_1D_SIZE", "DOMAIN_MIN", "DOMAIN_MAX",
+                             "LUT_3D_INPUT_RANGE", "LUT_1D_INPUT_RANGE"):
+                    continue
+                else:
+                    try:
+                        float(parts[0])
+                        break
+                    except (ValueError, IndexError):
+                        continue
+    except OSError:
+        pass
+    return title
+
+
+def scan_lut_title_chars(paths: Iterable[str | Path]) -> tuple[set[int], list[str], int]:
+    """Collect CJK codepoints from LUT titles under *paths* (.S5L/.cube/.CUB, recursive).
+
+    Returns (cjk_codepoints, ignored_non_cjk_non_ascii_chars, files_scanned).
+    A directory is scanned recursively; a single file is accepted as well.
+    """
+    cps: set[int] = set()
+    ignored: set[str] = set()
+    seen: set[Path] = set()
+    for raw in paths:
+        p = Path(raw)
+        if not p.exists():
+            raise R.RepackError(f"LUT path not found: {p}")
+        entries = [p] if p.is_file() else sorted(x for x in p.rglob("*") if x.is_file())
+        for f in entries:
+            try:
+                f = f.resolve()
+            except OSError:
+                pass
+            if f in seen:
+                continue
+            suf = f.suffix.lower()
+            if suf not in (".s5l", ".cube", ".cub"):
+                continue
+            seen.add(f)
+            title = _decode_s5l_title(f) if suf == ".s5l" else _decode_cube_title(f)
+            for ch in title:
+                cp = ord(ch)
+                if is_cjk(cp):
+                    cps.add(cp)
+                elif cp > 0x7F:
+                    ignored.add(ch)
+    return cps, sorted(ignored), len(seen)
+
+
+def append_extra_chars(path: Path, cps: Iterable[int]) -> list[int]:
+    """Append CJK codepoints that are not yet present in *path*; returns added codepoints."""
+    path = Path(path)
+    text = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+    existing: set[int] = set()
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        for ch in s:
+            if is_cjk(ord(ch)):
+                existing.add(ord(ch))
+    new = sorted(cp for cp in set(cps) if is_cjk(cp) and cp not in existing)
+    if not new:
+        return []
+    if text and not text.endswith("\n"):
+        text += "\n"
+    text += "".join(chr(c) for c in new) + "\n"
+    path.write_text(text, encoding="utf-8")
+    return new
+
+
 def font_cmap(path: Path) -> set[int]:
     try:
         from fontTools.ttLib import TTFont
@@ -258,30 +355,60 @@ def verify(blob: bytes, base: R.Pack, extra: set[int], cmap: set[int]) -> list[s
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Rebuild NOVAUI.BIN with MiSans-Medium CJK glyphs (+ extra charset).")
     ap.add_argument("--in", dest="in_path", required=True, help="base NOVAUI.BIN (level C / 2-bit output)")
-    ap.add_argument("--font", required=True, help="MiSans TTF/OTF path")
+    ap.add_argument("--font", help="MiSans TTF/OTF path (default: %%APPDATA%%/misyrup/fonts/MiSans-Medium.ttf)")
     ap.add_argument("--extra-chars-file", required=True, help="UTF-8 text with extra CJK characters")
     ap.add_argument("--out", required=True, help="output NOVAUI.BIN path")
+    ap.add_argument("--lut-dir", action="append", default=[], dest="lut_dirs", metavar="PATH",
+                    help="scan LUT titles (.S5L/.cube/.CUB) under PATH for CJK chars (repeatable)")
+    ap.add_argument("--update-extra-file", action="store_true",
+                    help="after a successful rebuild, append newly scanned LUT chars to --extra-chars-file")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
 
     in_path = Path(args.in_path)
-    font_path = Path(args.font)
+    font_path: Optional[Path] = None
+    if args.font:
+        font_path = Path(args.font)
+    else:
+        for env_name in ("APPDATA", "LOCALAPPDATA"):
+            base = os.environ.get(env_name, "")
+            if not base:
+                continue
+            cand = Path(base) / "misyrup" / "fonts" / "MiSans-Medium.ttf"
+            if cand.is_file():
+                font_path = cand
+                break
+        if font_path is None:
+            cand = Path.home() / "AppData" / "Roaming" / "misyrup" / "fonts" / "MiSans-Medium.ttf"
+            if cand.is_file():
+                font_path = cand
+    if font_path is None:
+        ap.error("--font is required (no default MiSans-Medium.ttf found)")
     out_path = Path(args.out)
+    extra_path = Path(args.extra_chars_file)
     try:
         data = in_path.read_bytes()
         base = R.parse_pack(data, str(in_path))
         if not font_path.is_file():
             raise R.RepackError(f"font file not found: {font_path}")
-        extra = load_extra_chars(Path(args.extra_chars_file))
+        extra = load_extra_chars(extra_path)
         if not extra:
             raise R.RepackError("extra charset is empty")
+        base_cjk: set[int] = set()
+        for f in base.fonts:
+            base_cjk |= {g.cp for g in f.glyphs if is_cjk(g.cp)}
+        lut_cps: set[int] = set()
+        ignored_lut: list[str] = []
+        lut_files = 0
+        newly_added: list[int] = []
+        if args.lut_dirs:
+            lut_cps, ignored_lut, lut_files = scan_lut_title_chars(args.lut_dirs)
+            newly_added = sorted(cp for cp in lut_cps if cp not in extra and cp not in base_cjk)
+            extra |= lut_cps
         cmap = font_cmap(font_path)
         missing = sorted(cp for cp in extra if cp not in cmap)
         if missing:
             raise R.RepackError("MiSans lacks chars: " + "".join(chr(c) for c in missing))
-        base_cjk: set[int] = set()
-        for f in base.fonts:
-            base_cjk |= {g.cp for g in f.glyphs if is_cjk(g.cp)}
         missing_base = sorted(cp for cp in base_cjk if cp not in cmap)
         if missing_base:
             raise R.RepackError("MiSans lacks base CJK chars: " + "".join(chr(c) for c in missing_base))
@@ -309,10 +436,27 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("rebuild_novaui_misans: on-disk verification failed", file=sys.stderr)
         return 1
 
+    extra_appended: list[int] = []
+    if args.update_extra_file and newly_added:
+        try:
+            extra_appended = append_extra_chars(extra_path, newly_added)
+        except OSError as exc:
+            print(f"rebuild_novaui_misans: cannot update {extra_path}: {exc}", file=sys.stderr)
+            return 1
+
     if not args.quiet:
         out_pack = R.parse_pack(on_disk, "output")
         print(f"input : {in_path}  {len(data)} B  sha256 {hashlib.sha256(data).hexdigest()}")
         print(f"font  : {font_path}")
+        if args.lut_dirs:
+            print(f"luts  : {lut_files} files scanned under {', '.join(str(p) for p in args.lut_dirs)}; "
+                  f"{len(lut_cps)} CJK chars found; {len(newly_added)} new"
+                  + (f" ({''.join(chr(c) for c in newly_added)})" if newly_added else ""))
+            if ignored_lut:
+                print("luts  : ignored non-CJK non-ASCII chars: " + "".join(ignored_lut))
+        if args.update_extra_file and newly_added:
+            print(f"extra-file: appended {len(extra_appended)} chars to {extra_path}: "
+                  + "".join(chr(c) for c in extra_appended))
         print(f"extra : {len(extra)} chars ({args.extra_chars_file})")
         print(f"output: {out_path}  {len(on_disk)} B  sha256 {hashlib.sha256(on_disk).hexdigest()}  "
               f"({len(on_disk) - len(data):+,} B), budget left {NOVAUI_MAX_SZ - len(on_disk):,} B "

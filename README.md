@@ -71,7 +71,7 @@
   剩余张数、画质、白平衡与开尔文、EV 补偿拨盘；原厂 `Fn` 抽屉弹出时自动避让。
 - **实时 9×9×9 硬件 3D LUT**：实时取景（LCD/EVF）与机内直出 JPEG 同步生效；支持 0–100% 强度与
   96 个独立胶卷配方记忆（自动保存到 `GX9CFG.BIN`）。
-- **最多 64 个自定义 LUT（纯自定义 LUT 构建）**：`feat/custom-lut-only` 分支构建（`985690ae…`，106,256 B，浮窗/HUD 2-bit+UTF-8 修复，真机验证通过 2026-12-16；旧 `b8af53c4…`）
+- **最多 64 个自定义 LUT（纯自定义 LUT 构建）**：`feat/custom-lut-only` 分支构建（`c55b8ddd…`，106,592 B，浮窗/HUD 2-bit+UTF-8 修复 + 水印中文回退，待真机验证；上一版 `985690ae…`，106,256 B，真机验证通过 2026-12-16；旧 `b8af53c4…`）
   不再内置 56 款胶卷与 7 大分类；`A:\LUTS\1..64.S5L`（22.6 KB/张；`.cube` 兼容回退）全部是你自己的 LUT，
   UI 只剩 `★ 收藏` 与 `我的 LUT`，使用代码绘制的 LUT 图标（不依赖 `NOVAUI.BIN` 胶卷罐精灵）。
 - **独立胶卷微调 + 专业调整 + 8 色段 HSL**：13-bit 线性 RGB 白平衡、8 套 28 段 Tone Curve、
@@ -106,12 +106,13 @@
 |---|---:|---|---|---|
 | `GX9__V15.bin` | 97.8 MiB | 修改版持久化引导固件（`0x0160` / Ver 1.6，仅首次刷写一次） | `e74d9bc906cd3903…` | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) |
 | `gx9_setpolicy.py` | 15 KB | EEPROM policy 解锁脚本 | `0b182759bd1b5629…` | 同上（novax9 v0.1.0 release） |
-| **`GX9LDR.BIN`（纯自定义 LUT + 浮窗/HUD 字体修复）** | 103.8 KiB | **NOVA GX9 + LUT 浮窗 v2 + 纯自定义 SD LUT（上限 64；浮窗/HUD 支持 2-bit 字库与 UTF-8 中文 LUT 名；真机验证通过 2026-12-16）** | **`985690ae27bf4546…`** | [从源码构建](#build-from-source)（`feat/custom-lut-only` 分支，2026-12-16） |
+| **`GX9LDR.BIN`（纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退）** | 104.1 KiB | **NOVA GX9 + LUT 浮窗 v2 + 纯自定义 SD LUT（上限 64；浮窗/HUD 支持 2-bit 字库与 UTF-8 中文 LUT 名；水印文字新增 f0/f1 中文回退）** | **`c55b8ddddd818b2f…`** | [从源码构建](#build-from-source)（`feat/custom-lut-only` 分支，2026-12-16） |
+| `GX9LDR.BIN`（纯自定义 LUT + 浮窗/HUD 字体修复） | 103.8 KiB | NOVA GX9 + LUT 浮窗 v2 + 纯自定义 SD LUT（上限 64；浮窗/HUD 支持 2-bit 字库与 UTF-8 中文 LUT 名；水印仍为 Futura ASCII；真机验证通过 2026-12-16） | `985690ae27bf4546…` | `feat/custom-lut-only` 分支（2026-12-16，已被 `c55b8ddd…` 取代） |
 | `GX9LDR.BIN`（纯自定义 LUT 构建，旧） | 102.6 KiB | NOVA GX9 + LUT 浮窗 v2 + 纯自定义 SD LUT（无内置胶卷/7 分类；上限 64；浮窗不支持 2-bit/UTF-8，已被 `985690ae…` 取代） | `b8af53c414840fe1…` | `feat/custom-lut-only` 分支（2026-12-15） |
 | `GX9LDR.BIN`（统一 S5L LUT，旧） | 110.7 KiB | NOVA GX9 + LUT 浮窗 v2 + 统一 SD 卡 S5L LUT（上限 64；真机通过 2026-12-15；已被纯自定义构建取代） | `1c1fb91e96f6589a…` | `feat/lut-float` 分支（历史构建） |
 | `GX9LDR.BIN`（LUT 浮窗 v2） | 110 KiB | NOVA GX9 + LUT 浮窗 v2 主程序（需要 `NOVALUTS.BIN`） | `8448c9ae5fbaaa18…` | `feat/lut-float-card` / 历史构建 |
 | `GX9LDR.BIN`（基础 v12.0） | 103 KiB | NOVA GX9 v12.0 主程序（无浮窗） | `e3e71b60755095c5…` | [`xwx-maker/nova` v12.0 release](https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v12.0) |
-| **`NOVAUI.BIN`（精简版 M）** | 247 KiB | 双语字库 / UI 资源（252,979 B；中文全部改 MiSans-Medium + 320 常用字，共 597 汉字；ASCII Barlow / 符号不变） | **`c0cd1728ea083137…`** | `python tools/rebuild_novaui_misans.py --in <C 版> --font <MiSans-Medium.ttf> --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out <输出>`（需 Pillow + fontTools） |
+| **`NOVAUI.BIN`（精简版 M）** | 248 KiB | 双语字库 / UI 资源（254,326 B；中文全部改 MiSans-Medium + 324 常用字，共 601 汉字，含 LUT 标题缺字 丽塔宝炮；ASCII Barlow / 符号不变） | **`fbc83da59640c3ea…`** | `python tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN --font <MiSans-Medium.ttf> --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out <输出> [--lut-dir <LUT 文件夹>] [--update-extra-file]`（需 Pillow + fontTools） |
 | `NOVAUI.BIN`（精简版 C） | 134 KiB | 双语字库 / UI 资源（137,190 B；去 12 胶卷罐 + 2-bit 字体 + 裁未用字形；不含扩充字） | `6b6ae41496337066…` | `python tools/repack_novaui.py --in <原版> --level C --out <输出>`（本仓库工具，Windows 可跑） |
 | `NOVAUI.BIN`（原版） | 314 KiB | 双语字库 / UI 资源（13 胶卷罐 + 4-bit 字体） | `209808f15dab6429…` | 同上（xwx-maker/nova v12.0 release） |
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
@@ -139,8 +140,8 @@
 
 1. 备份卡根现有的 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN`、`GX9CFG.BIN`。
 2. 把以下文件复制到 **SD 卡根目录**（不要放进文件夹）：
-   - `GX9LDR.BIN`：纯自定义 LUT 构建（`985690ae…`，106,256 B；`feat/custom-lut-only` 分支，含浮窗/HUD 2-bit+UTF-8 修复，**真机验证通过 2026-12-16**）；回退可用旧自定义构建（`b8af53c4…`，105,108 B）、统一 S5L 构建（`1c1fb91e…`，113,404 B，真机通过 2026-12-15）、已验证 v2（`8448c9ae…`，112,176 B，需配 `NOVALUTS.BIN`）或基础 v12.0（`e3e71b60…`）
-   - `NOVAUI.BIN`：精简版 M（`c0cd1728…`，252,979 B，含 MiSans 中文扩充）或精简版 C（`6b6ae414…`，137,190 B）或原版（`209808f1…`，321,924 B）
+   - `GX9LDR.BIN`：纯自定义 LUT 构建（`c55b8ddd…`，106,592 B；`feat/custom-lut-only` 分支，含浮窗/HUD 2-bit+UTF-8 修复 + 水印中文回退，待真机验证）；回退可用上一版（`985690ae…`，106,256 B，浮窗/HUD 修复，**真机验证通过 2026-12-16**）、旧自定义构建（`b8af53c4…`，105,108 B）、统一 S5L 构建（`1c1fb91e…`，113,404 B，真机通过 2026-12-15）、已验证 v2（`8448c9ae…`，112,176 B，需配 `NOVALUTS.BIN`）或基础 v12.0（`e3e71b60…`）
+   - `NOVAUI.BIN`：精简版 M（`fbc83da5…`，254,326 B，含 MiSans 中文扩充 601 汉字；或旧版 M `c0cd1728…`，252,979 B）、精简版 C（`6b6ae414…`，137,190 B）或原版（`209808f1…`，321,924 B）
    - `LUTS/`：放你自己的自定义 LUT（`1.S5L..64.S5L`，最多 **64** 个；`.cube` 放 `1.CUB..64.CUB` 或卡根 `CUSTOM1..8.CUB` 也可直接识别）；不需要 `NOVALUTS.BIN`；以前的 56 个内置 S5L 不用再拷，拷了也会当作普通自定义 LUT 显示
    - **配置兼容**：旧 `GX9CFG.BIN` 升级到纯自定义构建时只保留界面/水印设置；旧内置槽位的收藏与 LUT 配方会被重置（新版本会自动写回 `GX9CFG.BIN`）
 3. 如果之前用过旧的 navv 路线，清理卡根旧文件：`NOVAHOLD.CFG`、`NOVAHOLD.LOG`、`NOVALANG.BIN`、
@@ -205,7 +206,7 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 
 #### 第 6 步：拷入卡运行时文件并冷启动
 
-1. 把 `GX9LDR.BIN`（纯自定义 LUT 构建 + 浮窗/HUD 字体修复 `985690ae…`，106,256 B）、`NOVAUI.BIN`（精简版 M `c0cd1728…`，252,979 B）复制到 SD 卡根目录，
+1. 把 `GX9LDR.BIN`（纯自定义 LUT 构建 + 浮窗/HUD 字体修复 + 水印中文回退 `c55b8ddd…`，106,592 B）、`NOVAUI.BIN`（精简版 M `fbc83da5…`，254,326 B）复制到 SD 卡根目录，
    并把你的自定义 LUT（`1.S5L..64.S5L`，最多 64 个）放进卡根 `LUTS/`（不需要 `NOVALUTS.BIN`；旧版 v2 可回退使用 `8448c9ae…` + `NOVALUTS.BIN`）。
 2. 插回 SD 卡，**拔掉电池等约 30 秒**再装回电池开机（彻底冷启动）。
 3. 取景约 1 秒后，**长按 `MENU/SET` ≥ 0.5 秒**进入 NOVA GX9；如需极简 HUD，到 **显示 → 极简取景 HUD** 打开。
@@ -220,13 +221,13 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9
 cd gx9-nova-gx9/gx9-studio
 ./build.sh
-# → out/GX9LDR.BIN（106,256 B，SHA-256 985690ae…；统一 S5L 构建为 113,404 B / 1c1fb91e…；v2 为 112,176 B / 8448c9ae…）
+# → out/GX9LDR.BIN（106,592 B，SHA-256 c55b8ddd…；上一版 985690ae…；统一 S5L 构建为 113,404 B / 1c1fb91e…；v2 为 112,176 B / 8448c9ae…）
 ```
 
 - 依赖：`arm-none-eabi-gcc`（本机或 `gx9-studio/toolchain/`）与 `python3` / `python`；
   构建末尾自动运行 `tools/verify_gxld.py`（GXLD 头 / 内存上限 / 零 FPU）。
-- 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（2026-12-16 纯自定义构建（含浮窗/HUD 字体修复）余 10,832 B；旧自定义构建余 16,076 B；统一 S5L 构建余 3,160 B；v2 为 664 B）。
-- 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 可用 `xwx-maker/nova` v12.0 release 的原版（`209808f1…`）、精简版 C（`6b6ae414…`，137,190 B）或精简版 M（`c0cd1728…`，252,979 B，MiSans 中文字库扩充）；纯自定义 UI 由代码绘制 LUT 图标，无需 13 个胶卷罐精灵；LUT 用
+- 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（2026-12-16 纯自定义构建（含水印中文回退）余 10,488 B；上一版 985690ae 余 10,832 B；旧自定义构建余 16,076 B；统一 S5L 构建余 3,160 B；v2 为 664 B）。
+- 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 可用 `xwx-maker/nova` v12.0 release 的原版（`209808f1…`）、精简版 C（`6b6ae414…`，137,190 B）或精简版 M（`fbc83da5…`，254,326 B，MiSans 中文字库扩充 601 汉字；旧 `c0cd1728…`）；纯自定义 UI 由代码绘制 LUT 图标，无需 13 个胶卷罐精灵；LUT 用
   `tools/bake_s5l_gx9.py` 从 `.cube` 烘焙（旧统一 S5L 构建的 `1..56.S5L` 由 `tools/nova_builtin_to_s5l.py` 生成）。
 
 <a id="usage"></a>
@@ -389,7 +390,7 @@ cd gx9-nova-gx9/gx9-studio
 ## 已知限制（v12.0 基座 + LUT 浮窗 v2）
 
 - **基座 v12.0**：HUD 闪光灯图标暂固定默认样式；测光模式图标固定多重测光；实时直方图 / 对焦模式 / 实体 EV 拨盘 / Fn 抽屉避让基于 v1.5 反汇编与主机测试，特殊档位或镜头下的边界情况欢迎反馈；横拍画框水印为实现 0% 拉伸会轻微裁切上下边缘（可用「角标文字」或「复古日期」，RAW 不动）；EVF 下自定义 HUD 按视口缩放，原生 Fn 抽屉避让仅 3:2 背屏生效。
-- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，统一为 SD 卡文件；纯自定义 LUT 构建（`985690ae…`，106,256 B，含浮窗/HUD 2-bit+UTF-8 修复；`__bss_end` 距 `0x047df000` 余 10,832 B）仅通过构建与 host 测试（`test_host` / `test_float` / `sim_ui`；浮窗与 HUD 中文 LUT 名渲染已用宿主预览确认）；**真机验证通过 2026-12-16（用户：浮窗与菜单都能显示中文）**；旧自定义构建（`b8af53c4…`）在 2-bit 字库（C/M）下浮窗会把 f0/f1 文本按 4-bit 误读、中文名空白，已被 `985690ae…` 取代；旧统一 S5L 构建（`1c1fb91e…`）真机复测通过（2026-12-15）；单槽缓存，A→B→A 会重读约 22.6 KB；单台国行 GX9 验证。
+- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，统一为 SD 卡文件；纯自定义 LUT 构建（`c55b8ddd…`，106,592 B，含浮窗/HUD 2-bit+UTF-8 修复与**水印文字 f0/f1 中文回退**；`__bss_end` 距 `0x047df000` 余 10,488 B）通过构建与 host 测试（`test_host` 新增水印中文回退断言 / `test_float` / `sim_ui`）；水印混排中文 LUT 名已用宿主渲染确认；上一版 `985690ae…`（106,256 B，真机验证通过 2026-12-16：浮窗与菜单都能显示中文）与旧 `b8af53c4…`（2-bit 字库下浮窗文本按 4-bit 误读、中文名空白）保留回退；旧统一 S5L 构建（`1c1fb91e…`）真机复测通过（2026-12-15）；单槽缓存，A→B→A 会重读约 22.6 KB；单台国行 GX9 验证。
 - 完整清单与判据：[`docs/open-issues.md`](docs/open-issues.md)（现行路线 N1–N6 与历史表）。
 
 <a id="developers"></a>
@@ -416,7 +417,7 @@ cd gx9-nova-gx9/gx9-studio
 |---|---|
 | `main` / `feat/luminol-route` | 文档 / 工具 / 知识库基线（本 README 所在分支） |
 | `feat/lut-float` | 可构建源码树（历史 / PR #2）：`xwx-maker/nova` 的 `nova-gx9` @ `f99a3c0` + `a01ebb8` + `5570fce` + `3365315`（统一 S5L LUT，上限 64、自带 56 条 S5L） |
-| `feat/custom-lut-only` | 可构建源码树（**现行，纯自定义 LUT**）：在 `feat/lut-float` 之上移除内置 56 款/7 分类与 NLUT/GX9L 回退，UI 改为纯自定义 LUT（`985690ae…`，106,256 B，2026-12-16 浮窗/HUD 2-bit+UTF-8 修复，真机验证通过；前一版 `b8af53c4…`）；含 `gx9_float.c/.h`、`gx9_s5l.c/.h`、`gx9_ldr.c`、`gx9_cube.c/.h`、`gx9_ui.c/.h`、`build.sh`、`tools/` |
+| `feat/custom-lut-only` | 可构建源码树（**现行，纯自定义 LUT**）：在 `feat/lut-float` 之上移除内置 56 款/7 分类与 NLUT/GX9L 回退，UI 改为纯自定义 LUT（`c55b8ddd…`，106,592 B，2026-12-16 水印中文回退，待真机验证；上一版 `985690ae…`，106,256 B，浮窗/HUD 2-bit+UTF-8 修复，真机验证通过；更早 `b8af53c4…`）；含 `gx9_float.c/.h`、`gx9_s5l.c/.h`、`gx9_ldr.c`、`gx9_cube.c/.h`、`gx9_ui.c/.h`、`build.sh`、`tools/` |
 | `../gx9-nova-gx9/` | 本地代码 worktree（分支 `feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `port/gx9/` | 旧 navv 路线载荷源码（2026-12-15 归档，仅历史参考） |
 | `tools/` · `usb/` | 解包 / 造包 / 验签 / 审计 / 反汇编；service-mode 工具（慎用） |

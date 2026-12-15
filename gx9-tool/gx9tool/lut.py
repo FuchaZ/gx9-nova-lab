@@ -36,6 +36,8 @@ __all__ = [
     "plan_slots",
     "render_manifest",
     "collect_luts_dir",
+    "ui_font_chars",
+    "missing_title_chars",
 ]
 
 S5L_MAGIC = 0x314C3553
@@ -86,6 +88,56 @@ def validate_s5l(path: str | Path) -> S5LInfo:
     title = title_b.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
     return S5LInfo(path=p, size=len(raw), sha256=assets.sha256_file(p), grid=grid, flags=flags,
                    title=title, style=reserved[23])
+
+
+NOVAUI_MAGIC = 0x4955564E
+
+
+def ui_font_chars(ui_path: str | Path) -> Optional[set[str]]:
+    """Return every codepoint with a glyph in a NOVAUI.BIN v4 pack (union of f0/f1/f2).
+
+    Pure stdlib; returns ``None`` when the file is missing or is not a NOVAUI v4 pack.
+    """
+    try:
+        raw = Path(ui_path).read_bytes()
+    except OSError:
+        return None
+    if len(raw) < 108:
+        return None
+    magic, ver, _total = struct.unpack_from("<III", raw, 0)
+    if magic != NOVAUI_MAGIC or ver != 4:
+        return None
+    chars: set[str] = set()
+    for i in range(3):
+        off = struct.unpack_from("<I", raw, 12 + 4 * i)[0]
+        if off + 8 > len(raw):
+            return None
+        _line_h, _pad, cnt, _pad2 = struct.unpack_from("<HHHH", raw, off)
+        if off + 8 + cnt * 12 > len(raw):
+            return None
+        for j in range(cnt):
+            cp = struct.unpack_from("<H", raw, off + 8 + j * 12 + 4)[0]
+            if cp:
+                chars.add(chr(cp))
+    return chars
+
+
+def missing_title_chars(titles: Iterable[str], ui_path: str | Path) -> list[tuple[str, str]]:
+    """Return ``[(title, missing_chars)]`` for LUT titles whose non-ASCII chars are absent from NOVAUI."""
+    covered = ui_font_chars(ui_path)
+    if covered is None:
+        return []
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for title in titles:
+        t = title or ""
+        if not t or t in seen:
+            continue
+        seen.add(t)
+        miss = "".join(dict.fromkeys(ch for ch in t if ord(ch) > 0x7F and ch not in covered))
+        if miss:
+            out.append((t, miss))
+    return out
 
 
 @dataclass

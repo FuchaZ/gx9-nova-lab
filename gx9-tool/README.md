@@ -9,7 +9,7 @@
 失败自动回滚 → 首次安装 6 步向导（含 EEPROM 母版备份、解锁版三件套准备）→ 回滚/恢复 →
 LUT 烘焙（S5L）→ Windows service 模式 USB（`04DA:2370`）驱动检测与 Zadig 安装编排。**
 
-> 初版状态：**离线实现 + 106 项单元测试（含 6 项 GUI 冒烟）+ 17 项离线自检全部通过**；**未在真实 SD 卡上写卡、未连接真实相机、
+> 初版状态：**离线实现 + 110 项单元测试（含 6 项 GUI 冒烟）+ 17 项离线自检全部通过**；**未在真实 SD 卡上写卡、未连接真实相机、
 > 未执行真实 Zadig 安装**。首次真机使用请先用备用卡按第 10 节验证。
 
 ## 1. 适用范围与安全边界
@@ -164,7 +164,7 @@ gx9-tool/
    ├─ cli.py                    # argparse 子命令
    ├─ gui.py                    # tkinter 卡片式界面（6 个主页面 + 3 个次级标签）
    ├─ selftest.py               # 离线自检（临时目录假卷）
-   └─ tests/                    # 单元测试（unittest；106 项）
+   └─ tests/                    # 单元测试（unittest；110 项）
 ```
 
 ## 5. 资产锚点表（只记录哈希，不随工具分发二进制）
@@ -174,14 +174,16 @@ gx9-tool/
 
 | 资产 | 大小 | SHA-256 | 说明 |
 |---|---:|---|---|
-| `GX9LDR.BIN` | 106,256 B | `985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（`feat/custom-lut-only`，真机验证通过 2026-12-16）；**不需要** `NOVALUTS.BIN`；`LUTS/1..64` 全为自定义 LUT；配 `NOVAUI_M.BIN` |
+| `GX9LDR.BIN` | 106,592 B | `c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复 + 水印中文回退构建（`feat/custom-lut-only`，待真机验证）；**不需要** `NOVALUTS.BIN`；`LUTS/1..64` 全为自定义 LUT；配 `NOVAUI_M.BIN`（601 汉字） |
+| `GX9LDR.BIN` | 106,256 B | `985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248` | 纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（`feat/custom-lut-only`，真机验证通过 2026-12-16；水印仍为 Futura ASCII，已被 `c55b8ddd…` 取代） |
 | `GX9LDR.BIN` | 105,108 B | `b8af53c414840fe10f7188165b772b36e76b7b661d5c15b9babb31e1ec192b2c` | 纯自定义 LUT 模型构建（旧；浮窗不支持 2-bit/UTF-8，已被 `985690ae…` 取代） |
 | `GX9LDR.BIN` | 113,404 B | `1c1fb91e96f6589a3238755a425dfd054aa41f35eb98621ba63625ce8b048d5b` | 统一 S5L LUT 模型 + 17³ 大块读取修复（已真机验证 2026-12-15；已被纯自定义构建取代）；**不需要** `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 113,372 B | `0989925cc38fd0a49a804d6e03707c51fa7f9c52ffe009cc57ceb8ccb239d261` | 统一 S5L 初版（首测浮窗切表后自隐藏，已被 `1c1fb91e…` 取代）；不需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 112,176 B | `8448c9ae5fbaaa18958f1adc3b53d6cf4e6e8ace93f5620df5c33bdadd693060` | LUT 浮窗 v2（真机验证通过）；需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 113,356 B | `0092f0b0282bbe1996c80d94b70fd7e86a0fa000e77bf57305b21ad59ec6bd53` | LUT 浮窗 v2 + 旧 16 槽 S5L 离线构建；需要 `NOVALUTS.BIN` |
 | `GX9LDR.BIN` | 105,868 B | `e3e71b60755095c5ef973d3c1f7265957f01b108436d02e90b148ecd9393b5fb` | NOVA GX9 v12.0 基础版；需要 `NOVALUTS.BIN` |
-| `NOVAUI.BIN` | 252,979 B | `c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e` | UI 资源精简版 M（C + 全部汉字改 MiSans-Medium + 320 常用字，三套字体各 597 汉字；纯自定义 LUT 构建用，当前卡，真机验证通过 2026-12-16，必需） |
+| `NOVAUI.BIN` | 254,326 B | `fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427` | UI 资源精简版 M（C + 全部汉字改 MiSans-Medium + 324 常用字，三套字体各 601 汉字；含 LUT 标题缺字 丽塔宝炮；纯自定义 LUT 构建用，配 `c55b8ddd…`） |
+| `NOVAUI.BIN` | 252,979 B | `c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e` | UI 资源精简版 M（597 汉字，旧；真机验证通过 2026-12-16，已被 `fbc83da5…` 取代，保留回退） |
 | `NOVAUI.BIN` | 137,190 B | `6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23` | UI 资源精简版 C（A/B/C 三级中间版：A 去 12 罐 268,448 B、B +2-bit 字体 162,125 B、C +裁未用字形 137,190 B；保留回退） |
 | `NOVAUI.BIN` | 321,924 B | `209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb` | UI 资源原版（13 罐 + 4-bit 字体；仍可用） |
 | `NOVALUTS.BIN` | 721,120 B | `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8` | 内置 LUT 库；统一 S5L 模型下仅回退（可省略） |
@@ -239,7 +241,7 @@ gx9-tool/
 ## 8. 测试与自检
 
 ```bash
-# 单元测试（106 项；约 15 秒；只用系统临时目录 + 假卷，不碰真实 SD 卡/相机/驱动）
+# 单元测试（110 项；约 32 秒；只用系统临时目录 + 假卷，不碰真实 SD 卡/相机/驱动）
 cd gx9-tool
 python -m unittest discover -s gx9tool/tests -t . -v
 
@@ -249,7 +251,7 @@ python gx9_tool.py selftest
 
 本机结果（2026-12-15）：
 
-- `Ran 106 tests ... OK (skipped=1)`：跳过项为“环境无法创建符号链接”的重解析点用例（其余用例覆盖白名单、卷护栏、
+- `Ran 110 tests ... OK (skipped=1)`：跳过项为“环境无法创建符号链接”的重解析点用例（其余用例覆盖白名单、卷护栏、
   预览/提交/读回、模拟中途失败回滚、读回失败回滚、卷身份变化中止、恢复幂等/外卡拒绝/清单篡改拒绝、扫描分流、
   S5L 烘焙与 CRC 校验、槽位冲突与覆盖、真实 policy 脚本（合成 dump 0x0000→0x0001，只改 ≤4 字节）、
   驱动状态分类/下载哈希/启动轮询编排、向导母版备份与三件套/固件准备、CLI 子进程测试）。
@@ -291,7 +293,7 @@ python gx9_tool.py selftest
 3. **USB 驱动**：是否启用 Zadig 安装编排（先在真机 service mode 下确认 `04DA:2370` 检测与 Zadig 启动/轮询）；
    是否需要提供你信任的 Zadig 来源 URL + SHA-256 写入 `zadig_sources.json`；是否要尝试把 `gx9service.inf`
    做成 `pnputil` 自动安装（初版未实现，涉及驱动签名/管理员权限，需单独验证）。
-4. **锚点策略**：当前锚点包含纯自定义 LUT 构建 `985690ae…`（106,256 B，浮窗/HUD 字体修复）与旧 `b8af53c4…`（105,108 B）、统一 S5L 的 `1c1fb91e…`、`0989925c…`；
+4. **锚点策略**：当前锚点包含纯自定义 LUT 构建 `c55b8ddd…`（106,592 B，浮窗/HUD 字体修复 + 水印中文回退）、`985690ae…`（106,256 B，浮窗/HUD 字体修复）与旧 `b8af53c4…`（105,108 B）、统一 S5L 的 `1c1fb91e…`、`0989925c…`；
    是否保留旧构建锚点、是否把后续新构建纳入（以及是否要求列表之外的一律拒绝——当前已如此）。
 5. **默认路径与打包**：是否接受 `%LOCALAPPDATA%\gx9tool\{logs,backups,drivers}` 默认目录；是否需要打包 exe 以便
    分发给没有 Python 的用户（初版按仓库风格只提供 Python 源码运行）。

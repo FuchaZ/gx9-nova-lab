@@ -54,7 +54,7 @@ def make_cube_dir(directory: Path, count: int = 1, n: int = 3, title_prefix: str
             for g in range(n):
                 for r in range(n):
                     lines.append(f"{r/(n-1):.6f} {g/(n-1):.6f} {b/(n-1):.6f}")
-        (directory / f"{chr(ord('a') + idx)}.cube").write_text("\n".join(lines) + "\n", encoding="ascii")
+        (directory / f"{chr(ord('a') + idx)}.cube").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return directory
 
 

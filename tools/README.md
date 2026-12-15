@@ -14,7 +14,7 @@
 | `bake_s5l_gx9.py` | `.cube/.vlt` → S5L1（17³/33³ Direct-YCbCr，GX9 delta）；GX9 载荷按 17³ 子集取 9³；统一 S5L 模型：`--nova-slots` 输出 `N.S5L`（1..64 槽，`--start 57` 追加新 LUT），`--gx9-slots` 旧路线 `LUT00..03.S5L` |
 | `nova_builtin_to_s5l.py` | 从 `NOVALUTS.BIN` + `gx9_ldr.c` 的 `g_curated_films[]` 导出 56 个自带 S5L（`A:\LUTS\1..56.S5L`，17³；9³ 节点 bit-exact，逐条回读校验）；LUT 总数上限 64 |
 | `repack_novaui.py` | `NOVAUI.BIN` v4 离线重打包（A 去 12 个胶卷罐 / B + 字体 4→2-bit AA / C + 按固件源码字符串裁未用非 ASCII 字形）；纯 Python stdlib、写后重新解析自检；`test_repack_novaui.py` 自测 |
-| `rebuild_novaui_misans.py` | 在 C 版 `NOVAUI.BIN` 上把 f0/f1/f2 全部汉字改用 MiSans-Medium 重渲染，并按 `out/novaui-opt/misans_extra_chars.txt` 新增常用汉字（生成 NOVAUI_M）；依赖 Pillow + fontTools + MiSans TTF，写后自检 |
+| `rebuild_novaui_misans.py` | 在 C 版 `NOVAUI.BIN` 上把 f0/f1/f2 全部汉字改用 MiSans-Medium 重渲染，并按 `out/novaui-opt/misans_extra_chars.txt` 新增常用汉字（生成 NOVAUI_M）；`--lut-dir <路径>` 递归扫描 `.S5L/.cube/.CUB` 标题的 CJK 字、`--update-extra-file` 重建成功后把新增字自动追加到 extra chars 文件（`--font` 缺省探测 `%APPDATA%` / `%LOCALAPPDATA%` 的 `misyrup/fonts/MiSans-Medium.ttf`）；依赖 Pillow + fontTools + MiSans TTF，写后自检；`test_rebuild_novaui_misans.py` 自测 |
 | `lzo1x.py` / `sqfs_read.py` | 压缩与 squashfs 读取 |
 | `check_usb*.ps1` | Windows 侧 USB 枚举检查（只读） |
 

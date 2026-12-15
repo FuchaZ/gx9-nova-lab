@@ -76,6 +76,18 @@ class AssetCatalog:
 RUNTIME_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="GX9LDR.BIN",
+        sha256="c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd",
+        size=106592,
+        label="纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退构建（c55b8ddd…，feat/custom-lut-only，待真机验证）",
+        kind="runtime",
+        verified_hw=False,
+        requires_novaluts=False,
+        note="在 985690ae… 之上给 gx9_post.c 水印文字加 UTF-8 解码与 f0/f1 中文回退（Futura ASCII 路径不变，"
+             "混排中文 LUT 名可正常显示）；配合 NOVAUI_M 601 汉字（fbc83da5…）。"
+             "__bss_end=0x047dc708（距 0x047df000 余 10,488 B）。",
+    ),
+    Anchor(
+        key="GX9LDR.BIN",
         sha256="985690ae27bf4546babb3e89494f17abd5cba535c0859610ef4973fdd5bb2248",
         size=106256,
         label="纯自定义 LUT + 浮窗/HUD 2-bit 字库与 UTF-8 修复构建（985690ae…，feat/custom-lut-only，真机验证通过 2026-12-16）",
@@ -153,13 +165,26 @@ RUNTIME_ANCHORS: tuple[Anchor, ...] = (
 UI_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="NOVAUI.BIN",
+        sha256="fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427",
+        size=254326,
+        label="NOVAUI 精简版 M（MiSans 中文字库扩充，fbc83da5…；C + 全部汉字改 MiSans-Medium + 324 常用字共 601 汉字）",
+        kind="ui",
+        verified_hw=False,
+        note="基于 C（6b6ae414…）用新版 rebuild_novaui_misans.py（--lut-dir + --update-extra-file）重建："
+             "f0/f1/f2 全部汉字换 MiSans-Medium（3 套各 601 汉字），ASCII 与 13 个符号不变；"
+             "新增 320 常用字补入本地 LUT 标题缺字 丽塔宝炮（+4），自检 PASS，"
+             "配合水印中文回退固件 c55b8ddd…（ASCII 路径不变）。",
+    ),
+    Anchor(
+        key="NOVAUI.BIN",
         sha256="c0cd1728ea083137044ced63075be521732214fa564fc4ddf40c9a4a051dc89e",
         size=252979,
         label="NOVAUI 精简版 M（MiSans 中文字库，c0cd1728…；C + 全部汉字改 MiSans-Medium + 320 常用字共 597 汉字；真机验证通过 2026-12-16）",
         kind="ui",
         verified_hw=True,
         note="基于 C（6b6ae414…）重建：f0/f1/f2 全部汉字换 MiSans-Medium（3 套各 597 汉字），ASCII 与 13 个符号不变；"
-             "新增 320 常用字（含 理/负）；sim_ui 与 2026-12-16 真机验证通过（浮窗与菜单中文显示正常），余量 70,605 B（NOVAUI_MAX_SZ 323,584）",
+             "新增 320 常用字（含 理/负）；sim_ui 与 2026-12-16 真机验证通过（浮窗与菜单中文显示正常），"
+             "余量 70,605 B（NOVAUI_MAX_SZ 323,584）；已被 601 汉字版 fbc83da5… 取代（保留回退）。",
     ),
     Anchor(
         key="NOVAUI.BIN",
