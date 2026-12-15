@@ -1,7 +1,11 @@
 # 构建卡载荷
 
-> 状态：**现行**（2026-12-14）。源码基线 `port/gx9/navv4/`，产物
-> `out/GX9LDR_NAVV4.BIN`。当前镜像与门禁结果见 [`../status.md`](../status.md)。
+> 状态：**历史**（旧 navv 路线，2026-12-15 归档）。现行 nova-gx9 构建见
+> [`../../README.md`](../../README.md) §3（`../gx9-nova-gx9/gx9-studio/build.sh` → `out/GX9LDR.BIN`
+> + `tools/verify_gxld.py`）与 [`../analysis/lut-float-nova-gx9.md`](../analysis/lut-float-nova-gx9.md) §7。
+>
+> 以下为旧 navv 路线（源码基线 `port/gx9/navv4/`，产物 `out/GX9LDR_NAVV4.BIN`）的构建说明
+> （原状态 2026-12-14 现行），仅作历史参考。当前镜像与门禁结果见 [`../status.md`](../status.md)。
 
 ## 1. 前置条件
 

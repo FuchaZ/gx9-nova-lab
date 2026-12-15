@@ -1,7 +1,12 @@
 # 卡包与配置
 
-> 状态：**现行**（2026-12-14）。当前卡上值见 [`../status.md`](../status.md)；
-> 键的完整解析以 `port/gx9/navv4/navanav.c` 为准。
+> 状态：**历史**（旧 navv 路线，2026-12-15 归档）。现行 nova-gx9 用卡见
+> [`nova-gx9-migration.md`](nova-gx9-migration.md) §2（卡根 `GX9LDR.BIN` + `NOVAUI.BIN` +
+> `NOVALUTS.BIN` + `LUTS/`，拔电池 30 s 冷启动，长按 `MENU/SET`；LUT 浮窗长按 `AF/AE`）。
+> 当前卡上值见 [`../status.md`](../status.md)。
+>
+> 以下为旧 navv 路线（`NOVAHOLD.CFG`、`NOVALANG.BIN` 等）的原始说明（原状态 2026-12-14 现行），
+> 仅作历史参考；键的完整解析以 `port/gx9/navv4/navanav.c` 为准。
 
 ## 1. 卡根最少文件
 

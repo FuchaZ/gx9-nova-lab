@@ -1,6 +1,6 @@
 # 路线与下一步
 
-> 状态：**现行**（2026-12-14）。本文只排顺序；问题细节与判据见
+> 状态：**现行**（2026-12-15）。本文只排顺序；问题细节与判据见
 > [`open-issues.md`](open-issues.md)，现状见 [`status.md`](status.md)。
 
 ## 1. 已完成（不再作为待办）
@@ -39,7 +39,7 @@ NOVA GX9 v12.0，测试无 bug）。代码 worktree `../gx9-nova-gx9`（分支 `
      增 `DELETE/Q_MENU/PLAY` 与命令键 group D 退出 + 吞键到松开，`SET` 应用后自动收起；**v2 真机复核通过
      （2026-12-15 用户：完全符合预期）**。host `test_float` / `test_host` 与 `verify_gxld.py` PASS。记录
      [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7.6、
-     [`out/hwlogs/20261215-lut-float-test1/README.md`](out/hwlogs/20261215-lut-float-test1/README.md)。
+     [`out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
 2. **结合 luminol**：读 `analysis/luminol*.md` 的结论，判断 nova-gx9 基座上可移植的 luminol
    软件层模式。
 3. 构建/真机：`gx9-studio/build.sh`（arm-none-eabi-gcc）+ `tools/verify_gxld.py`；SD 卡冷启动验证。

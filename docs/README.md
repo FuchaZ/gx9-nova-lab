@@ -19,11 +19,11 @@
 
 | 顺序 | 文档 | 用途 |
 |---|---|---|
-| 1 | [`project-map.md`](project-map.md) | 四个项目谁是谁、写权限、引用规则 |
+| 1 | [`project-map.md`](project-map.md) | 相关项目地图、底包分层、写权限、引用规则 |
 | 2 | [`architecture.md`](architecture.md) | 固件 / 加载链 / 载荷三层架构与目录职责 |
 | 3 | [`status.md`](status.md) | 当前固件、卡上镜像、构建基线、已验证能力 |
 | 4 | [`open-issues.md`](open-issues.md) · [`roadmap.md`](roadmap.md) | 卡在哪、下一步 |
-| 5 | [`analysis/luminol.md`](analysis/luminol.md) · [`analysis/openvg.md`](analysis/openvg.md) · [`analysis/lut-float.md`](analysis/lut-float.md) | 三条现行技术路线的总览 |
+| 5 | [`analysis/nova-gx9.md`](analysis/nova-gx9.md) · [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) · [`analysis/luminol.md`](analysis/luminol.md) | 现行基座与 LUT 浮窗；下一路线 Luminol 参考（旧 A/B 路线见 `status.md` 历史段） |
 | 6 | [`operations/`](#4-操作手册) | 刷机、救砖、构建、用卡 |
 
 > 只想知道“相机插卡崩了怎么办”：直接看 [`operations/rescue.md`](operations/rescue.md)。
@@ -42,13 +42,14 @@
 
 ## 3. 技术文档索引
 
-### 3.1 现行总览（先读）
+### 3.1 现行基座与总览（先读）
 
 | 文档 | 内容 |
 |---|---|
-| [`analysis/luminol.md`](analysis/luminol.md) | Luminol 移植：路线判断、六个实现模式、依赖缺口、FDL |
-| [`analysis/openvg.md`](analysis/openvg.md) | OpenVG（B 路线）：证据链、P1–P4、FHOOK、FDL |
-| [`analysis/lut-float.md`](analysis/lut-float.md) | LUT 浮窗：A 路线已真机可用、B 路线待飞、数据链 |
+| [`analysis/nova-gx9.md`](analysis/nova-gx9.md) | 现行基座 NOVA GX9 v12.0（`xwx-maker/nova` `nova-gx9`）与底包来源 hash 核对（§3.1） |
+| [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) | **现行** nova-gx9 上的 LUT 浮窗：接入点、渲染/按键/数据/清理；**v2 真机验证通过（2026-12-15）** |
+| [`analysis/luminol.md`](analysis/luminol.md) | 下一路线参考：“在 nova-gx9 上结合 luminol”——六个实现模式、依赖缺口、FDL |
+| [`analysis/openvg.md`](analysis/openvg.md) · [`analysis/lut-float.md`](analysis/lut-float.md) | **旧 navv 路线（已归档）**：OpenVG B 路线与 A 路线浮窗（历史参考） |
 
 ### 3.2 地址与接口（现行参考）
 
@@ -82,8 +83,9 @@
 
 | 文档 | 用途 |
 |---|---|
-| [`operations/build.md`](operations/build.md) | 构建卡载荷（`FAST=1` / 全量）、产物与校验 |
-| [`operations/card.md`](operations/card.md) | 卡根文件、CFG 键、使用与回滚 |
+| [`operations/nova-gx9-migration.md`](operations/nova-gx9-migration.md) | **现行**：nova-gx9 迁移 / 安装步骤、底包来源、回滚 |
+| [`operations/build.md`](operations/build.md) | **历史**：旧 navv 路线构建（`FAST=1` / 全量）；现行构建见 README §3 与 `../gx9-nova-gx9/gx9-studio/build.sh` |
+| [`operations/card.md`](operations/card.md) | **历史**：旧 navv 路线卡根 / CFG 键；现行用卡见 `operations/nova-gx9-migration.md` §2 |
 | [`operations/flash.md`](operations/flash.md) | 刷机两条路径、版本机制、三键门、造包链 |
 | [`operations/restore-dev-env.md`](operations/restore-dev-env.md) | 从官方固件恢复到开发基线（6 步 + 8 项核对） |
 | [`operations/service-mode-flash.md`](operations/service-mode-flash.md) | 唯一真机验证过的 service mode 刷机流程 |

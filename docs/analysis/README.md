@@ -1,6 +1,6 @@
 # 分析文档索引
 
-> 状态：**现行索引**（2026-12-14）。这里放现行总览、地址/接口与实现证据。
+> 状态：**现行索引**（2026-12-15 修订）。这里放现行总览、地址/接口与实现证据。
 > 被完全取代的旧篇已移入 [`../../archive/docs/analysis/`](../../archive/docs/analysis/)；
 > 仍然有用的细节篇保留在本目录，文件名统一为 kebab-case。
 
@@ -8,10 +8,12 @@
 
 | 文档 | 内容 |
 |---|---|
-| [`luminol.md`](luminol.md) | Luminol 移植：路线判断、六个实现模式、依赖与缺口、风险、下一步 |
-| [`openvg.md`](openvg.md) | OpenVG（B 路线）：证据链、地址摘要、P1–P4、FHOOK、FDL、判据 |
-| [`lut-float.md`](lut-float.md) | LUT 浮窗：需求、A 路线（真机可用）、B 路线、LUT 数据链、当前飞行 |
-| [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | nova-gx9 基座上的 LUT 浮窗：接入点、渲染/按键/数据/清理方案与约束；**真机验证通过（v2，2026-12-15）** |
+| [`nova-gx9.md`](nova-gx9.md) | **现行基座** NOVA GX9 v12.0（`xwx-maker/nova` `nova-gx9`）与底包来源 hash 核对（§3.1） |
+| [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | **现行** nova-gx9 基座上的 LUT 浮窗：接入点、渲染/按键/数据/清理方案与约束；**真机验证通过（v2，2026-12-15）** |
+| [`luminol.md`](luminol.md) | 下一路线参考：“在 nova-gx9 上结合 luminol”——路线判断、六个实现模式、依赖与缺口、风险 |
+| [`openvg.md`](openvg.md) · [`lut-float.md`](lut-float.md) | **旧 navv 路线（已归档）**：OpenVG B 路线与 A 路线浮窗 |
+
+> 旧 navv 路线已于 2026-12-15 归档；下面 §2–§5 中依赖 `port/gx9/navv4/` 的细节篇保留为历史证据与参考。
 
 ## 2. 地址与接口（现行参考）
 

@@ -6,6 +6,35 @@
 
 ## 2026-12-15
 
+### 文档与口径同步：底包来源分层、现行架构/项目地图/许可、issue #3 参考（2026-12-15）
+
+- **底包来源 hash 核对**：`out/packages/nova-gx9/GX9__V15.bin`（`e74d9bc9…`）、`gx9_setpolicy.py`
+  （`0b182759…`）、`out/card-nova-gx9-v12/NOVALUTS.BIN`（`bd14acf9…`）与 `hoangphi01/novax9` v0.1.0
+  release 同名资产逐字节同 hash（**引导层来自 novax9**）；`GX9LDR.BIN`（`e3e71b60…`，105,868 B）与
+  `NOVAUI.BIN`（`209808f1…`）来自 `xwx-maker/nova` `nova-gx9-v12.0`（**应用层**）。写入
+  `docs/analysis/nova-gx9.md` §3.1；`docs/status.md`、`docs/operations/nova-gx9-migration.md` 同步。
+- **项目地图重写**（`docs/project-map.md`）：收录 6 个相关项目（本体 / 现行基座 `xwx-maker/nova` /
+  引导层 `hoangphi01/novax9` / 上游 `frxncyyy/nova` / 参考套件 `LumiMod/Luminol` / 早期参考实现
+  `gx9-nova-menu`）；更正 novax9 “从未安装”旧口径；补底包分层、GPLv3 与引用规则；`docs/README.md`、
+  `docs/analysis/README.md` 索引同步。
+- **架构文档重写**（`docs/architecture.md`）：现行 nova-gx9 三层结构（`GX9__V15.bin` 0x0160 / loader
+  `0x047e0000` → `0x04758000` / 12 B GXLD 头 / `gx9-studio` 模块 / `GX9_HUD_SITE 0x047f9e0c` /
+  `__bss_end ≤ 0x047df000`）；旧 navv 加载链收进 §8 历史附录。
+- **README**：§1 项目关系、§2 底包分层、§3 现行构建/用卡（`../gx9-nova-gx9/gx9-studio/build.sh`；
+  卡根 `GX9LDR.BIN`+`NOVAUI.BIN`+`NOVALUTS.BIN`+`LUTS/`，拔电池 30 s，长按 MENU/SET；LUT 浮窗长按
+  AF/AE）、§4 已验证能力与已知限制（现行 + 旧线归档）、§6 仓库结构、§7 文档入口与 §8 许可同步。
+- **NOTICE**：新增现行基座 `xwx-maker/nova`（MIT + Commons Clause，fork 自 frxncyyy/nova，worktree
+  基于 `f99a3c0` + `a01ebb8`/`5570fce`）、引导层 `hoangphi01/novax9`（2026-12-14 起 GPLv3；引导资产
+  仅本地 `out/` 留存不随仓库分发）、`angelevil-code/gx9-nova-menu` 出处；Luminol 补下一路线定位。
+- **open-issues**：新增“现行路线（nova-gx9 基座）”N1–N6（BSS 余量 664 B、EVF/HDMI 非 1:1 不显示、
+  stock LV 退出清理边角、结合 luminol、自动亮度微闪、过缓冲屏 replay 叠加层）；旧 navv 表加归档标题；
+  文末记入 novax9 issue #3 外部参考（`https://github.com/FuchaZ/gx9-nova-lab/issues/3`）。
+- **旧页归档标注**：`docs/operations/card.md`、`docs/operations/build.md` 与 `docs/analysis/luminol.md`、
+  `openvg.md`、`lut-float.md` 顶部加“旧 navv 路线（2026-12-15 归档）/ 状态更新”横幅，指向现行文档。
+- **链接与引用修复**：`docs/roadmap.md`、`docs/analysis/lut-float-nova-gx9.md` 指向
+  `out/hwlogs/20261215-lut-float-test1/README.md` 的相对路径补足 `../`；`docs/analysis/openvg-gap.md`
+  的旧上游引用改为 `.nova-src/developer/src/assets.c`；`python tools/check_docs_links.py` 0 断链。
+
 ### navv34 DIAG / navv34b：尾部 stage + 心跳（O19 定位到 `entry` 返回后）
 
 - **navv34 DIAG**（`c582e594…`，261,420 B）：entry 在尾部 RAM `0x047580C0..` 写 stage（1–6）与心跳

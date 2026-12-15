@@ -1,9 +1,10 @@
 # NOTICE
 
 This repository contains original work (GX9 firmware research, tools, and
-documentation) and files derived from the NOVA project.
+documentation) and files derived from the NOVA project and other upstream
+projects.
 
-## Upstream: NOVA
+## Upstream: NOVA (frxncyyy/nova)
 
 - Project: NOVA
 - URL: https://github.com/frxncyyy/nova
@@ -21,6 +22,42 @@ Files in this repository that are derived from or based on NOVA include
 - `port/gx9_keys.h` — key layer, written as a GX9 replacement for NOVA's
   `key_hook` approach (independent implementation, referenced for interface
   compatibility).
+- `port/gx9/` — the archived navv payload sources (2026-12-13 migrated from
+  gx9-nova-menu; old route, archived 2026-12-15).
+
+## Current base: NOVA GX9 v12.0 (xwx-maker/nova, `nova-gx9` branch)
+
+- Project: NOVA (xwx-maker/nova, a fork of frxncyyy/nova)
+- URL: https://github.com/xwx-maker/nova
+- Branch: `nova-gx9` (release `nova-gx9-v12.0`, commit `f99a3c0`)
+- License: MIT License + Commons Clause License Condition v1.0 (inherits the
+  frxncyyy/nova license; the `main` branch keeps the upstream GX80/GX85 code)
+
+Our current code worktree `../gx9-nova-gx9` is based on `nova/nova-gx9` at
+`f99a3c0` plus our commits `a01ebb8` and `5570fce` (LUT floating card:
+`gx9-studio/src/gx9_float.c/.h`, `gx9-studio/src/gx9_ldr.c`, `build.sh`,
+`tools/test_float.c`). Those modifications are distributed under the same
+MIT + Commons Clause terms and retain the upstream attribution. The worktree
+is not vendored into this repository; it is tracked on its own branch
+(`feat/lut-float`) in this repository's `origin`.
+
+## Boot layer: NOVAX9 (hoangphi01/novax9)
+
+- Project: NOVAX9
+- URL: https://github.com/hoangphi01/novax9
+- License: GNU General Public License v3.0 (GPLv3), from 2026-12-14
+  (Copyright (C) 2026 hoangphi01 and the NOVAX9 contributors)
+- What is used: the GX9 persistent boot firmware `GX9__V15.bin`
+  (SHA-256 `e74d9bc9…`, 102,538,240 B, header `0x0160` / Ver 1.6) with its
+  loader at `0x047e0000` (reads `A:\GX9LDR.BIN` to `0x04758000`, validates
+  the 12-byte GXLD header), the `gx9_setpolicy.py` EEPROM policy unlock
+  script (SHA-256 `0b182759…`), and `NOVALUTS.BIN` (SHA-256 `bd14acf9…`).
+
+These files are byte-identical (same SHA-256) to the assets in the NOVAX9
+v0.1.0 release. They are kept only in the local, git-ignored `out/` directory
+and are NOT distributed by this repository. If you redistribute them, comply
+with GPLv3. The software layer (`GX9LDR.BIN` / `NOVAUI.BIN`) is NOT NOVAX9's
+own payload; it comes from xwx-maker/nova `nova-gx9` v12.0 as described above.
 
 ## Reference: LumiMod/Luminol (S5L1 container)
 
@@ -32,7 +69,22 @@ Files in this repository that are derived from or based on NOVA include
 `tools/bake_s5l_gx9.py` writes the S5L1 container layout documented by Luminol
 (64 B header + 0xBEEF 9³ block + Direct-YCbCr 17³/33³ table). The GX9 output
 uses a zero 0xBEEF block and a GX9-delta 17³ table; no Luminol source code or
-octant map is copied.
+octant map is copied. Luminol is also the reference suite for the next step
+("combine luminol on top of nova-gx9"); its software-layer patterns (M1–M6)
+are referenced read-only in `docs/analysis/luminol*.md` and not yet verified
+on this unit.
+
+## Reference implementation: angelevil-code/gx9-nova-menu
+
+- Project: gx9-nova-menu
+- URL: https://github.com/angelevil-code/gx9-nova-menu
+- License: MIT License + Commons Clause License Condition v1.0 (see the
+  repository's `LICENSE` / `LICENSE-NOVA.md`)
+
+`port/gx9/` was migrated from this project on 2026-12-13 (read-only
+reference; no shared history since fork point `18e93af`). The old navv route
+is archived; the project is not developed here and its conclusions are not
+treated as verified on this unit.
 
 ## Not included
 

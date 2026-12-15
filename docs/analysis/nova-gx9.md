@@ -1,6 +1,8 @@
 # 外部参考：xwx-maker/nova 的 GX9 分支（NOVA GX9 v12.0 / v9.0）
 
-> 2026-12-15 调研（用户提供链接）。只读分析 + 下载核对，未安装、未刷写。
+> 2026-12-15 调研（用户提供链接）：只读分析 + 下载核对（调研时未安装、未刷写）；
+> **当日已采用为现行基座并完成真机迁移**（见 [`../operations/nova-gx9-migration.md`](../operations/nova-gx9-migration.md)、
+> [`../status.md`](../status.md) §0）。
 > 来源：https://github.com/xwx-maker/nova → 分支 **`nova-gx9`**（`main` 的 README 还是 GX80 的，
 > GX9 的 README 在该分支，31 KB）。
 
@@ -32,6 +34,26 @@
    仍显示 1.5）。
 4. 之后升级只是覆盖 SD 卡文件（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN），拔电池 30 s 冷启。
 5. 回滚：还原自己备份的原厂 `GX9F.TXT` + 刷官方 v1.5。
+
+## 3.1 底包来源的 hash 核对（2026-12-15）
+
+| 文件 | 本地 SHA-256 | 来源核对 |
+|---|---|---|
+| `out/packages/nova-gx9/GX9__V15.bin`（102,538,240 B，`0x0160`/Ver 1.6） | `e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918` | 与 `hoangphi01/novax9` v0.1.0 release 的 `GX9__V15.bin` / `MC282.upd` **完全相同**；也与 `xwx-maker/nova` v9.0 release 的 `GX9__V15.bin` 相同 → **引导固件来自 novax9** |
+| `out/packages/nova-gx9/gx9_setpolicy.py`（15,743 B） | `0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72` | 与 `hoangphi01/novax9` v0.1.0 release 同名资产相同（xwx-maker/nova v12.0 release 同名资产亦同）→ **policy 解锁脚本来自 novax9** |
+| `out/card-nova-gx9-v12/NOVALUTS.BIN`（721,120 B） | `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8` | 与 `hoangphi01/novax9` v0.1.0 起各 release 同名资产相同 → **LUT 资产沿用 novax9** |
+| `out/card-nova-gx9-v12/GX9LDR.BIN`（105,868 B） | `e3e71b60755095c5ef973d3c1f7265957f01b108436d02e90b148ecd9393b5fb` | `xwx-maker/nova` `nova-gx9-v12.0` release 资产 → **应用层来自 xwx，不是 novax9 自己的 payload**（novax9 v0.1.0 `d72fbdb1…` 206,688 B；v0.2.2 `29fb70f4…` 120,860 B） |
+| `out/card-nova-gx9-v12/NOVAUI.BIN`（321,924 B） | `209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb` | `xwx-maker/nova` `nova-gx9-v12.0` release 资产 → 应用层 |
+| `out/card-lut-float-20261215/GX9LDR.BIN`（112,176 B） | `8448c9ae5fbaaa18958f1adc3b53d6cf4e6e8ace93f5620df5c33bdadd693060` | 我们的 `feat/lut-float` v2（基于 xwx `f99a3c0` + `a01ebb8` + `5570fce`） |
+
+**结论**：“底包来自 `hoangphi01/novax9`”只对**引导 / 安装层**成立（`GX9__V15.bin` + `0x047e0000`
+loader + `gx9_setpolicy.py` + `NOVALUTS.BIN`）。卡上运行的 `GX9LDR.BIN` 主程序与 `NOVAUI.BIN` 资产来自
+`xwx-maker/nova` 的 `nova-gx9` v12.0（基于 `frxncyyy/nova` 的 GX9 移植、复用 novax9 loader ABI）；
+我们的 LUT 浮窗 v2 是在此之上的增量。
+
+许可提示（2026-12-15 查询）：`hoangphi01/novax9` 于 2026-12-14 把许可改为 **GPLv3**；
+`xwx-maker/nova` 沿用 `frxncyyy/nova` 的 **MIT + Commons Clause**。引导层资产只留在本地 `out/`，
+不随仓库分发（见 [`../../NOTICE`](../../NOTICE)）。
 
 ## 4. 对我们的意义
 

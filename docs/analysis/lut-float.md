@@ -3,6 +3,11 @@
 > **本文件是 LUT 浮窗的现行入口。** 合并了启动报告、A 路线设计、LUT 静态加固与 S5L 数据链；
 > A 路线完整存档在 `_backups/navv23-float/`，B 路线（OpenVG/FHOOK）见
 > `OpenVG路线-总览-2026-12-14.md`。旧篇保留为证据（见 §6）。
+>
+> **状态更新（2026-12-15）**：旧 navv 路线已归档；本页记录的 A 路线（CPU raster）与 B 路线
+> 是旧基座上的实现，保留为历史证据与版式/键位参考。现行 nova-gx9 基座上的 LUT 浮窗
+> （v2 真机通过，`GX9LDR.BIN` `8448c9ae…`）见 [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md)；
+> 现行基座见 [`nova-gx9.md`](nova-gx9.md)。
 
 ---
 

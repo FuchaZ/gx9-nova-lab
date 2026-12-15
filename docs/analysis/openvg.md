@@ -3,6 +3,10 @@
 > **本文件是 OpenVG（B 路线）的现行入口。** 合并了可行性、差距表、结论与下一步、像素不可见、
 > 可见性突破、present 挂点五篇；`OpenVG-GX9地址表-2026-12-13.md` 仍作为独立地址参考保留。
 > 旧篇保留为证据与时间线（见 §8）。
+>
+> **状态更新（2026-12-15）**：旧 navv 路线已归档（迁到 `nova-gx9` 基座）；本文的 OpenVG B 路线 /
+> FHOOK / FDL 结论保留为历史证据与模式参考。现行基座见 [`nova-gx9.md`](nova-gx9.md)，
+> 现行 LUT 浮窗见 [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md)。
 
 ---
 

@@ -1,6 +1,6 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-15 深夜更新：迁移 nova-gx9 完成）。本文是“现在是什么状态”的唯一事实源。
+> 状态：**现行**（2026-12-15 深夜更新：迁移 nova-gx9 完成 + LUT 浮窗通过 + 文档口径同步）。本文是“现在是什么状态”的唯一事实源。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
 > 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
@@ -25,7 +25,7 @@
 |---|---|
 | 相机 | Panasonic Lumix DC-GX9（国行，单台） |
 | 官方固件 | 1.5（`firmware/GX9__V15.bin`；SHA-256 `c08354c9…`） |
-| 现行 flash | **nova-gx9 持久化引导固件**（`GX9__V15.bin`，包头 `0x0160`/Ver 1.6，sha256 `e74d9bc9…`；`hoangphi01/novax9` loader @ `0x047e0000`）——2026-12-15 深夜迁移完成 |
+| 现行 flash | **nova-gx9 持久化引导固件**（`GX9__V15.bin`，包头 `0x0160`/Ver 1.6，sha256 `e74d9bc9…`；与 `hoangphi01/novax9` v0.1.0 release 同名资产**逐字节同 hash**；`hoangphi01/novax9` loader @ `0x047e0000`）——2026-12-15 深夜迁移完成 |
 | 现行 EEPROM | policy `0x0001`（`ROM BACKUP → SD→DSC` 写回 1 字节；其余与 12-06 母版一致） |
 | 运行载荷 | `a:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C|1`；无自搬运） |
 | 卡运行时文件 | `GX9LDR.BIN` `8448c9ae…`（112,176 B，LUT 浮窗 v2 真机通过，2026-12-15 写卡）/ `NOVAUI.BIN` `209808f1…` / `NOVALUTS.BIN` `bd14acf9…` |
@@ -146,9 +146,11 @@
 | **B 路线**（OpenVG / present 前 HUD） | 可调、可见、静态定位完成；**P1 闪烁 / P2 对焦框 / P4 alpha 未收口**；FHOOK 待飞；B7 槽位冲突待修 |
 | **Luminol 移植** | 混合路线：保留 GX9 loader/门禁，移植软件层模式；真正缺口只剩 FDL 文字接口。**地基（O18）：navv32 自搬运已离线实现，待真机**。**2026-12-15 决定：改走现成 `nova-gx9` 基座**（loader 直载 `0x04758000`、无自搬运），再在其上做我们的 LUT 浮窗；步骤见 [`operations/nova-gx9-migration.md`](operations/nova-gx9-migration.md)。**代码工作区**：同级 worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，基于 remote `nova` 的 `nova/nova-gx9` @ `f99a3c0` = v12.0）|
 | **参考实现** | `angelevil-code/gx9-nova-menu` `origin/main` @ `d7ad69a`（navv51/stage 2），只读参考，未在本机复验；**`xwx-maker/nova` `nova-gx9` 分支**（NOVA GX9 v12.0/v9.0，GX9 v1.5，loader 直载 `0x04758000` 无自搬运）—— 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) |
+| **底包来源（2026-12-15 核对）** | **引导层** = `hoangphi01/novax9`（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN` 与 novax9 v0.1.0 release 同 hash）；**应用层** = `xwx-maker/nova` `nova-gx9` v12.0（基于 `frxncyyy/nova`）；**我们的增量** = LUT 浮窗 v2（`feat/lut-float`）。逐项 hash 见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) §3.1 |
 
 ## 7. 证据在哪里
 
+- 底包来源 hash 对照：[`analysis/nova-gx9.md`](analysis/nova-gx9.md) §3.1；项目地图：[`project-map.md`](project-map.md)
 - 地址与字节：[`analysis/addresses.md`](analysis/addresses.md)、
   [`analysis/openvg-addresses.md`](analysis/openvg-addresses.md)
 - 真机日志：`out/hwlogs/<日期>-<批次>/`（`NOVAHOLD.LOG`、CFG、`GX9BOOT.RUN`）

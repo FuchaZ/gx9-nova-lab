@@ -5,6 +5,11 @@
 >
 > 证据口径：**[A]** 逐字节/真机可复验；**[B]** 结构吻合（序言、调用形态、常量）；**[C]** 推断。
 > 上游代码全部来自 `_refs/Luminol`（S5 / MC801 V2.90，只读参考）。
+>
+> **状态更新（2026-12-15）**：项目已迁到 `nova-gx9` 基座（`xwx-maker/nova` `nova-gx9` v12.0 +
+> `hoangphi01/novax9` 引导层）；“在 nova-gx9 基座上结合 luminol”是现行下一路线。
+> 本文 §2 中旧 navv 的 A/B 路线（`port/gx9/navv4/`、FHOOK/FDL 飞行）已随迁移归档，只作模式与证据参考；
+> 现行基座见 [`nova-gx9.md`](nova-gx9.md)，缺口盘点见 [`luminol-gaps-2026-12-15.md`](luminol-gaps-2026-12-15.md)。
 
 ---
 

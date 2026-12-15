@@ -6,12 +6,17 @@
 > 2026-12-15 · 用户决定：**直接采用 `xwx-maker/nova` 的 `nova-gx9` 分支（NOVA GX9 v12.0）**，
 > 然后在其上再做我们的 LUT 浮窗。本文是可执行清单；来源 README 见
 > [`../analysis/nova-gx9.md`](../analysis/nova-gx9.md)。
+>
+> **底包来源核对（2026-12-15）**：引导层（`GX9__V15.bin`、`gx9_setpolicy.py`、`NOVALUTS.BIN`）
+> 与 `hoangphi01/novax9` v0.1.0 release 同名资产逐字节同 hash；应用层（`GX9LDR.BIN` 源码、
+> `NOVAUI.BIN`）来自 `xwx-maker/nova` `nova-gx9` v12.0。逐项 hash 见
+> [`../analysis/nova-gx9.md`](../analysis/nova-gx9.md) §3.1。
 
 ## 0. 现状 vs 目标
 
 | 项 | 现在（我们的开发基线） | nova-gx9 v12.0 |
 |---|---|---|
-| flash 固件 | `GX9_minimal_v154_signed`（`0x0154`；卡钩子 `0x8407D030` + stub `0x03E9F000`；公钥块官方） | 修改版持久化引导固件 `GX9__V15.bin`（sha256 `e74d9bc9…`） |
+| flash 固件 | `GX9_minimal_v154_signed`（`0x0154`；卡钩子 `0x8407D030` + stub `0x03E9F000`；公钥块官方） | 修改版持久化引导固件 `GX9__V15.bin`（sha256 `e74d9bc9…`；源自 `hoangphi01/novax9` v0.1.0，同 hash） |
 | 卡加载 | 卡钩子 → `0x00A13000`（自搬运到 VMA） | `hoangphi01/novax9` loader @ `0x047e0000` → `0x04758000`，12 B GXLD 头 |
 | EEPROM | 工厂 `policy=0`（`GX9F.TXT` 见 `out/eep_dump/`，与官方零差异） | 需 `policy=0x0001`（`gx9_setpolicy.py`，1 字节） |
 | 卡文件 | 我们的 navv* 载荷 / CFG / LUT | `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（`out/card-nova-gx9-v12/`） |

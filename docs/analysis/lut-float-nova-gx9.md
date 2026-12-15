@@ -298,5 +298,5 @@ peek / diag 复用（213-225），必须在锁内使用。
   `../_backups/_card_pre_lut-float-fix1_20261215/`（含测试后的 `GX9CFG.BIN` `da8f8495…`）；原 v12 备份仍在
   `../_backups/_card_pre_lut-float_20261215/`；保留 `NOVAUI.BIN`/`NOVALUTS.BIN`/`GX9CFG.BIN`，清 `GX9BOOT.RUN`；
   卡包快照 `out/card-lut-float-20261215/` 已更新。记录与复核清单见
-  [`out/hwlogs/20261215-lut-float-test1/README.md`](../out/hwlogs/20261215-lut-float-test1/README.md)。
+  [`out/hwlogs/20261215-lut-float-test1/README.md`](../../out/hwlogs/20261215-lut-float-test1/README.md)。
 - **v2 真机复核通过（用户，2026-12-15）**：反馈 **“测试完毕，完全符合预期”**——Fn2/DEL/Q.MENU 退出、SET 应用并自动收起、半按快门退出、其余交互（唤起/选择/强度/开关/持久化等）均正常；无残留、不弹相机 Q.MENU。复核后卡上 `GX9CFG.BIN` 为 `28fa6607…`（持久化生效）。**任务收口**。

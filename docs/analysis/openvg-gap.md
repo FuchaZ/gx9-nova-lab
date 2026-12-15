@@ -155,7 +155,7 @@ GX9 已有自己的等价物：`RO_SCR_LCD 0x07F98248` + record 的 `w/h/stride`
 
 ### 捷径 2：不用 FDL，用我们已有的字体（省 3 个入口 + 4 个全局）
 
-A 路线的 CPU raster 字体（`F_ROW`/`F_LG`/`F_MDB`，`repo/developer/src/assets.c`）
+A 路线的 CPU raster 字体（`F_ROW`/`F_LG`/`F_MDB`，`.nova-src/developer/src/assets.c`；旧路径 `repo/developer/src/assets.c`）
 是 4-bit RLE 位图。OpenVG 需要**矢量路径**，所以不能直接用。
 但可以：把位图字形转成 VG 的 `vg_draw_image`（需要 `create_std_img_dmp`），
 或者**继续用 CPU raster 画文字、只把卡片背景交给 VG**（混合方案）。
