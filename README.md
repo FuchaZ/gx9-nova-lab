@@ -122,6 +122,10 @@
 
 - 完整 SHA-256 与来源核对见 [`docs/analysis/nova-gx9.md`](docs/analysis/nova-gx9.md) §3.1；本仓库源码树不随附固件 / 引导层 / EXE 等大二进制（`out/` 中大部分产物不入库）。卡文件 `GX9LDR.BIN` 与 M 版 `NOVAUI.BIN` 通过 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `gx9-nova-card.zip` 提供（也可按[从源码构建](#build-from-source)生成）；`main` 分支同时包含 `NOVAUI` 字库变体 `out/novaui-opt/NOVAUI_A/B/C/M.BIN`。引导层资产（novax9 的 `GX9__V15.bin` / `gx9_setpolicy.py` 等）仍不随本仓库分发。
 - 引导层资产（`GX9__V15.bin` / `gx9_setpolicy.py` / `NOVALUTS.BIN`）与 `hoangphi01/novax9` v0.1.0 release 同名资产逐字节同 hash；其许可为 GPLv3，**不随本仓库分发**。
+- **为什么引导层不放进本仓库 Release**：`hoangphi01/novax9` 虽然声明 GPLv3，但其仓库目前明确写明完整 loader / 固件源码尚未公开（"full loader/payload source is not public yet"）；GPLv3 再分发二进制需要能按要求提供对应源码，因此本仓库不重新托管这两个文件，请直接从上游 release 下载：
+  - `gh release download v0.1.0 -R hoangphi01/novax9 -p GX9__V15.bin -p 'gx9_setpolicy.py'`
+  - 或访问 <https://github.com/hoangphi01/novax9/releases/tag/v0.1.0>
+  - 下载后核对：`GX9__V15.bin` 为 102,538,240 B / `e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918`；`gx9_setpolicy.py` 为 15,743 B / `0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72`。如果上游后续公开完整对应源码，或你获得了上游授权，再讨论是否合并进本仓库 Release。
 - 应用层资产（`NOVAUI.BIN`、基础 `GX9LDR.BIN` 源码）来自 `xwx-maker/nova` 的 `nova-gx9` v12.0。
 
 <a id="quick-start"></a>
@@ -186,7 +190,7 @@
 1. **相机**：Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 `MC282`），官方固件必须严格为 **Ver. 1.5（`0x0151`）**——在相机菜单「设置 → 版本显示」确认。GX80 / GX85 / GX7 Mark II（`MC262`）或其他机型**不要装**。
 2. **电池与 SD 卡**：电池满电（首次安装全程不能断电/拔卡/拔卡仓）；一张 SD 卡（建议先在相机内格式化；卡上如有照片请先自行备份）；读卡器。
 3. **电脑与网络**：能上网；Git（克隆仓库/获取工具用）；Python 3.10+（可选，用于 `gx9-tool` 与 LUT 烘焙）。**正常安装不需要自己编译**：Release 已提供已核验的卡文件；只有想自行构建或 Release 不可用时，才需要 `arm-none-eabi-gcc` 工具链和一个能运行 `build.sh` 的 shell（Linux/macOS 原生；Windows 可用 WSL 或 Git Bash/MSYS2）。
-4. **首次安装（仅原厂机）额外需要**：能访问 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载 `GX9__V15.bin` 与 `gx9_setpolicy.py`（提示词会让 AI 核对哈希）；电脑上一个长期保存 EEPROM 母版的文件夹。
+4. **首次安装（仅原厂机）额外需要**：能访问 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载 `GX9__V15.bin` 与 `gx9_setpolicy.py`（提示词会让 AI 核对哈希；本仓库 Release 不重新托管这两个 GPLv3 上游文件）；电脑上一个长期保存 EEPROM 母版的文件夹。
 5. **可选**：你想用的 `.cube` LUT 文件（没有也能装，界面会显示空列表）。
 
 **安全提醒：**首次安装会向相机 EEPROM 写入 1 字节 policy 并刷写一次修改版引导固件，这是唯一有风险的阶段。只能用**你自己相机**导出的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`，**绝不能使用别人的备份**。已解锁机身升级只需写卡，不碰 EEPROM / 固件。
@@ -224,9 +228,9 @@
 3. 准备 NOVAUI.BIN：
    - **优先**使用 Release 中的 `NOVAUI.BIN`，或主仓库 `out/novaui-opt/NOVAUI_M.BIN` 复制到资产目录时改名为 `NOVAUI.BIN`（254,326 B，SHA-256 = fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427）。
    - 如果该文件不存在，备选：`feat/custom-lut-only` 分支的 `gx9-studio/dist/NOVAUI.BIN`（321,924 B，SHA-256 = 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb）或 `out/novaui-opt/NOVAUI_C.BIN`（137,190 B，SHA-256 = 6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23）；选备选时告诉我中文显示可能不如 M 版完整。
-4. 仅首次安装（原厂机）需要准备：
-   - 从 hoangphi01/novax9 v0.1.0 release 获取修改版引导固件，文件名必须是 `GX9__V15.bin`（GX9 与 V15 之间两条下划线）。预期 102,538,240 B，SHA-256 = e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918。不要从其他来源拿。
-   - 从同一 release（或 `feat/custom-lut-only` 的 `gx9-studio/`）获取解锁脚本 `gx9_setpolicy.py`。预期 15,743 B，SHA-256 = 0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72。
+4. 仅首次安装（原厂机）需要准备（这两个上游文件不随本仓库 Release 分发，需从上游下载并核对）：
+   - 修改版引导固件 `GX9__V15.bin`（文件名两条下划线）：从 https://github.com/hoangphi01/novax9/releases/tag/v0.1.0 下载，或执行 `gh release download v0.1.0 -R hoangphi01/novax9 -p GX9__V15.bin`。预期 102,538,240 B，SHA-256 = e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918。不要从其他来源拿。
+   - 解锁脚本 `gx9_setpolicy.py`：从同一 release 下载（同上，把 `-p` 换成该脚本文件名，或浏览器/curl 下载）。预期 15,743 B，SHA-256 = 0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72。
 5. 把我系统上实际存在的哈希工具（sha256sum / shasum / PowerShell Get-FileHash / Python hashlib）用于以上每个文件，逐项报告实际大小和 SHA-256 前 16 位；任何一项不符就停止。
 6. 把核验过的文件整理到一个明确的临时资产目录（例如 `<工作目录>/assets/`），里面放齐 `GX9LDR.BIN`、`NOVAUI.BIN`；如果首次安装，再放 `GX9__V15.bin` 和 `gx9_setpolicy.py`；有 LUT 的话放 `LUTS/`（见阶段 4）。告诉我这个目录的实际绝对路径。
 
