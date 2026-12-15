@@ -26,13 +26,17 @@ NOVA GX9 v12.0，测试无 bug）。代码 worktree `../gx9-nova-gx9`（分支 `
 1. **LUT 浮窗**（先做）：读 `gx9-studio/src/gx9_ldr.c`（主循环/钩子）、`gx9_hud.c`/`gx9_ovl.c`
    （OSD 绘制）、`gx9_ui.c`（输入/菜单）→ 定接入点；参考 `port/gx9/navv4/nav_float.c`（8 行×34 px、
    `FGLASS`、10% 强度档、长按连续、Fn2 退出）。约束 image ≤ 224 KiB、`__bss_end ≤ 0x047df000`
-   （v12 余 ~10.9 KiB）。
+   （v12 基线实测 6,240 B 距 `0x047df000`、10,336 B 距 `0x047e0000`；实现后距 `0x047df000` 余 776 B）。
    - **接入点已定（2026-12-15）**：[`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md)。
      渲染 = `gx9_hud_before()` 的 Live View 分支（custom HUD 带内叠加 / stock 按卡片矩形局部 blit，
      写 `incoming` OSD 层，不冻结交换）；按键 = `gx9_key_after`（长按唤起 / 吞 Fn2）+ `gx9_ldr_step`
      队列动作；LUT 数据 = `gx9_apply_lut_slot` / `gx9_step_film` / `g_cur_rec.strength` +
-     `gx9_mark_recipe_edited` / `g_ldr.lut_enabled` + `gx9_sync_isp_state`；新增 `gx9_float.c/.h`。待拍板：
-     唤起键、catalog 范围、选择即生效与否、卡片位置（推荐见文 §6）。
+     `gx9_mark_recipe_edited` / `g_ldr.lut_enabled` + `gx9_sync_isp_state`；新增 `gx9_float.c/.h`。
+     默认按 §6 推荐（长按 AF/AE 唤起、当前类别+OFF、选择即生效、(52,56) 卡片）。
+   - **已离线实现（2026-12-15）**：`gx9_float.c/.h` + `gx9_ldr.c` + `build.sh` + `tools/test_float.c`；
+     `GX9LDR.BIN` 112,064 B / `10230b64…`，`__bss_end=0x047decf8`（距 `0x047df000` 余 776 B），
+     host `test_float` / `test_host` 与 `verify_gxld.py` PASS。**未上机、未写卡**；下一步：用户点头写卡后
+     真机验证（判据见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §5/§7.4）。
 2. **结合 luminol**：读 `analysis/luminol*.md` 的结论，判断 nova-gx9 基座上可移植的 luminol
    软件层模式。
 3. 构建/真机：`gx9-studio/build.sh`（arm-none-eabi-gcc）+ `tools/verify_gxld.py`；SD 卡冷启动验证。

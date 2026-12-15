@@ -11,7 +11,7 @@
 | [`luminol.md`](luminol.md) | Luminol 移植：路线判断、六个实现模式、依赖与缺口、风险、下一步 |
 | [`openvg.md`](openvg.md) | OpenVG（B 路线）：证据链、地址摘要、P1–P4、FHOOK、FDL、判据 |
 | [`lut-float.md`](lut-float.md) | LUT 浮窗：需求、A 路线（真机可用）、B 路线、LUT 数据链、当前飞行 |
-| [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | nova-gx9 基座上的 LUT 浮窗：接入点、渲染/按键/数据/清理方案与约束（2026-12-15） |
+| [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | nova-gx9 基座上的 LUT 浮窗：接入点、渲染/按键/数据/清理方案与约束；已离线实现（2026-12-15，待真机） |
 
 ## 2. 地址与接口（现行参考）
 

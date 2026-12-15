@@ -113,4 +113,4 @@ python gx9_setpolicy.py --locate-policy GX9F_policy1.txt       # 确认显示 0x
 - 我们现有的浮窗参考：`port/gx9/navv4/nav_float.c` 等（8 行 × 34 px、FGLASS、10% 强度档、
   长按连续、Fn2 退出）。
 - 待做：读 nova-gx9 的绘制/钩子模型（`gx9_ldr.c` 的 hook 安装、`gx9_hud.c`/`gx9_post.c` 的
-  overlay 通道）→ 设计把浮窗接到它的渲染/输入路径；注意 224 KiB 上限与 BSS 余量（v12 仅 10.9 KiB）。
+  overlay 通道）→ 设计把浮窗接到它的渲染/输入路径；注意 224 KiB 上限与 BSS 余量（v12 实测余 10,336 B 距 `0x047e0000` / 6,240 B 距 `0x047df000`）。

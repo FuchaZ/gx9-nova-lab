@@ -70,6 +70,18 @@
   `gx9_mark_recipe_edited` / `g_ldr.lut_enabled` + `gx9_sync_isp_state`。新增 `gx9_float.c/.h`
   （字体复用 NOVAUI.BIN；不改 hook；状态只占极小 BSS）。全文
   [`docs/analysis/lut-float-nova-gx9.md`](docs/analysis/lut-float-nova-gx9.md)。
+- **LUT 浮窗离线实现（nova-gx9，2026-12-15）**：worktree `../gx9-nova-gx9` `feat/lut-float` 新增
+  `gx9_float.c/.h`（8 行×34 px、320×368 @ (52,56)、玻璃 alpha 148、琥珀配色、NOVAUI 字体、0xRRGGBBAA
+  波段画布）并接入 `gx9_ldr.c`：custom HUD 带内叠加 + stock LV 仅卡片矩形 blit；长按 AF/AE 唤起
+  （短按 replay）、UP/DOWN/拨盘移动（选择即 `gx9_apply_lut_slot`）、LEFT/RIGHT 强度 ±10%、SET 重应用、
+  AF/AE 开关、`Fn2` 退出并吞到松开；长按连续 450/250 ms；wake/离屏/watchdog/重入全清理。
+  `build.sh` 加 `gx9_float.c`（`-Os`，本机工具链/Python 回退）；新增 `tools/test_float.c` host 测试。
+  **构建 PASS**：`GX9LDR.BIN` 112,064 B / `10230b64…`；`__image=0x04758000..0x047735c0`，
+  `__bss=0x047735c0..0x047decf8`（距 `0x047df000` 余 776 B / 距 `0x047e0000` 余 4,872 B）；
+  0 VFP/NEON、无 `__aeabi_*div`；`test_float` 全 PASS、既有 v12 `test_host` 全 PASS。并行静态审计已核对
+  接入点/基线构建/字体，并修正 `flt` 字段追加末尾（保 warm-DRAM 偏移）与 stock 静止取景 12 Hz 重绘兜底。
+  **未上机/未写卡**。
+  接入点/实现全文 [`docs/analysis/lut-float-nova-gx9.md`](docs/analysis/lut-float-nova-gx9.md) §7。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

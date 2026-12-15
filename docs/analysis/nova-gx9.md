@@ -20,7 +20,7 @@
   - 实测下载的 v12 `GX9LDR.BIN`：105,868 B，头状态 `0x444c5847 / 0x19d8c / 0xd`。
 - payload 固定链接 `0x04758000`：**无自搬运、无 boot.S**；硬约束 `__image_end - __image_start
   ≤ 0x38000`（224 KiB cap）、`__bss_end ≤ 0x047df000`（不碰 loader `0x047e0000` 与 postboot1
-  `0x047f0000`）。GX9LDR.BIN v12 = 105,868 B、0 VFP/NEON、BSS 余 10.9 KiB。
+  `0x047f0000`）。GX9LDR.BIN v12 = 105,868 B、0 VFP/NEON、BSS 距 `0x047e0000` 实测余 10,336 B（距 `0x047df000` 6,240 B；本机 GCC 14.2 重建口径）。
 - 资源放卡上另读：`NOVAUI.BIN` 321,924 B、`NOVALUTS.BIN` 721,120 B（SD 包
   `NOVAX9-Studio-v12.0-SDCard.zip`，sha256 `d4c1d909…`，内含空 `LUTS/` 目录）。
 

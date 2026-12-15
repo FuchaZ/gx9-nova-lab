@@ -11,6 +11,11 @@
 - **后续路线**：不再走自研 navv 载荷（旧线已归档）；**在 nova-gx9 基座上结合 luminol**
   （先做我们的 LUT 浮窗）。代码工作区：worktree `../gx9-nova-gx9`（分支 `feat/lut-float`，
   基于 `nova/nova-gx9` @ `f99a3c0`）。
+- **LUT 浮窗已离线实现（2026-12-15，未上机）**：新增 `gx9_float.c/.h` 并接入 `gx9_ldr.c`（长按
+  AF/AE 唤起、8 行×34 px 玻璃卡片 (52,56)、当前类别 catalog+OFF、强度 ±10%、选择即生效、`Fn2` 退出）；
+  `build.sh` 全量构建 + `verify_gxld.py` PASS：`GX9LDR.BIN` 112,064 B / `10230b64…`，
+  `__bss_end=0x047decf8`（距 `0x047df000` 余 776 B），host `test_float` + v12 `test_host` 全 PASS。
+  **未写 SD 卡**；详见 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) §7。
 - 旧 navv 路线（navv29 可用版 / navv32–35 / O18 / O19）保留在本文 §2 以下及
   `out/hwlogs/20261215-*`，为历史记录。
 
