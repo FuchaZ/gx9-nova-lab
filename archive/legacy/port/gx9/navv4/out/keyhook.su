@@ -1,0 +1,14 @@
+keyhook.c:19:keyhook_wrap	16	static
+keyhook.c:118:keyhook_patch	16	static
+keyhook.c:29:kh_bl_encode	0	static
+keyhook.c:125:keyhook_install	32	static
+keyhook.c:92:kh_lit	0	static
+keyhook.c:48:kh_bl_decode	0	static
+keyhook.c:65:kh_peek32	16	static
+keyhook.c:106:kh_relay_shape	8	static
+keyhook.c:74:kh_poke32	40	static
+keyhook.c:97:kh_relay_is_ff	8	static
+keyhook.c:111:kh_wipe_relay	8	static
+keyhook.c:167:keyhook_release	16	static
+keyhook.c:178:keyhook_armed	16	static
+keyhook.c:185:keyhook_calls	0	static

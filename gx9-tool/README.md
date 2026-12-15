@@ -135,7 +135,7 @@ python gx9-tool/gx9_tool.py driver-install --zadig tools/zadig/zadig.exe --apply
 | **自定义 LUT（S5L）** | 调用 `tools/bake_s5l_gx9.py --nova-slots --size 17/33`（自动探测 `--start` 与 1..64 槽）；校验 S5L1 头/版本/flags/CRC32；自动选连续空闲槽（槽位 1..64 全部给自定义 LUT，从 1 起找空位）；冲突需显式允许覆盖；重建 `LUTS/S5L.TXT` 清单；事务写卡 | 选 `.cube` 目录或预烘焙 `LUTS/` 目录、确认 |
 | **预烘焙 LUTS 写入** | 升级时可选写入预烘焙的 `LUTS/1..64.S5L` + 清单（`--luts-dir` / GUI 自动探测；纯自定义构建没有自带 56 条，需自己准备/烘焙）；内容一致的槽位自动跳过；内容不同需显式允许覆盖 | 确认清单 |
 | **首次安装 6 步向导** | 第 2 步把卡根三件套备份到电脑母版目录（记录哈希）；第 3 步调用你的 policy 脚本校验原厂 policy=0 → 生成解锁版候选（policy→1，只改 1 字节）→ 事务写卡根三件套；第 4/5 步给步骤与判据，用户确认后工具可代删三件套/固件包；第 5 步校验引导固件 `e74d9bc9…` 并写卡；第 6 步写运行卡；全程保存检查点 | **相机上**：备份 EEPROM、工程菜单 SD→DSC 写回、按住回放键 ▶ 刷写 Ver. 1.6（约 2 分钟）、拔电池冷启动、长按 `MENU/SET` / `AF/AE` 验证 |
-| **回滚 / 恢复** | 从最近/指定事务备份恢复（校验备份清单 SHA-256、卷身份、卡当前状态；不允许覆盖后续改动）；准备原厂写回三件套（可核对 policy=0x00，拒绝解锁版母版）；准备官方 v1.5 固件回滚包（校验 `c08354c9…`）；给出 A/B/C 分级回滚指引 | 相机工程菜单 SD→DSC 写回原厂、回放键刷官方固件；异常时按 `rescue.md` 操作 |
+| **回滚 / 恢复** | 从最近/指定事务备份恢复（校验备份清单 SHA-256、卷身份、卡当前状态；不允许覆盖后续改动）；准备原厂写回三件套（可核对 policy=0x00，拒绝解锁版母版）；准备官方 v1.5 固件回滚包（校验 `c08354c9…`）；给出 A/B/C 分级回滚指引 | 相机工程菜单 SD→DSC 写回原厂、回放键刷官方固件；异常时按 `docs/operations/recovery.md` 操作 |
 | **USB 驱动编排** | 只读 PnP 检测 `04DA:2370` 与 WinUSB 绑定（8 类状态 + 人话下一步）；查找/校验本地 Zadig（路径+来源+SHA-256）；可选从 https 来源按 SHA-256 下载到用户缓存；确认后启动本地 Zadig 并轮询 PnP 直到 `ready` 或超时 | 在 Zadig 窗口里选 `04DA:2370` → `WinUSB` → Install/Replace Driver |
 
 > 主流程（升级/首次安装/写运行卡）**不需要** USB 驱动或连接相机；只有仓库 `usb/` 的 service mode 只读核对工具需要 `04DA:2370`。
@@ -320,8 +320,8 @@ python gx9_tool.py selftest
 
 - 仓库总览与首次安装：[`../README.md`](../README.md)
 - 当前状态：[`../docs/status.md`](../docs/status.md) · 架构：[`../docs/architecture.md`](../docs/architecture.md)
-- 迁移清单：[`../docs/operations/nova-gx9-migration.md`](../docs/operations/nova-gx9-migration.md)
-- 刷机/救砖：[`../docs/operations/flash.md`](../docs/operations/flash.md) · [`../docs/operations/rescue.md`](../docs/operations/rescue.md)
+- 迁移清单：[`../docs/operations/install.md`](../docs/operations/install.md)
+- 刷机/救砖：[`../docs/operations/recovery.md`](../docs/operations/recovery.md)
 - 资产来源哈希对照：[`../docs/analysis/nova-gx9.md`](../docs/analysis/nova-gx9.md)
 - LUT / 统一 S5L 模型：[`../docs/analysis/lut-float-nova-gx9.md`](../docs/analysis/lut-float-nova-gx9.md)
 - 调研报告（只借鉴流程设计，未复制其代码/素材/地址）：[`../docs/analysis/s5-helper-research-2026-12-15.md`](../docs/analysis/s5-helper-research-2026-12-15.md)

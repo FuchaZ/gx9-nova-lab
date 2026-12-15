@@ -1,0 +1,10 @@
+pix_guard.c:31:pix_guard_reset	0	static
+pix_guard.c:42:pix_guard_latch	0	static
+pix_guard.c:48:pix_guard_ok	40	static
+pix_guard.c:24:in_ram	0	static
+pix_guard.c:106:pix_guard_tries	0	static
+pix_guard.c:107:pix_guard_zero	0	static
+pix_guard.c:108:pix_guard_ones	0	static
+pix_guard.c:109:pix_guard_alpha	0	static
+pix_guard.c:110:pix_guard_uniform	0	static
+pix_guard.c:111:pix_guard_last	0	static

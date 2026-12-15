@@ -123,7 +123,7 @@ C. 彻底恢复原厂（需要在相机上手动操作）
    4) 如果相机黑屏或反复重启：拔掉电池至少 2 分钟，把回滚文件放到 SD 卡，先插卡，
       再按住 PLAYBACK + Q.MENU 开机，进入回放模式并确认更新。
 
-更详细的说明见 docs/operations/rescue.md（相机异常时按里面的顺序操作）。
+更详细的说明见 docs/operations/recovery.md（相机异常时按里面的顺序操作）。
 """
 
 def _now_iso() -> str:
@@ -462,7 +462,7 @@ def prepare_official_firmware(
         raise SafetyError("SD 卡上还有别的固件或二进制文件：" + "、".join(unexpected) +
                           "。刷回官方固件前请先移走，只保留本次要用的 GX9__V15.bin。")
     warnings = ["这是用来恢复原厂的官方固件：写卡后按住回放键 ▶ 开机并确认更新，完成后立刻删除 SD 卡上的 GX9__V15.bin。"
-                "恢复原厂前请先写回你自己的原厂数据备份（见 docs/operations/rescue.md）。"]
+                "恢复原厂前请先写回你自己的原厂数据备份（见 docs/operations/recovery.md）。"]
     plan = card.build_plan(target, writes={"GX9__V15.bin": Path(official_fw_path)}, deletes=[], warnings=warnings)
     if plan.is_noop:
         return {"ok": True, "stage": "noop", "message": "SD 卡上已经是同一个官方固件，不用重写。", "result": None}

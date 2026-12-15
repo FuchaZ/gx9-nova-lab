@@ -1,0 +1,2 @@
+   text	   data	    bss	    dec	    hex	filename
+ 258324	   3104	 201832	 463260	  7119c	out/navv4.elf

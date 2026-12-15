@@ -1,0 +1,5 @@
+nav_lut_s5l.c:94:nav_s5l_title	80	static
+nav_lut_s5l.c:82:read_header	16	static
+nav_lut_s5l.c:113:nav_s5l_to_9x9x9	136	static
+nav_lut_s5l.c:52:rd32	0	static
+nav_lut_s5l.c:66:crc32_update	8	static

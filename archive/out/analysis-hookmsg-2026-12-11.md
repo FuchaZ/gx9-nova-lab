@@ -2,7 +2,7 @@
 
 > **状态：历史（事故包，已救回）。** `v154_signed`（`16da2b30…`）刷入后插卡必崩；
 > **12-11 12:4x 已救回官方，16:5x 已恢复开发基线**。
-> 复盘：[`../docs/rescue/POSTMORTEM-2026-12-11.md`](../../docs/operations/postmortem-2026-12-11.md)；
+> 复盘：[`../docs/rescue/POSTMORTEM-2026-12-11.md`](../docs/operations/postmortem-2026-12-11.md)；
 > 原始记录：[`../docs/rescue/INCIDENT-2026-12-11-hookmsg-boot-loop.md`](../docs/rescue/INCIDENT-2026-12-11-hookmsg-boot-loop.md)。
 > **不要再用这个包的落点思路**：`0x8407CF9A` 早于 FS 就绪。
 

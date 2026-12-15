@@ -4,9 +4,9 @@
 > present 前跳板（`FHOOK`）与 FDL 只读探针（`FDLPROBE`）已实现并过门禁；镜像 navv25
 > **255,592 B / `fd9b44a9…`**，**未写卡**。三篇现行总览：
 > [`Luminol移植`](../../docs/analysis/luminol.md) ·
-> [`OpenVG路线`](../../docs/analysis/openvg.md) ·
-> [`LUT浮窗`](../../docs/analysis/lut-float.md)；飞行配置与判据见
-> [`FHOOK-FDLPROBE-飞行说明`](../../docs/analysis/flight-fhook.md)。
+> [`OpenVG路线`](../docs/analysis/navv-legacy/openvg.md) ·
+> [`LUT浮窗`](../docs/analysis/navv-legacy/lut-float.md)；飞行配置与判据见
+> [`FHOOK-FDLPROBE-飞行说明`](../docs/analysis/navv-legacy/flight-fhook.md)。
 >
 > **2026-12-14（navv26→navv27）· Wi-Fi 连接复位：已上机三趟，仍复现；排除两项，崩点缩到 entry 中段。**
 > 第 1 趟 navv25 现场 `NOVAHOLD.LOG` 19 B `when=boot`；第 2 趟 navv26（同 boot entry 闸门，
@@ -66,7 +66,7 @@
 > 下一步 navv31 修 Fn2 切换。本线源码基线仍是本地分支 `f2b-lut-apply-hook` @ `cdc35f5`
 > （fork 点 `18e93af`；本线 41 提交 / 上游 44 提交，零共享；上游 navv5 起改为每版一目录），补丁集仍只到 `0013`；
 > 该工作树另有 3 处未提交的 PROBE-1/2 探针改动。
-> 详见 [`README.md`](README.md) §6 与 [`patches/gx9-nova-menu/README.md`](../../patches/gx9-nova-menu/README.md)。
+> 详见 [`README.md`](README.md) §6 与 [`patches/gx9-nova-menu/README.md`](../legacy/patches/gx9-nova-menu/README.md)。
 
 
 > **2026-12-11 凌晨更新**：12:18 原包已确认 = `out/card-flash-minimal/GX9__V15.bin`
@@ -90,7 +90,7 @@
 > - 根因：`0x9c` 只写 D-cache，而该 hook 在媒体任务循环里执行，此时缓存已刷新。
 > - **结论：软件层到头，需编程器/维修治具整体重刷 flash。** 详见
 >   [`docs/rescue/INCIDENT-2026-12-11-hookmsg-boot-loop.md`](../docs/rescue/INCIDENT-2026-12-11-hookmsg-boot-loop.md)。
-> - 新增刷机流程文档：[`docs/rescue/SERVICE-MODE-FLASH-PROCEDURE.md`](../../docs/operations/service-mode-flash.md)
+> - 新增刷机流程文档：[`docs/rescue/SERVICE-MODE-FLASH-PROCEDURE.md`](../docs/operations/service-mode-flash.md)
 >   ——service mode 写**项目公钥**（+`policy=1`）→ **不关机直接拔线** → 插卡进回放按「是」。
 >   实测确认：只写 `policy=1` 而公钥仍是官方，必卡 30%。
 > - 可复现脚本：`out/incident-2026-12-11/`（7 个，只读/只写 RAM）。

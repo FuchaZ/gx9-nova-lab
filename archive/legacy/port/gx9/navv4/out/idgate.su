@@ -1,0 +1,3 @@
+idgate.c:15:idgate_seen	0	static
+idgate.c:17:idgate_check	40	static
+idgate.c:13:ig_note	0	static

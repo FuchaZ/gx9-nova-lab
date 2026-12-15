@@ -1,0 +1,12 @@
+nav_lut_cube.c:225:nav_cube_to_9x9x9	208	static
+nav_lut_cube.c:77:is_sp	0	static
+nav_lut_cube.c:85:parse_num	32	static
+nav_lut_cube.c:153:node_rgb	16	static
+nav_lut_cube.c:171:clip255	0	static
+nav_lut_cube.c:172:node_cell	24	static
+nav_lut_cube.c:184:node_eval	128	static
+nav_lut_cube.c:78:kw_is	16	static
+nav_lut_cube.c:66:udiv64_32	20	static
+nav_lut_cube.c:164:node_pos	8	static
+nav_lut_cube.c:182:lerp	0	static
+nav_lut_cube.c:76:upc	0	static

@@ -6,6 +6,21 @@
 
 ## 2026-12-16
 
+### 仓库结构与文档整理
+
+- **旧 navv 源码归档**：`port/`、`patches/`、`p1-touch/`、`p2/` 与根目录早期研究脚本
+  `gx9_analyze.py`、`gx9_probe.py`、`gx9_recovery_probe.py` 迁入 `archive/legacy/`
+  （脚本默认 `out/` 路径已按新位置修正；`tools/` 中引用旧源码的路径同步更新）。
+- **文档分类与合并**：`docs/` 只保留现行文档（`status/open-issues/roadmap/architecture/project-map`、
+  `analysis/` 现行分析、`operations/` 的 `install/build/recovery/git-remotes`）；
+  旧 navv 分析与操作文档移入 `archive/docs/analysis/navv-legacy/` 与 `archive/docs/operations/`；
+  原 `rescue.md` + `flash.md` 合并精简为 `docs/operations/recovery.md`，新增现行
+  `docs/operations/install.md` 与重写 `docs/operations/build.md`。
+- **精简**：`README.md` 文件清单移除过期构建行；`docs/status.md`、`open-issues.md`、`roadmap.md`
+  删去旧 navv 流水/旧表（历史保留在 `archive/`、`CHANGELOG.md` 与 git 历史）；
+  `docs/README.md` 与 `archive/README.md` 更新为新目录口径；`python tools/check_docs_links.py` 0 断链，
+  `gx9-tool` 110 项单元测试 OK（1 跳过）。
+
 ### 中文 LUT 名全链路补齐：浮窗/HUD 修复 + 水印中文回退 + NOVAUI_M 601 汉字/自动补字
 
 - **浮窗/HUD 2-bit + UTF-8 修复（`985690ae…`，106,256 B）**：`gx9_float.c` 按 glyph flags 读 2-bit
@@ -265,7 +280,7 @@
 - **修正 O18 的搬迁窗口**：`0x04758000..0x04770000` 只有 **96 KiB**（全 FF + 零引用 + Wi-Fi 下
   stub 已验证）；`0x04770000..0x047F0000` 是原生 loader 的**插件预留区**（512 KiB，
   `a:\GX9.PLG` 会覆盖）。原报告的 `0x04758000..0x047E0000`（557 KB）不成立。
-- 新增 [`docs/analysis/self-relocation.md`](docs/analysis/self-relocation.md)：LMA `0x00A13000` /
+- 新增 [`docs/analysis/self-relocation.md`](archive/docs/analysis/navv-legacy/self-relocation.md)：LMA `0x00A13000` /
   VMA 分离、boot 段四步（memcpy → 清 BSS → dcache/icache → 跳 entry）、BSS 压缩账
   （若用插件区需压 ≈195.2 KB 且无余量）、relay 去留与验收判据。
 - 新增 `port/gx9/navv4/boot.S`（108 B，LMA `0x00A13008`，已单独汇编验证）；`$TMPDIR` 实验链接
@@ -300,7 +315,7 @@
   program 运行时 BSS/堆被 Wi-Fi 启动占用/覆盖。
 - 修复未实施；路线 A（搬 payload 到 `0x04758000` 尾区，需压 ≈161 KB + 改 loader/重刷）、
   B（Wi-Fi 安全模式）、C（canary 验证）、D（外部 novax9/0x04758000 路线）见
-  [`docs/analysis/o18-payload-region.md`](docs/analysis/o18-payload-region.md)。
+  [`docs/analysis/o18-payload-region.md`](archive/docs/analysis/navv-legacy/o18-payload-region.md)。
 - 正常 navv30 镜像 `4e6fd5e9…`；诊断镜像均只作本地证据，不随仓库提交。
 
 ### navv30：LDRONCE 诊断
@@ -318,8 +333,8 @@
   CRC 仍校验整图，仍失败才写 `badseal`。
 - 结果：镜像 **259,008 B / `9bac30be…`**，已写卡；真机冷启动长按 AF/AE 即可唤起；
   `test_navv4_gate.py` 加 G7 → 37/0；静态 562/0；完整构建 EXIT=0。
-- 证据：[`docs/analysis/navv28-resident-payload.md`](docs/analysis/navv28-resident-payload.md) ·
-  [`out/hwlogs/20261214-navv29-flight/`](out/hwlogs/20261214-navv29-flight/)
+- 证据：[`docs/analysis/navv28-resident-payload.md`](archive/docs/analysis/navv-legacy/navv28-resident-payload.md) ·
+  [`out/hwlogs/20261214-navv29-flight/`](out/hwlogs/20261214-navv29-flight)
 
 ### navv28 / navv28b：静默载荷常驻 + tick 无关闸门
 
@@ -330,8 +345,8 @@
 - navv28b：`nav_reopen()` 在 `install()` 前刷新 tick 派生状态，修“软重启后唤回被 later-boot
   guard 取消”；按住计时在 tick 回退时重定基准。
 - 结果：navv28b **258,996 B / `3f280ed2…`**，已写卡；冷启动唤起 ✅，Wi-Fi 复位仍 ❌（O18）。
-- 证据：[`docs/analysis/navv28-resident-payload.md`](docs/analysis/navv28-resident-payload.md) ·
-  [`out/hwlogs/20261214-navv28b-flight/`](out/hwlogs/20261214-navv28b-flight/)
+- 证据：[`docs/analysis/navv28-resident-payload.md`](archive/docs/analysis/navv-legacy/navv28-resident-payload.md) ·
+  [`out/hwlogs/20261214-navv28b-flight/`](out/hwlogs/20261214-navv28b-flight)
 
 ### A 路线 LUT 浮窗：8 行版式 + 强度档 + 长按
 
@@ -339,7 +354,7 @@
 - 触发键换回 **AF/AE**（`WAKEKEY=0x400`）；修 3 秒自动关闭（看门狗不再作用于 FLOAT/FPROBE）。
 - 强度改为 **0–100%、10% 一档（11 档）**，实时重打包；`↑/↓` 与强度键支持长按连续。
 - 结果：镜像 **256,336 B / `09e691bd…`**（navv25 代际），真机确认不闪、切换/烧录正常。
-- 证据：[`docs/analysis/lut-float.md`](docs/analysis/lut-float.md)
+- 证据：[`docs/analysis/lut-float.md`](archive/docs/analysis/navv-legacy/lut-float.md)
 
 ### B 路线 OpenVG：从“能画”到“可见 + 静态定位”
 
@@ -349,10 +364,10 @@
   `FDLPROBE` 只读探针（unicorn 20/0）。
 - 静态复核：真 `eglQuerySurface` = **`0x847F818C`**（`dpy ∈ {1,2}`）；present 在 flip 后还有
   两次 `0x847F2ED6` blit；AF 框走浮点 2D 引擎，**不是 VG**。
-- 证据：[`docs/analysis/openvg.md`](docs/analysis/openvg.md) ·
-  [`docs/analysis/present-hook.md`](docs/analysis/present-hook.md) ·
+- 证据：[`docs/analysis/openvg.md`](archive/docs/analysis/navv-legacy/openvg.md) ·
+  [`docs/analysis/present-hook.md`](archive/docs/analysis/navv-legacy/present-hook.md) ·
   [`docs/analysis/static-analysis.md`](docs/analysis/static-analysis.md) ·
-  [`docs/analysis/flight-fhook.md`](docs/analysis/flight-fhook.md)
+  [`docs/analysis/flight-fhook.md`](archive/docs/analysis/navv-legacy/flight-fhook.md)
 
 ### 测试与文档
 
@@ -369,8 +384,8 @@
 - `0024` `QUIET` 静默加载 + AFL 长按唤起；`0025` 唤起诊断；`0026` LUT 持久化 + LUT 页两态；
   `0027` S5L 17³ + 4 槽缓存（修切换卡顿）；`0028` Fn2 退出泄漏修复 + 冷启动排障。
 - 证据：[`docs/analysis/luminol.md`](docs/analysis/luminol.md) ·
-  [`docs/analysis/lut-float.md`](docs/analysis/lut-float.md) ·
-  [`patches/gx9-nova-menu/README.md`](patches/gx9-nova-menu/README.md)
+  [`docs/analysis/lut-float.md`](archive/docs/analysis/navv-legacy/lut-float.md) ·
+  [`patches/gx9-nova-menu/README.md`](archive/legacy/patches/gx9-nova-menu/README.md)
 
 ### 菜单内重启白屏闭环（0017）
 
@@ -385,7 +400,7 @@
 - 载荷源码从参考实现整体迁入 `port/gx9/`；本仓库成为唯一开发基线。
 - `gx9-main` 工作树退休；仓库改名 `gx9-nova-lab`；统一占位符、去掉写死盘符。
 - 参考实现降为只读；补丁集 `0001..0028` 保留为历史差异记录。
-- 事故复盘定稿：[`docs/operations/postmortem-2026-12-11.md`](docs/operations/postmortem-2026-12-11.md)
+- 事故复盘定稿：[`docs/operations/postmortem-2026-12-11.md`](archive/docs/operations/postmortem-2026-12-11.md)
 
 ## 2026-12-12
 
@@ -400,7 +415,7 @@
 
 - **hookmsg 事故**：把读卡 hook 从 `0x8407D030` 前移到 `0x8407CF9A`，FS 未就绪时读卡 →
   插卡必崩并循环重启。用 `PLAYBACK + Q.MENU` + 官方包救回；恢复开发基线。
-  复盘：[`docs/operations/postmortem-2026-12-11.md`](docs/operations/postmortem-2026-12-11.md)
+  复盘：[`docs/operations/postmortem-2026-12-11.md`](archive/docs/operations/postmortem-2026-12-11.md)
 - 中文菜单缺笔/方块根因：可变字体字重，不是编码；w300 修复。
 - LUT 回放门控；UI 焦点 + `OSDOFF` 真机结果；SMP 跨核 I-cache 修复（12-09 深夜延续）。
 - 证据：归档原文 §16–§39。
@@ -425,8 +440,8 @@
 
 - 中文菜单真机成功；`policy=1` + 不重启的操作顺序成立。
 - 造包 / 验签链验证；官方更新路径与三键路径的差异确认。
-- 证据：[`docs/operations/flash.md`](docs/operations/flash.md) ·
-  [`docs/operations/firmware-identity.md`](docs/operations/firmware-identity.md)
+- 证据：[`docs/operations/flash.md`](archive/docs/operations/flash-legacy.md) ·
+  [`docs/operations/firmware-identity.md`](archive/docs/operations/firmware-identity.md)
 
 ## 2026-12-06
 
@@ -434,4 +449,4 @@
 - v6 黑屏事故：`PLAYBACK + Q.MENU` + 插卡救回。
 - `GX9_stage1` / `auto_stage1` 系列实验：卡钩子、公钥、镜像尾部桩。
 - 证据：[`archive/docs/flash/GX9-刷机路径与更正-2026-12-06-full.md`](archive/docs/flash/GX9-刷机路径与更正-2026-12-06-full.md) ·
-  [`archive/v6-black-screen-2026-12-06/`](archive/v6-black-screen-2026-12-06/)
+  [`archive/v6-black-screen-2026-12-06/`](archive/v6-black-screen-2026-12-06)

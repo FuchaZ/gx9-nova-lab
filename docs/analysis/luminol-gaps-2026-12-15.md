@@ -1,12 +1,12 @@
 # Luminol M1–M6 在 GX9 上的缺口清单（并行只读盘点，2026-12-15）
 
-> **角色**：只读/离线并行分析；**未修改 `port/gx9/navv4/`、未改既有 docs、未写卡/刷机。**
+> **角色**：只读/离线并行分析；**未修改 `archive/legacy/port/gx9/navv4/`、未改既有 docs、未写卡/刷机。**
 > 依据：[`luminol.md`](luminol.md) §3/§4、[`luminol-upstream.md`](luminol-upstream.md)、
-> [`openvg.md`](openvg.md)、[`openvg-addresses.md`](openvg-addresses.md)、[`fdl.md`](fdl.md)、
-> [`present-hook.md`](present-hook.md)、[`flight-fhook.md`](flight-fhook.md)、
-> [`openvg-gap.md`](openvg-gap.md)，以及当前绑定/代码：
-> `port/gx9/luminol/README.md`、`s5_fw_api_gx9.{c,h}`、`s5_fw_fdl_gx9.{c,h}`、
-> `port/gx9/navv4/nav_vg_state.h`、`navanav.c`、`sites.h`、`docs/status.md`、`docs/roadmap.md`。
+> [`openvg.md`](../../archive/docs/analysis/navv-legacy/openvg.md)、[`openvg-addresses.md`](openvg-addresses.md)、[`fdl.md`](fdl.md)、
+> [`present-hook.md`](../../archive/docs/analysis/navv-legacy/present-hook.md)、[`flight-fhook.md`](../../archive/docs/analysis/navv-legacy/flight-fhook.md)、
+> [`openvg-gap.md`](../../archive/docs/analysis/navv-legacy/openvg-gap.md)，以及当前绑定/代码：
+> `archive/legacy/port/gx9/luminol/README.md`、`s5_fw_api_gx9.{c,h}`、`s5_fw_fdl_gx9.{c,h}`、
+> `archive/legacy/port/gx9/navv4/nav_vg_state.h`、`navanav.c`、`sites.h`、`docs/status.md`、`docs/roadmap.md`。
 > 证据口径：**A** 逐字节/真机；**B** 结构吻合/静态强；**C** 推断；**[未验证]** = 无证据。
 > 配套洞/搬迁分析：[`ram-holes-2026-12-15.md`](ram-holes-2026-12-15.md)。
 
@@ -101,7 +101,7 @@ GX9 是**另一套槽式引擎**（`fdl.md`）：
 ## 4. M4 —— 状态纪律：13 标量 + 4 矩阵 + 2 paint
 
 **上游参考**：`s5_ui_render.c:1987-2010`（保存）、`2035-2043`（设已知值）、`2082-2104`（严格逆序恢复）。
-**GX9 对应**：`port/gx9/navv4/nav_vg_state.{c,h}`：13 项标量/paint/矩阵 + `VG_CLEAR_COLOR`；
+**GX9 对应**：`archive/legacy/port/gx9/navv4/nav_vg_state.{c,h}`：13 项标量/paint/矩阵 + `VG_CLEAR_COLOR`；
 host `test_nav_vg_state` **35/22**（保存/恢复调用序列断言）。
 
 | # | 状态 | 缺口 | 等级 |

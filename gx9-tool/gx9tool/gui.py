@@ -801,7 +801,7 @@ class Gx9ToolApp:
         gt.insert("1.0", guide.ROLLBACK_GUIDE)
         gt.configure(state="disabled")
         gt.pack(fill="x", pady=(8, 0))
-        _label(p, "更详细的说明见 docs/operations/rescue.md（相机异常时按里面的顺序操作）。",
+        _label(p, "更详细的说明见 docs/operations/recovery.md（相机异常时按里面的顺序操作）。",
                9, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(2, 12))
 
     # ------------------------------------------------------------------ 页面 5：USB 驱动
@@ -900,7 +900,7 @@ class Gx9ToolApp:
                 "· 想暂时不用：拔掉 SD 卡，或者开机时按住 DISP 约 1 秒。",
                 "· 想还原 SD 卡：到“回滚与恢复”点“恢复到最近一次写卡前…”。",
                 "· 想彻底恢复原厂：准备你备份的相机原始数据，在相机工程菜单里写回，然后刷回官方 v1.5 固件。",
-                "· 相机黑屏或反复重启：拔掉电池至少 2 分钟，再按 docs/operations/rescue.md 的步骤处理。",
+                "· 相机黑屏或反复重启：拔掉电池至少 2 分钟，再按 docs/operations/recovery.md 的步骤处理。",
             ]),
             ("备份和日志", [
                 "· 每次写卡前，程序会自动把 SD 卡上将被替换的文件备份到电脑，可以在“更新 SD 卡 → 清理与恢复”里打开。",
@@ -2525,7 +2525,7 @@ class Gx9ToolApp:
             "文件核对：通过",
             "",
             "将把官方固件写入 SD 卡（先备份，写完后核对）。这是用来恢复原厂的固件；程序不会自动刷写。",
-            "⚠ 恢复原厂前请先写回你自己的相机原始数据（见 docs/operations/rescue.md）；完成后立刻删除 SD 卡上的 GX9__V15.bin。",
+            "⚠ 恢复原厂前请先写回你自己的相机原始数据（见 docs/operations/recovery.md）；完成后立刻删除 SD 卡上的 GX9__V15.bin。",
         ]
         if not self._confirm_write_dialog("第 C-3 步：准备官方 v1.5 固件", lines, ok_text="确认写入 SD 卡"):
             return

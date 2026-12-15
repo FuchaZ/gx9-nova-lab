@@ -234,7 +234,7 @@ OFFICIAL_ANCHORS: tuple[Anchor, ...] = (
         size=102538240,
         label="松下官方固件 v1.5（c08354c9…）",
         kind="official",
-        note="彻底回滚原厂时使用（见 docs/operations/rescue.md / flash.md）；用户自备",
+        note="彻底回滚原厂时使用（见 docs/operations/recovery.md）；用户自备",
     ),
 )
 

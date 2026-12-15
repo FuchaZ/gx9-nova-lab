@@ -2,7 +2,7 @@
 """payload_seal -- self-describing trailer + pre-load verification + failure fuse for GX9 payloads.
 
 WHY THIS EXISTS
-    The GX9 SD-boot stub (`port/gx9/loader_gx9.S`, the byte-for-byte GX80 v6 sequence) checks
+    The GX9 SD-boot stub (`archive/legacy/port/gx9/loader_gx9.S`, the byte-for-byte GX80 v6 sequence) checks
     exactly two things before it hands control to the card image:
 
         bytes_read >= 12                     (loader_gx9.S: cmp r5,#0xC)
@@ -16,7 +16,7 @@ WHY THIS EXISTS
     callee 0x0407C8EE.  "Detect a problem and return" is therefore the stock firmware path with
     zero flash writes.
 
-    This file is the packaging half; `port/gx9/common/payload_verify.c` is the in-payload half.
+    This file is the packaging half; `archive/legacy/port/gx9/common/payload_verify.c` is the in-payload half.
     Both implement the same 40-byte trailer and the same verdict codes.
 
 BORROWED
@@ -93,7 +93,7 @@ import sys
 import zlib
 from dataclasses import dataclass, asdict
 
-# --- protocol constants (must match port/gx9/common/payload_verify.h) -------------------------
+# --- protocol constants (must match archive/legacy/port/gx9/common/payload_verify.h) -------------------------
 GXLD_MAGIC = b"GXLD"
 SEAL_MAGIC = b"GX9S"
 TRAILER_SIZE = 40           # 0x00..0x1F fields + 8 zero pad; see the note in the docstring

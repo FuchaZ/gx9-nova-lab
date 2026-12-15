@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import gx9_cbuild as C  # noqa: E402
 
-SRC_LOADER = ROOT / "port" / "gx9_min_loader.c"
-LD_LOADER = ROOT / "port" / "gx9_min.ld"
-SRC_PLUGIN = ROOT / "port" / "gx9_min_plugin.c"
-LD_PLUGIN = ROOT / "port" / "gx9_min_plugin.ld"
+SRC_LOADER = ROOT / "archive" / "legacy" / "port" / "gx9_min_loader.c"
+LD_LOADER = ROOT / "archive" / "legacy" / "port" / "gx9_min.ld"
+SRC_PLUGIN = ROOT / "archive" / "legacy" / "port" / "gx9_min_plugin.c"
+LD_PLUGIN = ROOT / "archive" / "legacy" / "port" / "gx9_min_plugin.ld"
 
 LOADER_BASE = 0x84758000
 PLUGIN_BASE = 0x84770000

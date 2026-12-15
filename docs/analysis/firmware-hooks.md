@@ -3,8 +3,8 @@
 > 目的：把“payload 能挂在哪里、每个挂点怎么验证、搬到新址后 BL 够不够得着”放在一张表里，
 > 作为自搬运搬迁的施工图。**每条都标证据等级**（A = 逐字节/真机；B = 结构吻合；C = 推断）。
 >
-> 现行入口：[`../open-issues.md`](../open-issues.md) · [`o18-payload-region.md`](o18-payload-region.md)。
-> 地址常量的事实源仍是 `port/gx9/navv4/sites.h` 与各模块头文件；本文只汇总与搬迁相关的部分。
+> 现行入口：[`../open-issues.md`](../open-issues.md) · [`o18-payload-region.md`](../../archive/docs/analysis/navv-legacy/o18-payload-region.md)。
+> 地址常量的事实源仍是 `archive/legacy/port/gx9/navv4/sites.h` 与各模块头文件；本文只汇总与搬迁相关的部分。
 
 ## 1. 内存布局（含 2026-12-15 修正）
 
@@ -110,7 +110,7 @@ Thumb-2 `BL` 范围 ±16 MiB。以插件区 `0x04770000` 为 VMA 估算：
 1. **96 KiB 洞只能放 stub/relay**，放不下整个 payload（719,504 B）。
 2. **512 KiB 窗口 + 压缩已实施（navv32）**：`band_buf` 48→16 行（-110,592）、`s_s5l_body`
    33³ 整表→流式（-146,304）；image+bss = 463,204 B，`_end=0x047E10C8`，余 **61,240 B**
-   （见 [`self-relocation.md`](self-relocation.md)）。
+   （见 [`self-relocation.md`](../../archive/docs/analysis/navv-legacy/self-relocation.md)）。
 3. **“会被 `a:\GX9.PLG` 覆盖”不是官方行为**（见 §1.1），判定为条件可用（C 级）；卡上不要放
    第三方 `.PLG` / 注入 loader，仍建议用一次 canary 式飞行升 A。
 4. **新区在 Wi-Fi 后的稳定性仍没有真机证据**：`0x04758040` 只证明 96 KiB 区内的 stub 稳定，

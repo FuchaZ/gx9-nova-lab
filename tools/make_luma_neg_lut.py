@@ -9,7 +9,7 @@ Per docs/CAPTURE-LUT-SPEC.md §3 (upstream novax9):
 So one look gives a decisive A/B on real hardware: switch LUTFLAGS in NOVAHOLD.CFG
 and compare the saved JPEG on a computer.
 
-Table layout (see port/gx9/navv4/nav_lut.c and tools/cube2novaluts.py):
+Table layout (see archive/legacy/port/gx9/navv4/nav_lut.c and tools/cube2novaluts.py):
   header 8 B : 'N','L','U','T', count_u16_le, rec_u16_le (2212)
   record 2212 B: +0..18 name (19 B, NUL padded), +20 group (=11), +24 729x3 bytes
   entry order: (iy*9 + icb)*9 + icr, each channel 0..63

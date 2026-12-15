@@ -158,13 +158,13 @@ def build_wasm(tmp: Path) -> Path:
            "-ffreestanding", "-fno-builtin", "-fno-pic",
            # 注意：wasm32 不接受 -mno-unaligned-access（那是 ARM 专属开关）。
            # 少这个开关不影响等价性：cube.c/lut3d.c 本来就按字节/字对齐访问写。
-           "-I" + str(ROOT / "port"),
+           "-I" + str(ROOT / "archive" / "legacy" / "port"),
            "-I" + str(ROOT / ".nova-src" / "developer" / "src"),
            "-Wl,--no-entry", "-Wl,--export-all", "-Wl,--allow-undefined",
            "-Wl,--initial-memory=16777216", "-Wl,--max-memory=16777216",
            "-Wl,-z,stack-size=1048576",
            "-o", str(out),
-           str(ROOT / "port" / "gx9_hostsim.c"),
+           str(ROOT / "archive" / "legacy" / "port" / "gx9_hostsim.c"),
            str(ROOT / ".nova-src" / "developer" / "src" / "cube.c"),
            str(ROOT / ".nova-src" / "developer" / "src" / "lut3d.c")]
     r = subprocess.run(cmd, capture_output=True, text=True)

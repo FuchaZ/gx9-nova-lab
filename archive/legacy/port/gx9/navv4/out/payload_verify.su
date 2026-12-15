@@ -1,0 +1,5 @@
+payload_verify.c:73:payload_seal_read	56	static
+payload_verify.c:28:pv_get32	0	static
+payload_verify.c:34:pv_get16	0	static
+payload_verify.c:116:payload_verify	56	static
+payload_verify.c:48:pv_crc32	8	static

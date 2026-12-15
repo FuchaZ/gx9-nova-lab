@@ -31,9 +31,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "port" / "gx9_swapprobe.c"
-LD = ROOT / "port" / "gx9_swapprobe.ld"
-INC = [ROOT / "port", ROOT / ".nova-src" / "developer" / "src"]
+SRC = ROOT / "archive" / "legacy" / "port" / "gx9_swapprobe.c"
+LD = ROOT / "archive" / "legacy" / "port" / "gx9_swapprobe.ld"
+INC = [ROOT / "archive" / "legacy" / "port", ROOT / ".nova-src" / "developer" / "src"]
 PB1 = ROOT / "out" / "fw15" / "postboot1.bin"
 PB1_BASE = 0x847F0000
 PROG = ROOT / "out" / "fw15" / "program.bin"
@@ -46,7 +46,7 @@ EXIT_NOFIRMWARE = 4
 
 # ────────────────────────────────────────────────────────── 期望值（唯一来源：源码 + 固件）
 #
-# 从 port/gx9_swapprobe.c 里读 #define，不在这里抄第二份 —— 抄第二份就会漂。
+# 从 archive/legacy/port/gx9_swapprobe.c 里读 #define，不在这里抄第二份 —— 抄第二份就会漂。
 _WANT_MACROS = (
     "SW_SITE", "SW_SITE_ORIG", "SW_FUNNEL", "SW_EGL_WAIT",
     "SW_DCACHE_CI", "SW_DCACHE_CLEAN", "SW_ICACHE_ALL",

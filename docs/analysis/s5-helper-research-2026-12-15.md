@@ -318,7 +318,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 | 8 | **白名单路径 + 拒绝链接/重解析点 + 越界** | `safe_path()`、`backup_library.plain()` | 只允许固定文件名与 `LUTS/` 等目录；拒绝 symlink/junction |
 | 9 | **运行包/资产清单自校验** | `bridge.verify_package()`、`card_backend.verify_runtime()`、`runtime/manifest.sha256` | 内置 GX9 资产哈希锚点表，启动先校验 |
 | 10 | **危险动作永不自动化** | `first_install.py` 的 `automatic_firmware_flash: False` + `NEXT_STEPS` | 刷引导固件 / EEPROM 写回全部只给步骤与完成判据 |
-| 11 | **完成判据 = 读回/结果态，不是进度条/弹窗** | `Backend.Ready()`；`rescue.md` 硬规则 | 判据引本仓库 `docs/status.md`/`hwlogs` 的真机结论 |
+| 11 | **完成判据 = 读回/结果态，不是进度条/弹窗** | `Backend.Ready()`；`recovery.md` 硬规则 | 判据引本仓库 `docs/status.md`/`hwlogs` 的真机结论 |
 | 12 | **按阶段失败记录 + 可操作下一步** | `first_install.py` except 分支；`使用说明.txt` §16 | 写 `deploy_log.json`（stage/error/目录），给"不要重复/不要插卡回相机"等指引 |
 | 13 | **离线备份分类 + 局限性声明** | `backup_library.classify()` + `LIMITATION` | GX9 `GX9F/GX9A/GX9U` 母版校验，明确"仅核验文件，不证明当前机身" |
 | 14 | **本地固定磁盘限制** | `WindowsLocalFiles.validate_local()`（`GetDriveTypeW==3`） | 备份必须放电脑本地固定盘，不能放 SD 卡/网络盘 |
@@ -336,7 +336,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 4. **RAM 解锁自动化不可模仿**：S5 的一键流程会自动改写相机 RAM（签名/版本门控位）并打开固件更新菜单（只是最后刷机由用户确认）。GX9 的持久改动（EEPROM policy 1 字节 + 引导固件刷写）风险更高，**不提供自动化**，只做向导 + 文件准备 + 校验 + 指引。
 5. **固定口令不是好的小白护栏**：`MAKE_RESCUE_V29`、`FIRST_INSTALL_CONFIRM` 的 token 防误触有效，但可复制粘贴绕过；GX9 用"勾选 + 醒目危险说明 + 让用户手动输入机型词（如 `GX9`）或确认词"即可，不必照搬其文案。
 6. **过重依赖**：508.7 MiB 包含 Python 35.9 MB、Node 91 MB（只给验证脚本用）、两个 90 MB 固件、173 MB gallery。GX9 工具只依赖系统 Python + tkinter，几十 KB～几 MB。
-7. **"未做真机验证"的自述**：S5 多处 `physical_camera_tested: false`。GX9 工具的判据以本仓库**真机验证过的事实**为准（`docs/status.md`、`docs/operations/nova-gx9-migration.md`、`out/hwlogs/…`），不要把未经本机验证的步骤写进向导。
+7. **"未做真机验证"的自述**：S5 多处 `physical_camera_tested: false`。GX9 工具的判据以本仓库**真机验证过的事实**为准（`docs/status.md`、`docs/operations/install.md`、`out/hwlogs/…`），不要把未经本机验证的步骤写进向导。
 8. **隐私**：`GX9F.TXT/GX9A.TXT/GX9U.TXT` 是每台机身唯一校准数据（README/迁移文档明示不可用别人的）；工具日志不记录 EEPROM 内容；备份目录不入 git（本仓库 `.gitignore` 已有 `out/` 等排除）。
 
 ---
@@ -347,7 +347,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 
 - 目标用户：只会在 Windows 上点按钮、插读卡器的小白；不懂命令行、不懂哈希。
 - 原则：**只读先行** → **状态分流** → **一次一屏** → **说人话** → **危险步骤不代劳** → **任何写操作可预览、可撤销** → **失败可还原**。
-- 现有部署链（本仓库 README / `docs/operations/nova-gx9-migration.md`）：原厂 GX9 v1.5 → 工程菜单 `ROM BACKUP → DSC→SD` 备份 `GX9F/GX9A/GX9U.TXT` → `gx9_setpolicy.py` 把 `0xc00d` policy word 从 `0x0000` 改为 `0x0001` → 卡根放解锁版 `GX9F.TXT` + 原版 `GX9A.TXT` + `GX9U.TXT`（三件套齐全）→ 工程菜单 `ROM BACKUP → SD→DSC` 写回 → 删卡上 TXT → 卡根放 `GX9__V15.bin`（Ver 1.6，`e74d9bc9…`）→ **按住回放键 ▶ 开机** → 屏幕提示 Ver 1.6 更新 → 约 2 分钟 → 自动重启（菜单仍显示 1.5 正常）→ 删卡上 `GX9__V15.bin` → 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（+ `LUTS/`）→ **拔电池约 30 秒冷启动** → 长按 `MENU/SET` ≥ 0.5 秒；长按 `AF/AE` ≥ 0.6 秒。回滚：原厂母版 `GX9F.TXT` 写回 + 刷回官方 v1.5。
+- 现有部署链（本仓库 README / `docs/operations/install.md`）：原厂 GX9 v1.5 → 工程菜单 `ROM BACKUP → DSC→SD` 备份 `GX9F/GX9A/GX9U.TXT` → `gx9_setpolicy.py` 把 `0xc00d` policy word 从 `0x0000` 改为 `0x0001` → 卡根放解锁版 `GX9F.TXT` + 原版 `GX9A.TXT` + `GX9U.TXT`（三件套齐全）→ 工程菜单 `ROM BACKUP → SD→DSC` 写回 → 删卡上 TXT → 卡根放 `GX9__V15.bin`（Ver 1.6，`e74d9bc9…`）→ **按住回放键 ▶ 开机** → 屏幕提示 Ver 1.6 更新 → 约 2 分钟 → 自动重启（菜单仍显示 1.5 正常）→ 删卡上 `GX9__V15.bin` → 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（+ `LUTS/`）→ **拔电池约 30 秒冷启动** → 长按 `MENU/SET` ≥ 0.5 秒；长按 `AF/AE` ≥ 0.6 秒。回滚：原厂母版 `GX9F.TXT` 写回 + 刷回官方 v1.5。
 
 ### 4.2 形态与平台（建议）
 
@@ -419,7 +419,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 | A 临时停用（不写卡） | 拔卡，或删/改名卡根 `GX9LDR.BIN`；或开机时按住 `DISP` 1 秒跳过本次加载 | 只显示步骤 |
 | B 卡内容还原 | 用电脑端最近事务记录还原（`--restore-last`） | 复用 §4.9 事务还原（先预览，再确认） |
 | C 彻底恢复原厂 | 用户自己的原厂母版 `GX9F.TXT`（+ `GX9A.TXT`/`GX9U.TXT`）→ 工程菜单 `ROM BACKUP → SD→DSC` 写回 EEPROM → 刷回官方 v1.5 固件（`firmware/GX9__V15.bin`，哈希 `c08354c9…`，用户自备、命名 `GX9__V15.bin` 放卡根 → 回放键更新） | 只做文件准备 + 校验 + 指引；**永不**使用别人的 EEPROM 文本；对未知哈希的固件包直接拒绝 |
-| 变砖/异常 | 引用 `docs/operations/rescue.md` 决策树：拔电池 ≥ 2 分钟 → 卡根放回滚包 → **先插卡** → 按住 `PLAYBACK + Q.MENU` 上电 → 回放模式 → 更新确认；提醒三键不可靠 | 显示指引 + 链接到文档 |
+| 变砖/异常 | 引用 `docs/operations/recovery.md` 决策树：拔电池 ≥ 2 分钟 → 卡根放回滚包 → **先插卡** → 按住 `PLAYBACK + Q.MENU` 上电 → 回放模式 → 更新确认；提醒三键不可靠 | 显示指引 + 链接到文档 |
 
 ### 4.8 LUT 烘焙（`tools/gx9_deploy/lut.py`）
 
@@ -532,8 +532,8 @@ tools/gx9_deploy/tests/        # 合成目录 + FakeCards 平台注入的单元�
 | `README.md` | 部署链、文件清单与 SHA-256 锚点、首次安装 6 步、更新/回滚、安全与恢复、许可（MIT + Commons Clause） |
 | `docs/status.md` | 当前状态（nova-gx9 v12.0、LUT 浮窗 v2 真机通过、S5L 离线构建、卡文件） |
 | `docs/architecture.md` | 三层结构（flash / loader 0x047e0000 / 卡载荷）、目录职责、安全边界 |
-| `docs/operations/nova-gx9-migration.md` | 迁移 6 步（回官方 v1.5 → EEPROM 备份 → policy 解锁 1 字节 → 写回 → 刷 `GX9__V15.bin` → 卡运行时文件） |
-| `docs/operations/flash.md` / `rescue.md` | 刷机路径与救砖决策树、"绝对不要做"清单 |
+| `docs/operations/install.md` | 迁移 6 步（回官方 v1.5 → EEPROM 备份 → policy 解锁 1 字节 → 写回 → 刷 `GX9__V15.bin` → 卡运行时文件） |
+| `docs/operations/recovery.md` / `recovery.md` | 刷机路径与救砖决策树、"绝对不要做"清单 |
 | `tools/README.md` / `tools/bake_s5l_gx9.py` | 离线工具清单；`--nova-slots` → `A:\LUTS\1..16.S5L`、`--gx9-slots` → `LUT00..03.S5L`；S5L1 容器说明 |
 | `usb/README.md` | service mode 工具（会连相机，慎用；`gx9_usb_read.py` 等） |
 | `out/README.md` | 实验产物与真机日志索引（`out/hwlogs/…`、`out/card-*` 不入库） |

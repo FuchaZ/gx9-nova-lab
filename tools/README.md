@@ -17,5 +17,10 @@
 | `rebuild_novaui_misans.py` | 在 C 版 `NOVAUI.BIN` 上把 f0/f1/f2 全部汉字改用 MiSans-Medium 重渲染，并按 `out/novaui-opt/misans_extra_chars.txt` 新增常用汉字（生成 NOVAUI_M）；`--lut-dir <路径>` 递归扫描 `.S5L/.cube/.CUB` 标题的 CJK 字、`--update-extra-file` 重建成功后把新增字自动追加到 extra chars 文件（`--font` 缺省探测 `%APPDATA%` / `%LOCALAPPDATA%` 的 `misyrup/fonts/MiSans-Medium.ttf`）；依赖 Pillow + fontTools + MiSans TTF，写后自检；`test_rebuild_novaui_misans.py` 自测 |
 | `lzo1x.py` / `sqfs_read.py` | 压缩与 squashfs 读取 |
 | `check_usb*.ps1` | Windows 侧 USB 枚举检查（只读） |
+| `check_docs_links.py` | Markdown 相对链接检查（`python tools/check_docs_links.py`） |
+
+> 旧 navv 路线的源码/补丁/探针和早期研究脚本已迁到 [`../archive/legacy/`](../archive/legacy/README.md)；
+> 本目录中引用旧源码的脚本（`gx9_cbuild.py`、`gx9_cube_test.py`、`gx9_minbuild.py`、`gx9_swapprobe_build.py`、`gx9_gate_trace_build.py`）已把路径更新为 `archive/legacy/port/`。
+> 现行构建见 [`../docs/operations/build.md`](../docs/operations/build.md)。
 
 约定：**固件镜像、密钥、dump 一律不放在仓库里**（`.gitignore` 已排除 `fw/`、`secrets/`、`out/`）。

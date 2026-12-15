@@ -8,7 +8,7 @@
 >
 > **状态更新（2026-12-15）**：项目已迁到 `nova-gx9` 基座（`xwx-maker/nova` `nova-gx9` v12.0 +
 > `hoangphi01/novax9` 引导层）；“在 nova-gx9 基座上结合 luminol”是现行下一路线。
-> 本文 §2 中旧 navv 的 A/B 路线（`port/gx9/navv4/`、FHOOK/FDL 飞行）已随迁移归档，只作模式与证据参考；
+> 本文 §2 中旧 navv 的 A/B 路线（`archive/legacy/port/gx9/navv4/`、FHOOK/FDL 飞行）已随迁移归档，只作模式与证据参考；
 > 现行基座见 [`nova-gx9.md`](nova-gx9.md)，缺口盘点见 [`luminol-gaps-2026-12-15.md`](luminol-gaps-2026-12-15.md)。
 
 ---
@@ -73,7 +73,7 @@ Luminol 路线上限高一个量级。当前选择是**混合路线**：保留�
   可由 delta 推出，B 级）。
 - **FDL 6 个**：S5 的 `text_create_path/release_path/draw_path` 在 GX9 上是数据（A 级否证）；
   GX9 自有引擎已定位（`0x847FD316` layout / `0x847FD962` draw），**接口不同**，必须写封装。
-  **草案已写**（`port/gx9/luminol/s5_fw_fdl_gx9.{c,h}`，host 55/0，未链接）；参数形状仍为 [C]，
+  **草案已写**（`archive/legacy/port/gx9/luminol/s5_fw_fdl_gx9.{c,h}`，host 55/0，未链接）；参数形状仍为 [C]，
   等 `FDLPROBE` 飞行定型。
 - **fs 13 个**：GX9 6 个入口签名全不同；浮窗路径用 `p_file_*` 即可，不必逐个实现。
 - **dram 4 个**：路径 A/B 都不需要（payload `.bss` 约 1.1 MiB 够用；插件平台才要 16 MiB 池）。

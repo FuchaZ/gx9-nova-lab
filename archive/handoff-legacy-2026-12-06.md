@@ -20,8 +20,8 @@
 - **触发**：`0x8407D030` 只在媒体 type 0/2 触发 → **插卡后要拍照一张**才出菜单；
   这是落点行为，不是失败。
 - **刚关闭的事故**：hookmsg（`0x8407CF9A`）插卡必崩 → 已救回官方 → 已恢复基线。
-  复盘：[`../rescue/POSTMORTEM-2026-12-11.md`](../docs/operations/postmortem-2026-12-11.md)。
-- **恢复步骤**：[`../flash/RESTORE-DEV-ENV.md`](../docs/operations/restore-dev-env.md)（从官方 6 步回到基线）。
+  复盘：[`../rescue/POSTMORTEM-2026-12-11.md`](docs/operations/postmortem-2026-12-11.md)。
+- **恢复步骤**：[`../flash/RESTORE-DEV-ENV.md`](docs/operations/restore-dev-env.md)（从官方 6 步回到基线）。
 - 现行完整状态以 [README.md](../README.md) §2 与 [PROGRESS.md](progress/PROGRESS-2026-12-14-full.md) §20–§21 为准；
   下文 2026-12-08 块保留为菜单真机成功记录。
 
@@ -131,7 +131,7 @@
 > 随后熄灭；**插卡**流程可继续走到回放模式。
 
 **自定义固件已刷入过相机，「更新入口永久失效」的结论不成立。**
-完整事实见 [`GX9-刷机路径与更正.md`](../docs/operations/flash.md)，与本文冲突时以它为准。
+完整事实见 [`GX9-刷机路径与更正.md`](docs/operations/flash-legacy.md)，与本文冲突时以它为准。
 
 > ⚠️ 本表是 **2026-12-08 14:10 的快照**；当前 flash 已是 `GX9_auto_stage1_3key.bin`
 > （见本文开头与 README §2），不要把本表的“官方 1.5 原样”当现行状态。

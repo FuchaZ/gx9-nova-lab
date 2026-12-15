@@ -1,0 +1,9 @@
+lut3d_exp/lut3d_lite.c:9:lut3d_pack	72	static
+lut3d_exp/lut3d_lite.c:32:lut3d_node_ijk	60	static
+lut3d_exp/lut3d_lite.c:52:lut3d_sig_write	0	static
+lut3d_exp/lut3d_lite.c:65:lut3d_sig_serial	0	static
+lut3d_exp/lut3d_lite.c:73:lut3d_apply_packed	8	static
+lut3d_exp/lut3d_lite.c:92:lut3d_disable	0	static
+lut3d_exp/lut3d_lite.c:104:lut3d_packed_valid	0	static
+lut3d_exp/lut3d_lite.c:114:lut3d_identity_lut	16	static
+lut3d_exp/lut3d_lite.c:131:lut3d_unpack_node	0	static

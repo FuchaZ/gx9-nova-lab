@@ -1,0 +1,92 @@
+{
+ "block": 52608,
+ "strings": 76,
+ "packs": [
+  {
+   "font": "F_XS",
+   "glyphs": 129,
+   "blob": 10845,
+   "mismatches": 0
+  },
+  {
+   "font": "F_SM",
+   "glyphs": 32,
+   "blob": 3533,
+   "mismatches": 0
+  },
+  {
+   "font": "F_MD",
+   "glyphs": 6,
+   "blob": 783,
+   "mismatches": 0
+  },
+  {
+   "font": "F_LG",
+   "glyphs": 32,
+   "blob": 6601,
+   "mismatches": 0
+  },
+  {
+   "font": "F_ROW",
+   "glyphs": 132,
+   "blob": 24473,
+   "mismatches": 0
+  }
+ ],
+ "glyphs_total": 331,
+ "comparisons": 331,
+ "mismatches": 0,
+ "rle_roundtrip": 331,
+ "sample": [
+  "设",
+  "置",
+  "语",
+  "言",
+  "界",
+  "面",
+  "菜",
+  "单",
+  "样",
+  "式",
+  "辅",
+  "助",
+  "线",
+  "强",
+  "调",
+  "色",
+  "开",
+  "关",
+  "删",
+  "除",
+  "取",
+  "消",
+  "返",
+  "回",
+  "选",
+  "择",
+  "更",
+  "改",
+  "曝",
+  "光",
+  "对",
+  "焦",
+  "快",
+  "门",
+  "画",
+  "质",
+  "格",
+  "存",
+  "储",
+  "测",
+  "白",
+  "平",
+  "衡",
+  "感",
+  "度",
+  "确",
+  "认",
+  "滤",
+  "镜"
+ ],
+ "font": "D:/1Agents/LUMIX/gx9-nova-menu/port/gx9/cjk/fonts/NotoSansSC-VF.ttf"
+}

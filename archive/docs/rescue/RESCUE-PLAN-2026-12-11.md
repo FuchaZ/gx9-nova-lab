@@ -2,7 +2,7 @@
 
 > **状态：方案 A 已执行成功，事故已关闭。** 本文保留为**备选方案参考**：
 > 记录每条路的前提、风险与验证情况，供将来同类故障选择。
-> 事故经过与最终解法见 [`POSTMORTEM-2026-12-11.md`](../../../docs/operations/postmortem-2026-12-11.md)；
+> 事故经过与最终解法见 [`POSTMORTEM-2026-12-11.md`](../operations/postmortem-2026-12-11.md)；
 > 故障原始记录见 [`INCIDENT-2026-12-11-hookmsg-boot-loop.md`](INCIDENT-2026-12-11-hookmsg-boot-loop.md)。
 
 ## 0. 背景
@@ -33,7 +33,7 @@
 - **原理**：三键读包让卡在 program 启动前挂载 → 媒体任务第一轮时 FS 已就绪 →
   崩溃前提消失；随后回放 updater 读高版本包完成刷入。
 - **卡根**：官方原包 `c08354c9…` 改名 `MC282.upd` + 高版本项目签名包 `GX9__V15.bin`。
-- **完整步骤**：[POSTMORTEM §5.1](../../../docs/operations/postmortem-2026-12-11.md#51-从插卡必崩救回官方)。
+- **完整步骤**：[POSTMORTEM §5.1](../operations/postmortem-2026-12-11.md#51-从插卡必崩救回官方)。
 
 ### B · 三键 ↓（强制降级）
 
@@ -90,9 +90,9 @@
 
 | 路径 | 内容 |
 |---|---|
-| [`POSTMORTEM-2026-12-11.md`](../../../docs/operations/postmortem-2026-12-11.md) | 复盘：时间线、根因、最终解法、决策树 |
+| [`POSTMORTEM-2026-12-11.md`](../operations/postmortem-2026-12-11.md) | 复盘：时间线、根因、最终解法、决策树 |
 | [`INCIDENT-2026-12-11-hookmsg-boot-loop.md`](INCIDENT-2026-12-11-hookmsg-boot-loop.md) | 原始事故记录（8 种失败手段） |
-| [`SERVICE-MODE-FLASH-PROCEDURE.md`](../../../docs/operations/service-mode-flash.md) | service mode 刷机流程 |
+| [`SERVICE-MODE-FLASH-PROCEDURE.md`](../operations/service-mode-flash.md) | service mode 刷机流程 |
 | `firmware/GX9__V15.bin` | 官方 1.5 原包（`c08354c9…`） |
 | `out/packages/GX9_official_v175_pver.bin` | 项目签名 + 官方 program + 版本 0x75 |
 | `out/packages/GX9_sigzero_official_v175.bin` | 全零签名 + 官方 program + 版本 0x75 |

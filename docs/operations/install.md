@@ -1,0 +1,56 @@
+# 安装、升级与用卡（现行）
+
+> 状态：**现行**。本文是现行 nova-gx9 基座上部署流程的技术速查；
+> 带完整操作说明与 AI Agent 提示词的面向用户版见根目录 [`README.md`](../../README.md)
+> 的 [部署方式总览](../../README.md#deploy-overview)、[升级/更新](../../README.md#upgrade)、
+> [首次安装](../../README.md#first-install) 与 [AI 提示词](../../README.md#ai-deploy)。
+
+## 1. 两层部署
+
+| 层 | 做什么 | 什么时候需要 |
+|---|---|---|
+| 相机端（一次性） | 备份本机 EEPROM 三件套 → `gx9_setpolicy.py` 解锁 policy（1 字节）→ 刷修改版引导固件 `GX9__V15.bin` | 仅原厂未解锁机身（从未装过 novax9 / NOVA GX9） |
+| SD 卡端（运行时） | 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN`（可选 `LUTS/1..64.S5L`）→ 拔电池约 30 秒冷启动 | 所有用户；后续升级只换卡文件 |
+
+- 已解锁机身：不需要再刷机。
+- 原厂机身：先完成相机端 6 步（见 README `#first-install`），写运行卡与升级相同。
+
+## 2. 获取文件
+
+| 文件 | 来源 | 校验 |
+|---|---|---|
+| `GX9LDR.BIN` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `gx9-nova-card.zip`（推荐）或单独资产；也可按 [`build.md`](build.md) 从 `feat/custom-lut-only` 分支构建 | 106,592 B / `c55b8ddd…` |
+| `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 254,326 B / `fbc83da5…` |
+| `GX9__V15.bin`（仅首次安装） | 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载（本仓库不重新分发 GPLv3 引导层） | 102,538,240 B / `e74d9bc9…` |
+| `gx9_setpolicy.py`（仅首次安装） | 同上 | 15,743 B / `0b182759…` |
+| `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --size 17`；上限 64，纯自定义构建不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
+
+说明：引导层文件不放进本仓库 Release，是因为 `hoangphi01/novax9` 虽为 GPLv3，但完整源码目前未公开；
+本仓库不重新托管这些二进制。详见根 README 与 `NOTICE`。
+
+## 3. 卡根布局
+
+```
+<SD 卡根>/
+├─ GX9LDR.BIN      # 主程序（106,592 B / c55b8ddd…）
+├─ NOVAUI.BIN      # UI 字库与资源（254,326 B / fbc83da5…）
+├─ LUTS/           # 可选：1.S5L .. 64.S5L（总数 ≤ 64）
+└─ GX9CFG.BIN      # 相机首次运行自动生成，不要手工创建
+```
+
+- 卡载荷只改 RAM；拔卡或开机按住 `DISP` 1 秒即回原厂启动。
+- 升级时保留 `GX9CFG.BIN` 与 `LUTS/`；清理旧 navv 遗留文件（`NOVAHOLD.CFG`、`NOVAHOLD.LOG`、
+  `NOVALANG.BIN`、`NOVAUI.CFG`、`NOVAUI.LUT`、`GX9BOOT.RUN`、`NOVADBG.TXT`，先备份）。
+- 换 `GX9LDR.BIN` / `NOVAUI.BIN` 后必须冷启动（拔电池约 30 秒）；GX9 电源开关是软关机。
+
+## 4. 验收
+
+取景约 1 秒后：**长按 `MENU/SET` ≥ 0.5 秒**进 NOVA GX9 菜单；**长按 `AF/AE` ≥ 0.6 秒**唤出 LUT 浮窗；
+「显示 → 极简取景 HUD」打开 HUD。失败时按根 README FAQ 排查，不要盲目重刷。
+
+## 5. 写卡与回滚
+
+- 手动：先备份卡上将被覆盖的文件 → 复制到卡根（不能套文件夹）→ 安全弹出 → 插回相机 → 冷启动。
+- Windows 可用 [`gx9-tool/`](../../gx9-tool/README.md)（Python 3.10+，无 pip 依赖）做校验、备份、
+  事务写卡、写后读回与失败回滚；相机侧 EEPROM 写回/刷机始终由用户手动完成。
+- 回滚/救回见 [`recovery.md`](recovery.md)。

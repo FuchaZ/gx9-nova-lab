@@ -1,0 +1,35 @@
+payload=NOVA-GX9 NAVV4 -- navv3 + defect A + defect B + pages 4 Video / 5 Overlays
+provenance=port/gx9/navv4/navanav.c|ui.c|ui.h = port/gx9/navv3/ + v4-edits.patch; nav_pages_v4.c|h = port/gx9/navlib/nav_pages.c|h + v4-edits.patch; nav_store_v4.c includes port/gx9/navlib/nav_store.c verbatim
+file=/d/1Agents/LUMIX/gx9-nova-lab/out/GX9LDR_NAVV4.BIN
+size=261468
+sha256=8b25153978fd86ead29778ba4d8703bf9380aa1d2220feba9c80e8cf16d59762
+gfx_c_sha256=2456996961ad2f01d7a3b9b9d5dfbc007cc7aa81be046be5a4bb26b73a86b180
+assets_c_sha256=71a41f48c6fea5d90ac613aa77deb4b2a6c7798bd7f462d27820eecf287b5de7
+nav_pages_c_sha256=e7f55db59a815467af87528176f91acefb520edbd9b0e2a2cb78fc5f4ee5569e
+nav_store_c_sha256=2cbcd337c09d10ac869c9f2cac5efcaf505f21af7860e37ac3a7981336d56f4c
+entry=0x00A13009 (GXLD +8, Thumb)
+seal=GX9S 40 B trailer, CRC32; flags=0 (no fw-exact pin; the live camera is 1.51 or 1.54)
+gates=FUSE=1 SAFE=1 IDGATE=1 by default; FUSE writes a:\GX9BOOT.RUN (64 B); SAFE reads a:\GX9SAFE.TXT; IDGATE checks 0x03F60002/0x03F1C020/0x0407D030 + the sites this flight patches
+hook_site=0x0480A442 (swap funnel; 40 4a 70 b5 unique in postboot1)
+stub_bytes=48 at 0x03E9F098 (104 B padding of the loader slot)
+_end=0x047ca148
+sizes= 258324	   3104	 201832	 463260	  7119c	out/navv4.elf
+pages=7 rail entries (LUT first, navv7): LUT(2) / Interface(4) / Image Quality(1) / Video(8) / Colour[Overlays(2) Looks(6) Tone tuner(6) Colour mixer(8) Hue per colour(8)] / Tools(2) / About(1) = 48 rows, 402 values (the LUT page row 0 takes its values from the card pack at run time)
+new_pages=Video (pages.c:270 pg_video, rows pages.c:186-196, values pages.c:174-179,221) / Overlays (pages.c:273 pg_over, rows pages.c:202-204, values pages.c:198-200)
+new_pages_navv5=Looks (pages.c:269, rows pages.c:154-172) / Tone tuner (pages.c:118, rows pages.c:110-116) / Colour mixer (pages.c:137, rows pages.c:135) / Hue per colour (pages.c:134, rows pages.c:133) / Tools (pages.c:275, rows pages.c:256-257) / About (pages.c:276, row pages.c:265)
+defect_A=KEY_PREV/KEY_NEXT are decoded but nav_page_step() returns early in EDIT (pageblocked=); the same masks flip in NAV
+defect_B=on a card without NOVAUI.CFG the page values are adopted as the store baseline (not dirty); SET confirm commits them, so SET->SET writes LANG_IDX=1 and an accent-only edit never writes the old 0
+osdoff=CFG OSDOFF=0/1 (default 0); 1 patches the visibility applier via the 28 B stub at 0x03E9F0C8 and clears v[8] on LCD only (0x05EE5DE4+0x1CC bit0), never v[7]/v[1..3]/v[9]; capture+replay at arm, replay+restore at release
+osd_stub_bytes=28 at 0x03E9F0C8 (after the 48 B swap stub; 104 B slot total)
+page_keys=KEY_PREV/KEY_NEXT are CFG bit masks, default 0 = OFF (the GX9 left/right masks are not measured); PAGE= opens on a page
+accent=pages.c:254-255 acc[] {Lumix yellow, Leica red, Teal, Mono}; the Accent colour row (Interface page row 3) selects it
+framebuffer=the surface record's front, and ONLY the measured pair {0x09DB0800,0x09A2C800}
+config=a:\\NOVAHOLD.CFG (fallback a:\\HOOKDRAW.CFG) -- the novahold card contract, unchanged
+store=a:\\NOVAUI.CFG (LANG_IDX / MENU_STYLE / S9_GUIDE / ACCENT; foreign keys preserved)
+log=a:\\NOVAHOLD.LOG (novahold's name on purpose: its suites read it for the regression)
+keys=KEYADDR=0x062191A8 KEY_UP=8 KEY_DOWN=10 KEY_SET=1000 KEY_BACK=80 KEY_AFAE=400 (measured 2026-12-07) KEY_PREV=0 KEY_NEXT=0
+mode=NAV default; SET enters EDIT (row locked, UP/DOWN cycle its value); SET confirms; BACK cancels; BACK in NAV exits; page keys are ignored in EDIT
+render=page flip = recompose; list-window scroll = recompose; selection move = two rows; value step = row + card
+language=port/gx9/cjk/lang/zh.txt carries the new titles/labels (appended, 13 entries for navv4 + 31 for navv5; pack out/NOVALANG.BIN 67536 B)
+regression=novahold's three suites pass with KEYADDR=0; navv3's K1-K10/E0-E12 run unchanged (E13 added); P1 still equals navv2
+built=2026-12-15T07:24:01Z

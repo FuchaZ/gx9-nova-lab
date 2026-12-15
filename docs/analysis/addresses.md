@@ -5,7 +5,7 @@
 > 本文只收录**经过复验**的地址。每条标注可信度与验证方法。
 > 未定位的明说未定位，不填猜测值。
 >
-> 复验命令：`python gx9_analyze.py verify` → 当前 **25 通过 / 0 失败 / 5 未定位 / 1 运行期地址**
+> 复验命令：`python archive/legacy/tools/gx9_analyze.py verify` → 当前 **25 通过 / 0 失败 / 5 未定位 / 1 运行期地址**
 >
 > **2026-12-08 新增 §3.2**：与另一路线（热插卡/显示接管）互印证实的 4 个锚点，
 > 含**卡加载回调点 `0x0407D030`**（原指令 `bl 0x8407C8EE`）。逐条字节证据见该节。
@@ -18,7 +18,7 @@
 > ⚠️ **2026-12-06 晚更正**：本表 §6.6 把 `0x83F7901E` 的三键路径当成了唯一的固件更新入口，
 > §11 关于 `0x35` / `0x38` 的结论、以及数据地址「运行时 +0x80000000」的注释都有误。
 > 官方更新路径（回放模式）一直正常，自定义固件 `GX9_stage1.bin` 已刷入。
-> 最新事实见 [`GX9-刷机路径与更正.md`](../operations/flash.md)。本文保留原文，仅作追溯。
+> 最新事实见 [`GX9-刷机路径与更正.md`](../../archive/docs/operations/flash-legacy.md)。本文保留原文，仅作追溯。
 
 ---
 
@@ -111,7 +111,7 @@ GX9 的 UPD 目录里，验签描述符存的指针是 `0x04622BAA`，而公钥�
 > | 语义 | `memset(r6, 0xA28, 0)` | r6 是 2600 字节缓冲，**不是 image** |
 >
 > 由此得出一个重要结论：**hook 点 `0x841BAFC0` 之后拿不到 image**（builder 返回时 r0 未定义），
-> trampoline 必须自己用 `0x8405056C(1, [[struct+0xd8]+0x2e8])` 取，见 `port/gx9_ip_trampoline.s`。
+> trampoline 必须自己用 `0x8405056C(1, [[struct+0xd8]+0x2e8])` 取，见 `archive/legacy/port/gx9_ip_trampoline.s`。
 
 > 注：`0x841BAFA6` 的唯一 BL 调用者是 `0x841BAF3E`（实测），它位于 `0x841BADCE`
 > 的函数体内；`0x841BADCE` 自身**没有**任何分支直接跳到 `0x841BAFA6`。
@@ -218,7 +218,7 @@ tbb 表（9 字节）：`05 17 17 17 0d 0f 13 11 15`
 | `[r4]` | `0x841BA9F6` | **0** | `0x0738D028` | `memcpy` 的 **src**（模板） |
 | `[r4+0x2E8]` | `0x841BAA02` | **1** | `0x0739D888` | `memcpy` 的 **dst** = **image** |
 
-→ **trampoline 用 kind=1 是正确的**（`port/gx9_ip_trampoline.s` 与 `tools/gx9_tramp.py` 均已如此）。
+→ **trampoline 用 kind=1 是正确的**（`archive/legacy/port/gx9_ip_trampoline.s` 与 `tools/gx9_tramp.py` 均已如此）。
 
 > 待验证（C 级）：kind=0 那 8 个槽是否就是「模板/源」，以及 kind=1 的 164 个槽里
 > `idx=0` 是否对应主画面。这两条不影响当前链路（builder 自己算 idx，trampoline 只是复用它）。
@@ -472,7 +472,7 @@ python usb/gx9_blobscan.py --full   # 逐 KiB 全读  ← 必须跑这个
 
 > **2026-12-15（O18）**：`0x00A13000`（UPD 段表空洞，payload 落点）的运行时 C 代码在
 > Wi-Fi 启动后会失效；同代码搬到 `0x84758000` 尾部正常。**不要把 service mode 全 FF
-> 当成运行期可用**。证据见 [`o18-payload-region.md`](o18-payload-region.md)。
+> 当成运行期可用**。证据见 [`o18-payload-region.md`](../../archive/docs/analysis/navv-legacy/o18-payload-region.md)。
 
 ---
 
@@ -519,7 +519,7 @@ python usb/gx9_blobscan.py --full   # 逐 KiB 全读  ← 必须跑这个
 ### 6.1 静态检查（仍然有效，但结论已被实测推翻）
 
 ```bash
-python gx9_analyze.py holecheck 0x83E80160 0x83EA0000
+python archive/legacy/tools/gx9_analyze.py holecheck 0x83E80160 0x83EA0000
 ```
 
 | 检查 | 结果 | 可复跑 |
@@ -1310,8 +1310,8 @@ fs_open(&f, path, 1, 1);    /* 写/建：mode=1, access=1 */
 **复跑命令**（把下面的地址换成上表任一即可）：
 
 ```bash
-python gx9_analyze.py callers 0x84209A2C   # fs_open：9 个调用者
-python gx9_analyze.py callers 0x84209BEA   # fs_read
+python archive/legacy/tools/gx9_analyze.py callers 0x84209A2C   # fs_open：9 个调用者
+python archive/legacy/tools/gx9_analyze.py callers 0x84209BEA   # fs_read
 ```
 
 ---
@@ -2250,15 +2250,15 @@ python tools/fw15_extract.py
 python tools/fw15_extract.py --list          # 只列目录
 
 # 地址表逐条复验
-python gx9_analyze.py verify                 # → 25 通过 / 0 失败 / 5 未定位 / 1 运行期地址
+python archive/legacy/tools/gx9_analyze.py verify                 # → 25 通过 / 0 失败 / 5 未定位 / 1 运行期地址
 
 # 其它分析
-python gx9_analyze.py builder                # 调用链
-python gx9_analyze.py consts                 # LUT 结构常量
-python gx9_analyze.py hole                   # 空闲区
-python gx9_analyze.py holecheck LO HI        # ★★ 严格证伪：洞是否被真实引用（可复跑 §6.1）
-python gx9_analyze.py sites                  # GX80 站点在 GX9 的可匹配性
-python gx9_analyze.py anchors                # 可移植字符串锚点
+python archive/legacy/tools/gx9_analyze.py builder                # 调用链
+python archive/legacy/tools/gx9_analyze.py consts                 # LUT 结构常量
+python archive/legacy/tools/gx9_analyze.py hole                   # 空闲区
+python archive/legacy/tools/gx9_analyze.py holecheck LO HI        # ★★ 严格证伪：洞是否被真实引用（可复跑 §6.1）
+python archive/legacy/tools/gx9_analyze.py sites                  # GX80 站点在 GX9 的可匹配性
+python archive/legacy/tools/gx9_analyze.py anchors                # 可移植字符串锚点
 ```
 
 产物：
@@ -2267,7 +2267,7 @@ python gx9_analyze.py anchors                # 可移植字符串锚点
 |---|---|
 | `out/fw15/*.bin` | 35 个官方组件明文（97.8 MiB / 102,534,144 B） |
 | `firmware/GX9__V15.bin` | 官方包（SHA-256 `c08354c9…f5b801`） |
-| `gx9_analyze.py` | 分析工具（含地址表与 verify） |
+| `archive/legacy/tools/gx9_analyze.py` | 分析工具（含地址表与 verify） |
 | `tools/fw15_extract.py` | 解密工具 |
 
 ---

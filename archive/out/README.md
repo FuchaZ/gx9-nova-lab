@@ -1,7 +1,7 @@
 # 历史分析归档（原 out/）
 
 > 2026-12-08 ～ 12-13 的逐次分析与过程通信，**只作时间线与证据**，不是现行结论。
-> 现行对应文档见 [`../../docs/analysis/`](../../docs/analysis/) 与
+> 现行对应文档见 [`../../docs/analysis/`](../../docs/analysis) 与
 > [`../../docs/open-issues.md`](../../docs/open-issues.md)。
 
 ## 1. 分析与根因（按主题）

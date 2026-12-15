@@ -12,8 +12,8 @@
 > - 仓库镜像同为 `09e691bd…`（256,336 B；含 A2/FHOOK/FDLPROBE，默认全关）；
 > - 2026-12-14：页面测试债清零（pages 198/0、navv5 114/0），A3 几何与 FDL 草案 host 通过；完整构建 EXIT=0；
 > - 路线总览：[`../analysis/Luminol移植-总览-2026-12-14.md`](../../../docs/analysis/luminol.md)、
->   [`../analysis/OpenVG路线-总览-2026-12-14.md`](../../../docs/analysis/openvg.md)、
->   [`../analysis/LUT浮窗-总览-2026-12-14.md`](../../../docs/analysis/lut-float.md)。
+>   [`../analysis/OpenVG路线-总览-2026-12-14.md`](../analysis/navv-legacy/openvg.md)、
+>   [`../analysis/LUT浮窗-总览-2026-12-14.md`](../analysis/navv-legacy/lut-float.md)。
 > 本文件保留作交接背景，不再逐日更新。
 
 ## 1. 当前状态（2026-12-12 凌晨）
@@ -28,7 +28,7 @@
 | 触发 | `0x8407D030` 只在媒体 type 0/2 → **插卡后拍照一张**才出菜单（落点行为，非失败） |
 
 已关闭的事故：hookmsg（`0x8407CF9A`）插卡必崩 → 已救回 → 已恢复基线。
-复盘见 [`../rescue/POSTMORTEM-2026-12-11.md`](../../../docs/operations/postmortem-2026-12-11.md)。
+复盘见 [`../rescue/POSTMORTEM-2026-12-11.md`](../operations/postmortem-2026-12-11.md)。
 
 ---
 
@@ -38,9 +38,9 @@
 |---|---|---|
 | 1 | [`../../README.md`](../../README.md) | 项目是什么、当前状态 |
 | 2 | [`../../PROGRESS.md`](../../progress/PROGRESS-2026-12-14-full.md) | 事实版进度（§20–§21 最近） |
-| 3 | [`../rescue/POSTMORTEM-2026-12-11.md`](../../../docs/operations/postmortem-2026-12-11.md) | 最近事故的完整复盘与决策树 |
+| 3 | [`../rescue/POSTMORTEM-2026-12-11.md`](../operations/postmortem-2026-12-11.md) | 最近事故的完整复盘与决策树 |
 | 4 | [`../analysis/GX9-地址表-v0.md`](../../../docs/analysis/addresses.md) | 所有地址的字节级证据 |
-| 5 | [`../flash/RESTORE-DEV-ENV.md`](../../../docs/operations/restore-dev-env.md) | 从官方固件恢复开发基线 |
+| 5 | [`../flash/RESTORE-DEV-ENV.md`](../operations/restore-dev-env.md) | 从官方固件恢复开发基线 |
 
 ---
 
@@ -109,9 +109,9 @@ python usb/gx9_gate_diag.py --send                # 三键路径只读诊断（s
 
 | 日期 | 事件 | 文档 |
 |---|---|---|
-| 2026-12-06 | v6 黑屏事故与 `PLAYBACK + Q.MENU` 救回 | [`../../archive/v6-black-screen-2026-12-06/`](../../v6-black-screen-2026-12-06/) |
+| 2026-12-06 | v6 黑屏事故与 `PLAYBACK + Q.MENU` 救回 | [`../../archive/v6-black-screen-2026-12-06/`](../../v6-black-screen-2026-12-06) |
 | 2026-12-08 | NOVA 中文菜单真机成功；`policy=1` + 不重启 | [`../flash/GX9-刷机成功记录-2026-12-08.md`](../flash/GX9-刷机成功记录-2026-12-08.md) |
 | 2026-12-09 | LUT 页 + JPEG apply 闭环；SMP 修复 | `out/analysis-menu-lut-success-2026-12-09.md` |
 | 2026-12-10 | N12 常驻键钩子（`reopen=4`）；安全闸门 | `out/card-n12-lut-2026-12-10/README.md` |
 | 2026-12-11 上午 | hookmsg 事故（插卡必崩） | [`../rescue/INCIDENT-2026-12-11-hookmsg-boot-loop.md`](../rescue/INCIDENT-2026-12-11-hookmsg-boot-loop.md) |
-| 2026-12-11 下午 | 救回官方；傍晚恢复开发基线 | [`../rescue/POSTMORTEM-2026-12-11.md`](../../../docs/operations/postmortem-2026-12-11.md) |
+| 2026-12-11 下午 | 救回官方；傍晚恢复开发基线 | [`../rescue/POSTMORTEM-2026-12-11.md`](../operations/postmortem-2026-12-11.md) |

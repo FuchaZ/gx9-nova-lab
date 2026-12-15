@@ -18,8 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import gx9_minbuild as M  # noqa: E402
 
-SRC = ROOT / "port" / "gx9_gate_trace.c"
-LD = ROOT / "port" / "gx9_gate_trace.ld"
+SRC = ROOT / "archive" / "legacy" / "port" / "gx9_gate_trace.c"
+LD = ROOT / "archive" / "legacy" / "port" / "gx9_gate_trace.ld"
 BASE = 0x84770000
 LOG = 0x84771000
 

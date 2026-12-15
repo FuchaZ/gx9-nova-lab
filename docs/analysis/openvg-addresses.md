@@ -1,7 +1,7 @@
 # GX9 OpenVG / EGL / FDL 地址表（2026-12-13）
 
 > **状态（2026-12-14）：独立地址参考（仍现行）。** 路线结论见
-> [`OpenVG路线-总览-2026-12-14.md`](openvg.md)；本文只维护地址与判据。
+> [`OpenVG路线-总览-2026-12-14.md`](../../archive/docs/analysis/navv-legacy/openvg.md)；本文只维护地址与判据。
 
 > **来源**：并行会话（`openvg-feasibility`）的静态逆向成果 + 本会话的**独立复核**。
 > 详细推导见 `OpenVG-可行性-2026-12-13.md`（35 KB，§0–§9）。

@@ -3,7 +3,7 @@
 > 状态：**真机验证通过（v2，2026-12-15 用户：完全符合预期）**。代码工作区 `../gx9-nova-gx9`（分支 `feat/lut-float`，
 > 基线 `nova/nova-gx9` @ `f99a3c0` = NOVA GX9 v12.0）。本文记录读完
 > `gx9-studio/src/gx9_ldr.c` / `gx9_hud.c` / `gx9_ui.c` 后的接入点与约束；
-> 版式/键位参考旧 navv A 路线 `port/gx9/navv4/nav_float.c/.h`。行号基于 `f99a3c0`。
+> 版式/键位参考旧 navv A 路线 `archive/legacy/port/gx9/navv4/nav_float.c/.h`。行号基于 `f99a3c0`。
 > **2026-12-15 追加**：LUT 统一为 SD 卡 S5L 文件（上限 64，自带 56 条也转 S5L）；**真机复测通过（用户：本轮完全正常）**（§7.7）。
 
 ## 0. 一句话

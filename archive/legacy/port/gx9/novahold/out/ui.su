@@ -1,0 +1,14 @@
+ui.c:87:ui_selected_row	0	static
+ui.c:88:ui_row_count	0	static
+ui.c:89:ui_title	0	static
+ui.c:227:ui_draw_page	16	static
+ui.c:140:top_bar	32	static
+ui.c:161:row	40	static
+ui.c:177:preview	48	static
+ui.c:207:hints	56	static
+ui.c:273:ui_text_width_sum	16	static
+ui.c:151:value_of	0	static
+ui.c:93:chev	24	static
+ui.c:101:wrap_c	256	static
+ui.c:131:caption	96	static
+ui.c:200:keycap_w	8	static

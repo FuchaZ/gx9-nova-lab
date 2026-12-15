@@ -23,7 +23,7 @@
 
 ### 1.1 四个入口的判定（先回答「哪个是 close」）
 
-README §7 写 `fs_close = 0x84209BC0`，`port/gx9/loader_gx9.S:70` 与 `port/gx9/sdk/gx9.h:16` 用 `0x04209BDC`。
+README §7 写 `fs_close = 0x84209BC0`，`archive/legacy/port/gx9/loader_gx9.S:70` 与 `archive/legacy/port/gx9/sdk/gx9.h:16` 用 `0x04209BDC`。
 **两个都是 close，层次不同，不存在「谁写错」**。
 
 原始字节（`program`，逐字节可复验）：
@@ -249,7 +249,7 @@ out/card-fhook-20261214/LOG-A-1214-1225.txt:5
 `read_card` 只有三种「不是 1」的结果（`nav_store.c:139-163`）：
 `0` = `p_fopen` 失败；`-1` = 文件大于 1024 B；`-2` = `p_fread` 返回负。
 
-**卡上 `NOVAUI.CFG` 是 54 字节**（`docs/operations/firmware-identity.md:85`），
+**卡上 `NOVAUI.CFG` 是 54 字节**（`archive/docs/operations/firmware-identity.md:85`），
 内容正是本模块的五个键：
 
 ```ini

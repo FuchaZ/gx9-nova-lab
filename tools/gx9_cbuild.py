@@ -149,22 +149,22 @@ def decode_bl(at: int, word: int) -> int:
 
 # ---------------------------------------------------------------- 构建
 SOURCES = [
-    ROOT / "port" / "gx9_plat.c",
-    ROOT / "port" / "gx9_cube.c",
+    ROOT / "archive" / "legacy" / "port" / "gx9_plat.c",
+    ROOT / "archive" / "legacy" / "port" / "gx9_cube.c",
     ROOT / ".nova-src" / "developer" / "src" / "cube.c",
     ROOT / ".nova-src" / "developer" / "src" / "lut3d.c",
 ]
 INCLUDES = [
-    "-I" + str(ROOT / "port"),
+    "-I" + str(ROOT / "archive" / "legacy" / "port"),
     "-I" + str(ROOT / ".nova-src" / "developer" / "src"),
 ]
-LDSCRIPT = ROOT / "port" / "gx9_blob.ld"
+LDSCRIPT = ROOT / "archive" / "legacy" / "port" / "gx9_blob.ld"
 
 
 def build(verbose: bool = True, auto: bool = False) -> tuple[bytes, dict]:
     tools = find_tools()
     entry_sym = "gx9_auto_entry" if auto else ENTRY_SYM
-    ldscript = ROOT / "port" / ("gx9_auto.ld" if auto else "gx9_blob.ld")
+    ldscript = ROOT / "archive" / "legacy" / "port" / ("gx9_auto.ld" if auto else "gx9_blob.ld")
     orig_call = ORIG_BOOT if auto else ORIG_UPDATER
     hook_word = bl_word(HOOK_SITE, TRAMP_BASE)
     if decode_bl(HOOK_SITE, hook_word) != TRAMP_BASE:

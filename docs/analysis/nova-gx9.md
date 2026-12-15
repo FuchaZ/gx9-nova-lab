@@ -1,7 +1,7 @@
 # 外部参考：xwx-maker/nova 的 GX9 分支（NOVA GX9 v12.0 / v9.0）
 
 > 2026-12-15 调研（用户提供链接）：只读分析 + 下载核对（调研时未安装、未刷写）；
-> **当日已采用为现行基座并完成真机迁移**（见 [`../operations/nova-gx9-migration.md`](../operations/nova-gx9-migration.md)、
+> **当日已采用为现行基座并完成真机迁移**（见 [`../operations/install.md`](../operations/install.md)、[`迁移记录`](../../archive/docs/operations/nova-gx9-migration-2026-12-15.md)、
 > [`../status.md`](../status.md) §0）。
 > 来源：https://github.com/xwx-maker/nova → 分支 **`nova-gx9`**（`main` 的 README 还是 GX80 的，
 > GX9 的 README 在该分支，31 KB）。

@@ -81,7 +81,7 @@ static void handle_page_compose(page, a1, a2, a3, next_fn)
   `0x847F3310`（commit 返回后）与 `0x847F3454`（BL present）；
   并且 `0x847F344C` 就是**固件自己调 VG 绘图层**的位置（`0x847F2F3E` → `0x8480A3C6`，
   三连 `vgSeti/vgSetfv/vgClear`）——「present 前 VG 可用」是固件走出来的事实，不是推断。
-- 我们的钩子目前在 **swap funnel** `0x0480A442`（`port/gx9/navv4/sites.h:38-63`），
+- 我们的钩子目前在 **swap funnel** `0x0480A442`（`archive/legacy/port/gx9/navv4/sites.h:38-63`），
   比 present 更靠内一层。这正是 P1 闪烁的结构性原因：funnel 返回后，固件还会重绘 front，
   我们的像素只活到下一次重绘（`gpxnf0=0` 就是证据）。
 - **挂点距离**：present 点的低 VA 是 `0x047F3314`，到我们的近端跳板槽 `0x03E9F098`
@@ -456,8 +456,8 @@ u32 cc[4]; vg_getfv(VG_CLEAR_COLOR, 4, cc);
 
 | 主题 | 文件 | 行 |
 |---|---|---|
-| funnel 钩子/站点 | `port/gx9/navv4/sites.h` | 38–63 |
-| VG 探针与 VGMIX | `port/gx9/navv4/navanav.c` | 1605–1696, 1834–1926 |
-| 浮窗卡片（raster） | `port/gx9/navv4/nav_float.c` | 382–394, 453–490 |
-| GX9 图形绑定 | `port/gx9/luminol/s5_fw_api_gx9.h` | 30–80 |
+| funnel 钩子/站点 | `archive/legacy/port/gx9/navv4/sites.h` | 38–63 |
+| VG 探针与 VGMIX | `archive/legacy/port/gx9/navv4/navanav.c` | 1605–1696, 1834–1926 |
+| 浮窗卡片（raster） | `archive/legacy/port/gx9/navv4/nav_float.c` | 382–394, 453–490 |
+| GX9 图形绑定 | `archive/legacy/port/gx9/luminol/s5_fw_api_gx9.h` | 30–80 |
 | 地址表（VG/EGL/FDL/挂点） | `docs/analysis/OpenVG-GX9地址表-2026-12-13.md` | §3、§4、§8 |
