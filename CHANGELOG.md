@@ -8,6 +8,9 @@
 
 ### 文档与口径同步：底包来源分层、现行架构/项目地图/许可、issue #3 参考（2026-12-15）
 
+- **主页 README 整体重写**：按现行定位重排为“当前状态 → 底包来源（重要）→ 项目定位/相关项目 →
+  快速开始/构建/用卡 → 已验证能力/限制 → 安全救回 → 仓库结构 → 文档入口 → 许可”；
+  GitHub 仓库描述同步为 nova-gx9 基座 + LUT 浮窗（原描述仍写 “NOVA port preparation”）。
 - **底包来源 hash 核对**：`out/packages/nova-gx9/GX9__V15.bin`（`e74d9bc9…`）、`gx9_setpolicy.py`
   （`0b182759…`）、`out/card-nova-gx9-v12/NOVALUTS.BIN`（`bd14acf9…`）与 `hoangphi01/novax9` v0.1.0
   release 同名资产逐字节同 hash（**引导层来自 novax9**）；`GX9LDR.BIN`（`e3e71b60…`，105,868 B）与
