@@ -41,6 +41,10 @@
 - **外部参考发现**：`xwx-maker/nova` 的 `nova-gx9` 分支（v9.0/v12.0）是 GX9 v1.5 的现成 NOVA 菜单，
   用 hoangphi01/novax9 的持久化 loader（`0x047e0000`）直载 `GX9LDR.BIN` 到 `0x04758000`（12 B GXLD
   头，无自搬运）；O19 很可能是自搬运特有。笔记 [`docs/analysis/nova-gx9.md`]。
+- **决定：迁到 nova-gx9 基座**（2026-12-15，用户）：采用现成 `nova-gx9` v12.0 实现，再在其上做
+  我们的 LUT 浮窗。已下载并核对 `GX9__V15.bin`（`e74d9bc9…`）、SD 包（`out/card-nova-gx9-v12/`）、
+  `gx9_setpolicy.py`；由 12-06 原厂 `GX9F.TXT` 生成 `GX9F_policy1.txt`（policy 0xc00d→0x0001，verify PASS）。
+  清单见 [`docs/operations/nova-gx9-migration.md`]。
 
 ### navv32/navv33 真机：自搬运无 LUT 通过；加 LUT 文件开机重启（O19，未解）
 

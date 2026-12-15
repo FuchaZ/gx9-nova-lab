@@ -61,6 +61,10 @@ keyhook 调用链放在 `0x04758040` 尾部正常；放在 payload C 代码（�
      stage5 前）、`NOVAHOLD.LOG` 0 字节 → **VMA 移到 `0x04759000` 不修好**（地址段假说削弱）；死点
      在 entry 中段且随趟变化（时序竞态）。下一步待用户选择：回 navv29 基线 / 最短 entry CFG /
      还原压缩项 / 转 luminol 其它部分。
+   - **2026-12-15 决定（用户）**：换实现 —— 迁到 `xwx-maker/nova` 的 **`nova-gx9`** 基座
+     （loader 直载 `0x04758000`、无自搬运），再在其上做我们的 LUT 浮窗。迁移清单见
+     [`operations/nova-gx9-migration.md`](operations/nova-gx9-migration.md)；本地已备
+     `GX9__V15.bin`（e74d9bc9…）、SD 包（`out/card-nova-gx9-v12/`）、`GX9F_policy1.txt`。
 2. **B 临时：Wi-Fi 安全模式**。`PERSIST=0`、不装常驻钩子；已验证 Wi-Fi 正常。
    代价：菜单 / AF-AE 唤回 / LUT 常驻功能受限，只能连 Wi-Fi 前使用。
 3. **C 已实现（navv31，待 1 趟）**：`CANARY=1` 的尾部 stub 每次 key scan 读四个 payload
