@@ -229,22 +229,9 @@ static void render_hud_preview(const char *out_ppm, const u32 *bg_live, const gx
     save_ppm_rgba(out_ppm, hud_fb, UI_SCR_W, UI_SCR_H, bg_live);
 }
 
-static int load_nlut_record(const char *nlut_path, u32 rec_idx, u32 out_nodes[729])
-{
-    FILE *f = fopen(nlut_path, "rb");
-    if (!f) return 0;
-    if (fseek(f, (long)(8u + rec_idx * 2212u + 24u), SEEK_SET) != 0) { fclose(f); return 0; }
-    u8 raw[2187];
-    if (fread(raw, 1, 2187, f) != 2187) { fclose(f); return 0; }
-    fclose(f);
-    gx9_cube_pack_hw(out_nodes, raw);
-    return 1;
-}
-
 int main(int argc, char **argv)
 {
     const char *ui_path   = (argc > 1) ? argv[1] : "out/NOVAUI.BIN";
-    const char *nlut_path = (argc > 2) ? argv[2] : "/Volumes/LUMIX/NOVALUTS.BIN";
     FILE *f = fopen(ui_path, "rb");
     if (!f) { fprintf(stderr, "Cannot open %s\n", ui_path); return 1; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
@@ -330,18 +317,19 @@ int main(int argc, char **argv)
     st.live_exif.fl_ok      = 1u;
 
     st.lut_enabled = 1;
-    st.cat_name_en = "FUJI X-TRANS";
-    st.cat_name_cn = "富士胶片";
-    st.cat_color   = RGBA(56, 193, 114, 255);
-    st.film_name   = "Classic Chrome";
-    st.cur_can_id  = gx9_ui_pick_canister(st.cat_name_en, st.film_name, 0);
+    st.cat_name_en = "MYLUT";
+    st.cat_name_cn = "我的 LUT";
+    st.cat_color   = RGBA(212, 168, 72, 255);
+    st.film_name   = "My LUT 01";
+    st.is_custom_cube = 1u;
+    st.cur_can_id  = 0u;
     st.pos_in_cat  = 1;
-    st.total_in_cat = 10;
+    st.total_in_cat = 4;
     st.is_fav      = 1;
     st.film_wb_ab  = +2;
     st.film_wb_gm  = 0;
     st.cube_count  = 4;
-    st.total_luts  = 60;
+    st.total_luts  = 4;
     st.wm_shots    = 18;
     st.key_ok = 1; st.hud_ok = 1; st.isp_ok = 1; st.grain_ok = 12; st.assets_ok = 1; st.touch_ok = 0;
     st.ram_free_kb = 32;
@@ -349,26 +337,24 @@ int main(int argc, char **argv)
     strcpy(st.clock_str, "18:55");
     strcpy(st.date_str, "'26 12 13");
 
-    const char *tabs[9] = { "★ 收藏", "富士胶片", "彩色负片", "电影胶片", "彩色反转", "黑白胶片", "拍立得", "创意风格", "我的 LUT" };
-    const u32   tids[9] = { 0xffu, 0u, 1u, 2u, 3u, 4u, 5u, 6u, 0xfeu };
-    const u16   tcnt[9] = { 4, 10, 12, 8, 8, 6, 6, 6, 0 };
-    for (int i = 0; i < 9; i++) { st.tab_names[i] = tabs[i]; st.tab_ids[i] = tids[i]; st.tab_counts[i] = tcnt[i]; }
-    st.tab_count = 9;
-    st.active_cat = 0;
+    const char *tabs[2] = { "★ 收藏", "我的 LUT" };
+    const u32   tids[2] = { 0xffu, 0xfeu };
+    const u16   tcnt[2] = { 1, 4 };
+    for (int i = 0; i < 2; i++) { st.tab_names[i] = tabs[i]; st.tab_ids[i] = tids[i]; st.tab_counts[i] = tcnt[i]; }
+    st.tab_count = 2;
+    st.active_cat = 0xfeu;
 
-    static const struct { const char *name; u8 fav; } shelf10[10] = {
-        { "Classic Chrome", 1 }, { "Classic Neg",   1 }, { "Eterna",        1 }, { "Velvia",       0 },
-        { "Provia",         0 }, { "Astia",         0 }, { "ProNeg Hi",     0 }, { "ProNeg Std",   0 },
-        { "Fuji Pro 400H",  1 }, { "Fuji Reala 100",0 },
+    static const struct { const char *name; u8 fav; } shelf4[4] = {
+        { "My LUT 01", 1 }, { "Warm Portrait", 0 }, { "Mono 400", 0 }, { "Cine Teal", 0 },
     };
-    for (u32 i = 0u; i < 10u; i++) {
-        st.shelf_tiles[i].name      = shelf10[i].name;
+    for (u32 i = 0u; i < 4u; i++) {
+        st.shelf_tiles[i].name      = shelf4[i].name;
         st.shelf_tiles[i].slot      = (u16)i;
-        st.shelf_tiles[i].can_id    = (u8)gx9_ui_pick_canister("FUJI X-TRANS", shelf10[i].name, 0);
-        st.shelf_tiles[i].is_fav    = shelf10[i].fav;
+        st.shelf_tiles[i].can_id    = 0u;
+        st.shelf_tiles[i].is_fav    = shelf4[i].fav;
         st.shelf_tiles[i].is_active = (i == 0u) ? 1u : 0u;
     }
-    st.shelf_tile_count  = 10u;
+    st.shelf_tile_count  = 4u;
     st.shelf_page        = 0u;
     st.shelf_pages       = 1u;
     st.shelf_sel_in_page = 0u;
@@ -376,9 +362,8 @@ int main(int argc, char **argv)
     st.prefs.ui_scale    = UI_SCALE_LARGE;
     st.prefs.lang        = UI_LANG_CN;
 
-    /* Load REAL Classic Chrome 9x9x9 3D LUT from NOVALUTS.BIN (rec 276) so tone curve is 100% authentic! */
-    int loaded_real = load_nlut_record(nlut_path, 276u, raw_nodes);
-    printf("  [INFO] Loaded real Classic Chrome LUT from %s: %s\n", nlut_path, loaded_real ? "YES" : "fallback identity");
+    /* Pure custom-LUT preview: use the synthetic 9x9x9 table built above (no built-in LUT pack). */
+    printf("  [INFO] Using synthetic 9x9x9 LUT table for UI preview\n");
 
     /* Strong HSL adjustments for v9.0 Broadcast Vectorscope + live 24-ColorChecker visual proof! */
     st.rec.hsl_h[0] = +7; st.rec.hsl_s[0] = +8; st.rec.hsl_l[0] = +3;
@@ -440,7 +425,7 @@ int main(int argc, char **argv)
     strcpy(hst.mode_str,  "A");
     strcpy(hst.af_str,    "AFS");
     strcpy(hst.wb_str,    "AWB");
-    strcpy(hst.film_name, "Classic Chrome");
+    strcpy(hst.film_name, "My LUT 01");
     strcpy(hst.clock_str, "20:16");
     hst.exif.av_apex256 = 512;   /* F2.0 */
     hst.exif.tv_apex256 = 1792;  /* 1/125 */
@@ -515,10 +500,10 @@ int main(int argc, char **argv)
                               WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
     gx9_wm_cfg_t wm_slim  = { 1, WM_STYLE_FUJI_WHITE,  WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
                               WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
-    sim_jpeg_photo_orient("out/v11_wm_hassy_land.ppm", &wm_hassy, -6, "Classic Chrome", WM_ORIENT_LANDSCAPE);
-    sim_jpeg_photo_orient("out/v11_wm_hassy_port.ppm", &wm_hassy, -6, "Classic Chrome", WM_ORIENT_PORTRAIT_CW);
-    sim_jpeg_photo_orient("out/v11_wm_fuji_land.ppm",  &wm_slim,  -5, "Classic Chrome", WM_ORIENT_LANDSCAPE);
-    sim_jpeg_photo_orient("out/v11_wm_fuji_port.ppm",  &wm_slim,  -5, "Classic Chrome", WM_ORIENT_PORTRAIT_CCW);
+    sim_jpeg_photo_orient("out/v11_wm_hassy_land.ppm", &wm_hassy, -6, "My LUT 01", WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v11_wm_hassy_port.ppm", &wm_hassy, -6, "My LUT 01", WM_ORIENT_PORTRAIT_CW);
+    sim_jpeg_photo_orient("out/v11_wm_fuji_land.ppm",  &wm_slim,  -5, "My LUT 01", WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v11_wm_fuji_port.ppm",  &wm_slim,  -5, "My LUT 01", WM_ORIENT_PORTRAIT_CCW);
 
     /* Explicit 2-band (two_band_sym=1) circle & grid aspect-ratio proof (exact real-camera 20MP band split!) */
     {
@@ -545,7 +530,7 @@ int main(int argc, char **argv)
             gx9_post_render_gallery_band(sy + by * cw, sc + by * cw, cw, by, half,
                                          dy + by * cw, dc + by * cw, 0u, cw, half, cw, by, ch, &wm_hassy, &g2);
             gx9_post_apply_watermark_orient(dy + by * cw, dc + by * cw, 0u, cw, half, cw, by, ch,
-                                            &wm_hassy, &g2, "Classic Chrome", "'26 12 15", &ex2, WM_ORIENT_LANDSCAPE);
+                                            &wm_hassy, &g2, "My LUT 01", "'26 12 15", &ex2, WM_ORIENT_LANDSCAPE);
         }
         FILE *fp = fopen("out/v12_wm_2band_circle.ppm", "wb");
         fprintf(fp, "P6\n%u %u\n255\n", cw, ch);
@@ -553,6 +538,12 @@ int main(int argc, char **argv)
         fclose(fp);
         free(sy); free(sc); free(dy); free(dc);
     }
+
+    /* 2b. UI Pages: Home (custom LUT card) & LUT Library (4x3 grid) */
+    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_FILM;
+    render_full(&st, "out/v12_ui_home.ppm", NULL);
+    st.page = UI_PAGE_SHELF; st.shelf_focus_cat = 0u; st.shelf_sel_in_page = 0u;
+    render_full(&st, "out/v12_ui_shelf.ppm", NULL);
 
     /* 3. UI Page: Display Settings (Brighter 8 Themes + Row 5 = 极简取景 HUD 开启 + Miniature 3:2 Preview!) */
     st.page = UI_PAGE_INTERFACE; st.iface_row = 5u; st.iface_scroll = 1u;

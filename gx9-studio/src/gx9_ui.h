@@ -1,8 +1,8 @@
-/* NOVAX9-Port v8.3 — Chinese Touch Studio UI Renderer (864x480, Zero-FPU)
- *   - 13 Film-Matched Nano Banana 3 35mm Canisters (NOVAUI.BIN v3)
+/* NOVAX9-Port v12.1 — Chinese Touch Studio UI Renderer (864x480, Zero-FPU)
+ *   - Pure custom SD LUTs (Favorites + My LUTs), code-drawn LUT glyph (no canister sprites)
  *   - Silky-Smooth 4-Bit (16-Level) Anti-Aliased Larger Chinese & Barlow Fonts
- *   - 2-Pane Film Shelf Navigation (Left Category Focus <-> Right 4x3 Film Grid Focus)
- *   - Real Active 9x9x9 Film LUT Characteristic Tone Curve (Raw Film Baseline + Live White Curve)
+ *   - 2-Pane LUT Library Navigation (Left List Focus <-> Right 4x3 LUT Grid Focus)
+ *   - Real Active 9x9x9 LUT Characteristic Tone Curve (Raw LUT Baseline + Live White Curve)
  */
 #pragma once
 #include "../sdk/gx9.h"
@@ -225,7 +225,6 @@ const u8 *gx9_ui_get_font_v2(u32 font_idx);
 const u8 *gx9_ui_get_font_wm(void);
 const u8 *gx9_ui_get_m43_mask(void);
 
-u32 gx9_ui_pick_canister(const char *cat_name, const char *film_name, int is_custom_cube);
 const char *gx9_ui_cat_cn(const char *raw_cat);
 const char *gx9_ui_cat_name(const char *raw_cat, int is_en);
 const char *gx9_ui_film_desc_cn(const char *cat_name, const char *film_name, int is_custom_cube);

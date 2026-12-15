@@ -35,7 +35,7 @@ static void fill_rows(gx9_float_state_t *st, const char *const *names, int n)
         else {
             u32 idx = st->scroll + v - 1u;
             st->row_name[v] = (idx < (u32)n) ? names[idx] : fallback;
-            st->row_kind[v] = GX9_FLT_ROW_NLUT;
+            st->row_kind[v] = GX9_FLT_ROW_S5L;
         }
     }
 }
@@ -59,8 +59,8 @@ int main(int argc, char **argv)
     }
 
     static const char *names[10] = {
-        "Classic Chrome", "Classic Neg", "Eterna", "Velvia", "Provia",
-        "Astia", "ProNeg Hi", "ProNeg Std", "Fuji Pro 400H", "Fuji Reala 100"
+        "My LUT 01", "Portra Warm", "Mono 400", "Cine Teal", "Soft Matte",
+        "Golden Hour", "Night Blue", "Pastel 01", "V-Log 709", "Test S5L"
     };
 
     gx9_float_state_t st;

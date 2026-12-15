@@ -34,8 +34,8 @@
 
 enum {
     GX9_FLT_ROW_OFF  = 0u,        /* virtual "OFF" row */
-    GX9_FLT_ROW_NLUT = 1u,        /* NOVALUTS.BIN curated record */
-    GX9_FLT_ROW_CUBE = 2u         /* custom .cube in My LUTs */
+    GX9_FLT_ROW_S5L  = 1u,        /* custom S5L file in My LUTs */
+    GX9_FLT_ROW_CUBE = 2u         /* custom .cube file in My LUTs */
 };
 
 typedef struct {

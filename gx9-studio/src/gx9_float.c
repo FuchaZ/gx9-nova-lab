@@ -286,7 +286,7 @@ static const char *flt_row_tag(u8 kind)
 {
     if (kind == GX9_FLT_ROW_OFF)  return "OFF";
     if (kind == GX9_FLT_ROW_CUBE) return "CUB";
-    return "STD";
+    return "S5L";
 }
 
 static void flt_header(const flt_cv_t *c, const gx9_float_state_t *st)

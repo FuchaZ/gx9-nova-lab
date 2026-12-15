@@ -63,8 +63,8 @@ static const char * const g_wm_style_cn[WM_STYLE_COUNT] = { "极简白框", "居
 static const char * const g_wm_style_en[WM_STYLE_COUNT] = { "Slim White", "Center Frame", "Dark Frame", "Corner", "Film Date" };
 static const char * const g_wm_pos_cn[WM_POS_COUNT] = { "右下角", "左下角", "底部居中" };
 static const char * const g_wm_pos_en[WM_POS_COUNT] = { "Bottom R", "Bottom L", "Center" };
-static const char * const g_wm_content_cn[WM_CONTENT_COUNT] = { "机身 + 胶卷", "仅 GX9", "NOVA + 胶卷", "仅胶卷" };
-static const char * const g_wm_content_en[WM_CONTENT_COUNT] = { "GX9 + Film", "GX9 Only", "NOVA + Film", "Film Only" };
+static const char * const g_wm_content_cn[WM_CONTENT_COUNT] = { "机身 + LUT", "仅 GX9", "NOVA + LUT", "仅 LUT" };
+static const char * const g_wm_content_en[WM_CONTENT_COUNT] = { "GX9 + LUT", "GX9 Only", "NOVA + LUT", "LUT Only" };
 static const char * const g_wm_size_cn[WM_SIZE_COUNT] = { "小", "中", "大" };
 static const char * const g_wm_size_en[WM_SIZE_COUNT] = { "S", "M", "L" };
 
@@ -224,73 +224,10 @@ static void fmt_wb_gm(char *out, int gm)
     *p = '\0';
 }
 
-/* Exact 13-canister matching (Nano Banana 3 bespoke 35mm rolls):
- *   0=CHROME, 1=C-NEG, 2=ETERNA, 3=VELVIA, 4=PROVIA, 5=400H,
- *   6=PORTRA 400, 7=GOLD, 8=EKTAR, 9=800T, 10=B&W, 11=INSTANT, 12=3D LUT */
-u32 gx9_ui_pick_canister(const char *cat_name, const char *film_name, int is_custom_cube)
-{
-    if (is_custom_cube) return 12u;
-    if (ci_contains(cat_name, "CUSTOM") || ci_contains(cat_name, "CUBE") ||
-        ci_contains(film_name, "CUBE")  || ci_contains(film_name, "V-LOG") ||
-        ci_contains(film_name, "709"))  return 12u;
-
-    /* 10: B&W Silver Monochrome (check before Instant so FP-3000B gets B&W!) */
-    if (ci_contains(cat_name, "BLACK")  || ci_contains(cat_name, "B&W") ||
-        ci_contains(film_name, "ACROS") || ci_contains(film_name, "TRI-X") ||
-        ci_contains(film_name, "HP5")   || ci_contains(film_name, "T-MAX") ||
-        ci_contains(film_name, "DELTA") || ci_contains(film_name, "NEOPAN") ||
-        ci_contains(film_name, "3000B") || ci_contains(film_name, "MONO") ||
-        ci_contains(film_name, "ILFORD")) return 10u;
-
-    /* 11: Instant Rainbow Ivory */
-    if (ci_contains(cat_name, "INSTANT") || ci_contains(film_name, "POLAROID") ||
-        ci_contains(film_name, "FP-100")) return 11u;
-
-    /* Fujifilm & Slide exact matches (0..5) */
-    if (ci_contains(film_name, "CHROME"))   return 0u; /* CHROME */
-    if (ci_contains(film_name, "CLASSIC NEG") || ci_contains(film_name, "SUPERIA")) return 1u; /* C-NEG */
-    if (ci_contains(film_name, "ETERNA") || ci_contains(film_name, "3513") ||
-        ci_contains(film_name, "BLEACH") || ci_contains(film_name, "COOL MATTE")) return 2u; /* ETERNA */
-    if (ci_contains(film_name, "VELVIA") || ci_contains(film_name, "AEROCHROME")) return 3u; /* VELVIA */
-    if (ci_contains(film_name, "PROVIA") || ci_contains(film_name, "ASTIA") ||
-        ci_contains(film_name, "E100GX") || ci_contains(film_name, "PRECISA")) return 4u; /* PROVIA */
-    if (ci_contains(film_name, "400H")   || ci_contains(film_name, "REALA") ||
-        ci_contains(film_name, "PRONEG")) return 5u; /* 400H */
-
-    /* Kodak / Cinema exact matches (6..9) */
-    if (ci_contains(film_name, "PORTRA") || ci_contains(film_name, "WARM FILM")) return 6u; /* PORTRA 400 */
-    if (ci_contains(film_name, "GOLD")   || ci_contains(film_name, "ULTRAMAX") ||
-        ci_contains(film_name, "VISTA")  || ci_contains(film_name, "AGFA ULTRA") ||
-        ci_contains(film_name, "COLORPLUS")) return 7u; /* GOLD */
-    if (ci_contains(film_name, "EKTAR")  || ci_contains(film_name, "KODACHROME") ||
-        ci_contains(film_name, "2383")   || ci_contains(film_name, "2393") ||
-        ci_contains(film_name, "E100VS") || ci_contains(film_name, "REDSCALE")) return 8u; /* EKTAR */
-    if (ci_contains(film_name, "800T")   || ci_contains(film_name, "50D") ||
-        ci_contains(film_name, "VISION") || ci_contains(film_name, "500T") ||
-        ci_contains(film_name, "TEAL")   || ci_contains(film_name, "DAY FOR NIGHT") ||
-        ci_contains(film_name, "CINE"))  return 9u; /* 800T */
-
-    /* Category fallbacks */
-    if (ci_contains(cat_name, "FUJI"))   return 0u;
-    if (ci_contains(cat_name, "PRINT") || ci_contains(cat_name, "CINE")) return 9u;
-    if (ci_contains(cat_name, "SLIDE"))  return 4u;
-    if (ci_contains(cat_name, "NEG"))    return 6u;
-    return 12u;
-}
-
 const char *gx9_ui_cat_name(const char *raw_cat, int is_en)
 {
-    if (!raw_cat) return is_en ? "Films" : "胶卷库";
-    if (ci_contains(raw_cat, "FAV"))      return is_en ? "★ Favorites" : "★ 收藏";
-    if (ci_contains(raw_cat, "CUSTOM") || ci_contains(raw_cat, "MYLUT")) return is_en ? "My LUTs" : "我的 LUT";
-    if (ci_contains(raw_cat, "FUJI"))     return is_en ? "Fuji X"      : "富士胶片";
-    if (ci_contains(raw_cat, "NEG"))      return is_en ? "Color Neg"   : "彩色负片";
-    if (ci_contains(raw_cat, "PRINT") || ci_contains(raw_cat, "CINE")) return is_en ? "Cinema" : "电影胶片";
-    if (ci_contains(raw_cat, "SLIDE"))    return is_en ? "Slide Film"  : "彩色反转";
-    if (ci_contains(raw_cat, "BLACK"))    return is_en ? "B&W Film"    : "黑白胶片";
-    if (ci_contains(raw_cat, "INSTANT"))  return is_en ? "Instant"     : "拍立得";
-    if (ci_contains(raw_cat, "NOVA") || ci_contains(raw_cat, "RECIPE")) return is_en ? "Creative" : "创意风格";
-    return is_en ? "Films" : "胶卷库";
+    if (raw_cat && ci_contains(raw_cat, "FAV")) return is_en ? "★ Favorites" : "★ 收藏";
+    return is_en ? "My LUTs" : "我的 LUT";
 }
 
 const char *gx9_ui_cat_cn(const char *raw_cat)
@@ -300,74 +237,12 @@ const char *gx9_ui_cat_cn(const char *raw_cat)
 
 const char *gx9_ui_film_desc(const char *cat_name, const char *film_name, int is_custom_cube, int is_en)
 {
-    if (is_en) {
-        if (is_custom_cube)
-            return "Custom .cube 3D LUT from SD card. Supports strength mix & grading.";
-        if (ci_contains(film_name, "PORTRA"))
-            return "Warm natural skin tones, gentle highlight roll-off for portraits.";
-        if (ci_contains(film_name, "GOLD"))
-            return "Golden sunlit warmth and nostalgic highlights for everyday travel.";
-        if (ci_contains(film_name, "EKTAR"))
-            return "Rich saturation and crisp contrast with deep reds and blues.";
-        if (ci_contains(film_name, "ULTRAMAX") || ci_contains(film_name, "COLORPLUS"))
-            return "Classic warm consumer negative look with balanced contrast.";
-        if (ci_contains(film_name, "CHROME"))
-            return "Muted calm tones, firm shadows & slate skies for documentary.";
-        if (ci_contains(film_name, "CLASSIC NEG") || ci_contains(film_name, "SUPERIA"))
-            return "Distinct cyan-green shadows and warm vintage highlights.";
-        if (ci_contains(film_name, "VELVIA"))
-            return "High-contrast vivid slide color built for landscapes.";
-        if (ci_contains(film_name, "PROVIA") || ci_contains(film_name, "ASTIA"))
-            return "Faithful smooth color rendition with clean skin tones.";
-        if (ci_contains(film_name, "ETERNA") || ci_contains(film_name, "VISION") || ci_contains(film_name, "2383"))
-            return "Soft cinema tone curve with subdued saturation and wide latitude.";
-        if (ci_contains(film_name, "800T") || ci_contains(film_name, "500T") || ci_contains(film_name, "CINE"))
-            return "Tungsten-balanced cool shadows with glowing neon highlights.";
-        if (ci_contains(film_name, "ACROS") || ci_contains(film_name, "TRI-X") || ci_contains(film_name, "HP5") ||
-            ci_contains(cat_name, "BLACK"))
-            return "Deep blacks and nuanced silver-halide tonal gradation.";
-        if (ci_contains(cat_name, "SLIDE"))
-            return "Crisp positive reversal tones with clean color separation.";
-        if (ci_contains(cat_name, "INSTANT"))
-            return "Soft retro instant-film palette with creamy highlights.";
-        if (ci_contains(cat_name, "RECIPE") || ci_contains(cat_name, "NOVA"))
-            return "Curated NOVA look tuned for LUMIX Venus Engine color.";
-        return "Curated 3D LUT film simulation with live grading & direct output.";
-    }
-    if (is_custom_cube)
-        return "自定义 3D LUT (.cube)，支持浓度混合与专业调色。";
-    if (ci_contains(film_name, "PORTRA"))
-        return "柔和暖调肤色与宽广动态范围，高光顺滑自然，人像与纪实首选。";
-    if (ci_contains(film_name, "GOLD"))
-        return "阳光金暖色调搭配复古微暖高光，扫街与晴日旅行极具氛围。";
-    if (ci_contains(film_name, "EKTAR"))
-        return "高饱和浓郁色彩与精细反差，红蓝通透，适合风光与建筑。";
-    if (ci_contains(film_name, "ULTRAMAX") || ci_contains(film_name, "COLORPLUS"))
-        return "经典民用暖黄胶片质感，自然反差，充满生活复古气息。";
-    if (ci_contains(film_name, "CHROME"))
-        return "低饱和沉稳色彩配硬朗暗部，青灰天空极富经典街头纪实感。";
-    if (ci_contains(film_name, "CLASSIC NEG") || ci_contains(film_name, "SUPERIA"))
-        return "鲜明青绿阴影与红棕高光对比，浓郁富士复古负片风格。";
-    if (ci_contains(film_name, "VELVIA"))
-        return "高反差艳丽反转片色彩，深邃蓝绿与饱和红橙，风光利器。";
-    if (ci_contains(film_name, "PROVIA") || ci_contains(film_name, "ASTIA"))
-        return "色彩准确柔和且过渡细腻，通透肤色与立体感兼备。";
-    if (ci_contains(film_name, "ETERNA") || ci_contains(film_name, "VISION") || ci_contains(film_name, "2383"))
-        return "柔和电影院线影调与低饱和宽容度，高光柔顺电影直出。";
-    if (ci_contains(film_name, "800T") || ci_contains(film_name, "500T") || ci_contains(film_name, "CINE"))
-        return "钨丝灯平衡冷青暗部配霓虹暖光，夜景街头氛围拉满。";
-    if (ci_contains(film_name, "ACROS") || ci_contains(film_name, "TRI-X") || ci_contains(film_name, "HP5") ||
-        ci_contains(cat_name, "BLACK"))
-        return "深邃黑位与丰富银盐灰阶层次，质感锐利沉稳。";
-    if (ci_contains(cat_name, "SLIDE"))
-        return "正片反转质感，色彩鲜明干净、暗部扎实。";
-    if (ci_contains(cat_name, "INSTANT"))
-        return "柔和淡雅一次成像复古色调，微青暗部与奶油高光。";
-    if (ci_contains(cat_name, "EXPOSURE"))
-        return "专业拍摄辅助色彩映射，辅助精确判断曝光分布。";
-    if (ci_contains(cat_name, "RECIPE") || ci_contains(cat_name, "NOVA"))
-        return "NOVA 精选风格配方，针对松下色彩科学调校。";
-    return "精选复古胶片 3D LUT 色彩风格，支持实时取景与直出微调。";
+    (void)cat_name;
+    (void)film_name;
+    (void)is_custom_cube;
+    if (is_en)
+        return "Custom 3D LUT from SD card. Supports strength mix & live grading.";
+    return "SD 卡自定义 3D LUT，支持浓度混合与实时取景调色。";
 }
 
 const char *gx9_ui_film_desc_cn(const char *cat_name, const char *film_name, int is_custom_cube)
@@ -1243,6 +1118,47 @@ static void draw_nav_bar(cv_t *cv, const gx9_ui_state_t *st,
     if (k4) draw_keycap(cv, x, y, k4, d4, big);
 }
 
+/* ---- 6b. Pure custom-LUT glyph (code-drawn 3x3 grid + S-curve; no NOVAUI canister sprites) ---- */
+static void draw_lut_glyph(cv_t *cv, int cx, int cy, int size, u32 accent, int disabled)
+{
+    int s = (size < 28) ? 28 : size;
+    int x = cx - s / 2, y = cy - s / 2;
+    int rad = s / 6;
+    u32 base  = RGBA(16, 19, 26, 240);
+    u32 grid  = RGBA(255, 255, 255, 26);
+    u32 diag  = RGBA(255, 255, 255, 22);
+    u32 edge  = (accent & 0xffffff00u) | 160u;
+    u32 curve = accent;
+    if (disabled) {
+        base  = to_grayscale_rgba(base);
+        grid  = to_grayscale_rgba(grid);
+        diag  = to_grayscale_rgba(diag);
+        edge  = to_grayscale_rgba(edge);
+        curve = to_grayscale_rgba(curve);
+    }
+    fill_rrect(cv, x, y, s, s, rad, base);
+    stroke_rrect(cv, x, y, s, s, rad, 1, edge);
+    int pad = (s >= 60) ? 8 : 5;
+    int ix = x + pad, iy = y + pad, iw = s - pad * 2;
+    for (int i = 1; i < 3; i++) {
+        int gx = ix + (iw * i) / 3;
+        int gy = iy + (iw * i) / 3;
+        fill_rect(cv, gx, iy, 1, iw, grid);
+        fill_rect(cv, ix, gy, iw, 1, grid);
+    }
+    draw_line(cv, ix, iy + iw - 1, ix + iw - 1, iy, 1, diag);
+    int px = ix, py = iy + iw - 1;
+    int thick = (s >= 60) ? 2 : 1;
+    for (int k = 1; k <= 8; k++) {
+        int t = (k * 255) / 8;
+        int sm = (t * t * (765 - 2 * t)) / (255 * 255);
+        int nx = ix + (iw * k) / 8;
+        int ny = (iy + iw - 1) - ((iw - 1) * sm) / 255;
+        draw_line(cv, px, py, nx, ny, thick, curve);
+        px = nx; py = ny;
+    }
+}
+
 /* ---- 7. Real Active 9x9x9 Film LUT Tone Curve (PURE WHITE + Subtle Film Baseline!) & Vectorscope ---- */
 static void draw_tone_curve(cv_t *cv, int x, int y, int w, int h, const gx9_ui_state_t *st, int compact, int big)
 {
@@ -1252,7 +1168,7 @@ static void draw_tone_curve(cv_t *cv, int x, int y, int w, int h, const gx9_ui_s
     u32 fl = (big && !compact) ? 1u : 0u;
     int pad_t = compact ? 24 : (big ? 30 : 26);
     int gx = x + 12, gy = y + pad_t, gw = w - 24, gh = h - pad_t - 10;
-    draw_text(cv, fl, x + 10, y + 3, L(st, "胶片曲线", "Tone Curve"), C_TXT_SUB);
+    draw_text(cv, fl, x + 10, y + 3, L(st, "LUT 曲线", "LUT Curve"), C_TXT_SUB);
     if (!compact) {
         if (st->rec.ft_contrast != 0 || st->rec.ft_saturation != 0 || st->rec.warmth != 0 || st->rec.tint != 0) {
             char st_s[24]; char *p = st_s, *e = st_s + 22;
@@ -1260,7 +1176,7 @@ static void draw_tone_curve(cv_t *cv, int x, int y, int w, int h, const gx9_ui_s
             *p = '\0';
             draw_text_right(cv, fl, x + w - 12, y + 3, st_s, C_TXT_SUB);
         } else {
-            draw_text_right(cv, fl, x + w - 12, y + 3, L(st, "胶片原线", "LUT Base"), C_TXT_DIM);
+            draw_text_right(cv, fl, x + w - 12, y + 3, L(st, "LUT 基线", "LUT Base"), C_TXT_DIM);
         }
     }
 
@@ -1501,16 +1417,10 @@ static void render_page_home(cv_t *cv, const gx9_ui_state_t *st)
     draw_text_center(cv, f_md, fx + fw - 12 - ar_w / 2, ar_y + (ar_h - font_lh(f_md)) / 2, ar_w, "▶",
                      foc_film ? cv->accent : C_TXT_SUB);
 
-    /* Center 35mm Canister (13 matched Nano Banana 3 rolls): Color when enabled, B&W when disabled */
-    if (g_pack.ready) {
-        u32 cid = (st->cur_can_id < NOVAUI_CAN_COUNT) ? st->cur_can_id : 0u;
-        const u8 *sp = g_pack.can_ptr[cid];
-        int cw_sp = (int)rd16(sp + 0u), ch_sp = (int)rd16(sp + 2u);
-        blit_sprite_v2(cv, sp, can_cx - cw_sp / 2, can_cy - ch_sp / 2,
-                       255u, 0, cv->accent, st->lut_enabled ? 0 : 1);
-    }
+    /* Center custom-LUT glyph (pure code drawn, no NOVAUI canister sprite dependency) */
+    draw_lut_glyph(cv, can_cx, can_cy, 88, cv->accent, st->lut_enabled ? 0 : 1);
 
-    const char *fn = st->film_name ? st->film_name : L(st, "未加载胶卷", "No Film");
+    const char *fn = st->film_name ? st->film_name : L(st, "未加载 LUT", "No LUT");
     u32 f_fn = (sc >= 2 && measure_text(3u, fn) <= fw - 16) ? 3u :
                ((big && measure_text(2u, fn) <= fw - 18) ? 2u : 1u);
     draw_text_center(cv, f_fn, can_cx, fy + (sc >= 2 ? 206 : (big ? 212 : 220)), fw - 16, fn,
@@ -1527,7 +1437,7 @@ static void render_page_home(cv_t *cv, const gx9_ui_state_t *st)
     fill_rrect(cv, bx, by, bw, bh, 14, foc_ft ? C_CARD_HI : C_CARD);
     stroke_rrect(cv, bx, by, bw, bh, 14, foc_ft ? 2 : 1, foc_ft ? cv->accent : C_BORDER);
     fill_circle(cv, bx + 28, by + bh / 2, big ? 6 : 5, gx9_recipe_is_modified(&st->rec) ? cv->accent : C_TXT_DIM);
-    draw_text(cv, f_md, bx + 46, by + (bh - font_lh(f_md)) / 2, L(st, "胶卷微调", "Fine-Tune"), foc_ft ? cv->accent : C_TXT);
+    draw_text(cv, f_md, bx + 46, by + (bh - font_lh(f_md)) / 2, L(st, "LUT 微调", "Fine-Tune"), foc_ft ? cv->accent : C_TXT);
     draw_text(cv, f_md, bx + bw - 34, by + (bh - font_lh(f_md)) / 2, "▶", foc_ft ? cv->accent : C_TXT_DIM);
 
     /* === Right Top: Active Film Description Card (x=314, y=54, w=532, h=144) === */
@@ -1537,9 +1447,9 @@ static void render_page_home(cv_t *cv, const gx9_ui_state_t *st)
 
     u32 f_rh = (sc >= 2) ? 3u : 2u;
     draw_text_clip(cv, f_rh, rx + 20, ry + (sc >= 2 ? 6 : 12), 350,
-                   st->film_name ? st->film_name : L(st, "未加载胶卷", "No Film"), C_TXT);
+                   st->film_name ? st->film_name : L(st, "未加载 LUT", "No LUT"), C_TXT);
 
-    const char *tag_type = st->is_custom_cube ? L(st, "我的 LUT", "My LUT") : "3D LUT";
+    const char *tag_type = L(st, "我的 LUT", "My LUT");
     int tw = measure_text(0u, tag_type) + 20;
     fill_rrect(cv, rx + rw - 18 - tw, ry + 14, tw, 26, 13, RGBA(36, 34, 28, 255));
     stroke_rrect(cv, rx + rw - 18 - tw, ry + 14, tw, 26, 13, 1, cv->accent);
@@ -1607,15 +1517,15 @@ static void render_page_home(cv_t *cv, const gx9_ui_state_t *st)
 
     draw_nav_bar(cv, st,
                  "↑↓←→", L(st, "选择", "Move"),
-                 L(st, "波轮", "Dial"), foc_str ? L(st, "调浓度", "Strength") : L(st, "切胶卷", "Film"),
-                 "DISP", L(st, "胶卷架", "Shelf"),
+                 L(st, "波轮", "Dial"), foc_str ? L(st, "调浓度", "Strength") : L(st, "切 LUT", "LUT"),
+                 "DISP", L(st, "LUT 库", "LUTs"),
                  "DEL",  L(st, "退出", "Exit"));
 }
 
 /* ---- 9. Page 1: SPLIT FILM SHELF (Left Category Column w/ 收藏 & 我的 LUT <-> Right 4x3 Canisters!) ---- */
 static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
 {
-    draw_header(cv, st, L(st, "胶卷架", "Film Shelf"), 0);
+    draw_header(cv, st, L(st, "我的 LUT", "My LUTs"), 0);
     int sc      = ui_scale_val(st);
     int big     = (sc >= 1) ? 1 : 0;
     int foc_cat = st->shelf_focus_cat ? 1 : 0;
@@ -1683,12 +1593,12 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
     if (is_empty_fav) {
         draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 24, L(st, "★ 收藏", "★ Favorites"), C_AMBER);
         draw_text_wrap(cv, 0u, dx + 12, dy + 38, dw - 24, 22, 4,
-                       L(st, "在任意胶卷按 AE/AF 锁即可加入或取消收藏。", "Press AE/AF Lock on any film to add or remove favorites."),
+                       L(st, "在任意 LUT 按 AE/AF 锁即可加入或取消收藏。", "Press AE/AF Lock on any LUT to add or remove favorites."),
                        C_TXT_SUB);
     } else if (is_empty_mylut) {
         draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 24, L(st, "我的 LUT", "My LUTs"), cv->accent);
         draw_text_wrap(cv, 0u, dx + 12, dy + 38, dw - 24, 22, 4,
-                       L(st, "将 .cube 放入 SD 卡 LUTS 目录 (1.CUB~16.CUB)，按 SET 扫描。", "Place .cube files in SD LUTS\\1.CUB..16.CUB, press SET to scan."),
+                       L(st, "将 .S5L 或 .cube 放入 SD 卡 LUTS 目录 (1..64)，按 SET 扫描。", "Place .S5L or .cube in SD LUTS\\1..64, press SET to scan."),
                        C_TXT_SUB);
     } else {
         draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 36,
@@ -1704,18 +1614,18 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
         fill_rrect(cv, gx0, gy0, 608, 346, 14, C_CARD);
         stroke_rrect(cv, gx0, gy0, 608, 346, 14, 1, C_BORDER);
         if (is_empty_mylut) {
-            draw_text_center(cv, 2u, gx0 + 304, gy0 + 114, 560, L(st, "暂无自定义 .cube LUT", "No Custom .cube LUTs Yet"), C_TXT);
+            draw_text_center(cv, 2u, gx0 + 304, gy0 + 114, 560, L(st, "暂无自定义 LUT", "No Custom LUTs Yet"), C_TXT);
             draw_text_center(cv, 1u, gx0 + 304, gy0 + 162, 560,
-                             L(st, "将 .cube 命名为 A:\\LUTS\\1.CUB ~ 16.CUB 拷入 SD 卡", "Copy .cube as A:\\LUTS\\1.CUB .. 16.CUB on SD card"),
+                             L(st, "将 .S5L / .cube 放入 A:\\LUTS\\1..64 拷入 SD 卡", "Copy .S5L/.cube as A:\\LUTS\\1..64 on SD card"),
                              C_TXT_SUB);
             fill_rrect(cv, gx0 + 204, gy0 + 216, 200, 44, 12, (cv->accent & 0xffffff00u) | 40u);
             stroke_rrect(cv, gx0 + 204, gy0 + 216, 200, 44, 12, 1, cv->accent);
             draw_text_center(cv, 1u, gx0 + 304, gy0 + 216 + (44 - font_lh(1u)) / 2, 190,
                              L(st, "按 SET 立即扫描", "Press SET to Scan"), cv->accent);
         } else {
-            draw_text_center(cv, 2u, gx0 + 304, gy0 + 126, 560, L(st, "暂无收藏胶卷", "No Favorite Films Yet"), C_TXT);
+            draw_text_center(cv, 2u, gx0 + 304, gy0 + 126, 560, L(st, "暂无收藏 LUT", "No Favorite LUTs Yet"), C_TXT);
             draw_text_center(cv, 1u, gx0 + 304, gy0 + 176, 560,
-                             L(st, "浏览其他胶卷分类，按 AE/AF 锁即可 ★ 收藏", "Browse films and press AE/AF Lock to ★ Favorite"),
+                             L(st, "浏览 LUT，按 AE/AF 锁即可 ★ 收藏", "Browse LUTs and press AE/AF Lock to ★ Favorite"),
                              C_TXT_SUB);
         }
     } else {
@@ -1736,11 +1646,9 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
                 fill_circle(cv, x + tw / 2, y + 40, 34, (cv->accent & 0xffffff00u) | 28u);
             }
 
-            if (g_pack.ready) {
+            {
                 int bw = (t->is_active && !st->lut_enabled) ? 1 : 0;
-                u32 cid = (u32)t->can_id % NOVAUI_CAN_COUNT;
-                blit_sprite_scaled_v2(cv, g_pack.can_ptr[cid],
-                                      x + (tw - 54) / 2, y + 6, 54, 72, 255u, bw);
+                draw_lut_glyph(cv, x + tw / 2, y + 40, 46, cv->accent, bw);
             }
 
             if (t->is_active) fill_circle(cv, x + 12, y + 12, 4, st->lut_enabled ? cv->accent : C_TXT_DIM);
@@ -1779,14 +1687,14 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
 
     if (foc_cat) {
         draw_nav_bar(cv, st,
-                     "↑↓",    L(st, "切分类", "Category"),
-                     "→/SET", is_empty_mylut ? L(st, "扫描 LUT", "Scan LUTs") : L(st, "选胶卷", "Browse"),
+                     "↑↓",    L(st, "切换", "List"),
+                     "→/SET", is_empty_mylut ? L(st, "扫描 LUT", "Scan LUTs") : L(st, "选 LUT", "Browse"),
                      "AE锁",  L(st, "收藏 ★", "Fav ★"),
                      "DEL",   L(st, "返回", "Back"));
     } else {
         draw_nav_bar(cv, st,
-                     "↑↓←→",  L(st, "选分类/胶卷", "Navigate"),
-                     L(st, "波轮", "Dial"), L(st, "切分类", "Cat"),
+                     "↑↓←→",  L(st, "选 LUT", "Navigate"),
+                     L(st, "波轮", "Dial"), L(st, "切换", "List"),
                      "SET",   L(st, "装载", "Load"),
                      "AE锁",  L(st, "收藏 ★", "Fav ★"));
     }
@@ -1795,7 +1703,7 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
 /* ---- 10. Page 2: FILM FINE-TUNE (极简胶卷微调 + 真实胶片 LUT 特性纯白曲线 + 专业矢量图!) ---- */
 static void render_page_finetune(cv_t *cv, const gx9_ui_state_t *st)
 {
-    draw_header(cv, st, L(st, "胶卷微调", "Fine-Tune"), 0);
+    draw_header(cv, st, L(st, "LUT 微调", "Fine-Tune"), 0);
     int sc = ui_scale_val(st);
     int big = (sc >= 1) ? 1 : 0;
     u32 f_md = (sc >= 2) ? 3u : (big ? 2u : 1u);
@@ -1836,7 +1744,7 @@ static void render_page_finetune(cv_t *cv, const gx9_ui_state_t *st)
             draw_slider_bar(cv, rx + 14, sy_bar, rw - 28, st->rec.tint, -9, 9, 1,
                             (st->rec.tint >= 0) ? C_MAG : C_GREEN, foc, big);
         } else {
-            draw_text(cv, f_md, rx + 14, y + (rh - font_lh(f_md)) / 2, L(st, "胶片白平衡", "Film WB"), C_TXT);
+            draw_text(cv, f_md, rx + 14, y + (rh - font_lh(f_md)) / 2, L(st, "LUT 白平衡", "LUT WB"), C_TXT);
             draw_toggle(cv, rx + rw - (big ? 68 : 64), y + (rh - (big ? 28 : 26)) / 2,
                         st->rec.film_wb_off ? 0 : 1, cv->accent, big);
         }
@@ -2450,8 +2358,7 @@ static void render_page_tools(cv_t *cv, const gx9_ui_state_t *st)
     fill_rect(cv, lx + 20, ly + 282, lw - 40, 1, C_BORDER);
     char stat1[48], stat2[48]; char *p;
     p = stat1;
-    p = append_str(p, L(st, "精选胶卷 ", "Films "), stat1 + 46); p = append_int(p, (int)st->total_luts, 0, stat1 + 46);
-    p = append_str(p, " · CUBE ", stat1 + 46); p = append_int(p, (int)st->cube_count, 0, stat1 + 46);
+    p = append_str(p, L(st, "LUT 数量 ", "LUTs "), stat1 + 46); p = append_int(p, (int)st->total_luts, 0, stat1 + 46);
     *p = '\0';
     draw_text(cv, f_sm, lx + 20, ly + 298, stat1, C_TXT_SUB);
 
