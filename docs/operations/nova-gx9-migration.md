@@ -78,6 +78,10 @@ python gx9_setpolicy.py --locate-policy GX9F_policy1.txt       # 确认显示 0x
 我们 12-06 的 `SDALL→DSC(FORCE)` 记录是「三键入口失效，官方回放路径不受影响」）→ 完成后关机取卡，
 删除卡根 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`（电脑母版永久保留）。
 
+> ⚠ 卡根**三件套必须齐全**：`GX9F.TXT`（解锁版）+ `GX9A.TXT` + `GX9U.TXT`。只放 `GX9F.TXT`
+> 会弹「**读取错误请检查此卡**」（2026-12-15 实测；`SD→DSC` 读三件套）。
+> `GX9A.TXT` 与当前 `eep_adj` 逐字一致；`GX9U.TXT` 12-06 版与当前 `eep_ow_a` 差 127/65536 字（运行时字段）。
+
 ### Step E · 刷修改版引导固件 `GX9__V15.bin`（仅一次）
 1. Releases 下载 / 用本地 `out/packages/nova-gx9/GX9__V15.bin`，核对 sha256 `e74d9bc9…`；
 2. 复制到卡根，文件名必须是 `GX9__V15.bin`（**两道下划线**）；
