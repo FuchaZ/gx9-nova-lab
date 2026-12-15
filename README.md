@@ -14,7 +14,7 @@
   <img alt="Firmware: v1.5 (0x0151)" src="https://img.shields.io/badge/底包固件-v1.5%20(0x0151)-3fb950?style=flat-square">
   <img alt="Release: NOVA GX9 v12.0" src="https://img.shields.io/badge/版本-NOVA%20GX9%20v12.0-f47e2c?style=flat-square">
   <img alt="UI: 简体中文 / English" src="https://img.shields.io/badge/界面-简体中文%20%2F%20English-8b72c4?style=flat-square">
-  <img alt="License: MIT + Commons Clause" src="https://img.shields.io/badge/许可-MIT%20%2B%20Commons%20Clause%20(禁止商用)-c8625c?style=flat-square">
+  <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/许可-AGPL--3.0-c8625c?style=flat-square">
 </p>
 
 <p align="center">
@@ -285,7 +285,7 @@ flowchart TD
 本项目属于**非官方社区技术研究与开源移植作品**，与松下公司（Panasonic Corporation）无任何关联，亦未获得其任何授权或背书。修改相机固件、进入工程模式及运行第三方运行时均存在潜在硬件风险（包括但不限于数据丢失、失去官方保修或设备变砖）。本仓库与 Releases 提供的所有代码、工具、固件及文档均按“**现状（AS-IS）**”提供，**不附带任何明示或暗示的担保**。使用本项目所产生的一切后果与风险均由使用者本人自行承担。
 
 ### 开源许可与致谢（License & Credits）
-- **许可证**：严格遵循上游项目的 **[MIT + Commons Clause（禁止任何形式的商业售卖、付费代刷或捆绑销售）](LICENSE)**。严禁任何个人或商业机构将本免费开源项目用于收费售卖！
+- **许可证**：本分支（`nova-gx9` / NOVA GX9）采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 开源协议发布（任何修改或衍生版本若对外分发或提供网络服务，均须以 AGPL-3.0 协议同步公开完整源码；仓库内原有第三方字体/LUT 素材保留各自原协议，上游 `frxncyyy/nova` 原有部分遵循其原仓库协议说明）。
 - **致谢**：
   - **[frxncyyy/nova](https://github.com/frxncyyy/nova)** — 原版 GX80 / GX85 NOVA 胶片模拟、9×9×9 硬件 3D LUT 与 `.cube` 架构；
   - **[hoangphi01/novax9](https://github.com/hoangphi01/novax9)** — 开创性的 DC-GX9（MC282）持久化引导加载器、`gx9_setpolicy.py` 解锁方案与安全架构；
@@ -316,4 +316,4 @@ flowchart TD
   1. Service Mode `DSC→SD` backup → run `gx9_setpolicy.py` on **your own** `GX9F.TXT` → `SD→DSC`.
   2. Copy `GX9__V15.bin` (two underscores) to SD root, **hold the Playback (`▶`) button while powering on** to trigger the **Ver. 1.6** update prompt; **after the update completes, the camera version screen still shows `Ver. 1.5` (this is completely normal!)**.
   3. Delete `GX9__V15.bin`, copy `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN` to SD root, pull battery for 30 s, and power on.
-- **Safety:** DC-GX9 (`MC282`, v1.5) ONLY. Never use someone else's `GX9F.TXT`. Card out = 100% stock GX9. Licensed under **MIT + Commons Clause** (free to use and modify; **not for commercial sale**).
+- **Safety:** DC-GX9 (`MC282`, v1.5) ONLY. Never use someone else's `GX9F.TXT`. Card out = 100% stock GX9. Licensed under **[AGPL-3.0](LICENSE)** (third-party bundled fonts/LUTs and upstream portions retain their respective original notices).
