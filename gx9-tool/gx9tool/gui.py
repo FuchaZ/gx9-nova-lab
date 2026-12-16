@@ -23,6 +23,7 @@ from .scan import scan_card
 
 try:  # 允许在无图形环境导入本模块（CLI 不依赖 tkinter）
     import tkinter as tk
+    import tkinter.font as _tkfont
     from tkinter import filedialog, messagebox, simpledialog, ttk
 
     _TK_IMPORT_ERROR = None
@@ -148,7 +149,209 @@ def _btn(parent, text: str, command, kind: str = "primary", small: bool = False)
     else:  # link
         kw = dict(bg=CARD_BG, fg=BLUE_DARK, activebackground=CARD_BG, activeforeground=BLUE,
                   relief="flat", bd=0, highlightthickness=0, font=_font(9), padx=2, pady=2)
-    return tk.Button(parent, text=text, command=command, cursor="hand2", **kw)
+    w = tk.Button(parent, text=text, command=command, cursor="hand2", **kw)
+    if kind == "primary":
+        w.bind("<Enter>", lambda e, b=w: b.configure(bg="#1E5BD8") if str(b.cget("state")) != "disabled" else None)
+        w.bind("<Leave>", lambda e, b=w: b.configure(bg=BLUE) if str(b.cget("state")) != "disabled" else None)
+    elif kind == "danger":
+        w.bind("<Enter>", lambda e, b=w: b.configure(bg=BROWN_DARK) if str(b.cget("state")) != "disabled" else None)
+        w.bind("<Leave>", lambda e, b=w: b.configure(bg=BROWN) if str(b.cget("state")) != "disabled" else None)
+    elif kind == "secondary":
+        w.bind("<Enter>", lambda e, b=w: b.configure(bg="#F1F6FF") if str(b.cget("state")) != "disabled" else None)
+        w.bind("<Leave>", lambda e, b=w: b.configure(bg="#FFFFFF") if str(b.cget("state")) != "disabled" else None)
+    return w
+
+
+def _draw_round_rect(cv, x1: float, y1: float, x2: float, y2: float, r: float,
+                     fill: str, outline: str = "", width: int = 1, tags=()) -> None:
+    """在 Canvas 上画圆角矩形（smooth polygon，原生标准库，无第三方依赖）。"""
+    r = max(0.0, min(float(r), (x2 - x1) / 2.0, (y2 - y1) / 2.0))
+    pts = [
+        x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+        x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+        x1, y2, x1, y2 - r, x1, y1 + r, x1, y1,
+    ]
+    cv.create_polygon(pts, smooth=True, splinesteps=36, fill=fill, outline=outline,
+                      width=width, tags=tags)
+
+
+class RoundedPanel(tk.Canvas):
+    """圆角卡片容器：内容放进 ``.inner``，背景由 Canvas 绘制圆角矩形。"""
+
+    def __init__(self, parent, *, fill: str = CARD_BG, outline: str = CARD_BORDER,
+                 radius: int = 14, border: int = 1, padx: int = 10, pady: int = 8,
+                 bg: Optional[str] = None):
+        parent_bg = bg or parent.cget("bg")
+        # 初始尺寸必须容纳内边距，否则 inner 起始在 Canvas 可见区域外永远不会触发 <Configure>
+        super().__init__(parent, bg=parent_bg, highlightthickness=0, bd=0,
+                         width=max(20, padx * 2 + 4), height=max(20, pady * 2 + 4))
+        self._fill = fill
+        self._outline = outline
+        self._radius = radius
+        self._border = border
+        self._px = padx
+        self._py = pady
+        self._parent_bg = parent_bg
+        self.inner = tk.Frame(self, bg=fill)
+        self._win = self.create_window(padx, pady, anchor="nw", window=self.inner)
+        self.inner.bind("<Configure>", self._inner_changed)
+        self.bind("<Configure>", self._canvas_changed)
+
+    def _inner_changed(self, _event=None) -> None:
+        need_w = max(2, self.inner.winfo_reqwidth() + 2 * self._px)
+        need_h = max(2, self.inner.winfo_reqheight() + 2 * self._py)
+        try:
+            if int(float(self.cget("height"))) != need_h:
+                self.configure(height=need_h)
+            if int(float(self.cget("width"))) != need_w:
+                self.configure(width=need_w)
+        except Exception:
+            pass
+        self._redraw()
+
+    def _canvas_changed(self, event) -> None:
+        try:
+            self.itemconfigure(self._win, width=max(1, event.width - 2 * self._px))
+        except Exception:
+            pass
+        self._redraw()
+
+    def _redraw(self) -> None:
+        w = self.winfo_width()
+        h = self.winfo_height()
+        if w <= 2 or h <= 2:
+            return
+        self.delete("bg")
+        _draw_round_rect(self, 1, 1, w - 1, h - 1, self._radius, self._fill, self._outline,
+                         self._border, tags="bg")
+        self.tag_lower("bg")
+
+    def set_colors(self, fill: Optional[str] = None, outline: Optional[str] = None,
+                   border: Optional[int] = None) -> None:
+        if fill is not None:
+            self._fill = fill
+            self.inner.configure(bg=fill)
+        if outline is not None:
+            self._outline = outline
+        if border is not None:
+            self._border = border
+        self._redraw()
+
+
+class RoundedButton(tk.Canvas):
+    """圆角按钮（兼容常用 configure(text=/command=/state=/font=) 接口）。"""
+
+    def __init__(self, parent, text: str, command, *, kind: str = "primary",
+                 height: int = 36, radius: int = 10, font=None, bg: Optional[str] = None):
+        parent_bg = bg or parent.cget("bg")
+        super().__init__(parent, bg=parent_bg, highlightthickness=0, bd=0, height=height, width=40)
+        self._text = text
+        self._command = command
+        self._kind = kind
+        self._state = "normal"
+        self._radius = radius
+        self._font = font or _font(9, True)
+        self._bg = parent_bg
+        self._hover = False
+        self._sync_width()
+        self.configure(cursor="hand2")
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Button-1>", self._on_click)
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+
+    def _sync_width(self) -> None:
+        try:
+            f = _tkfont.Font(root=self, font=self._font)
+            tw = f.measure(self._text or "")
+        except Exception:
+            tw = len(self._text or "") * 12
+        try:
+            super().configure(width=max(44, tw + 30))
+        except Exception:
+            pass
+
+    def _palette(self) -> tuple:
+        if self._state == "disabled":
+            return "#E2E8F0", "#E2E8F0", "#94A3B8"
+        if self._kind == "primary":
+            c = "#1D4ED8" if self._hover else BLUE
+            return c, c, "#FFFFFF"
+        if self._kind == "danger":
+            c = "#7C2D12" if self._hover else BROWN
+            return c, c, "#FFFFFF"
+        if self._kind == "dark":
+            c = "#2F4673" if self._hover else "#24365A"
+            return c, "#3B5A8C", "#DCE8FF"
+        return ("#F1F6FF" if self._hover else "#FFFFFF", "#BFD0F2", BLUE_DARK)
+
+    def _draw(self) -> None:
+        w = max(1, self.winfo_width())
+        h = max(1, self.winfo_height())
+        self.delete("all")
+        fill, outline, fg = self._palette()
+        _draw_round_rect(self, 0, 0, w, h, self._radius, fill, outline, 1)
+        self.create_text(w // 2, h // 2, text=self._text, fill=fg, font=self._font,
+                         anchor="center")
+
+    def _on_click(self, _event) -> None:
+        if self._state != "disabled" and callable(self._command):
+            self._command()
+
+    def _on_enter(self, _event) -> None:
+        self._hover = True
+        if self._state != "disabled":
+            self._draw()
+
+    def _on_leave(self, _event) -> None:
+        self._hover = False
+        self._draw()
+
+    def configure(self, **kw):
+        redraw = False
+        if "text" in kw:
+            self._text = kw.pop("text")
+            self._sync_width()
+            redraw = True
+        if "command" in kw:
+            self._command = kw.pop("command")
+        if "state" in kw:
+            self._state = str(kw.pop("state"))
+            try:
+                super().configure(cursor=("arrow" if self._state == "disabled" else "hand2"))
+            except Exception:
+                pass
+            redraw = True
+        if "font" in kw:
+            self._font = kw.pop("font")
+            self._sync_width()
+            redraw = True
+        if "bg" in kw:
+            self._bg = kw.pop("bg")
+            super().configure(bg=self._bg)
+            redraw = True
+        kw.pop("pady", None)
+        if kw:
+            super().configure(**kw)
+        if redraw:
+            self._draw()
+        return self
+
+    config = configure
+
+    def cget(self, key):
+        if key == "state":
+            return self._state
+        if key == "text":
+            return self._text
+        if key == "bg":
+            return self._bg
+        return super().cget(key)
+
+
+def _rbtn(parent, text: str, command, kind: str = "primary", *, height: int = 36,
+          radius: int = 10, font=None) -> RoundedButton:
+    return RoundedButton(parent, text, command, kind=kind, height=height, radius=radius, font=font)
 
 
 def _card(parent, bg: str = CARD_BG) -> "tk.Frame":
@@ -286,8 +489,8 @@ class Gx9ToolApp:
         self.update_subtab = "upgrade"
 
         self.root.title(f"{APP_NAME} v{VERSION} — NOVA GX9 部署助手")
-        self.root.geometry("1180x870")
-        self.root.minsize(1040, 740)
+        self.root.geometry("1240x900")
+        self.root.minsize(1080, 780)
         self.root.configure(bg=BG)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -336,6 +539,9 @@ class Gx9ToolApp:
                             bordercolor=BG, lightcolor="#c7d2e3", darkcolor="#c7d2e3", arrowcolor=MUTED)
             style.configure("TProgressbar", troughcolor="#dfe6f0", background=BLUE, bordercolor=BG,
                             lightcolor=BLUE, darkcolor=BLUE)
+            style.configure("Pipe.Horizontal.TProgressbar", troughcolor="#24344F", background="#38BDF8",
+                            bordercolor="#24344F", lightcolor="#38BDF8", darkcolor="#38BDF8",
+                            thickness=7)
         except Exception:
             pass
         try:
@@ -349,14 +555,16 @@ class Gx9ToolApp:
     def _build_layout(self) -> None:
         # 1) 顶部标题
         header = tk.Frame(self.root, bg=BG)
-        header.pack(fill="x", padx=16, pady=(12, 4))
-        _label(header, APP_NAME, 24, True, TEXT, BG).pack(side="left")
-        _label(header, f"v{VERSION} · NOVA GX9 部署助手", 10, False, MUTED, BG).pack(
-            side="left", padx=(14, 0), pady=(12, 0))
+        header.pack(fill="x", padx=16, pady=(10, 4))
+        tcol = tk.Frame(header, bg=BG)
+        tcol.pack(side="left")
+        _label(tcol, APP_NAME, 21, True, TEXT, BG).pack(anchor="w")
+        _label(tcol, f"v{VERSION} · NOVA GX9 部署助手 · DC-GX9 / GX7 Mark III · 官方固件 v1.5",
+               9, False, MUTED, BG).pack(anchor="w", pady=(1, 0))
 
         # 2) 顶部导航按钮
         nav = tk.Frame(self.root, bg=BG)
-        nav.pack(fill="x", padx=16, pady=(4, 8))
+        nav.pack(fill="x", padx=16, pady=(5, 7))
         self.nav_buttons: dict[str, tk.Button] = {}
         for name, title in (
             ("pipeline", "一键安装"),
@@ -367,19 +575,23 @@ class Gx9ToolApp:
             ("selfcheck", "高级：电脑自检"),
         ):
             b = tk.Button(nav, text=title, command=lambda n=name: self._show_page(n), cursor="hand2",
-                          font=_font(10, True), relief="flat", bd=0, highlightthickness=0, padx=16, pady=7)
-            b.pack(side="left", padx=(0, 8))
+                          font=_font(9, True), relief="flat", bd=0, highlightthickness=1,
+                          highlightbackground=CARD_BORDER, highlightcolor=CARD_BORDER,
+                          padx=13, pady=6)
+            b.pack(side="left", padx=(0, 6))
             self.nav_buttons[name] = b
 
-        # 3) 目标存储卡行
-        tf = tk.Frame(self.root, bg=BG)
-        tf.pack(fill="x", padx=16, pady=(0, 8))
-        _label(tf, "目标存储卡", 10, True, TEXT, BG).pack(side="left", padx=(0, 10))
+        # 3) 目标存储卡行（圆角浅色工具条）
+        tf = RoundedPanel(self.root, fill=CARD_BG, outline=CARD_BORDER, radius=12, padx=10, pady=5)
+        tf.pack(fill="x", padx=16, pady=(0, 7))
+        tfb = tf.inner
+        _label(tfb, "🎯 目标 SD 卡", 9, True, BLUE_DARK, CARD_BG).pack(side="left", padx=(0, 10))
         self.card_var = tk.StringVar(value=PLACEHOLDER_CARD)
-        self.card_combo = ttk.Combobox(tf, textvariable=self.card_var, state="readonly", font=_font(10), height=14)
-        self.card_combo.pack(side="left", fill="x", expand=True, padx=(0, 8), ipady=3)
+        self.card_combo = ttk.Combobox(tfb, textvariable=self.card_var, state="readonly", font=_font(9), height=14)
+        self.card_combo.pack(side="left", fill="x", expand=True, padx=(0, 8), ipady=2)
         self.card_combo.bind("<<ComboboxSelected>>", self._on_card_selected)
-        _btn(tf, "查找存储卡", self.find_cards_clicked, "secondary").pack(side="left")
+        _rbtn(tfb, "查找存储卡", self.find_cards_clicked, "secondary", height=28, radius=8,
+              font=_font(8, True)).pack(side="left")
 
         # 4) 主内容 + 底部日志（可拖动分隔条）
         self.paned = tk.PanedWindow(self.root, orient="vertical", bg=BG, sashwidth=6, sashrelief="flat",
@@ -388,23 +600,44 @@ class Gx9ToolApp:
         self.page_host = tk.Frame(self.paned, bg=BG)
         self.pane_log = self._build_log_panel()
         self.paned.add(self.page_host, stretch="always", minsize=360)
-        self.paned.add(self.pane_log, stretch="never", minsize=120, height=165)
+        self.paned.add(self.pane_log, stretch="never", minsize=68, height=85)
+        self.paned.forget(self.pane_log)
+        self.log_panel_visible = False
 
         # 5) 底部状态栏 + 进度条
         bar = tk.Frame(self.root, bg=BG)
         bar.pack(fill="x", padx=16, pady=(0, 8))
-        self.status_var = tk.StringVar(value="就绪 · 先运行电脑端自检")
+        self.status_var = tk.StringVar(value="就绪 · 在「一键安装」里按步骤点击即可")
         _label(bar, textvariable=self.status_var, size=9, fg=MUTED, bg=BG).pack(side="left")
         self.progress = ttk.Progressbar(bar, mode="determinate", length=150, maximum=100)
         self.progress.pack(side="right")
+        self.log_toggle_btn = _btn(bar, "显示操作日志", self._toggle_log_panel, "secondary", small=True)
+        self.log_toggle_btn.pack(side="right", padx=(0, 10))
 
     def _init_sash(self) -> None:
-        if self.closed:
+        if self.closed or not getattr(self, "log_panel_visible", False):
             return
         try:
             h = self.paned.winfo_height()
             if h > 320:
-                self.paned.sash_place(0, 0, h - 165)
+                self.paned.sash_place(0, 0, h - 150)
+        except Exception:
+            pass
+
+    def _toggle_log_panel(self) -> None:
+        try:
+            if getattr(self, "log_panel_visible", False):
+                self.paned.forget(self.pane_log)
+                self.log_panel_visible = False
+                self.log_toggle_btn.configure(text="显示操作日志")
+            else:
+                self.paned.add(self.pane_log, stretch="never", minsize=100, height=150)
+                self.log_panel_visible = True
+                self.log_toggle_btn.configure(text="收起操作日志")
+                self.paned.update_idletasks()
+                h = self.paned.winfo_height()
+                if h > 320:
+                    self.paned.sash_place(0, 0, h - 150)
         except Exception:
             pass
 
@@ -480,89 +713,221 @@ class Gx9ToolApp:
     # ------------------------------------------------------------------ 页面 0：一键安装（流水线）
 
     def _build_page_pipeline(self, p: "tk.Frame") -> None:
-        _label(p, "一键安装", 22, True, TEXT, BG).pack(anchor="w", pady=(2, 0))
-        _label(p, "只做两件事：选好分享包和 SD 卡，然后跟着「当前步骤」点大按钮。"
-                  "相机上的按键和刷机步骤会有大字提示，照着做几下就行。",
-               10, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(4, 10))
-        self._make_strip(p)
+        # 未开始时的准备区（开始后整块隐藏，把空间全部让给流水线）
+        self.pipe_setup_frame = tk.Frame(p, bg=BG)
+        self.pipe_setup_frame.pack(fill="x")
 
-        # 文件 / 分享包卡片
-        ac = _card(p)
-        ac.pack(fill="x", pady=(0, 10))
-        abody = _card_body(ac, padx=16, pady=14)
+        # 顶部圆角引导 banner
+        hero = RoundedPanel(self.pipe_setup_frame, fill="#EAF2FF", outline="#C9DCFF",
+                            radius=14, padx=14, pady=6)
+        hero.pack(fill="x", pady=(0, 6))
+        hero_body = hero.inner
+        hero_left = tk.Frame(hero_body, bg="#EAF2FF")
+        hero_left.pack(side="left", fill="x", expand=True)
+        _label(hero_left, "一键安装 · 流水线向导", 17, True, "#102A5C", "#EAF2FF").pack(anchor="w")
+        _label(hero_left, "先确认分享包文件，再选择相机情况；开始后上方显示 1 → 2 → 3 … 步骤轨道，"
+                          "下面只显示当前步骤和大按钮。",
+               8, False, "#44608F", "#EAF2FF", wraplength=900).pack(anchor="w", pady=(1, 0))
+        hero_pill = RoundedPanel(hero_body, fill="#FFFFFF", outline="#C9DCFF", radius=10,
+                                 padx=9, pady=3)
+        hero_pill.pack(side="right", padx=(10, 0))
+        tk.Label(hero_pill.inner, text="步骤自动保存 · 不会跳步", bg="#FFFFFF", fg=BLUE_DARK,
+                 font=_font(8, True)).pack()
+
+        # 准备 1：文件状态
+        ac = RoundedPanel(self.pipe_setup_frame, fill=CARD_BG, outline=CARD_BORDER,
+                          radius=14, padx=14, pady=7)
+        ac.pack(fill="x", pady=(0, 6))
+        abody = ac.inner
+
         head = tk.Frame(abody, bg=CARD_BG)
         head.pack(fill="x")
-        _label(head, "第 0 步：确认分享包文件（自动检查）", 12, True, TEXT, CARD_BG).pack(side="left")
-        _btn(head, "选择分享包文件夹…", self._pipe_choose_share_folder, "primary", small=True).pack(side="right")
-        _btn(head, "修改文件…", self._open_asset_dialog, "secondary", small=True).pack(side="right", padx=(0, 6))
+        _label(head, "① 准备文件 · 分享包自动检查", 11, True, TEXT, CARD_BG).pack(side="left")
+        _rbtn(head, "选择分享包文件夹…", self._pipe_choose_share_folder, "primary",
+              height=28, radius=8, font=_font(8, True)).pack(side="right")
+        _rbtn(head, "修改文件…", self._open_asset_dialog, "secondary",
+              height=28, radius=8, font=_font(8, True)).pack(side="right", padx=(0, 6))
+
+        self.pipe_asset_banner = RoundedPanel(abody, fill="#F0FDF4", outline="#BBF7D0",
+                                              radius=10, padx=10, pady=4)
+        self.pipe_asset_banner.pack(fill="x", pady=(6, 4))
         self.pipe_asset_status_var = tk.StringVar(value="正在检查分享包文件…")
-        _label(abody, textvariable=self.pipe_asset_status_var, size=11, bold=True, fg=BLUE_DARK,
-               bg=CARD_BG, wraplength=1040).pack(anchor="w", pady=(8, 4))
-        self.pipe_asset_detail_var = tk.StringVar(value="")
-        _label(abody, textvariable=self.pipe_asset_detail_var, size=9, fg=MUTED, bg=CARD_BG,
-               wraplength=1040, justify="left").pack(anchor="w")
+        self.pipe_asset_banner_label = tk.Label(
+            self.pipe_asset_banner.inner, textvariable=self.pipe_asset_status_var, bg="#F0FDF4",
+            fg=GREEN, font=_font(10, True), anchor="w", justify="left", wraplength=1010)
+        self.pipe_asset_banner_label.pack(fill="x")
+
+        chips_row = tk.Frame(abody, bg=CARD_BG)
+        chips_row.pack(fill="x", pady=(0, 4))
+        self.pipe_chip_vars: dict[str, tk.StringVar] = {}
+        self.pipe_chip_labels: dict[str, tk.Label] = {}
+        self.pipe_chip_frames: dict[str, tk.Frame] = {}
+        for i, (key, title) in enumerate((("runtime", "运行文件"),
+                                          ("install", "首次安装文件"),
+                                          ("lut", "胶片 LUT"))):
+            chips_row.grid_columnconfigure(i, weight=1, uniform="pipechip")
+            chip = RoundedPanel(chips_row, fill=SOFT_BG, outline=SOFT_BORDER, radius=10,
+                                padx=9, pady=4)
+            chip.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 5, 0))
+            _label(chip.inner, title, 8, False, MUTED, SOFT_BG).pack(anchor="w")
+            sv = tk.StringVar(value="检查中…")
+            sl = tk.Label(chip.inner, textvariable=sv, bg=SOFT_BG, fg=MUTED,
+                          font=_font(9, True), anchor="w")
+            sl.pack(anchor="w")
+            self.pipe_chip_vars[key] = sv
+            self.pipe_chip_labels[key] = sl
+            self.pipe_chip_frames[key] = chip
+
+        bottom_row = tk.Frame(abody, bg=CARD_BG)
+        bottom_row.pack(fill="x", pady=(0, 1))
         self.pipe_lut_var = tk.BooleanVar(value=True)
         self.pipe_lut_cb = tk.Checkbutton(
-            abody, text="同时安装分享包里的胶片 LUT（可选）", variable=self.pipe_lut_var,
+            bottom_row, text="同时安装分享包里的胶片 LUT（可选）", variable=self.pipe_lut_var,
             bg=CARD_BG, activebackground=CARD_BG, selectcolor="#ffffff", highlightthickness=0,
-            font=_font(9), fg=TEXT)
-        self.pipe_lut_cb.pack(anchor="w", pady=(8, 0))
-        _label(abody, "怎么用：把 exe 放在分享包文件夹里会自动找到全部文件；放在别处就点右上角「选择分享包文件夹…」。",
-               8, False, MUTED, CARD_BG, wraplength=1040).pack(anchor="w", pady=(6, 0))
-        _btn(abody, "打开图文教程 / 使用说明", self._open_readme, "link").pack(anchor="w", pady=(2, 0))
+            font=_font(9, True), fg=BLUE_DARK, cursor="hand2")
+        self.pipe_lut_cb.pack(side="left")
+        _btn(bottom_row, "打开图文教程 / 使用说明", self._open_readme, "link").pack(side="right")
+        self.pipe_asset_detail_var = tk.StringVar(
+            value="把 exe 放进「gx9nova所需文件分享」文件夹会自动找到全部文件；否则点「选择分享包文件夹…」。")
+        _label(abody, textvariable=self.pipe_asset_detail_var, size=8, fg=MUTED, bg=CARD_BG,
+               wraplength=1040).pack(anchor="w", pady=(2, 0))
 
-        # 开始选择面板
-        self.pipe_start_frame = tk.Frame(p, bg=BG)
-        self.pipe_start_frame.pack(fill="x")
-        sc = _card(self.pipe_start_frame)
-        sc.pack(fill="x")
-        sb = _card_body(sc, padx=16, pady=14)
-        _label(sb, "第 1 步：选择你的相机情况，开始一键安装", 12, True, TEXT, CARD_BG).pack(anchor="w")
-        _label(sb, "不确定选哪个？全新原厂机从没装过 → 选左边一号按钮；相机以前装过 NOVA GX9 / 刷过 novax9 → 选右边。",
-               9, False, MUTED, CARD_BG, wraplength=1000).pack(anchor="w", pady=(4, 10))
-        row = tk.Frame(sb, bg=CARD_BG)
-        row.pack(fill="x")
-        row.grid_columnconfigure(0, weight=1, uniform="pipego")
-        row.grid_columnconfigure(1, weight=1, uniform="pipego")
-        _btn(row, "① 全新原厂机 → 首次安装（8 步流水线）",
-             lambda: self._pipe_start("install"), "primary").grid(row=0, column=0, sticky="nsew", padx=(0, 5))
-        _btn(row, "② 我的相机装过 NOVA → 只写 SD 卡（约 1 分钟）",
-             lambda: self._pipe_start("update"), "primary").grid(row=0, column=1, sticky="nsew", padx=(5, 0))
-        _label(sb, "开始后每一步只显示一个当前步骤；上一步没完成，下一步不会出现。",
-               9, False, MUTED, CARD_BG, wraplength=1000).pack(anchor="w", pady=(8, 0))
+        # 准备 2：选择相机情况（一号按钮 = 全新原厂机首次安装）
+        bc = RoundedPanel(self.pipe_setup_frame, fill=CARD_BG, outline=CARD_BORDER,
+                          radius=14, padx=14, pady=7)
+        bc.pack(fill="x")
+        bbody = bc.inner
+        sec_head = tk.Frame(bbody, bg=CARD_BG)
+        sec_head.pack(fill="x")
+        _label(sec_head, "② 选择相机情况 · 从第 1 步开始流水线", 11, True, TEXT, CARD_BG).pack(side="left")
+        _label(sec_head, "不确定选哪个？从没装过选左边一号按钮；装过 NOVA / novax9 选右边二号按钮。",
+               8, False, MUTED, CARD_BG).pack(side="right")
 
-        # 流水线运行面板
+        route_row = tk.Frame(bbody, bg=CARD_BG)
+        route_row.pack(fill="x", pady=(6, 0))
+        route_row.grid_columnconfigure(0, weight=1, uniform="piperoute")
+        route_row.grid_columnconfigure(1, weight=1, uniform="piperoute")
+
+        def _route_card(parent, accent: str, border: str, border_w: int, icon_text: str,
+                        badge_text: str, badge_bg: str, badge_fg: str, title: str, desc: str,
+                        flow_text: str, button_text: str, command, kind: str) -> RoundedPanel:
+            panel = RoundedPanel(parent, fill=CARD_BG, outline=border, radius=14,
+                                 border=border_w, padx=12, pady=7)
+            body = panel.inner
+            top = tk.Frame(body, bg=CARD_BG)
+            top.pack(fill="x")
+            ic = tk.Canvas(top, width=30, height=30, bg=CARD_BG, highlightthickness=0, bd=0)
+            ic.pack(side="left", padx=(0, 8))
+            ic.create_oval(2, 2, 28, 28, fill=accent, outline=accent)
+            ic.create_text(15, 15, text=icon_text, fill="#ffffff", font=_font(11, True))
+            tcol = tk.Frame(top, bg=CARD_BG)
+            tcol.pack(side="left", fill="x", expand=True)
+            _label(tcol, title, 12, True, TEXT, CARD_BG).pack(anchor="w")
+            tk.Label(tcol, text=badge_text, bg=badge_bg, fg=badge_fg, font=_font(8, True),
+                     padx=7, pady=1).pack(anchor="w", pady=(2, 0))
+            _label(body, desc, 8, False, MUTED, CARD_BG, wraplength=470).pack(anchor="w", pady=(4, 0))
+            flow = RoundedPanel(body, fill=SOFT_BG, outline=SOFT_BORDER, radius=9, padx=8, pady=4)
+            flow.pack(fill="x", pady=(4, 6))
+            _label(flow.inner, flow_text, 8, False, BLUE_DARK if kind == "primary" else MUTED,
+                   SOFT_BG, wraplength=450, justify="left").pack(anchor="w")
+            _rbtn(body, button_text, command, kind, height=34, radius=10,
+                  font=_font(9, True)).pack(fill="x")
+            return panel
+
+        c1 = _route_card(
+            route_row, BLUE, BLUE, 2, "1", "推荐 · 一号按钮", "#DBEAFE", BLUE_DARK,
+            "全新原厂机 · 首次安装",
+            "相机从没装过 NOVA GX9；8 步流水线，约 5–10 分钟（含相机上约 2 分钟刷写）。",
+            "01 确认准备　02 导出数据　03 生成解锁　04 相机写回\n"
+            "05 写引导固件　06 刷写固件　07 写运行程序　08 冷启动验收",
+            "① 全新原厂机：从第 1 步开始（首次安装 · 8 步）",
+            lambda: self._pipe_start("install"), "primary")
+        c1.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+
+        c2 = _route_card(
+            route_row, "#64748B", CARD_BORDER, 1, "2", "快速 · 二号按钮", "#E2E8F0", "#334155",
+            "已装过 NOVA · 只写 SD 卡",
+            "相机以前装过 NOVA GX9 / 刷过 novax9；3 步流水线，约 1 分钟，不刷机。",
+            "01 确认 SD 卡 → 02 写入运行文件（可选 LUT）→ 03 相机冷启动验收",
+            "② 已装过 NOVA：从第 1 步开始（只写 SD 卡 · 3 步）",
+            lambda: self._pipe_start("update"), "secondary")
+        c2.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+
+        # 流水线运行区（圆角深色状态头 + 横向步骤轨道 + 圆角当前步骤卡片）
         self.pipe_run_frame = tk.Frame(p, bg=BG)
-        top = tk.Frame(self.pipe_run_frame, bg=BG)
-        top.pack(fill="x", pady=(0, 6))
-        _label(top, "当前安装进度", 12, True, TEXT, BG).pack(side="left")
-        _btn(top, "重新开始", self._pipe_restart, "secondary", small=True).pack(side="right")
-        self.pipe_progress_frame = tk.Frame(self.pipe_run_frame, bg=BG)
-        self.pipe_progress_frame.pack(fill="x", pady=(0, 8))
 
-        pc = _card(self.pipe_run_frame)
-        pc.pack(fill="x")
-        pb = _card_body(pc, padx=18, pady=16)
+        run_head = RoundedPanel(self.pipe_run_frame, fill="#15233F", outline="#243A61",
+                                radius=16, padx=16, pady=8)
+        run_head.pack(fill="x", pady=(0, 8))
+        rhb = run_head.inner
+        row_h = tk.Frame(rhb, bg="#15233F")
+        row_h.pack(fill="x")
+        self.pipe_run_title_var = tk.StringVar(value="")
+        _label(row_h, textvariable=self.pipe_run_title_var, size=14, bold=True,
+               fg="#FFFFFF", bg="#15233F").pack(side="left")
+        right_h = tk.Frame(row_h, bg="#15233F")
+        right_h.pack(side="right")
+        self.pipe_stepper_count_var = tk.StringVar(value="")
+        count_pill = RoundedPanel(right_h, fill="#24365A", outline="#35507D", radius=9,
+                                  padx=8, pady=2)
+        count_pill.pack(side="left", padx=(0, 6))
+        tk.Label(count_pill.inner, textvariable=self.pipe_stepper_count_var, bg="#24365A",
+                 fg="#BAE6FD", font=_font(8, True)).pack()
+        _rbtn(right_h, "重新开始", self._pipe_restart, "dark", height=26, radius=8,
+              font=_font(8, True)).pack(side="left")
+        self.pipe_run_summary_var = tk.StringVar(value="")
+        _label(rhb, textvariable=self.pipe_run_summary_var, size=8, fg="#B8C7E0", bg="#15233F",
+               wraplength=1140).pack(anchor="w", pady=(2, 3))
+        self.pipe_stepper_canvas = tk.Canvas(rhb, height=92, bg="#15233F", highlightthickness=0, bd=0)
+        self.pipe_stepper_canvas.pack(fill="x", pady=(3, 2))
+        self.pipe_stepper_canvas.bind("<Configure>", lambda _e: self._pipe_redraw_stepper())
+        self.pipe_progress_canvas = tk.Canvas(rhb, height=8, bg="#15233F", highlightthickness=0, bd=0)
+        self.pipe_progress_canvas.pack(fill="x", pady=(1, 0))
+        self._pipe_progress_pct = 0.0
+        self.pipe_progress_canvas.bind("<Configure>", lambda _e: self._pipe_draw_progress())
+
+        right_card = RoundedPanel(self.pipe_run_frame, fill=CARD_BG, outline=BLUE,
+                                  radius=16, border=2, padx=18, pady=11)
+        right_card.pack(fill="x")
+        self.pipe_step_card = right_card
+        rb = right_card.inner
+        krow = tk.Frame(rb, bg=CARD_BG)
+        krow.pack(fill="x")
+        self.pipe_kicker_badge = RoundedPanel(krow, fill="#E8F1FF", outline="#D6E6FF",
+                                              radius=9, padx=8, pady=3)
+        self.pipe_kicker_badge.pack(side="left")
+        self.pipe_step_kicker_var = tk.StringVar(value="")
+        self.pipe_kicker_label = tk.Label(
+            self.pipe_kicker_badge.inner, textvariable=self.pipe_step_kicker_var, bg="#E8F1FF",
+            fg=BLUE_DARK, font=_font(9, True))
+        self.pipe_kicker_label.pack()
         self.pipe_step_title_var = tk.StringVar(value="")
-        _label(pb, textvariable=self.pipe_step_title_var, size=14, bold=True, fg=TEXT,
-               bg=CARD_BG, wraplength=1020).pack(anchor="w")
+        _label(rb, textvariable=self.pipe_step_title_var, size=17, bold=True, fg=TEXT,
+               bg=CARD_BG, wraplength=1100).pack(anchor="w", pady=(5, 0))
         self.pipe_feedback_var = tk.StringVar(value="")
-        self.pipe_feedback_label = _label(pb, textvariable=self.pipe_feedback_var, size=9, bold=True,
-                                          fg=GREEN, bg=CARD_BG, wraplength=1020)
-        self.pipe_feedback_label.pack(anchor="w", pady=(4, 0))
-        self.pipe_step_body = tk.Text(pb, height=13, bg=SOFT_BG, fg=TEXT, font=_font(10), wrap="word",
-                                      relief="flat", bd=0, padx=12, pady=10, state="disabled")
-        self.pipe_step_body.pack(fill="x", pady=(8, 12))
-        btn_row = tk.Frame(pb, bg=CARD_BG)
-        btn_row.pack(fill="x")
-        self.pipe_action_btn = _btn(btn_row, "下一步", lambda: None, "primary")
+        self.pipe_feedback_label = _label(rb, textvariable=self.pipe_feedback_var, size=9, bold=True,
+                                          fg=GREEN, bg=CARD_BG, wraplength=1100)
+        self.pipe_feedback_label.pack(anchor="w", pady=(3, 0))
+        body_panel = RoundedPanel(rb, fill="#F7F9FD", outline="#E6ECF5", radius=10,
+                                  padx=11, pady=7)
+        body_panel.pack(fill="x", pady=(6, 8))
+        self.pipe_step_body_var = tk.StringVar(value="")
+        self.pipe_step_body = _label(body_panel.inner, textvariable=self.pipe_step_body_var, size=9,
+                                     fg=TEXT, bg="#F7F9FD", wraplength=1030, justify="left")
+        self.pipe_step_body.pack(anchor="w")
+        right_card.bind("<Configure>", lambda e: self.pipe_step_body.configure(
+            wraplength=max(300, e.width - 80)), add="+")
+        self.pipe_action_btn = _rbtn(rb, "下一步", lambda: None, "primary", height=42,
+                                     radius=12, font=_font(10, True))
         self.pipe_action_btn.pack(fill="x")
-        self.pipe_secondary_btn = _btn(btn_row, "", lambda: None, "secondary", small=True)
-        self.pipe_secondary_btn.pack(anchor="w", pady=(8, 0))
+        self.pipe_secondary_btn = _rbtn(rb, "", lambda: None, "secondary", height=30,
+                                        radius=9, font=_font(8, True))
+        self.pipe_secondary_btn.pack(anchor="w", pady=(5, 0))
         self.pipe_secondary_btn.pack_forget()
-        _label(pb, "所有写卡都会先显示清单让你点确认，并自动备份到电脑；写入后自动核对，失败会自动还原。"
-                   "相机上的工程菜单写回和刷机不会自动执行，必须你按提示手动操作。",
-               8, False, MUTED, CARD_BG, wraplength=1020).pack(anchor="w", pady=(10, 0))
+        _label(rb, "写卡前会先显示清单并自动备份到电脑；写完自动核对，失败自动还原。"
+                   "相机上的工程菜单写回和刷机由你按提示手动操作，程序不会自动刷写。",
+               8, False, MUTED, CARD_BG, wraplength=1100).pack(anchor="w", pady=(5, 0))
+        self.pipe_start_frame = self.pipe_setup_frame
 
     # ------------------------------------------------------------------ 页面 1：电脑端自检
 
@@ -1015,7 +1380,8 @@ class Gx9ToolApp:
             if key == name:
                 btn.configure(bg=BLUE, fg="#ffffff", activebackground=BLUE_DARK, activeforeground="#ffffff")
             else:
-                btn.configure(bg="#e5ecf7", fg="#1f4fa8", activebackground=BLUE_SOFT, activeforeground=BLUE_DARK)
+                btn.configure(bg="#FFFFFF", fg="#51617A", activebackground=BLUE_SOFT, activeforeground=BLUE_DARK,
+                              highlightbackground=CARD_BORDER)
         if name == "pipeline" and hasattr(self, "pipe_run_frame"):
             self._pipe_render()
             self._pipe_update_pipeline_asset_ui()
@@ -2698,11 +3064,22 @@ class Gx9ToolApp:
         rep = rep if rep is not None else getattr(self, "last_asset_report", None)
         if rep is None:
             self.pipe_asset_status_var.set("正在检查分享包文件…")
+            if hasattr(self, "pipe_asset_banner"):
+                if hasattr(self.pipe_asset_banner, "set_colors"):
+                    self.pipe_asset_banner.set_colors(fill="#F8FAFC", outline="#E2E8F0")
+                else:
+                    self.pipe_asset_banner.configure(bg="#F8FAFC", highlightbackground="#E2E8F0")
+                self.pipe_asset_banner_label.configure(bg="#F8FAFC", fg=MUTED)
+            for key, sv in getattr(self, "pipe_chip_vars", {}).items():
+                sv.set("检查中…")
+                self.pipe_chip_labels[key].configure(fg=MUTED)
             return
+
         fi = rep.get("first_install") or {}
         runtime_ok = bool(rep.get("overall_runtime_ok"))
         boot_ok = bool(fi.get("bootfw_ok"))
         policy_ok = bool(fi.get("policy_ok"))
+        install_ok = boot_ok and policy_ok
         items = rep.get("items") or {}
         cubes_s = rep.get("cubes_dir") or (self.cubes_dir_var.get().strip() if hasattr(self, "cubes_dir_var") else "")
         n_cube = 0
@@ -2711,42 +3088,65 @@ class Gx9ToolApp:
                 n_cube = sum(1 for x in Path(cubes_s).iterdir() if x.is_file() and x.suffix.lower() == ".cube")
             except OSError:
                 n_cube = 0
-        lines: list[str] = []
-        if runtime_ok:
-            lines.append("✅ 运行文件：GX9LDR.BIN + NOVAUI.BIN 已核对通过")
-        else:
-            miss = []
-            if items.get("GX9LDR.BIN", {}).get("status") != "ok":
-                miss.append("GX9LDR.BIN")
-            if items.get("NOVAUI.BIN", {}).get("status") != "ok":
-                miss.append("NOVAUI.BIN")
-            lines.append("❌ 运行文件：" + ("缺少或版本不对：" + "、".join(miss) if miss else "未通过检查"))
-        if boot_ok and policy_ok:
-            lines.append("✅ 首次安装文件：修改版引导固件 + 解锁脚本 已核对通过")
-        else:
-            miss = []
-            if not boot_ok:
-                if fi.get("bootfw_kind") == "official":
-                    miss.append("修改版引导固件（当前选成了官方固件，请换成「首次安装-引导层」里的 GX9__V15.bin）")
-                else:
-                    miss.append("修改版引导固件（首次安装-引导层/GX9__V15.bin）")
-            if not policy_ok:
-                miss.append(f"解锁脚本（首次安装-引导层/{policy.POLICY_SCRIPT_NAME}）")
-            lines.append("❌ 首次安装文件：" + "；".join(miss))
-        if n_cube:
-            lines.append(f"✅ 胶片 LUT：找到 {n_cube} 个 .cube 文件（可选，默认会一起安装）")
-        elif cubes_s:
-            lines.append("○ LUT：文件夹里没有 .cube 文件（可选，不影响安装）")
-        else:
-            lines.append("○ LUT：未找到分享包的胶片 LUT（可选，不影响安装）")
-        if runtime_ok and boot_ok and policy_ok:
+
+        if runtime_ok and install_ok:
             title = "✅ 文件已就绪：更新 / 首次安装都可以直接开始"
+            b_bg, b_border, b_fg = "#ECFDF3", "#A7E3BF", GREEN
         elif runtime_ok:
-            title = "✅ 运行文件已就绪（选「首次安装」时还需要修改版引导固件和解锁脚本）"
+            title = "✅ 运行文件已就绪（选「首次安装」时还需补齐修改版引导固件和解锁脚本）"
+            b_bg, b_border, b_fg = "#FFFBEB", "#F4D58A", AMBER
         else:
             title = "⚠ 还没有找到运行文件：请点右上角「选择分享包文件夹…」"
+            b_bg, b_border, b_fg = "#FEF2F2", "#F4B4AE", RED
         self.pipe_asset_status_var.set(title)
-        self.pipe_asset_detail_var.set("\n".join(lines))
+        if hasattr(self, "pipe_asset_banner"):
+            if hasattr(self.pipe_asset_banner, "set_colors"):
+                self.pipe_asset_banner.set_colors(fill=b_bg, outline=b_border)
+            else:
+                self.pipe_asset_banner.configure(bg=b_bg, highlightbackground=b_border)
+            self.pipe_asset_banner_label.configure(bg=b_bg, fg=b_fg)
+
+        # 三个状态小块
+        if hasattr(self, "pipe_chip_vars"):
+            if runtime_ok:
+                r_txt, r_fg = "已核对通过", GREEN
+            else:
+                miss = []
+                if items.get("GX9LDR.BIN", {}).get("status") != "ok":
+                    miss.append("GX9LDR.BIN")
+                if items.get("NOVAUI.BIN", {}).get("status") != "ok":
+                    miss.append("NOVAUI.BIN")
+                r_txt, r_fg = ("缺少 " + "、".join(miss) if miss else "未通过"), RED
+            if install_ok:
+                i_txt, i_fg = "已核对通过", GREEN
+            else:
+                miss = []
+                if not boot_ok:
+                    if fi.get("bootfw_kind") == "official":
+                        miss.append("引导固件选成了官方版")
+                    else:
+                        miss.append("修改版引导固件")
+                if not policy_ok:
+                    miss.append("解锁脚本")
+                i_txt, i_fg = ("缺少：" + "、".join(miss) if miss else "未就绪"), AMBER
+            if n_cube:
+                l_txt, l_fg = f"找到 {n_cube} 个 .cube 文件", GREEN
+            elif cubes_s:
+                l_txt, l_fg = "文件夹里没有 .cube（可选）", MUTED
+            else:
+                l_txt, l_fg = "未找到（可选，不影响安装）", MUTED
+            for key, txt, fg in (("runtime", r_txt, r_fg), ("install", i_txt, i_fg), ("lut", l_txt, l_fg)):
+                self.pipe_chip_vars[key].set(txt)
+                self.pipe_chip_labels[key].configure(fg=fg)
+
+        source = (rep.get("paths") or {}).get("ldr") or ""
+        if source:
+            detail = f"文件来源：{_short_path(str(Path(source).parent), 72)}　·　胶片 LUT：{n_cube} 个 .cube"
+        else:
+            detail = (f"文件来源：未选择　·　胶片 LUT：{n_cube} 个 .cube"
+                      if cubes_s else "把 exe 放进「gx9nova所需文件分享」文件夹会自动找到全部文件；否则点「选择分享包文件夹…」。")
+        self.pipe_asset_detail_var.set(detail)
+
         if hasattr(self, "pipe_lut_cb"):
             prev_count = getattr(self, "_pipe_lut_last_count", None)
             if n_cube:
@@ -2875,12 +3275,16 @@ class Gx9ToolApp:
     def _pipe_show_run(self, run: bool) -> None:
         if not hasattr(self, "pipe_run_frame"):
             return
-        self.pipe_start_frame.pack_forget()
+        self.pipe_setup_frame.pack_forget()
         self.pipe_run_frame.pack_forget()
         if run:
             self.pipe_run_frame.pack(fill="x")
+            try:
+                self.pages["pipeline"].canvas.yview_moveto(0.0)
+            except Exception:
+                pass
         else:
-            self.pipe_start_frame.pack(fill="x")
+            self.pipe_setup_frame.pack(fill="x")
 
     def _pipe_cube_count(self) -> int:
         ap = self._current_assets()
@@ -2924,20 +3328,58 @@ class Gx9ToolApp:
         self._set_status("一键安装已开始：跟着当前步骤操作")
 
     def _pipe_render_progress(self, steps, completed: set[int], step: int) -> None:
-        for w in self.pipe_progress_frame.winfo_children():
-            w.destroy()
+        self._pipe_stepper_meta = (list(steps), set(completed), int(step))
+        if hasattr(self, "pipe_stepper_count_var"):
+            self.pipe_stepper_count_var.set(f"{len(completed & set(range(len(steps))))} / {len(steps)} 已完成")
+        self._pipe_redraw_stepper()
+
+    def _pipe_redraw_stepper(self) -> None:
+        cv = getattr(self, "pipe_stepper_canvas", None)
+        meta = getattr(self, "_pipe_stepper_meta", None)
+        if cv is None or not meta:
+            return
+        steps, completed, step = meta
+        n = len(steps)
+        w = max(760, cv.winfo_width() or 1120)
+        h = 92
+        cv.delete("all")
+        margin = 26
+        col = (w - 2 * margin) / max(1, n)
+
+        def _round_rect(x1, y1, x2, y2, r, fill, outline=""):
+            pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r,
+                   x2, y2 - r, x2, y2, x2 - r, y2, x1 + r, y2,
+                   x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+            cv.create_polygon(pts, smooth=True, fill=fill, outline=outline, width=1)
+
+        if 0 <= step < n:
+            x1 = margin + step * col + 4
+            x2 = margin + (step + 1) * col - 4
+            _round_rect(x1, 3, x2, h - 3, 12, "#1E3A5F", "#2D4E80")
+
+        cy = 25
+        for i in range(n - 1):
+            cx1 = margin + (i + 0.5) * col
+            cx2 = margin + (i + 1.5) * col
+            line_col = "#22C55E" if i in completed else "#334155"
+            cv.create_line(cx1 + 19, cy, cx2 - 19, cy, fill=line_col, width=3)
+
         for i, (title, _desc) in enumerate(steps):
+            cx = margin + (i + 0.5) * col
             done = i in completed
             current = (i == step)
-            bg = "#dff3e6" if done else ("#e3efff" if current else "#ffffff")
-            fg = GREEN if done else (BLUE_DARK if current else MUTED)
-            card_f = tk.Frame(self.pipe_progress_frame, bg=bg, highlightbackground=CARD_BORDER, highlightthickness=1)
-            card_f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0))
-            self.pipe_progress_frame.grid_columnconfigure(i, weight=1, uniform="pipeprog")
-            tk.Label(card_f, text=("✔" if done else str(i + 1)), bg=bg, fg=fg,
-                     font=_font(9, True)).pack(anchor="w", padx=7, pady=(6, 0))
-            tk.Label(card_f, text=title, bg=bg, fg=fg, font=_font(8, current),
-                     justify="left", wraplength=108).pack(anchor="w", padx=7, pady=(1, 6))
+            r = 17 if current else 14
+            if current:
+                cv.create_oval(cx - r - 4, cy - r - 4, cx + r + 4, cy + r + 4,
+                               outline="#60A5FA", width=2)
+            fill = "#22C55E" if done else ("#3B82F6" if current else "#334155")
+            outline = "#86EFAC" if done else ("#93C5FD" if current else "#4B5B73")
+            cv.create_oval(cx - r, cy - r, cx + r, cy + r, fill=fill, outline=outline, width=2)
+            cv.create_text(cx, cy, text=("✓" if done else str(i + 1)), fill="#FFFFFF",
+                           font=_font(10 if current else 9, True))
+            fg = "#FFFFFF" if current else ("#86EFAC" if done else "#94A3B8")
+            cv.create_text(cx, 52, text=title, fill=fg, font=_font(8, current or done),
+                           width=max(70, min(int(col) - 8, 175)), anchor="n", justify="center")
 
     def _pipe_done_content(self, mode: str) -> tuple[str, str]:
         if mode == "update":
@@ -2961,7 +3403,7 @@ class Gx9ToolApp:
         if mode == "update":
             if step == 0:
                 return {
-                    "title": "第 1 步 / 共 3 步：确认 SD 卡",
+                    "title": "确认 SD 卡",
                     "body": "目标存储卡：" + tdesc + "\n\n"
                             "1. 确认这张 SD 卡就是要装 NOVA 的卡（不是别的 U 盘/移动硬盘）。\n"
                             "2. 点击下方按钮：程序只读检查卡里的内容，不会改动任何文件。\n"
@@ -2973,7 +3415,7 @@ class Gx9ToolApp:
                 }
             if step == 1:
                 return {
-                    "title": "第 2 步 / 共 3 步：写入运行文件到 SD 卡",
+                    "title": "写入运行文件到 SD 卡",
                     "body": "点击下方按钮后，会先显示「将要写入 / 替换 / 删除的文件清单」，确认后程序会自动：\n\n"
                             "1. 把卡上将被覆盖的文件备份到电脑；\n"
                             "2. 写入新的 GX9LDR.BIN 和 NOVAUI.BIN" +
@@ -2984,7 +3426,7 @@ class Gx9ToolApp:
                     "action": "update_write",
                 }
             return {
-                "title": "第 3 步 / 共 3 步：相机冷启动验收",
+                "title": "相机冷启动验收",
                 "body": "现在把卡插回相机，做最后几步：\n\n"
                         "1. 安全弹出 SD 卡（Windows 任务栏右下角「安全删除硬件」）。\n"
                         "2. 把 SD 卡插回相机。\n"
@@ -3000,7 +3442,7 @@ class Gx9ToolApp:
         # install mode
         if step == 0:
             return {
-                "title": "第 1 步 / 共 8 步：开始前确认",
+                "title": "确认相机与 SD 卡",
                 "body": "目标存储卡：" + tdesc + "\n\n"
                         "开始前请逐项确认（必须同时满足）：\n"
                         "□ 相机是 Panasonic Lumix DC-GX9 / GX7 Mark III（MC282）\n"
@@ -3014,7 +3456,7 @@ class Gx9ToolApp:
             }
         if step == 1:
             return {
-                "title": "第 2 步 / 共 8 步：在相机上导出原始数据",
+                "title": "在相机上导出原始数据",
                 "body": "现在操作相机（跟着按一遍）：\n\n"
                         "1. 关机，插入 SD 卡，模式转盘拨到 P。\n"
                         "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机。\n"
@@ -3028,7 +3470,7 @@ class Gx9ToolApp:
             }
         if step == 2:
             return {
-                "title": "第 3 步 / 共 8 步：生成解锁文件并写入 SD 卡",
+                "title": "生成解锁文件并写入 SD 卡",
                 "body": "程序会自动完成下面的文件操作，你只需要点按钮确认：\n\n"
                         "1. 检查你的原厂 GX9F.TXT（确认是未解锁状态 0x00）；\n"
                         "2. 生成解锁版 GX9F.TXT（只改 1 个字节）；\n"
@@ -3040,7 +3482,7 @@ class Gx9ToolApp:
             }
         if step == 3:
             return {
-                "title": "第 4 步 / 共 8 步：在相机上写回解锁状态",
+                "title": "在相机上写回解锁状态",
                 "body": "把 SD 卡插回相机，完成解锁写回：\n\n"
                         "1. 关机，插入 SD 卡，模式转盘拨到 P，电池满电。\n"
                         "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机。\n"
@@ -3054,7 +3496,7 @@ class Gx9ToolApp:
             }
         if step == 4:
             return {
-                "title": "第 5 步 / 共 8 步：写入修改版引导固件到 SD 卡",
+                "title": "写入修改版引导固件",
                 "body": "程序将把分享包里的修改版引导固件写入 SD 卡根目录：\n\n"
                         "• 首次安装-引导层/GX9__V15.bin\n\n"
                         "⚠ 必须是「首次安装-引导层」文件夹里的这个文件，不是「官方固件」文件夹里的原厂固件。\n"
@@ -3064,7 +3506,7 @@ class Gx9ToolApp:
             }
         if step == 5:
             return {
-                "title": "第 6 步 / 共 8 步：在相机上刷写 Ver 1.6 引导固件",
+                "title": "在相机上刷写 Ver 1.6",
                 "body": "现在在相机上刷写（约 2 分钟，务必照做）：\n\n"
                         "1. 确认相机已关机，电池满电，把 SD 卡插回相机（卡根只有 GX9__V15.bin）。\n"
                         "2. 只按住 [回放键 ▶] 不放，再拨电源开关开机（不要按其他键）。\n"
@@ -3078,7 +3520,7 @@ class Gx9ToolApp:
             }
         if step == 6:
             return {
-                "title": "第 7 步 / 共 8 步：写入运行程序到 SD 卡",
+                "title": "写入运行程序到 SD 卡",
                 "body": "程序将把运行程序写入 SD 卡根目录：\n\n"
                         "• GX9LDR.BIN（NOVA 主程序）\n"
                         "• NOVAUI.BIN（界面文件）" +
@@ -3088,7 +3530,7 @@ class Gx9ToolApp:
                 "action": "install_write_runtime",
             }
         return {
-            "title": "第 8 步 / 共 8 步：冷启动并验收",
+            "title": "冷启动并验收",
             "body": "最后几步：\n\n"
                     "1. 安全弹出 SD 卡，插回相机。\n"
                     "2. 取出电池等约 30 秒，再装回电池开机（必须拔电池冷启动）。\n"
@@ -3100,6 +3542,19 @@ class Gx9ToolApp:
             "action_text": "✅ 我看到 NOVA 菜单了，完成安装",
             "action": "finish_install",
         }
+
+    def _pipe_draw_progress(self) -> None:
+        cv = getattr(self, "pipe_progress_canvas", None)
+        if cv is None:
+            return
+        w = max(120, cv.winfo_width() or 1100)
+        h = max(6, cv.winfo_height() or 8)
+        cv.delete("all")
+        _draw_round_rect(cv, 0, 0, w, h, h / 2.0, "#24344F", "", 1)
+        pct = max(0.0, min(100.0, float(getattr(self, "_pipe_progress_pct", 0.0))))
+        if pct > 0:
+            fw = max(float(h), w * pct / 100.0)
+            _draw_round_rect(cv, 0, 0, fw, h, h / 2.0, "#38BDF8", "", 1)
 
     def _pipe_render(self) -> None:
         if not hasattr(self, "pipe_run_frame"):
@@ -3113,19 +3568,55 @@ class Gx9ToolApp:
         completed = set(int(x) for x in self.pipe.get("completed", []))
         step = int(self.pipe.get("step", 0))
         self._pipe_render_progress(steps, completed, step)
+        if hasattr(self, "pipe_progress_canvas"):
+            self._pipe_progress_pct = min(100.0, 100.0 * len(completed) / max(1, len(steps)))
+            self._pipe_draw_progress()
+        if hasattr(self, "pipe_run_title_var"):
+            self.pipe_run_title_var.set(
+                "更新流水线 · 已解锁机只写 SD 卡" if mode == "update"
+                else "安装流水线 · 全新原厂机首次安装")
+        if hasattr(self, "pipe_run_summary_var"):
+            rep = getattr(self, "last_asset_report", None) or {}
+            fi = rep.get("first_install") or {}
+            files_ok = bool(rep.get("overall_runtime_ok")) and (
+                mode == "update" or bool(fi.get("ready")))
+            cube_n = self._pipe_cube_count()
+            lut_txt = (f"同时安装 LUT：{cube_n} 个" if (self.pipe_lut_var.get() and cube_n)
+                       else "不安装 LUT")
+            self.pipe_run_summary_var.set(
+                f"分享包文件：{'✅ 就绪' if files_ok else '⚠ 待检查'}　·　"
+                f"目标卡：{self._pipe_target_desc()}　·　{lut_txt}")
         secondary = None
         if step >= len(steps):
+            kicker = f"全部完成 · 共 {len(steps)} 步"
             title, body = self._pipe_done_content(mode)
             action_text = "再安装一张 SD 卡（重新开始）"
             action = "restart_done"
         else:
+            kicker = f"第 {step + 1} 步 / 共 {len(steps)} 步 · 当前步骤"
             info = self._pipe_step_content(mode, step)
             title, body = info["title"], info["body"]
             action_text, action = info["action_text"], info["action"]
             secondary = info.get("secondary")
+        done_all = (step >= len(steps))
+        if hasattr(self, "pipe_step_card"):
+            if hasattr(self.pipe_step_card, "set_colors"):
+                self.pipe_step_card.set_colors(outline=(GREEN if done_all else BLUE))
+            else:
+                self.pipe_step_card.configure(highlightbackground=(GREEN if done_all else BLUE))
+        if hasattr(self, "pipe_kicker_badge"):
+            kb = "#ECFDF3" if done_all else "#E8F1FF"
+            kb_out = "#BBF7D0" if done_all else "#D6E6FF"
+            if hasattr(self.pipe_kicker_badge, "set_colors"):
+                self.pipe_kicker_badge.set_colors(fill=kb, outline=kb_out)
+            else:
+                self.pipe_kicker_badge.configure(bg=kb)
+            self.pipe_kicker_label.configure(bg=kb, fg=(GREEN if done_all else BLUE_DARK))
+        self.pipe_step_kicker_var.set(kicker)
         self.pipe_step_title_var.set(title)
-        _set_text(self.pipe_step_body, body)
+        self.pipe_step_body_var.set(body)
         self.pipe_feedback_var.set(self.pipe.get("last_note") or "")
+        self.pipe_feedback_label.configure(fg=(GREEN if done_all else BLUE_DARK))
         self.pipe_action_btn.configure(
             text=action_text,
             command=lambda k=action: self._pipe_dispatch(k),
@@ -3133,7 +3624,7 @@ class Gx9ToolApp:
         )
         if secondary:
             self.pipe_secondary_btn.configure(text=secondary[0], command=secondary[1], state="normal")
-            self.pipe_secondary_btn.pack(anchor="w", pady=(8, 0))
+            self.pipe_secondary_btn.pack(anchor="w", pady=(6, 0))
         else:
             self.pipe_secondary_btn.pack_forget()
 

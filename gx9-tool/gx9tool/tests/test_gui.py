@@ -204,26 +204,29 @@ class GuiSmokeTest(unittest.TestCase):
         app.pipe = {"mode": "install", "step": 0, "completed": [], "master_dir": None, "last_note": ""}
         app._pipe_render()
         self.root.update()
-        self.assertIn("第 1 步 / 共 8 步", app.pipe_step_title_var.get())
-        self.assertIn("Ver. 1.5", app.pipe_step_body.get("1.0", "end"))
+        self.assertIn("第 1 步 / 共 8 步", app.pipe_step_kicker_var.get())
+        self.assertEqual(app.pipe_step_title_var.get(), "确认相机与 SD 卡")
+        self.assertIn("Ver. 1.5", app.pipe_step_body_var.get())
         app._pipe_dispatch("install_confirm")
         self.root.update()
         self.assertEqual(app.pipe["step"], 1)
-        self.assertIn("第 2 步 / 共 8 步", app.pipe_step_title_var.get())
-        self.assertIn("ROM BACKUP", app.pipe_step_body.get("1.0", "end"))
+        self.assertIn("第 2 步 / 共 8 步", app.pipe_step_kicker_var.get())
+        self.assertEqual(app.pipe_step_title_var.get(), "在相机上导出原始数据")
+        self.assertIn("ROM BACKUP", app.pipe_step_body_var.get())
         # 直接推进到完成，检查完成页
         for i in range(1, 8):
             app._pipe_mark_step(i, f"step {i} done")
         self.root.update()
         self.assertIn("首次安装完成", app.pipe_step_title_var.get())
-        self.assertIn("MENU/SET", app.pipe_step_body.get("1.0", "end"))
+        self.assertIn("MENU/SET", app.pipe_step_body_var.get())
 
     def test_pipeline_update_step_content(self):
         app = self._make_app()
         app.pipe = {"mode": "update", "step": 0, "completed": [], "master_dir": None, "last_note": ""}
         app._pipe_render()
         self.root.update()
-        self.assertIn("共 3 步", app.pipe_step_title_var.get())
+        self.assertIn("第 1 步 / 共 3 步", app.pipe_step_kicker_var.get())
+        self.assertEqual(app.pipe_step_title_var.get(), "确认 SD 卡")
         self.assertEqual(app.pipe["mode"], "update")
 
     def test_pipeline_state_restore(self):
@@ -242,7 +245,8 @@ class GuiSmokeTest(unittest.TestCase):
         self.assertEqual(self.app.pipe["mode"], "update")
         self.assertEqual(self.app.pipe["step"], 1)
         self.assertEqual(self.app.pipe["completed"], [0])
-        self.assertIn("共 3 步", self.app.pipe_step_title_var.get())
+        self.assertIn("第 2 步 / 共 3 步", self.app.pipe_step_kicker_var.get())
+        self.assertEqual(self.app.pipe_step_title_var.get(), "写入运行文件到 SD 卡")
 
 
 if __name__ == "__main__":
