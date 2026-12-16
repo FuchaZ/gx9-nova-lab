@@ -1,24 +1,20 @@
-<p align="center">
-  <img alt="NOVA GX9 v12.0 — Custom 3:2 Minimalist HUD, Real-Time 3D LUT & Zero-Stretch M43 Watermarks for Panasonic LUMIX DC-GX9" src="docs/gx9-studio/images/novax9_v12_features_poster.jpg" width="900">
-</p>
-
-<h1 align="center">NOVA GX9 v12.0 — Panasonic LUMIX DC-GX9 实时 3D LUT、3:2 极简 HUD 与胶片创作系统</h1>
+<h1 align="center">NOVA GX9 v14.1 — Panasonic LUMIX DC-GX9 实时 3D LUT、3:2 极简 HUD 与胶片创作系统</h1>
 
 <p align="center">
   <b>基于 <a href="https://github.com/frxncyyy/nova">frxncyyy/nova</a>（GX80/GX85）与 <a href="https://github.com/hoangphi01/novax9">hoangphi01/novax9</a>（DC-GX9 持久化引导）深度融合重构</b><br/>
-  <sub>全新 3:2 极简取景 HUD · 苹果风格 1% 实时电量环 · 实时 48-Bin 直方图 · Fn 抽屉自动避让 · 零拉伸 M43 直出水印 · 56 款精选胶卷 + 自定义 .cube</sub>
+  <sub>全新 3:2 极简取景 HUD · 苹果风格 1% 实时电量环 · Fn1 全屏预览 · Fn 抽屉自动避让 · 零拉伸 M43 直出水印 · 56 款精选胶卷 + 自定义 .cube</sub>
 </p>
 
 <p align="center">
   <img alt="Model: DC-GX9 / GX7 Mark III (MC282)" src="https://img.shields.io/badge/机型-DC--GX9%20%2F%20GX7%20Mark%20III%20(MC282)-d2ab52?style=flat-square">
   <img alt="Firmware: v1.5 (0x0151)" src="https://img.shields.io/badge/底包固件-v1.5%20(0x0151)-3fb950?style=flat-square">
-  <img alt="Release: NOVA GX9 v12.0" src="https://img.shields.io/badge/版本-NOVA%20GX9%20v12.0-f47e2c?style=flat-square">
+  <img alt="Release: NOVA GX9 v14.1" src="https://img.shields.io/badge/版本-NOVA%20GX9%20v14.1-f47e2c?style=flat-square">
   <img alt="UI: 简体中文 / English" src="https://img.shields.io/badge/界面-简体中文%20%2F%20English-8b72c4?style=flat-square">
-  <img alt="License: MIT + Commons Clause" src="https://img.shields.io/badge/许可-MIT%20%2B%20Commons%20Clause%20(禁止商用)-c8625c?style=flat-square">
+  <img alt="License: AGPL-3.0" src="https://img.shields.io/badge/许可-AGPL--3.0-c8625c?style=flat-square">
 </p>
 
 <p align="center">
-  <a href="#v120-更新说明与当前已知问题">v12.0 更新与已知 Bug</a> ·
+  <a href="#一v141-更新说明">v14.1 更新说明</a> ·
   <a href="#实机效果与-v120-hud-界面展示">实机与 HUD 展示</a> ·
   <a href="#核心功能亮点">核心功能</a> ·
   <a href="#文件下载与校验">文件下载与校验</a> ·
@@ -39,51 +35,23 @@
 
 ---
 
-<a id="v120-更新说明与当前已知问题"></a>
-## 一、v12.0 更新说明与当前已知问题（Release Notes & Known Bugs）
+## 一、v14.1 更新说明
 
-完整版变更记录另见 [gx9-studio/RELEASE_NOTES_v12.0.md](gx9-studio/RELEASE_NOTES_v12.0.md)。
+**从 v12.0 升级只需替换主程序。** [下载 GX9LDR.BIN](https://github.com/xwx-maker/nova/releases/download/nova-gx9-v14.1/GX9LDR.BIN) · [完整 SD 卡包](https://github.com/xwx-maker/nova/releases/download/nova-gx9-v14.1/NOVAX9-Studio-v14.1-SDCard.zip) · [完整更新说明与限制](gx9-studio/RELEASE_NOTES_v14.1.md)
 
-### ✨ v12.0 新增功能与核心修复（相比 v9.0）
+- 首页按 **Fn1** 全屏预览，前拨轮调浓度，后拨轮切胶卷。上下键支持长按加速。
+- 原厂水平仪跳过深色背景绘制，保留指示线。移除会造成 Q.MENU 缺块的区域擦除逻辑。
+- 极简 HUD 增加 M 档测光偏差和机身闪光灯、测光模式读数，放大 EV 与时钟，剩余张数移到底部。
+- LUT 图标仅在极简 HUD 显示。屏幕不再模拟暗角，JPEG 直出保留暗角效果。
 
-1. **全新 3:2 极简风格实时取景 HUD（`显示 → 极简取景 HUD` 自由开关）**
-   - 充分利用 GX9 3:2 液晶屏左右黑边放置精简参数，**中间 4:3 实时取景画面 100% 零裁切**，取消杂乱半透明底框。
-   - **哈苏橙圆形曝光档位标**：比例修正真圆显示 `A / S / M / P / iA / C1~C3 / MOV`，并与底部黄色激活下划线联动（`A` 档下划线在光圈、`S` 档在快门、`M` 档两者同时高亮）。
-   - **苹果风格圆形 1% 实时电量环**：直读实机电池 10mV 实时电压（`0x05ec4b66`，经新旧电池实机换电校验），`> 20%` 显示苹果绿进度环，`≤ 20%` 自动转为苹果红低电警示。
-   - **实时硬件参数全面绑定**：
-     - **实时 48-Bin 亮度直方图**：直连 GX9 LCD 显示对象（`0x05ec4648 -> +0x30` 非缓存 Y 平面 `768×480`），经 `loader3.bin` MMU 页表验证与 `ATS1CPR` 读前安全检查。
-     - **实时对焦模式（`AFS / AFF / AFC / MF`）**：接入相机有效对焦模式字节（`0x0613b8db` / `0x0613c1f5`）及实体三档对焦拨杆回退，切换 `MF` 时自动高亮黄色。
-     - **实时 ISO / 快门 / 光圈 / 焦段 / 剩余张数 / 画质（`JPG · RAW · R+J`） / 白平衡与实时开尔文（支持 `K1~K4` 直接显示如 `5700K`） / 物理 EV 补偿拨盘（`-5.0 ~ +5.0 EV`）**。
-2. **原厂 `Fn` 快捷键抽屉自动避让（Auto-Yield）**
-   - 在自定义 HUD 下保留原厂右侧 `色彩滤镜 / < / Fn` 三枚原生触控标签；
-   - 当点击 `Fn` 或 `<` 弹出右侧整列 `Fn4~Fn8` 快捷键菜单时，自动识别原生弹窗并**实时让出 `x = 708..863` 全高区域**，同时将底部 ISO 与直方图左移，彻底杜绝自定义 HUD 遮挡原厂 `Fn` 抽屉的问题。
-3. **零拉伸（0.000% 畸变）M43 画框直出水印**
-   - **彻底修复 20MP 双条带横拍照片下半部纵向压扁/拉伸问题**：改为以画面中线为锚点的 1:1 严格等比缩放映射（横纵缩放比完全一致、无中缝折痕、圆形物体 100% 保持正圆）。
-   - 保持 **左 = 右 = 上 等距窄边框**、居中厚白框更换为 **Micro Four Thirds（M43）标识**、采用哈苏风格 **Futura-Medium 抗锯齿字库（全预设增大一号）**，并支持基于机身重力传感器的**横/竖拍自适应水印**。
-4. **零闪烁渲染引擎与界面细节优化**
-   - 同步渲染 `eglSwapBuffers` 即将翻转的后端缓冲，配合菜单开启时自动屏蔽原厂硬件叠加层（原厂水平仪/对焦框/曝光标），消除大菜单闪烁与半截取景串屏。
-   - 精简菜单：移除此前实机不可靠的软件水平仪与无实效的 MF 对焦风格选项，工具页保持简洁 5 项；胶卷微调与专业调整彻底独立，主题色微调提亮，强效 Q16 光学暗角生效。
-   - 发行版默认关闭阶段性调试日志写入（不再向 SD 卡刷写 `GX9DIAG*` / `GX9DIFF*`），进一步降低 SD 卡 I/O 占用并留出 `10.9 KiB` BSS 安全裕量。
-5. **README 安装指南两处勘误修正**
-   - 修正刷写引导固件 `GX9__V15.bin` 的触发按键为：**关机状态下按住回放键（▶）开机**；
-   - 明确说明：开机后屏幕显示 **1.6 版本更新**，**更新完成后机身版本信息里仍会显示 1.5**（正常现象，并非升级失败）。
-
-### ⚠️ 当前已知问题与局限（Known Bugs & Limitations）
-
-> [!NOTE]
-> 以下为当前 v12.0 版本的真实状态，透明列出便于社区了解与后续迭代：
-> 1. **闪光灯图标未接入实时状态（本版暂缓）**：自定义 HUD 左侧闪光灯图标固定显示默认样式，不会随内闪弹起或闪光灯模式切换变化。
-> 2. **测光模式图标未接入实时状态**：自定义 HUD 左侧测光模式图标目前固定显示多重测光（Multi），待后续实机采点验证后再接入动态切换。
-> 3. **实时直方图 / 对焦模式 / 实体 EV 拨盘 / `Fn` 抽屉自动避让**：以上 4 项基于 DC-GX9 v1.5 完整反汇编、MMU 页表及实机日志精准接通，并已通过主机单元测试与 1:1 渲染校验；如在特殊档位（如 iA / 创意滤镜 / 视频档）或外接镜头下遇到边界异常，欢迎提交 Issue 反馈。
-> 4. **画框水印构图说明**：为在 GX9 20MP 双条带硬件管线内实现 **0% 拉伸变形** 并保留上左右等距窄边框，横拍画框会保留完整水平视角并对底部区域留白给水印栏（轻微上下裁切，无任何压扁拉伸）；如需绝对零裁切，可切换为「角标文字」或「复古日期」样式。所有模式均**不修改 RAW 原始文件**。
-> 5. **EVF 电子取景器模式**：切换至 EVF 时，自定义 HUD 自动按 EVF 视口等比缩放；原生 `Fn` 触控抽屉避让仅在 3:2 背面液晶屏生效。
-
----
+**已知限制**　自定义 HUD 实时直方图仍可能为空。水平仪、M 档和状态图标需更多实机验证。[查看 v12.0 历史说明](gx9-studio/RELEASE_NOTES_v12.0.md)
 
 <a id="实机效果与-v120-hud-界面展示"></a>
 ## 二、实机效果与 v12.0 HUD / 水印 1:1 渲染展示
 
-### 1. 全新 3:2 极简 HUD（档位联动下划线 + 苹果电量环 + 实时直方图 + Fn 抽屉自动避让）
+以下为 v12.0 历史模拟图，直方图使用模拟数据。
+
+### 1. 3:2 极简 HUD（档位联动下划线 + 苹果电量环 + 实时直方图 + Fn 抽屉自动避让）
 <p align="center">
   <img alt="NOVA GX9 v12.0 3:2 HUD：A档光圈黄线 + 86%苹果绿电量环 + 实时直方图" src="docs/gx9-studio/images/v12_hud_A_86pct.png" width="48%">
   <img alt="NOVA GX9 v12.0 3:2 HUD：Fn快捷键抽屉弹出时自动避让右侧整栏" src="docs/gx9-studio/images/v12_hud_fn_open.png" width="48%">
@@ -93,7 +61,7 @@
   <img alt="NOVA GX9 v12.0 3:2 HUD：M档双黄线 + MF高亮 + 16%苹果红低电环" src="docs/gx9-studio/images/v12_hud_M_low16.png" width="48%">
 </p>
 
-### 2. v12.0 零拉伸 M43 画框几何校验（20MP 双条带 0.000% 畸变证明）与实机屏摄
+### 2. v14.1 零拉伸 M43 画框几何校验（20MP 双条带 0.000% 畸变证明）与实机屏摄
 <p align="center">
   <img alt="v12.0 2-Band 几何网格正圆校验：0.000% 拉伸、无接缝折痕、等距三边窄白框 + M43 标识" src="docs/gx9-studio/images/v12_wm_2band_circle.png" width="68%">
 </p>
@@ -127,11 +95,11 @@
 ---
 
 <a id="核心功能亮点"></a>
-## 三、核心功能亮点（NOVA GX9 v12.0）
+## 三、核心功能亮点（NOVA GX9 v14.1）
 
 | 模块 | 详细特性 |
 |---|---|
-| **3:2 极简实时取景 HUD** | 适配 GX9 3:2 屏幕左右黑边、中心 4:3 零裁切；哈苏橙真圆档位标 + 档位联动黄线 + 苹果 1% 实时电压电量环 + 实时 48-Bin 亮度直方图 + 实时对焦模式（`AFS/AFF/AFC/MF`）+ 实时 ISO/WB 开尔文/EV 拨盘 + 原厂 `Fn` 抽屉自动避让。 |
+| **3:2 极简实时取景 HUD** | 适配 GX9 3:2 屏幕左右黑边、中心 4:3 零裁切；哈苏橙真圆档位标 + 档位联动黄线 + 苹果 1% 实时电压电量环 + 实时对焦模式（`AFS/AFF/AFC/MF`）+ 实时 ISO/WB 开尔文/EV 拨盘 + 原厂 `Fn` 抽屉自动避让。 |
 | **实时 9×9×9 硬件 3D LUT** | 单点挂钩 Venus Engine `0x0403F31E`（`flags=0x07` 全通道 `Y+Cb+Cr`），**实时取景（LCD/EVF）与机内直出 JPEG 同步生效**；支持 0~100% 浓度波轮混合与 96 个独立胶卷配方记忆（自动防抖保存至 `GX9CFG.BIN`）。 |
 | **56 款精选经典胶片 + 自定义 `.cube`** | **Classic Chrome** 置顶首位；内置富士 X-Trans、柯达负片、电影胶片、反转片、黑白传奇、拍立得、创意风格 7 大类；胶卷架常驻 **`★ 收藏`** 与 **`我的 LUT`**，机内零浮点直接解析标准 Adobe / DaVinci `.cube`（最多 24 个，自动提取 `TITLE`）。 |
 | **独立胶卷微调 + 专业调色与 8 色段 HSL** | 胶卷微调与大菜单专业调整完全解耦独立；硬件 ISP 13-bit 线性 RGB 白平衡 + 8 套 28 段 Tone Curve 预设 + 曝光/对比度/阴影/高光/黑白色阶/饱和度/强效光学暗角；8 色段连续 HSL 联动 **24 色标准色卡** 与 **广播级颜色矢量图**。 |
@@ -144,17 +112,17 @@
 <a id="文件下载与校验"></a>
 ## 四、文件下载与 SHA-256 校验
 
-轻量级 SD 卡运行时文件已同步打包在仓库 [gx9-studio/dist/](gx9-studio/dist/) 目录，完整发行文件（含首次刷机引导底包 `GX9__V15.bin`）发布于 **GitHub Releases**，完整可复现源码位于 [gx9-studio/](gx9-studio/) 目录（校验清单见 [gx9-studio/SHA256SUMS.txt](gx9-studio/SHA256SUMS.txt)）：
+轻量级 SD 卡运行时文件已同步打包在仓库 [gx9-studio/dist/](gx9-studio/dist/) 目录，本次仅更新 SD 卡运行时，首次安装的引导文件见 [v9.0 历史发行页](https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v9.0)，完整可复现源码位于 [gx9-studio/](gx9-studio/) 目录（校验清单见 [gx9-studio/SHA256SUMS.txt](gx9-studio/SHA256SUMS.txt)）：
 
 | 文件 | 大小 | 用途 | SHA-256（前 16 位） |
 |---|---:|---|---|
 | **`GX9__V15.bin`** *(Releases)* | 97.8 MiB | **修改版 DC-GX9 v1.5 引导固件**（两道下划线 `GX9__V15.bin`，仅首次安装刷写一次：按住回放键开机显示 1.6 更新，完成后仍显示 1.5） | `e74d9bc906cd3903…` |
 | [`gx9_setpolicy.py`](gx9-studio/gx9_setpolicy.py) | 15 KB | EEPROM `FIX` 区签名策略解锁脚本（将本人备份的 `GX9F.TXT` 的 policy word `0xc00d` 改为 `0x0001`） | `0b182759bd1b5629…` |
-| [`NOVAX9-Studio-v12.0-SDCard.zip`](gx9-studio/dist/NOVAX9-Studio-v12.0-SDCard.zip) | 668 KiB | **v12.0 SD 卡一键整合包**（解压后将 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN` 与 `LUTS/` 复制到卡根目录） | `d4c1d909d68fc319…` |
-| [`GX9LDR.BIN`](gx9-studio/dist/GX9LDR.BIN) | 103.4 KiB | **NOVA GX9 v12.0 主程序**（ARMv7-A Zero-FPU，距 `0x047e0000` 安全余量 10.9 KiB，0 闪存写入） | `e3e71b60755095c5…` |
+| [`NOVAX9-Studio-v14.1-SDCard.zip`](gx9-studio/dist/NOVAX9-Studio-v14.1-SDCard.zip) | 670.0 KiB | **v14.1 SD 卡一键整合包**（解压后将 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN` 与 `LUTS/` 复制到卡根目录） | `0707ece4ff3e2b5a…` |
+| [`GX9LDR.BIN`](gx9-studio/dist/GX9LDR.BIN) | 106.7 KiB | **NOVA GX9 v14.1 主程序**（ARMv7-A Zero-FPU，距 `0x047e0000` 安全余量 21.8 KiB，0 闪存写入） | `4a424c4db5f8c3b8…` |
 | [`NOVAUI.BIN`](gx9-studio/dist/NOVAUI.BIN) | 314.4 KiB | v4 双语 4-bit 抗锯齿字库 + Futura-Medium 水印字库 + M43 矢量标识 + 13 款胶卷罐素材 | `209808f15dab6429…` |
 | [`NOVALUTS.BIN`](gx9-studio/dist/NOVALUTS.BIN) | 704.2 KiB | 内置 326 款胶片 3D LUT 库（精选展示 56 款经典胶片，Classic Chrome 置顶） | `bd14acf9eec5be24…` |
-| [`SHA256SUMS.txt`](gx9-studio/SHA256SUMS.txt) | <1 KB | 全部发行文件的完整 SHA-256 校验值 | — |
+| [`SHA256SUMS.txt`](gx9-studio/SHA256SUMS.txt) | <1 KB | v14.1 SD 卡发行文件的完整 SHA-256 校验值 | — |
 
 > [!CAUTION]
 > **切勿向他人索取或使用别人的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`！**  
@@ -170,14 +138,14 @@ shasum -a 256 -c SHA256SUMS.txt
 <a id="完整安装与操作指南"></a>
 ## 五、完整安装与操作指南
 
-### 情况 A：你已经刷过 `novax9` 引导固件（无需再刷机，30 秒升级到 v12.0！）
+### 情况 A：你已经刷过 `novax9` 引导固件（无需再刷机，30 秒升级到 v14.1！）
 
-1. 下载 [`NOVAX9-Studio-v12.0-SDCard.zip`](gx9-studio/dist/NOVAX9-Studio-v12.0-SDCard.zip)（或单独下载 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN`），将这 **3 个文件**复制到 SD 卡根目录覆盖旧版（原有 `GX9CFG.BIN` 100% 兼容）。
+1. 下载 [`NOVAX9-Studio-v14.1-SDCard.zip`](gx9-studio/dist/NOVAX9-Studio-v14.1-SDCard.zip)（或单独下载 `GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN`），将这 **3 个文件**复制到 SD 卡根目录覆盖旧版（请先备份原有 `GX9CFG.BIN`）。
 2. *(macOS 用户强烈建议)* 清理隐藏文件并安全弹出：
    ```bash
    rm -f /Volumes/你的卡名/._* /Volumes/你的卡名/GX9BOOT.RUN && sync
    ```
-3. **关键：冷启动一次！** GX9 电源开关属于软关机，内存不会清空。更换 `GX9LDR.BIN` 后，请**拔掉相机电池等待约 30 秒**，再装回电池与 SD 卡开机，新版 **NOVA GX9 v12.0** 即会自动加载。
+3. **关键：冷启动一次！** GX9 电源开关属于软关机，内存不会清空。更换 `GX9LDR.BIN` 后，请**拔掉相机电池等待约 30 秒**，再装回电池与 SD 卡开机，新版 **NOVA GX9 v14.1** 即会自动加载。
 
 ---
 
@@ -234,9 +202,9 @@ flowchart TD
 6. 关机取卡，**立刻删除 SD 卡根目录下的 `GX9__V15.bin`**（避免日后误触发升级提示）。
 
 #### 第 6 步：拷入 SD 卡运行时文件并冷启动
-1. 将 [`GX9LDR.BIN`](gx9-studio/dist/GX9LDR.BIN)、[`NOVAUI.BIN`](gx9-studio/dist/NOVAUI.BIN)、[`NOVALUTS.BIN`](gx9-studio/dist/NOVALUTS.BIN)（或解压 `NOVAX9-Studio-v12.0-SDCard.zip`）复制到 SD 卡根目录。
+1. 将 [`GX9LDR.BIN`](gx9-studio/dist/GX9LDR.BIN)、[`NOVAUI.BIN`](gx9-studio/dist/NOVAUI.BIN)、[`NOVALUTS.BIN`](gx9-studio/dist/NOVALUTS.BIN)（或解压 `NOVAX9-Studio-v14.1-SDCard.zip`）复制到 SD 卡根目录。
 2. 插回 SD 卡，**拔掉电池等 30 秒再装回电池开机**（彻底冷启动）。
-3. 进入正常取景界面约 1 秒后，**长按 `MENU/SET` 键约 0.5 秒**，即可以丝滑幕帘动画进入 **NOVA GX9 v12.0**！如需启用 3:2 极简 HUD，进入 **显示 → 极简取景 HUD** 打开即可。
+3. 进入正常取景界面约 1 秒后，**长按 `MENU/SET` 键约 0.5 秒**，即可以丝滑幕帘动画进入 **NOVA GX9 v14.1**！如需启用 3:2 极简 HUD，进入 **显示 → 极简取景 HUD** 打开即可。
 
 ---
 
@@ -257,6 +225,7 @@ flowchart TD
 | **呼出 NOVA GX9 主菜单** | 取景页长按 **`MENU/SET`**（~0.5 秒）；短按仍打开松下原厂菜单 | — |
 | **紧急退出 / 立即抓拍** | **半按快门**或按 **`DEL / Q.MENU`** 瞬间关闭菜单，绝不耽误拍摄与关机 | 点击左上角 **`◀ 返回`** |
 | **3:2 极简 HUD（取景态）** | 原厂快门 / 拨盘 / 对焦拨杆 / EV 拨盘完全正常联动 | 右侧原厂 `滤镜 / < / Fn` 三枚按钮正常可点，展开 `Fn4~Fn8` 抽屉时 HUD 自动避让 |
+| **全屏预览（首页 Fn1）** | 后拨轮或左右切胶卷，前拨轮或上下调浓度，长按上下加速，SET 切换 LUT，Fn1 / DISP 返回 | 点击左右箭头切胶卷 |
 | **主菜单（Home）** | `↑↓←→` 移动焦点；焦在胶卷时 **波轮切换胶卷**；焦在浓度时 **波轮调浓度（0~100%）**；**`DISP`** 进胶卷架；**`AF/AE LOCK`** 收藏；**`SET`** 进入子菜单或开关 LUT | 点击胶卷两侧 `◀ ▶` 切胶卷、点胶卷图标开关 LUT、点分类标签进胶卷架、点 `★` 收藏、拖动浓度条、点击下方 3 大入口卡片 |
 | **胶卷架（双栏）** | 左侧分类栏：`↑↓` 或波轮切分类（含 `★ 收藏` 与 `我的 LUT`），`→ / SET` 进入右侧网格；右侧 4×3 网格：`↑↓←→` 选胶卷（第 1 列按 `←` 返回分类栏），`SET` 装载并返回，`AF/AE LOCK` 收藏 | 点击左侧分类切换、点击胶卷预览（再点确认装载）、点击翻页箭头 |
 | **胶卷微调 / 专业调整 / HSL 调整** | `↑↓` 选参数行，`←→` 或波轮调节，**`DISP`** 隐藏菜单全屏对比实时取景，**`AF/AE LOCK`** 归零/重置，`DEL` 返回 | 直接拖动滑块、点击 8 色段色块切换 HSL 通道、点击「调整」页左下角取景窗切换全屏预览 |
@@ -285,7 +254,7 @@ flowchart TD
 本项目属于**非官方社区技术研究与开源移植作品**，与松下公司（Panasonic Corporation）无任何关联，亦未获得其任何授权或背书。修改相机固件、进入工程模式及运行第三方运行时均存在潜在硬件风险（包括但不限于数据丢失、失去官方保修或设备变砖）。本仓库与 Releases 提供的所有代码、工具、固件及文档均按“**现状（AS-IS）**”提供，**不附带任何明示或暗示的担保**。使用本项目所产生的一切后果与风险均由使用者本人自行承担。
 
 ### 开源许可与致谢（License & Credits）
-- **许可证**：严格遵循上游项目的 **[MIT + Commons Clause（禁止任何形式的商业售卖、付费代刷或捆绑销售）](LICENSE)**。严禁任何个人或商业机构将本免费开源项目用于收费售卖！
+- **许可证**：本分支（`nova-gx9` / NOVA GX9）采用 **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** 开源协议发布（任何修改或衍生版本若对外分发或提供网络服务，均须以 AGPL-3.0 协议同步公开完整源码；仓库内原有第三方字体/LUT 素材保留各自原协议，上游 `frxncyyy/nova` 原有部分遵循其原仓库协议说明）。
 - **致谢**：
   - **[frxncyyy/nova](https://github.com/frxncyyy/nova)** — 原版 GX80 / GX85 NOVA 胶片模拟、9×9×9 硬件 3D LUT 与 `.cube` 架构；
   - **[hoangphi01/novax9](https://github.com/hoangphi01/novax9)** — 开创性的 DC-GX9（MC282）持久化引导加载器、`gx9_setpolicy.py` 解锁方案与安全架构；
@@ -296,24 +265,16 @@ flowchart TD
 <a id="english-overview"></a>
 ## English Overview
 
-**NOVA GX9 v12.0** brings the full [frxncyyy/nova](https://github.com/frxncyyy/nova) film-simulation workflow, a ground-up bilingual touch Studio UI, a custom **3:2 Minimalist Live View HUD**, and **Zero-Stretch M43 EXIF Watermarks** to the **Panasonic LUMIX DC-GX9 / GX7 Mark III (MC282, firmware v1.5 / `0x0151`)**, compatible with the persistent SD loader from [hoangphi01/novax9](https://github.com/hoangphi01/novax9).
+**NOVA GX9 v14.1** brings the full [frxncyyy/nova](https://github.com/frxncyyy/nova) film-simulation workflow, a ground-up bilingual touch Studio UI, a custom **3:2 Minimalist Live View HUD**, and **Zero-Stretch M43 EXIF Watermarks** to the **Panasonic LUMIX DC-GX9 / GX7 Mark III (MC282, firmware v1.5 / `0x0151`)**, compatible with the persistent SD loader from [hoangphi01/novax9](https://github.com/hoangphi01/novax9).
 
-### What's New in v12.0
-- **Custom 3:2 Minimalist Live View HUD** (`Display → Minimal HUD`): Uncropped 4:3 viewfinder flanked by pure-black 3:2 pillarboxes, circular Hasselblad-orange mode badge (`A/S/M/P/iA/C1–C3/MOV`), mode-aware active yellow underline (`A`=Aperture, `S`=Shutter, `M`=Both), Apple-style 1% live circular battery ring driven by real 10 mV voltage (`0x05ec4b66`, Green `>20%`, Red `≤20%`), **real-time 48-bin live Y-plane luminance histogram** (`0x05ec4648 -> +0x30`), live Focus Mode (`AFS/AFF/AFC/MF`), live ISO (`0x05f800b0`), live WB + Kelvin (`K1–K4`), live Quality (`JPG/RAW/R+J`), live remaining shots, and physical EV dial readout.
-- **Native `Fn` Drawer Auto-Yield**: Preserves Panasonic's 3 right-edge native touch tabs and automatically yields the entire `x = 708..863` panel whenever the `Fn4–Fn8` or `<` drawer slides open, shifting the histogram left with zero overlap.
-- **Zero-Stretch (0.000% Distortion) M43 Gallery Watermarks**: Fixed vertical squish in 20MP 2-band landscape captures using uniform 1:1 scale anchored at `half_h`; equal narrow 3-side borders, Micro Four Thirds emblem, larger Futura-Medium AA typography, and accelerometer-driven adaptive Portrait/Landscape framing (`RAW` untouched).
-- **Zero-Flicker Engine & Cleaner Tools**: Synchronous back-buffer rendering with hardware OSD plane isolation; decoupled Fine-Tune & Adjust pipelines; removed unreliable software spirit level and MF style stubs; disabled temporary Stage-15 SD diagnostic logging.
+### What's new in v14.1
 
-### Known Bugs & Limitations (v12.0)
-- **Flash icon** is intentionally deferred in v12.0 and stays at its default indicator state.
-- **Metering mode icon** currently displays Multi-metering by default pending on-camera address verification.
-- **Live histogram, Focus Mode, EV dial, and native `Fn` drawer auto-yield** were implemented from full GX9 v1.5 disassembly, MMU proof, and hardware logs and verified via host unit/visual suites; please report any edge-case findings on specific modes or lenses.
-- **Landscape framed watermarks** keep full horizontal width with 0.000% stretch by slightly trimming top/bottom framing for the gallery chin (use Corner Text / Retro Date for zero framing trim; `RAW` is always untouched).
+Press Fn1 on the NOVA home screen to preview films. Use the rear dial to switch films and the front dial to adjust strength. Hold Up or Down for accelerated adjustment. This release removes destructive screen-region edits in stock live view and changes how the native level background is generated. Manual exposure deviation and flash/metering icons need more camera testing. The custom live histogram can still be blank. Existing v12.0 users only need GX9LDR.BIN.
 
 ### Quick Install
-- **Already running NOVAX9?** Download [`NOVAX9-Studio-v12.0-SDCard.zip`](gx9-studio/dist/NOVAX9-Studio-v12.0-SDCard.zip) (`GX9LDR.BIN`, `NOVAUI.BIN`, `NOVALUTS.BIN`), extract to your SD card root, pull the battery for ~30 s (cold boot), power on, and **hold `MENU/SET` (~0.5 s)**.
+- **Already running NOVAX9?** Download [`NOVAX9-Studio-v14.1-SDCard.zip`](gx9-studio/dist/NOVAX9-Studio-v14.1-SDCard.zip) (`GX9LDR.BIN`, `NOVAUI.BIN`, `NOVALUTS.BIN`), extract to your SD card root, pull the battery for ~30 s (cold boot), power on, and **hold `MENU/SET` (~0.5 s)**.
 - **Fresh install from stock GX9 v1.5?** Follow Steps 1–6 above:
   1. Service Mode `DSC→SD` backup → run `gx9_setpolicy.py` on **your own** `GX9F.TXT` → `SD→DSC`.
   2. Copy `GX9__V15.bin` (two underscores) to SD root, **hold the Playback (`▶`) button while powering on** to trigger the **Ver. 1.6** update prompt; **after the update completes, the camera version screen still shows `Ver. 1.5` (this is completely normal!)**.
   3. Delete `GX9__V15.bin`, copy `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN` to SD root, pull battery for 30 s, and power on.
-- **Safety:** DC-GX9 (`MC282`, v1.5) ONLY. Never use someone else's `GX9F.TXT`. Card out = 100% stock GX9. Licensed under **MIT + Commons Clause** (free to use and modify; **not for commercial sale**).
+- **Safety:** DC-GX9 (`MC282`, v1.5) ONLY. Never use someone else's `GX9F.TXT`. Card out = 100% stock GX9. Licensed under **[AGPL-3.0](LICENSE)** (third-party bundled fonts/LUTs and upstream portions retain their respective original notices).

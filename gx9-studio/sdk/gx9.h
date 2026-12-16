@@ -171,6 +171,10 @@ static void *(* const fw_memcpy)(void *d, const void *s, u32 n)    = (void *(*)(
 #define GX9_KEY_PUB_MUTE        0x47702001u           /* Mute patch: movs r0, #1; bx lr (real-HW verified key mute) */
 #define GX9_OSD_PLANE_FN        0x0407f9aau           /* OSD plane control (v[4..6]=Planes A/B/C: AF box, native level, peaking) */
 #define GX9_OSD_PLANE_ORIG      0xb0ceb510u           /* Original 4 bytes at 0x0407f9aa (push {r4, lr}; sub sp, #312; GX9DIAG9 verified!) */
+#define GX9_LOCK13_ACQ          0x0406c278u           /* void (*)(u32 lock_id=0x13, u32 *saved_cpsr) */
+#define GX9_VIS_REAPPLY         0x0406c2b2u           /* void (*)(u32 out, u32 mask, u32 force=1) */
+#define GX9_LOCK13_REL          0x0406c6d6u           /* void (*)(u32 lock_id=0x13, u32 *saved_cpsr) */
+#define GX9_VIS_CACHE_BASE      0x05ec4140u           /* +0=LCD mask, +1=TV mask, +4=LCD UI dmode */
 #define GX9_COLD_SITE           0x041b5ca0u           /* Cold one-shot bootstrap site: bl #0x041b4ee4 (0 Hz when idle!) */
 #define GX9_COLD_SITE_ORIG      0xf920f7ffu           /* Original 32-bit Thumb-2 opcode at GX9_COLD_SITE */
 #define GX9_ST_KS_RAW           0x062191a8u           /* Raw hardware key/dial scan struct (GX80 equiv ST_KS) */
@@ -208,9 +212,22 @@ static void *(* const fw_memcpy)(void *d, const void *s, u32 n)    = (void *(*)(
 #define GX9_ST_BAT_10MV_EEP     0x03ea09feu           /* u16: stale boot EEPROM mirror (0x032c/812); fallback only */
 #define GX9_ST_S_BASE           0x0613b518u           /* Live working settings struct S (ST_S2+0x3888, mirror of U_BASE 0x03eaf000; DIAG15 + 0x04224e90 verified!) */
 #define GX9_ST_S_WB_KELVIN      (GX9_ST_S_BASE + 0x054u) /* u16[4]: Live WB Kelvin K1..K4 (0x0613b56c..72; DIAG15 verified 5700/5500/5500/5500 & 0x0401bd38!) */
+#define GX9_ST_FLASH_REMAP      (GX9_ST_S_BASE + 0x06cu) /* 0x04018b60: map modes 0..5 to parity */
+#define GX9_U_FLASH             0x03eaf074u /* getter 0x04018b54 */
+#define GX9_ST_S_METER          (GX9_ST_S_BASE + 0x06eu) /* u8: Effective Metering Mode (0x0613b586: 0=SPOT, 1=MULTI, 2=CENTER; verified @ 0x040182c6 & DIAG15=1!) */
+#define GX9_ST_S_FLASH          (GX9_ST_S_BASE + 0x074u) /* u8: Effective Flash Mode (0x0613b58c: 0/1=AUTO, 2/3=ON, 4/5=SLOW, >=6=OFF; verified @ 0x04018b54!) */
+#define GX9_HW_FLASH_STAT       0x0612b127u           /* u8: Hardware flash status (bit 2 = pop-up/attached flash ready; verified @ 0x04018b28/4a!) */
 #define GX9_ST_S_EV_COMP        (GX9_ST_S_BASE + 0x257u) /* u8: Extended EV comp index 0..30 (15=0 EV, 1/3 steps; verified @ 0x0414a674 & 0x041fdffc!) */
+#define GX9_ST_S_MANUAL_AV      (GX9_ST_S_BASE + 0x25au) /* i16: User manual Av APEX*256 (0x0613b772; verified @ 0x041fcf52 & 0x04018470!) */
+#define GX9_ST_S_MANUAL_TV      (GX9_ST_S_BASE + 0x25cu) /* i16: User manual Tv APEX*256 (0x0613b774; verified @ 0x041fcf52 & 0x0401842c!) */
+#define GX9_AE_METER_AV         0x0612905au           /* i16: Live AE metered Av APEX*256 (verified @ 0x041fcf34!) */
+#define GX9_AE_METER_TV         0x0612905cu           /* i16: Live AE metered Tv APEX*256 (verified @ 0x041fcf30!) */
+#define GX9_ST_S2_EXPMETER_EN   (GX9_ST_S2 + 0x9dfu)  /* u8: Exposure meter active flag (0x0613866f; verified @ 0x041a4b68) */
+#define GX9_ST_S2_EXPMETER      (GX9_ST_S2 + 0x9e0u)  /* i16: Live exposure meter output (0x06138670; verified @ 0x041fcffa) */
+#define GX9_K_DIAL_BANK_MASK    0x0000000fu           /* evt+0x10..0x1c bits 0..1=Front Dial L/R, 2..3=Rear Dial L/R (0x041b53f6 verified!) */
 #define GX9_LIVE_FOCUS_MODE     (GX9_ST_S_BASE + 0x3c3u) /* u8: Effective Focus Mode (0x0613b8db: 3=MF, 4=AFS, 5=AFC, 6=AFF; verified @ 0x042416fc & 0x04143458!) */
 #define GX9_LIVE_FOCUS_EFF      0x0613c1f5u           /* u8: Mirror of effective Focus Mode (0x0613c1f0+5; written @ 0x0424171e) */
+#define GX9_ST_S_AF_MENU        0x0613b63du           /* u8: AFS/AFF menu setting (0=AFS, 1=AFF; verified @ 0x042415cc) */
 #define GX9_ST_S2_MODE          (GX9_ST_S2 + 0x47cu)  /* u8: Active shooting mode (0x0b=P,0x10=A,0x11=S,0x12=M,0x16=iA,0x0d=MOV,0x17/18/1a=C1-3; GX9DIFF verified!) */
 #define GX9_ST_S2_WB            (GX9_ST_S2 + 0x481u)  /* u8: White balance mode (0=AWB,26=AWBc,1=DAY,2=CLD,3=SHD,5=INC,8=FLS,9-12=WB1-4,13-16=K1-4; 0x040180ce verified!) */
 #define GX9_ST_S2_QUAL          (GX9_ST_S2 + 0x484u)  /* u8: Picture quality (0/1=JPG, 3=RAW, 4/5=RAW+J; GX9DIFF4 verified 03->00!) */

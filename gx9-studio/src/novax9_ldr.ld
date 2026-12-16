@@ -56,4 +56,4 @@ SECTIONS
 ASSERT(ADDR(.gxld_hdr) == 0x04758000, "GXLD header must be at 0x04758000");
 ASSERT(ADDR(.text.sd_entry) == 0x0475800c, "Entry stub must be at +0x0C (0x0475800c)");
 ASSERT((__image_end - __image_start) <= 0x38000, "GX9LDR.BIN exceeds 224 KiB safe loader cap");
-ASSERT(__bss_end <= 0x047df000, "Payload + BSS collides with 0x047e0000 flash loader!");
+ASSERT(__bss_end < 0x047df000, "Payload + BSS collides with 0x047e0000 flash loader!");

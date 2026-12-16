@@ -19,7 +19,7 @@
 #define S5L17_TOTAL      22660u
 #define S5L33_TOTAL      146756u
 
-static u32 rd32(const u8 *p)
+static u32 s5l_rd32(const u8 *p)
 {
     return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
 }
@@ -54,9 +54,9 @@ static u32 read_full(void *fp, u8 *dst, u32 n)
 
 static int parse_header(const u8 *h)
 {
-    if (rd32(h) != S5L_MAGIC) return GX9_S5L_E_MAGIC;
-    if (rd32(h + 4u) != S5L_VERSION) return GX9_S5L_E_VERSION;
-    u32 flags = rd32(h + 8u);
+    if (s5l_rd32(h) != S5L_MAGIC) return GX9_S5L_E_MAGIC;
+    if (s5l_rd32(h + 4u) != S5L_VERSION) return GX9_S5L_E_VERSION;
+    u32 flags = s5l_rd32(h + 8u);
     if (!(flags & S5L_FLAG_BEEF9) || !(flags & (S5L_FLAG_YCBCR17 | S5L_FLAG_YCBCR33)))
         return GX9_S5L_E_FLAGS;
     return GX9_S5L_OK;
@@ -95,7 +95,7 @@ int gx9_s5l_to_9x9x9(const char *path, u8 *out, void *scratch)
     int hrc = parse_header(h);
     if (hrc != GX9_S5L_OK) { fw_fclose(fp); return hrc; }
 
-    u32 flags = rd32(h + 8u), crc = rd32(h + 12u);
+    u32 flags = s5l_rd32(h + 8u), crc = s5l_rd32(h + 12u);
 
     if (flags & S5L_FLAG_YCBCR17) {
         /* 17^3: read the whole body (22,596 B) into scratch in one large read. */
@@ -112,7 +112,7 @@ int gx9_s5l_to_9x9x9(const char *path, u8 *out, void *scratch)
                 u32 cbi = (icb9 == 8u) ? 16u : icb9 * 2u;
                 for (u32 icr9 = 0u; icr9 < 9u; icr9++) {
                     u32 cri = (icr9 == 8u) ? 16u : icr9 * 2u;
-                    u32 w = rd32(tab + ((cri * 17u + cbi) * 17u + yi) * 4u);
+                    u32 w = s5l_rd32(tab + ((cri * 17u + cbi) * 17u + yi) * 4u);
                     u32 o = ((iy9 * 9u + icb9) * 9u + icr9) * 3u;
                     for (u32 cc = 0u; cc < 3u; cc++) {
                         u32 v = (w >> (8u * cc)) & 0xFFu;
@@ -149,7 +149,7 @@ int gx9_s5l_to_9x9x9(const char *path, u8 *out, void *scratch)
                 if (got != rowbytes) { fw_fclose(fp); return GX9_S5L_E_READ; }
                 for (u32 iy9 = 0u; iy9 < 9u; iy9++) {
                     u32 yi = (iy9 == 8u) ? (n - 1u) : iy9 * step;
-                    u32 w = rd32(buf + yi * 4u);
+                    u32 w = s5l_rd32(buf + yi * 4u);
                     u32 o = ((iy9 * 9u + icb9) * 9u + icr9) * 3u;
                     for (u32 cc = 0u; cc < 3u; cc++) {
                         u32 v = (w >> (8u * cc)) & 0xFFu;

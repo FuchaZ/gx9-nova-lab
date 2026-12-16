@@ -9,6 +9,7 @@
 #include "gx9_grade.h"
 #include "gx9_post.h"
 
+#define UI_CLEAR_CHUNK 216u
 #define UI_SCR_W       864u
 #define UI_SCR_H       480u
 #define UI_BAND_H       16u
@@ -19,16 +20,12 @@
 #define SHELF_PER_PAGE 12u
 
 /* Live View Lumix LUT icon: empty black pillarbox under [A] (zero native icon overlap!) */
-#define LV_BADGE_X      14u
-#define LV_BADGE_Y      78u
-#define LV_BADGE_W      84u
-#define LV_BADGE_H      36u
 
-/* Bottom 1-line Live Peek bar geometry */
-#define PEEK_X         112u
-#define PEEK_Y         428u
-#define PEEK_W         640u
-#define PEEK_H          42u
+/* Bottom 1-line Live Peek bar geometry (720x52 slice height <= 16 -> 46,080 B <= 55,296 B g_band_buf) */
+#define PEEK_X          72u
+#define PEEK_Y         414u
+#define PEEK_W         720u
+#define PEEK_H          52u
 
 /* Hardware OSD Alpha=0x00 transparent Live View window inside UI_PAGE_ADJUST (bottom-left 1/4) */
 #define ADJ_LV_X        18u
@@ -239,9 +236,8 @@ static inline void gx9_ui_render_band(const gx9_ui_state_t *st, u32 band_y, u32 
     gx9_ui_render_rect(st, 0u, band_y, UI_SCR_W, UI_BAND_H, 0, band_buf);
 }
 
-void gx9_ui_render_lv_badge(const gx9_ui_state_t *st, u32 *buf_84x36);
-void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_640xlh);
-void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_640x42);
+void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_720xlh);
+void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_720x52);
 
 void gx9_osd_blit_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, const u32 *src, u32 src_stride_px);
 void gx9_osd_blit_scaled_cached(u32 fb_cached, u32 disp_stride_b,

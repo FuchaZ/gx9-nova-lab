@@ -30,7 +30,7 @@ assert img_start == 0x04758000, f"__image_start {img_start:#010x} != 0x04758000"
 assert entry_sym == 0x0475800C, f"gx9_novax9_entry {entry_sym:#010x} != 0x0475800c"
 assert img_end - img_start == len(data), f"ELF image span != binary len"
 assert len(data) <= 0x38000, f"Binary too large: {len(data)} > 229376"
-assert bss_end <= 0x047DF000, f"__bss_end {bss_end:#010x} collides with 0x047e0000 flash loader!"
+assert bss_end < 0x047DF000, f"__bss_end {bss_end:#010x} collides with 0x047e0000 flash loader!"
 
 # 3. Verify Thumb-2 BL range for every trampoline (must be within +-16 MiB)
 tramps = [
@@ -52,7 +52,7 @@ for name, site in tramps:
 
 # 4. Verify ZERO VFP / NEON instructions (pure Zero-FPU)
 dis = open(dis_path).read()
-vfp_hits = re.findall(r"^\s*[0-9a-f]+:\s+[0-9a-f ]+\s+(v(?:add|sub|mul|div|ldr|str|mov|cvt|cmp|push|pop|mla|mls)\S*)", dis, re.M)
+vfp_hits = re.findall(r"^\s*[0-9a-f]+:\s+[0-9a-f ]+\s+(v[a-z]\S*)", dis, re.M)
 assert not vfp_hits, f"Found forbidden VFP/NEON instructions: {vfp_hits[:10]}"
 
 # 5. Verify ZERO NAND/Flash/EEPROM write references
