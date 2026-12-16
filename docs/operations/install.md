@@ -1,6 +1,7 @@
-# 安装、升级与用卡（现行）
+﻿# 安装、升级与用卡（现行）
 
 > 状态：**现行**。本文是现行 nova-gx9 基座上部署流程的技术速查；
+> **面向小白 / 普通用户的官方安装工具**见 [`gx9-win/`](../../gx9-win/README.md)（「NOVA GX9 固件刷入助手」v1.2.0，Windows 原生向导）；
 > 带完整操作说明与 AI Agent 提示词的面向用户版见根目录 [`README.md`](../../README.md)
 > 的 [部署方式总览](../../README.md#deploy-overview)、[升级/更新](../../README.md#upgrade)、
 > [首次安装](../../README.md#first-install) 与 [AI 提示词](../../README.md#ai-deploy)。
@@ -51,7 +52,14 @@
 ## 5. 写卡与回滚
 
 - 手动：先备份卡上将被覆盖的文件 → 复制到卡根（不能套文件夹）→ 安全弹出 → 插回相机 → 冷启动。
-- 当前**只通过手动流程与 AI 提示词**部署；`gx9-tool/` 已同步 v14.1 部署流程（v0.2.1 圆角一键安装流水线、无 USB 驱动/Zadig），但尚未在真实 SD 卡/真机写入验证，暂不纳入安装/刷入方式。
+- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.2.0**（C# WinForms，Windows 10/11）：
+  - 首次安装 10 步 / 已解锁升级向导，内置 `GX9LDR.BIN`、`NOVAUI.BIN`、解锁脚本与 LUT 烘焙；引导固件从 exe 附近（`素材\` 或分享包目录）自动查找或手动选择；
+  - 只读选卡护栏（FAT32/exFAT 可移动盘，不写探测文件）、卷身份绑定、写前自动备份、写后读回校验、失败自动回滚；工具箱可恢复到任意一次写卡前；
+  - 集成独立 LUT 转换工具功能（拖拽、改名、照片格调、批次 `S5L.TXT`/`MAP.TXT`）；
+  - 工具箱可从 GitHub Release 检查/下载/校验最新 `GX9LDR.BIN`/`NOVAUI.BIN`（SHA-256 校验后启用，可启动时自动检查）；
+  - 构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`；
+  - 仍需在真实 SD 卡/真机做首次写入验证；首次真机使用请先用备用卡走一遍。
+- 手动流程与 AI 提示词继续作为备用 / 高级方案保留；旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` 取代，仅保留参考。
 - 回滚/救回见 [`recovery.md`](recovery.md)。
 
 ## 6. 按键区分（service mode vs 刷机）

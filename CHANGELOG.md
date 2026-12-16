@@ -1,10 +1,27 @@
-# 变更日志
+﻿# 变更日志
 
 > 记录**里程碑级**变更，按日期倒序。逐趟飞行、失败尝试与 issue 草稿不在这里；
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
 ## 2026-12-16
+
+### 官方安装工具切换为 gx9-win（C# WinForms 向导 v1.2.0）
+
+- **项目官方安装工具**：新增 `gx9-win/`（复用 `NOVA GX9 源码工程 1.0.1` 原生 WinForms 前端），
+  取代旧版实验性 Python `gx9-tool/` 作为面向小白 / 普通用户的推荐安装入口；`gx9-tool/` 保留作参考。
+- **写卡安全层**：`CardGuard` 只读选卡（不写探测文件，仅 FAT32/exFAT 可移动盘）；`VolumeIdentity`
+  卷序列号/格式/容量绑定；`CardTx` 自动备份、逐文件读回校验、失败自动回滚、白名单；工具箱「备份 / 恢复」
+  可恢复到任意一次写卡前（恢复前再次自动备份）。
+- **集成 LUT 转换工具**：`LutNaming` + `LutBatchForm` + 升级后的「自定义 LUT」页，支持拖拽 `.cube`、
+  机内名称（23 UTF-8 字节、重名 `-2/-3`）、照片格调（保留/不标注/16 种）、`LUTS/S5L.TXT` 带标题，
+  工具箱本地批量转换生成 `S5L_日期_时间/N.S5L + S5L.TXT + MAP.TXT`。
+- **自动更新**：工具箱「自动更新」从 GitHub Release API 查询 `FuchaZ/gx9-nova-lab` 最新 Release，
+  下载 `GX9LDR.BIN` / `NOVAUI.BIN` 并按 Release `digest` 或 `SHA256SUMS.txt` 校验 SHA-256；
+  通过后写 `更新\active.txt` 并由 `Payload` 优先使用，损坏/不匹配自动回退内置资源；支持启动自动检查与
+  `/updatecheck`、`/updatedl` 命令行。
+- **验证**：C# `/selftest` 31 项全部 PASS（含事务提交/回滚/恢复、命名/格调规则）、`/uitest` 无异常；
+  Git tag `gx9-win-v1.1.0`、`gx9-win-v1.2.0`。
 
 ### gx9-tool 同步当前 v14.1 部署流程（移除 USB/Zadig 驱动编排）
 

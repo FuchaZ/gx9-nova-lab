@@ -1,4 +1,4 @@
-# 项目地图：本体 / 现行基座 / 引导层 / 上游 / 参考
+﻿# 项目地图：本体 / 现行基座 / 引导层 / 上游 / 参考
 
 > 状态：**现行**（2026-12-16 修订）。本文是“谁是谁、谁有写权限、哪条结论能进验收”的唯一口径。
 > 当前值（固件、卡上镜像、hash）见 [`status.md`](status.md)，不在这里重复维护。
@@ -15,7 +15,7 @@
 
 | 角色 | 仓库 | 是什么 | 我们与它的关系 | 写权限 |
 |---|---|---|---|---|
-| **本体** | <https://github.com/FuchaZ/gx9-nova-lab> | 文档 / 状态 / 分析 / 工具 / `gx9-tool/` / 旧源码归档 / 真机日志 | 唯一写通道与事实源；当前分支 `main`（文档/工具）与 `feat/custom-lut-only`（可构建源码） | ✅ |
+| **本体** | <https://github.com/FuchaZ/gx9-nova-lab> | 文档 / 状态 / 分析 / 工具 / `gx9-win/` 官方安装工具 / 旧版 `gx9-tool/` / 旧源码归档 / 真机日志 | 唯一写通道与事实源；当前分支 `main`（文档/工具）与 `feat/custom-lut-only`（可构建源码） | ✅ |
 | **现行基座** | <https://github.com/xwx-maker/nova>（`nova-gx9` 分支） | NOVA GX9 v14.1：`gx9-studio/` 源码 + 卡资产；`frxncyyy/nova` 的 fork | **应用层底包**。`feat/custom-lut-only` 2026-12-16 合并 `nova-gx9-v14.1` @ `15f6a64`，并在其叠加 LUT 浮窗、统一 S5L、纯自定义 LUT 与中文修复；本地 remote `nova` 只读（`pushurl=no_push`） | ❌（只 fetch） |
 | **引导层** | <https://github.com/hoangphi01/novax9> | 修改版持久化引导固件 `GX9__V15.bin`（Ver 1.6 / `0x0160`）+ `0x047e0000` loader + `gx9_setpolicy.py` + LUT 包 | **引导/安装层来源**：现行 flash `GX9__V15.bin`（`e74d9bc9…`）、`gx9_setpolicy.py`（`0b182759…`）、`NOVALUTS.BIN`（`bd14acf9…`）与 v0.1.0 release 同名资产逐字节同 hash；loader 读 `A:\GX9LDR.BIN` → `0x04758000` | ❌ |
 | **上游父项目** | <https://github.com/frxncyyy/nova> | GX80/GX85 的 NOVA 界面层与 3D LUT（MIT + Commons Clause） | `xwx-maker/nova` 的 parent；`.nova-src/` 为本地只读克隆（不入库）；派生文件保留许可（见 [`../NOTICE`](../NOTICE)） | ❌ |
@@ -36,7 +36,8 @@
 | `feat/custom-lut-only` 分支 `gx9-studio/` | 现行源码（`gx9_ldr.c`、`gx9_ui.c`、`gx9_hud.c`、`gx9_float.c`、`gx9_s5l.c`、`gx9_post.c`…）与 `build.sh` |
 | `main` 分支 `out/novaui-opt/` | NOVAUI 字库变体 `NOVAUI_A/B/C/M.BIN`（M 为当前验证版） |
 | `main` 分支 `tools/` | 离线工具：解包/造包/验签/LUT 烘焙/NOVAUI 重打包/文档链接检查 |
-| `main` 分支 `gx9-tool/` | 实验性 Windows 工具（已同步 v14.1 部署流程、无 USB 驱动/Zadig；未真机验证；**暂不纳入刷入/部署流程**） |
+| `main` 分支 `gx9-win/` | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（Windows 原生向导；只读选卡、事务备份/回滚、恢复写卡前、集成 LUT 工具、GitHub Release 自动更新） |
+| `main` 分支 `gx9-tool/` | 旧版实验性 Python 工具（已被 `gx9-win/` 取代，仅保留参考） |
 | `main` 分支 `usb/` | service mode 工具（会连相机，慎用） |
 | `archive/legacy/port/` | 旧 navv 载荷源码（`navv4/` 为旧基线；历史与回归参考） |
 | `archive/legacy/patches/` | 相对参考实现的历史补丁集（`gx9-nova-menu/`） |

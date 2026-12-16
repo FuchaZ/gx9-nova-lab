@@ -1,4 +1,4 @@
-# Git 远端与分支约定
+﻿# Git 远端与分支约定
 
 > 原则：**保留原地址 `origin = FuchaZ/gx9-nova-lab`**；所有我们的工作分支都推到这里；
 > `xwx-maker/nova` 只作为**只读上游**（fetch 用，禁止 push）。不要求成为 nova 的分支或 fork。
@@ -15,7 +15,7 @@
 
 | 分支 | 工作树 | 基于 / 历史 | 跟踪 | 内容 |
 |---|---|---|---|---|
-| `main` | `gx9-nova-lab`（默认分支） | 当前文档/工具基线 | `origin/main` | `README`、`docs/`、`gx9-tool/`、`tools/`、`out/novaui-opt/` 与归档 |
+| `main` | `gx9-nova-lab`（默认分支） | 当前文档/工具基线 | `origin/main` | `README`、`docs/`、`gx9-win/`（官方安装工具）、`gx9-tool/`（旧版参考）、`tools/`、`out/novaui-opt/` 与归档 |
 | `feat/custom-lut-only` | `../gx9-nova-gx9`（代码 worktree） | `nova/nova-gx9` @ `f99a3c0` + 我们的提交（LUT 浮窗、统一 S5L、纯自定义 LUT、字体/水印修复；HEAD `bf252d3` / `c55b8ddd…`） | `origin/feat/custom-lut-only` | 现行可构建源码 `gx9-studio/` 与 `build.sh` |
 | `feat/lut-float` | — | `nova/nova-gx9` @ `f99a3c0` + 浮窗/统一 S5L 历史提交 | `origin/feat/lut-float` | 历史分支（`feat/custom-lut-only` 的父线） |
 

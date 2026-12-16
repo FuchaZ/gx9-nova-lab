@@ -1,4 +1,4 @@
-# 文档索引与维护规范
+﻿# 文档索引与维护规范
 
 > **全仓库文档的唯一入口。** 根目录 [`README.md`](../README.md) 只做项目门面
 > （安装、AI 部署提示词、使用、FAQ）；本目录放技术文档、事实源与操作手册。
@@ -68,11 +68,12 @@
 
 | 位置 | 内容 |
 |---|---|
-| 本仓库 `main` | 文档、工具、实验性 `gx9-tool/`、`out/` 索引与 `main` 上的 `NOVAUI` 字库变体 |
+| 本仓库 `main` | 文档、工具、官方安装工具 `gx9-win/`、旧版实验性 `gx9-tool/`、`out/` 索引与 `main` 上的 `NOVAUI` 字库变体 |
 | `feat/custom-lut-only` 分支 | 现行可构建源码（`gx9-studio/`、`build.sh`）；`GX9LDR.BIN` 从该分支构建 |
 | [`../archive/legacy/`](../archive/legacy/README.md) | 旧 navv 载荷源码、补丁、探针与早期研究脚本 |
 | [`../tools/`](../tools/README.md) · [`../usb/`](../usb/README.md) | 离线工具 / service mode 工具（会连相机，慎用） |
-| [`../gx9-tool/`](../gx9-tool/README.md) | 实验性 Windows 工具（已同步 v14.1 部署流程、无 USB 驱动/Zadig；暂不纳入刷入/部署流程） |
+| [`../gx9-win/`](../gx9-win/README.md) | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（向导、安全事务与恢复、集成 LUT、自动更新） |
+| [`../gx9-tool/`](../gx9-tool/README.md) | 旧版实验性 Python 工具（已被 `gx9-win/` 取代，仅保留参考） |
 | [`../out/README.md`](../out/README.md) | 产物与日志索引（大二进制不入库） |
 
 ## 5. 命名与写作规范

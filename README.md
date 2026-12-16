@@ -1,4 +1,4 @@
-# gx9-nova-lab
+﻿# gx9-nova-lab
 
 <p align="center">
   <img alt="机型：DC-GX9 / GX7 Mark III (MC282)" src="https://img.shields.io/badge/机型-DC--GX9%20%2F%20GX7%20Mark%20III%20(MC282)-d2ab52?style=flat-square">
@@ -137,6 +137,12 @@
 | **原厂 GX9 v1.5，从未安装过** | [首次安装（全新 NOVA GX9 用户）](#first-install)：6 步，需备份 EEPROM 并刷一次引导固件 |
 | **想自己构建 / 研究源码** | [从源码构建](#build-from-source) |
 
+> **推荐给小白 / 普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.2.0**：
+> 自动校验内置文件、只读选卡检查、写前自动备份/失败自动回滚、恢复任意一次写卡前、集成 LUT 转换（拖拽/改名/格调/MAP.TXT）、
+> 以及从 GitHub Release 自动更新运行卡载荷。构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1`
+> → `gx9-win\out\NOVA GX9 固件刷入助手.exe`（首次安装时需把修改版引导固件放在 exe 附近或手动选择）。
+> 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被它取代，仅保留作参考；下面的手动步骤与 AI 提示词继续作为备用方案。
+
 > **最省事**：到本仓库 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 下载 `gx9-nova-card.zip`（已包含已核验的 `GX9LDR.BIN` 与 `NOVAUI.BIN`），解压到 SD 卡根目录即可；已解锁机身不需要编译，也不需要再刷机。首次安装还需要从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 取 `GX9__V15.bin` 与 `gx9_setpolicy.py`，按[首次安装](#first-install)操作。
 
 <a id="deploy-overview"></a>
@@ -175,8 +181,9 @@
 
 **写卡方式**
 
-- **手动（所有系统）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）。
-- **当前推荐方式**：只用本文步骤 + 下方 AI 提示词，手动备份、写卡并校验；本仓库暂不提供自动化刷入工具。
+- **推荐：图形化安装向导（小白 / 普通用户）**：使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手**（Windows 10/11，v1.2.0）。它把首次安装 10 步和已解锁升级流程做成向导：只读选卡、写卡前自动备份、写后读回校验、失败自动回滚、支持恢复到写卡前，并内置 LUT 转换与 GitHub Release 自动更新。首次真机使用建议先备份卡并用备用卡验证。
+- **手动（所有系统 / 备用与高级用户）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）；也可继续使用下方 AI 提示词。
+- 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` 取代，不再作为推荐安装入口。
 
 <a id="ai-deploy"></a>
 ### AI Agent 部署提示词（复制这段提示词）
@@ -584,7 +591,8 @@ cd gx9-nova-gx9/gx9-studio
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `docs/` · `archive/` | 现行文档（[`docs/README.md`](docs/README.md)）/ 历史文档与旧源码（[`archive/README.md`](archive/README.md)） |
-| `gx9-tool/` · `tools/` · `usb/` | 实验性 Windows 工具（v0.2.1 圆角一键安装流水线，已同步 v14.1 部署流程、无 USB 驱动/Zadig；未真机写入验证，暂不纳入刷入/部署流程）/ 离线工具 / service-mode 工具（慎用） |
+| `gx9-win/` | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（原生 Windows 向导；写卡安全事务/自动回滚/恢复写卡前/集成 LUT/自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
+| `gx9-tool/` · `tools/` · `usb/` | 旧版实验性 Python 工具（已被 `gx9-win/` 取代，仅保留参考）/ 离线工具 / service-mode 工具（慎用） |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁、探针与早期研究脚本（历史参考） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |
 | `.nova-src/` | `frxncyyy/nova` 本地只读克隆（不入库） |

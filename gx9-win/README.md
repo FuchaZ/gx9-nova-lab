@@ -1,5 +1,7 @@
 ﻿# NOVA GX9 固件刷入助手 · 源码工程（迁移与构建说明）
 
+> **项目官方安装工具**：面向小白 / 普通用户的 Windows 安装向导（`gx9-win/`），取代旧版 `gx9-tool/`。
+
 版本：1.2.0（在 1.0.1 前端基础上移植写卡安全事务、自动更新，并集成独立 LUT 转换工具功能）
 适用：Windows 10 / 11（x64）
 产物：单文件 `NOVA GX9 固件刷入助手.exe`（原生 .NET Framework WinForms，无 Python/Node 运行时依赖）
