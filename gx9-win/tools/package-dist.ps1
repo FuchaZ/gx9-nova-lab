@@ -76,7 +76,7 @@ foreach ($m in $docMap) {
 }
 
 $lines = @()
-$lines += "NOVA GX9 固件刷入助手 1.0.1 · 文件校验"
+$lines += "NOVA GX9 固件刷入助手 1.2.0 · 文件校验"
 $lines += ("生成时间：" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 $lines += ""
 foreach ($item in @(

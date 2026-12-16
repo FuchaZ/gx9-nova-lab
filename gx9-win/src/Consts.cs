@@ -7,7 +7,7 @@ namespace NovaGx9
     static class Consts
     {
         public const string AppName = "NOVA GX9 固件刷入助手";
-        public const string AppVersion = "1.1.0";
+        public const string AppVersion = "1.2.0";
         public const string EmbeddedReleaseTag = "gx9-nova-v14.1";
         public const string NovaVersion = "NOVA GX9 v14.1 + LUT 浮窗 v2";
         public const string ProjectUrl = "https://github.com/FuchaZ/gx9-nova-lab";

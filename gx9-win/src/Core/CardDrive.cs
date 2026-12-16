@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 
 namespace NovaGx9
 {
@@ -189,9 +190,29 @@ namespace NovaGx9
 
         public static string LutManifestText(string root)
         {
-            List<string> names = new List<string>();
-            foreach (int n in OccupiedSlots(root)) names.Add(n + ".S5L");
-            return "# GX9-delta S5L manifest\r\n" + string.Join("\r\n", names.ToArray()) + "\r\n";
+            List<string> lines = new List<string>();
+            lines.Add("# GX9-delta S5L manifest");
+            string dir = Path.Combine(root, "LUTS");
+            foreach (int n in OccupiedSlots(root))
+            {
+                string line = n + ".S5L";
+                try
+                {
+                    string p = Path.Combine(dir, n + ".S5L");
+                    byte[] raw = File.ReadAllBytes(p);
+                    if (raw.Length >= 40)
+                    {
+                        int len = 0;
+                        while (len < 24 && raw[16 + len] != 0) len++;
+                        string title = Encoding.UTF8.GetString(raw, 16, len);
+                        title = title.Replace((char)9, ' ').Replace((char)13, ' ').Replace((char)10, ' ').Trim();
+                        if (title.Length > 0) line += ((char)9) + title;
+                    }
+                }
+                catch { }
+                lines.Add(line);
+            }
+            return string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine;
         }
 
         public static void WriteLutManifest(string root)

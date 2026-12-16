@@ -11,7 +11,11 @@ namespace NovaGx9
         public string Source;
         public string FileName;
         public int CubeSize;
-        public string Title;
+        public string Title = "";
+        public string TitleOverride = "";
+        public string StyleChoice = "AUTO";
+        public int StyleCode;
+        public string StyleText = "保留原标注（无）";
         public int Slot;
         public bool Done;
         public string Status = "待烘焙";
@@ -25,6 +29,9 @@ namespace NovaGx9
         NumericUpDown startSlot;
         Label occupancy;
         Label status;
+        TextBox editTitle;
+        ComboBox editStyle;
+        bool syncing;
         List<LutEntry> entries = new List<LutEntry>();
         List<int> occupied = new List<int>();
         RButton bakeButton;
@@ -44,18 +51,21 @@ namespace NovaGx9
 
             Panel row = new Panel();
             row.BackColor = Color.Transparent;
-            RButton add = Secondary("添加 .cube 文件…", 160);
+            RButton add = Secondary("添加 .cube 文件…", 150);
             add.Location = new Point(0, 0);
             add.Click += delegate { AddFiles(); };
             row.Controls.Add(add);
-            RButton folder = Secondary("从文件夹导入…", 160);
-            folder.Location = new Point(172, 0);
+            RButton folder = Secondary("从文件夹导入…", 150);
+            folder.Location = new Point(160, 0);
             folder.Click += delegate { AddFolder(); };
             row.Controls.Add(folder);
-            RButton clear = Secondary("清空列表", 110);
-            clear.Location = new Point(344, 0);
+            RButton clear = Secondary("清空列表", 100);
+            clear.Location = new Point(320, 0);
             clear.Click += delegate { entries.Clear(); RefreshGrid(); UpdateNav(); };
             row.Controls.Add(clear);
+            Label dropHint = Label("也可以把 .cube 文件 / 文件夹直接拖进窗口", T.FSmall, T.Muted);
+            dropHint.SetBounds(432, 12, 300, 20);
+            row.Controls.Add(dropHint);
             AddRaw(row, 44, 8);
 
             Panel slotRow = new Panel();
@@ -76,6 +86,37 @@ namespace NovaGx9
             slotRow.Controls.Add(tip);
             AddRaw(slotRow, 40, 6);
 
+            Panel editRow = new Panel();
+            editRow.BackColor = Color.Transparent;
+            Label lTitle = Label("选中项名称", T.FSmall, T.Text2);
+            lTitle.SetBounds(0, 11, 78, 20);
+            editRow.Controls.Add(lTitle);
+            editTitle = new TextBox();
+            editTitle.Font = T.FBody;
+            editTitle.SetBounds(80, 7, 170, 28);
+            editRow.Controls.Add(editTitle);
+            Label lStyle = Label("照片格调", T.FSmall, T.Text2);
+            lStyle.SetBounds(260, 11, 60, 20);
+            editRow.Controls.Add(lStyle);
+            editStyle = new ComboBox();
+            editStyle.DropDownStyle = ComboBoxStyle.DropDownList;
+            editStyle.Font = T.FSmall;
+            editStyle.SetBounds(324, 7, 160, 28);
+            for (int i = 0; i < LutNaming.ChoiceLabels.Length; i++) editStyle.Items.Add(LutNaming.ChoiceLabels[i]);
+            editStyle.SelectedIndex = 0;
+            editRow.Controls.Add(editStyle);
+            RButton apply = Secondary("应用到选中", 92);
+            apply.Location = new Point(494, 3);
+            apply.Height = 34;
+            apply.Click += delegate { ApplyEditor(); };
+            editRow.Controls.Add(apply);
+            RButton reset = Secondary("恢复默认", 82);
+            reset.Location = new Point(594, 3);
+            reset.Height = 34;
+            reset.Click += delegate { ResetEditor(); };
+            editRow.Controls.Add(reset);
+            AddRaw(editRow, 42, 6);
+
             grid = new ListView();
             grid.View = View.Details;
             grid.FullRowSelect = true;
@@ -85,33 +126,74 @@ namespace NovaGx9
             grid.Font = T.FBody;
             grid.BackColor = Color.White;
             grid.ForeColor = T.Text;
-            grid.Columns.Add("文件", 210);
-            grid.Columns.Add("标题", 160);
-            grid.Columns.Add("网格", 56);
-            grid.Columns.Add("槽位", 56);
-            grid.Columns.Add("状态", 190);
-            AddRaw(grid, 170, 10);
+            grid.Columns.Add("文件", 150);
+            grid.Columns.Add("机内名称", 170);
+            grid.Columns.Add("照片格调", 120);
+            grid.Columns.Add("槽位", 50);
+            grid.Columns.Add("状态", 170);
+            grid.SelectedIndexChanged += delegate { LoadSelectedEditor(); };
+            grid.DoubleClick += delegate { if (editTitle != null) { editTitle.Focus(); editTitle.SelectAll(); } };
+            AddRaw(grid, 150, 8);
 
             bakeButton = Primary("烘焙并写入 SD 卡", 210);
             bakeButton.Click += delegate { BakeAll(); };
             AddRaw(bakeButton, 44, 6);
 
             status = Label("", T.FSmall, T.Text2);
-            AddRaw(status, 40, 6);
+            AddRaw(status, 38, 6);
+
+            Link("打开本地批量转换工具（拖拽 / 改名 / 格调 / MAP.TXT）…",
+                delegate { using (LutBatchForm f = new LutBatchForm()) f.ShowDialog(this); });
 
             Info("只支持 3D .cube（LUT_3D_SIZE 2–65）。带 LUT_1D_SIZE 的 shaper LUT 和 .vlt 不支持，请先用 Resolve 等工具导出为 .cube。每个输出文件应为 22,660 字节。");
-            Muted("标题取 .cube 里的 TITLE 或文件名，最多 23 个 UTF-8 字节。个别汉字可能不在相机字库里，会显示为缺字，这是正常限制。");
+            Muted("机内名称最多 23 个 UTF-8 字节（约 7 个汉字），同批重名会自动加 -2/-3；照片格调可保留原标注、清除或手动指定。");
+            EnableDrop(this);
+        }
+
+        void EnableDrop(Control c)
+        {
+            c.AllowDrop = true;
+            c.DragEnter += delegate (object s, DragEventArgs e)
+            {
+                if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy;
+                else e.Effect = DragDropEffects.None;
+            };
+            c.DragDrop += delegate (object s, DragEventArgs e)
+            {
+                string[] dropped = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (dropped != null) AddDropped(dropped);
+            };
+            foreach (Control child in c.Controls) EnableDrop(child);
+        }
+
+        void AddDropped(string[] paths)
+        {
+            List<string> files = new List<string>();
+            foreach (string p in paths)
+            {
+                if (Directory.Exists(p))
+                {
+                    List<string> dirFiles = new List<string>(Directory.GetFiles(p, "*.cube"));
+                    dirFiles.Sort(StringComparer.OrdinalIgnoreCase);
+                    files.AddRange(dirFiles);
+                }
+                else if (File.Exists(p) && p.EndsWith(".cube", StringComparison.OrdinalIgnoreCase))
+                {
+                    files.Add(p);
+                }
+            }
+            AddPaths(files.ToArray());
         }
 
         public override void OnEnter()
         {
             if (grid != null && grid.Columns.Count == 5)
             {
-                grid.Columns[0].Width = T.U(210);
-                grid.Columns[1].Width = T.U(160);
-                grid.Columns[2].Width = T.U(56);
-                grid.Columns[3].Width = T.U(56);
-                grid.Columns[4].Width = T.U(190);
+                grid.Columns[0].Width = T.U(150);
+                grid.Columns[1].Width = T.U(170);
+                grid.Columns[2].Width = T.U(120);
+                grid.Columns[3].Width = T.U(50);
+                grid.Columns[4].Width = T.U(170);
             }
             ReloadOccupancy();
         }
@@ -187,7 +269,8 @@ namespace NovaGx9
                     e.Source = p;
                     e.FileName = Path.GetFileName(p);
                     e.CubeSize = cube.Size;
-                    e.Title = cube.Title;
+                    e.TitleOverride = "";
+                    e.StyleChoice = "AUTO";
                     entries.Add(e);
                     added++;
                 }
@@ -196,6 +279,7 @@ namespace NovaGx9
                     errors.Add(Path.GetFileName(p) + "：" + ex.Message);
                 }
             }
+            RebuildPlansSafe();
             AssignSlots();
             RefreshGrid();
             if (errors.Count > 0)
@@ -204,6 +288,41 @@ namespace NovaGx9
                     MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             if (added == 0 && errors.Count == 0) status.Text = "没有添加文件。";
+        }
+
+        void RebuildPlansSafe()
+        {
+            try
+            {
+                RebuildPlans();
+            }
+            catch (Exception ex)
+            {
+                status.Text = ex.Message;
+                status.ForeColor = T.Danger;
+            }
+        }
+
+        void RebuildPlans()
+        {
+            if (entries.Count == 0) return;
+            List<string> paths = new List<string>();
+            Dictionary<string, string> titles = new Dictionary<string, string>();
+            Dictionary<string, string> styles = new Dictionary<string, string>();
+            foreach (LutEntry e in entries)
+            {
+                paths.Add(e.Source);
+                string key = LutNaming.Key(e.Source);
+                if (!string.IsNullOrEmpty(e.TitleOverride)) titles[key] = e.TitleOverride;
+                styles[key] = e.StyleChoice;
+            }
+            List<LutTitlePlan> plans = LutNaming.BuildPlans(paths, titles, styles);
+            for (int i = 0; i < entries.Count && i < plans.Count; i++)
+            {
+                entries[i].Title = plans[i].Title;
+                entries[i].StyleCode = plans[i].StyleCode;
+                entries[i].StyleText = LutNaming.StyleDisplay(entries[i].StyleChoice, plans[i].StyleCode);
+            }
         }
 
         void AssignSlots()
@@ -223,13 +342,15 @@ namespace NovaGx9
         void RefreshGrid()
         {
             if (grid == null) return;
+            int sel = grid.SelectedIndices.Count > 0 ? grid.SelectedIndices[0] : -1;
+            syncing = true;
             grid.BeginUpdate();
             grid.Items.Clear();
             foreach (LutEntry e in entries)
             {
                 ListViewItem item = new ListViewItem(e.FileName);
                 item.SubItems.Add(e.Title);
-                item.SubItems.Add(e.CubeSize + "³");
+                item.SubItems.Add(e.StyleText);
                 item.SubItems.Add(e.Slot > 0 ? e.Slot.ToString() : "无空位");
                 item.SubItems.Add(e.Status);
                 if (e.Done) item.ForeColor = T.Success;
@@ -237,8 +358,80 @@ namespace NovaGx9
                 grid.Items.Add(item);
             }
             grid.EndUpdate();
+            if (sel >= 0 && sel < grid.Items.Count) grid.Items[sel].Selected = true;
+            syncing = false;
             occupancy.ForeColor = T.Text2;
             startSlot.Enabled = entries.Count == 0;
+            LoadSelectedEditor();
+        }
+
+        void LoadSelectedEditor()
+        {
+            if (syncing || grid == null || editTitle == null || editStyle == null) return;
+            int idx = grid.SelectedIndices.Count > 0 ? grid.SelectedIndices[0] : -1;
+            syncing = true;
+            if (idx >= 0 && idx < entries.Count)
+            {
+                LutEntry e = entries[idx];
+                editTitle.Text = string.IsNullOrEmpty(e.TitleOverride) ? e.Title : e.TitleOverride;
+                editStyle.SelectedIndex = LutNaming.ChoiceIndex(e.StyleChoice);
+                editTitle.Enabled = true;
+                editStyle.Enabled = true;
+            }
+            else
+            {
+                editTitle.Text = "";
+                editStyle.SelectedIndex = 0;
+                editTitle.Enabled = false;
+                editStyle.Enabled = false;
+            }
+            syncing = false;
+        }
+
+        void ApplyEditor()
+        {
+            int idx = grid.SelectedIndices.Count > 0 ? grid.SelectedIndices[0] : -1;
+            if (idx < 0 || idx >= entries.Count)
+            {
+                status.Text = "请先在列表里选择一个 LUT。";
+                status.ForeColor = T.WarnText;
+                return;
+            }
+            LutEntry e = entries[idx];
+            string title = editTitle.Text == null ? "" : editTitle.Text.Trim();
+            string style = editStyle.SelectedIndex >= 0 ? LutNaming.ChoiceValues[editStyle.SelectedIndex] : "AUTO";
+            string oldTitle = e.TitleOverride;
+            string oldStyle = e.StyleChoice;
+            e.TitleOverride = title;
+            e.StyleChoice = style;
+            try
+            {
+                RebuildPlans();
+                status.Text = "已更新：" + e.FileName + " → 名称「" + e.Title + "」，格调 " + e.StyleText;
+                status.ForeColor = T.Success;
+            }
+            catch (Exception ex)
+            {
+                e.TitleOverride = oldTitle;
+                e.StyleChoice = oldStyle;
+                status.Text = ex.Message;
+                status.ForeColor = T.Danger;
+            }
+            RefreshGrid();
+            if (idx < grid.Items.Count) grid.Items[idx].Selected = true;
+            LoadSelectedEditor();
+        }
+
+        void ResetEditor()
+        {
+            int idx = grid.SelectedIndices.Count > 0 ? grid.SelectedIndices[0] : -1;
+            if (idx < 0 || idx >= entries.Count) return;
+            entries[idx].TitleOverride = "";
+            entries[idx].StyleChoice = "AUTO";
+            RebuildPlansSafe();
+            RefreshGrid();
+            if (idx < grid.Items.Count) grid.Items[idx].Selected = true;
+            LoadSelectedEditor();
         }
 
         void BakeAll()
@@ -252,6 +445,12 @@ namespace NovaGx9
             {
                 MessageBox.Show(this, "列表是空的。点「添加 .cube 文件」选择 LUT，或直接点下一步跳过。", "没有 LUT",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try { RebuildPlans(); }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "名称/格调错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             List<LutEntry> todo = entries.FindAll(delegate (LutEntry e) { return !e.Done; });
@@ -282,7 +481,7 @@ namespace NovaGx9
                     try
                     {
                         LutBaker.Cube cube = LutBaker.ReadCube(e.Source);
-                        byte[] blob = LutBaker.MakeS5L(cube, e.Title, 17, cube.PhotoStyle);
+                        byte[] blob = LutBaker.MakeS5L(cube, e.Title, 17, e.StyleCode);
                         if (blob.Length != Consts.S5L17Size) throw new ToolException("输出大小异常：" + blob.Length);
                         tx.WriteBytes("LUTS/" + e.Slot + ".S5L", blob);
                         LutBaker.InspectResult info = LutBaker.Inspect(Path.Combine(Path.Combine(S.CardRoot, "LUTS"), e.Slot + ".S5L"));

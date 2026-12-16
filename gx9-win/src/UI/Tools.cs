@@ -148,97 +148,22 @@ namespace NovaGx9
         {
             TabPage p = NewTab("LUT 烘焙");
             int m = S(20);
-            int browseW = S(104);
-            int fieldW = S(w) - m * 2 - browseW - S(10);
-
-            p.Controls.Add(Lbl("把 .cube 文件夹烘焙成相机用的 .S5L（17³，22,660 字节）", m, S(18), fieldW + browseW, true));
-            p.Controls.Add(Lbl("来源文件夹", m, S(58), fieldW, false));
-            TextBox src = Txt("", m, S(84), fieldW);
-            p.Controls.Add(src);
-            RButton bs = Btn("浏览…", m + fieldW + S(10), S(84), browseW, false);
-            p.Controls.Add(bs);
-
-            p.Controls.Add(Lbl("输出文件夹", m, S(128), fieldW, false));
-            TextBox dst = Txt(main.S.Card == null ? "" : Path.Combine(main.S.CardRoot, "LUTS"), m, S(154), fieldW);
-            p.Controls.Add(dst);
-            RButton bd = Btn("浏览…", m + fieldW + S(10), S(154), browseW, false);
-            p.Controls.Add(bd);
-
-            p.Controls.Add(Lbl("起始槽位（自动跳过已占用）", m, S(198), fieldW, false));
-            NumericUpDown start = new NumericUpDown();
-            start.Minimum = 1;
-            start.Maximum = 64;
-            start.Value = 1;
-            start.Font = T.FBody;
-            start.SetBounds(m, S(224), S(90), S(30));
-            p.Controls.Add(start);
-
-            TextBox log = new TextBox();
-            log.Multiline = true;
-            log.ReadOnly = true;
-            log.ScrollBars = ScrollBars.Vertical;
-            log.Font = T.FMono;
-            log.BackColor = Color.White;
-            log.SetBounds(m, S(276), S(w) - m * 2, S(310));
-            p.Controls.Add(log);
-
-            RButton bake = Btn("开始烘焙", m + S(110), S(220), S(160), true);
-            bake.Click += delegate
+            int width = S(w) - m * 2;
+            p.Controls.Add(Lbl("LUT 转换工具（cube → S5L，已集成独立版功能）", m, S(18), width, true));
+            Label desc = Lbl("支持把 .cube 文件 / 文件夹拖进窗口；逐行修改机内名称（23 字节上限，重名自动 -2/-3）；" +
+                "照片格调保留原标注 / 不标注 / 16 种指定；每批自动新建 S5L_日期_时间 输出目录并生成 N.S5L + S5L.TXT + MAP.TXT。只做本地转换，不写 SD 卡。",
+                m, S(56), width, false);
+            desc.Height = S(70);
+            p.Controls.Add(desc);
+            RButton open = Btn("打开 LUT 转换工具…", m, S(140), S(260), true);
+            open.Click += delegate
             {
-                log.Text = "";
-                try
-                {
-                    if (!Directory.Exists(src.Text)) { log.Text = "来源文件夹不存在。"; return; }
-                    if (dst.Text.Length == 0) { log.Text = "请选择输出文件夹。"; return; }
-                    Directory.CreateDirectory(dst.Text);
-                    List<string> files = new List<string>(Directory.GetFiles(src.Text, "*.cube"));
-                    files.Sort(StringComparer.OrdinalIgnoreCase);
-                    if (files.Count == 0) { log.Text = "文件夹里没有 .cube 文件。"; return; }
-                    int slot = (int)start.Value;
-                    int ok = 0;
-                    foreach (string f in files)
-                    {
-                        if (slot > 64) { log.AppendText("槽位已满，剩余文件跳过。\r\n"); break; }
-                        try
-                        {
-                            LutBaker.Cube cube = LutBaker.ReadCube(f);
-                            byte[] blob = LutBaker.MakeS5L(cube, null, 17, cube.PhotoStyle);
-                            string outPath = Path.Combine(dst.Text, slot + ".S5L");
-                            File.WriteAllBytes(outPath, blob);
-                            LutBaker.InspectResult info = LutBaker.Inspect(outPath);
-                            log.AppendText(Path.GetFileName(f) + "  →  " + slot + ".S5L  " + blob.Length + " B  " +
-                                (info.Ok ? "OK" : "检查失败") + "\r\n");
-                            slot++;
-                            ok++;
-                        }
-                        catch (Exception ex)
-                        {
-                            log.AppendText(Path.GetFileName(f) + "  → 失败：" + ex.Message + "\r\n");
-                        }
-                    }
-                    log.AppendText("\r\n完成：成功 " + ok + " 个，输出目录 " + dst.Text + "\r\n");
-                }
-                catch (Exception ex)
-                {
-                    log.Text = "出错：" + ex.Message;
-                }
+                using (LutBatchForm f = new LutBatchForm()) f.ShowDialog(this);
             };
-            p.Controls.Add(bake);
-
-            bs.Click += delegate
-            {
-                using (FolderBrowserDialog d = new FolderBrowserDialog())
-                {
-                    if (d.ShowDialog(this) == DialogResult.OK) src.Text = d.SelectedPath;
-                }
-            };
-            bd.Click += delegate
-            {
-                using (FolderBrowserDialog d = new FolderBrowserDialog())
-                {
-                    if (d.ShowDialog(this) == DialogResult.OK) dst.Text = d.SelectedPath;
-                }
-            };
+            p.Controls.Add(open);
+            Label tip = Lbl("首次安装 / 已解锁升级流程中的「自定义 LUT」页面也支持命名、格调与拖拽，并直接写入 SD 卡（写前自动备份，失败自动回滚）。", m, S(200), width, false);
+            tip.Height = S(54);
+            p.Controls.Add(tip);
             return p;
         }
 

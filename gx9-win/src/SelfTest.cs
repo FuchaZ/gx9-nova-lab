@@ -154,6 +154,37 @@ namespace NovaGx9
                     CardTx.TxRootOverride = "";
                 }
 
+                // ---- integrated LUT naming / style rules ----
+                string cube2 = Path.Combine(outDir, "naming-test.cube");
+                File.Copy(cubePath, cube2, true);
+                string rawCube = File.ReadAllText(cube2, Encoding.UTF8);
+                rawCube = rawCube.Replace("Test Pattern", "Warm (STD)");
+                File.WriteAllText(cube2, rawCube, new UTF8Encoding(false));
+                LutTitlePlan meta = LutNaming.ReadCubeMeta(cube2);
+                Check("LUT name/style meta", meta.DefaultTitle == "Warm (STD)" && meta.AutoStyle == LutBaker.StyleFromToken("STD"),
+                    meta.DefaultTitle + " style=" + meta.AutoStyle);
+                Dictionary<string, string> noOverrides = new Dictionary<string, string>();
+                Dictionary<string, string> clearStyle = new Dictionary<string, string>();
+                clearStyle[LutNaming.Key(cube2)] = "NONE";
+                List<LutTitlePlan> clearPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2 }), noOverrides, clearStyle);
+                Check("LUT style none clears title suffix", clearPlans[0].Title == "Warm" && clearPlans[0].StyleCode == 0,
+                    clearPlans[0].Title + " style=" + clearPlans[0].StyleCode);
+                string cube3 = Path.Combine(outDir, "naming-test2.cube");
+                File.Copy(cube2, cube3, true);
+                Dictionary<string, string> dupTitles = new Dictionary<string, string>();
+                dupTitles[LutNaming.Key(cube2)] = "SameName";
+                dupTitles[LutNaming.Key(cube3)] = "SameName";
+                List<LutTitlePlan> dupPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2, cube3 }), dupTitles, noOverrides);
+                Check("LUT duplicate titles get -2", dupPlans[0].Title == "SameName" && dupPlans[1].Title == "SameName-2",
+                    dupPlans[0].Title + " / " + dupPlans[1].Title);
+                string longTitle = "很长的中文机内名称测试超过二十三个字节";
+                Dictionary<string, string> longTitles = new Dictionary<string, string>();
+                longTitles[LutNaming.Key(cube2)] = longTitle;
+                List<LutTitlePlan> longPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2 }), longTitles, noOverrides);
+                Check("LUT title truncates to 23 UTF-8 bytes",
+                    Encoding.UTF8.GetByteCount(longPlans[0].Title) <= 23 && longPlans[0].Title.Length > 0,
+                    longPlans[0].Title + " bytes=" + Encoding.UTF8.GetByteCount(longPlans[0].Title));
+
                 // ---- firmware classification (only when a payload is present) ----
                 string note;
                 string boot = Locator.FindBootFirmware(out note);
@@ -360,6 +391,25 @@ namespace NovaGx9
                 catch (Exception ex)
                 {
                     LogException(outDir, prefix + "-tools", ex);
+                }
+                try
+                {
+                    using (LutBatchForm lf = new LutBatchForm())
+                    {
+                        lf.Show();
+                        Application.DoEvents();
+                        Thread.Sleep(250);
+                        using (Bitmap bmp = new Bitmap(lf.Width, lf.Height))
+                        {
+                            lf.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                            bmp.Save(Path.Combine(outDir, prefix + "-luttool.png"), ImageFormat.Png);
+                        }
+                        lf.Close();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogException(outDir, prefix + "-luttool", ex);
                 }
                 f.Close();
             }
