@@ -1,0 +1,361 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace NovaGx9
+{
+    enum PageKind
+    {
+        Start, Card, Assets, Backup, Write, Lut, Verify, Done, Eeprom, Policy, Firmware
+    }
+
+    class MainForm : Form
+    {
+        public AppState S = new AppState();
+
+        HeaderBar header;
+        StepSidebar sidebar;
+        FooterBar footer;
+        Panel content;
+        WizardPage page;
+        List<PageKind> flow = new List<PageKind>();
+        Dictionary<PageKind, WizardPage> pages = new Dictionary<PageKind, WizardPage>();
+        int index;
+
+        public MainForm()
+        {
+            Text = Consts.AppName + " v" + Consts.AppVersion;
+            ClientSize = new Size(1120, 648);
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = T.Bg;
+            Font = T.FBody;
+            DoubleBuffered = true;
+            AutoScaleMode = AutoScaleMode.None;
+            try
+            {
+                using (Stream s = typeof(MainForm).Assembly.GetManifestResourceStream("res.app.ico"))
+                {
+                    if (s != null) Icon = new Icon(s);
+                }
+            }
+            catch { }
+
+            header = new HeaderBar();
+            header.Dock = DockStyle.Top;
+            header.Height = 66;
+            header.Version = "v" + Consts.AppVersion + " · NOVA GX9 v14.1";
+
+            Panel side = new Panel();
+            side.Dock = DockStyle.Left;
+            side.Width = 272;
+            side.BackColor = Color.White;
+            sidebar = new StepSidebar();
+            sidebar.Dock = DockStyle.Fill;
+            side.Controls.Add(sidebar);
+
+            footer = new FooterBar();
+            footer.Dock = DockStyle.Bottom;
+            footer.Height = 64;
+
+            content = new Panel();
+            content.Dock = DockStyle.Fill;
+            content.BackColor = T.Bg;
+
+            Controls.Add(content);
+            Controls.Add(side);
+            Controls.Add(footer);
+            Controls.Add(header);
+
+            header.HelpButton.Click += delegate
+            {
+                string text;
+                try
+                {
+                    text = System.Text.Encoding.UTF8.GetString(Assets.Get(Assets.ResHelp));
+                }
+                catch
+                {
+                    text = "使用说明文件缺失。";
+                }
+                TextViewDialog.Show(this, "使用说明", text);
+            };
+            header.ToolsButton.Click += delegate { using (ToolsDialog d = new ToolsDialog(this)) d.ShowDialog(this); };
+
+            footer.Prev.Click += delegate { Go(index - 1); };
+            footer.Next.Click += delegate { NextClicked(); };
+            sidebar.MouseClick += SidebarClick;
+
+            // Build every page once in 96-DPI design units, then scale the whole form
+            // to the real display DPI. Fonts are already DPI-scaled by GDI, so this
+            // keeps text pixel-sharp while geometry matches it exactly.
+            PageKind[] kinds = new PageKind[]
+            {
+                PageKind.Start, PageKind.Card, PageKind.Assets, PageKind.Backup, PageKind.Write,
+                PageKind.Lut, PageKind.Verify, PageKind.Done, PageKind.Eeprom, PageKind.Policy, PageKind.Firmware
+            };
+            foreach (PageKind k in kinds)
+            {
+                WizardPage p = CreatePage(k);
+                p.Dock = DockStyle.Fill;
+                p.Visible = false;
+                pages[k] = p;
+                content.Controls.Add(p);
+            }
+            content.PerformLayout();
+            if (T.DpiScale > 1.001f || T.DpiScale < 0.999f)
+            {
+                header.LockLayout(true);
+                footer.LockLayout(true);
+                foreach (WizardPage wp in pages.Values) wp.LockLayout(true);
+                Scale(new SizeF(T.DpiScale, T.DpiScale));
+                foreach (WizardPage wp in pages.Values) wp.LockLayout(false);
+                header.LockLayout(false);
+                footer.LockLayout(false);
+            }
+            T.Scaled = true;
+            header.PositionButtons();
+            footer.PositionButtons();
+            content.PerformLayout();
+
+            BuildFlow();
+            Go(0);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (page != null) page.ScrollBodyToTop();
+            if (!UpdateService.AutoCheckEnabled) return;
+            ThreadPool.QueueUserWorkItem(delegate (object state)
+            {
+                try
+                {
+                    ReleaseInfo rel = UpdateService.CheckLatest();
+                    string detail;
+                    if (!UpdateService.IsUpdateAvailable(rel, out detail)) return;
+                    string msg = UpdateService.DownloadPayload(rel, null);
+                    this.BeginInvoke((MethodInvoker)delegate
+                    {
+                        MessageBox.Show(this, "已自动下载并校验最新运行卡载荷。\r\n\r\n" + msg,
+                            "自动更新完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    });
+                }
+                catch
+                {
+                    // 自动更新静默失败，不打断当前安装流程；可到工具箱手动检查
+                }
+            });
+        }
+
+        void BuildFlow()
+        {
+            flow = new List<PageKind>();
+            flow.Add(PageKind.Start);
+            flow.Add(PageKind.Card);
+            flow.Add(PageKind.Assets);
+            if (S.Mode == InstallMode.FirstInstall)
+            {
+                flow.Add(PageKind.Eeprom);
+                flow.Add(PageKind.Policy);
+                flow.Add(PageKind.Firmware);
+            }
+            else
+            {
+                flow.Add(PageKind.Backup);
+            }
+            flow.Add(PageKind.Write);
+            flow.Add(PageKind.Lut);
+            flow.Add(PageKind.Verify);
+            flow.Add(PageKind.Done);
+        }
+
+        static string LabelOf(PageKind kind)
+        {
+            switch (kind)
+            {
+                case PageKind.Start: return "开始";
+                case PageKind.Card: return "选择 SD 卡";
+                case PageKind.Assets: return "检查文件";
+                case PageKind.Backup: return "备份旧文件";
+                case PageKind.Eeprom: return "备份 EEPROM";
+                case PageKind.Policy: return "解锁安全策略";
+                case PageKind.Firmware: return "刷写引导固件";
+                case PageKind.Write: return "写入运行卡";
+                case PageKind.Lut: return "自定义 LUT";
+                case PageKind.Verify: return "相机验收";
+                case PageKind.Done: return "完成";
+            }
+            return "";
+        }
+
+        void SidebarClick(object sender, MouseEventArgs e)
+        {
+            float s = sidebar.ItemScale;
+            int top = sidebar.ItemTop;
+            int itemHeight = sidebar.ItemHeightNow;
+            int i = (e.Y - top) / itemHeight;
+            if (e.Y < top || i < 0 || i >= flow.Count) return;
+            if (i <= index) Go(i);
+        }
+
+        WizardPage CreatePage(PageKind kind)
+        {
+            switch (kind)
+            {
+                case PageKind.Start: return new StartPage(this);
+                case PageKind.Card: return new CardPage(this);
+                case PageKind.Assets: return new AssetsPage(this);
+                case PageKind.Backup: return new BackupPage(this);
+                case PageKind.Write: return new WritePage(this);
+                case PageKind.Lut: return new LutPage(this);
+                case PageKind.Verify: return new VerifyPage(this);
+                case PageKind.Done: return new DonePage(this);
+                case PageKind.Eeprom: return new EepromPage(this);
+                case PageKind.Policy: return new PolicyPage(this);
+                case PageKind.Firmware: return new FirmwarePage(this);
+            }
+            return new StartPage(this);
+        }
+
+        public void Go(int i)
+        {
+            if (i < 0 || i >= flow.Count) return;
+            index = i;
+            PageKind kind = flow[i];
+            WizardPage np;
+            if (!pages.TryGetValue(kind, out np))
+            {
+                np = CreatePage(kind);
+                np.Dock = DockStyle.Fill;
+                pages[kind] = np;
+                content.Controls.Add(np);
+            }
+            np.SetStepLabel("STEP " + (i + 1) + " / " + flow.Count + "   ·   " + LabelOf(kind));
+            np.ApplyTexts();
+
+            content.SuspendLayout();
+            foreach (Control c in content.Controls) c.Visible = false;
+            np.Visible = true;
+            np.BringToFront();
+            content.ResumeLayout();
+
+            page = np;
+            string[] labels = new string[flow.Count];
+            for (int k = 0; k < flow.Count; k++) labels[k] = LabelOf(flow[k]);
+            sidebar.SetItems(labels, i);
+
+            UpdateNav();
+            np.OnEnter();
+            np.ScrollBodyToTop();
+        }
+
+        public void UpdateNav()
+        {
+            if (page == null) return;
+            footer.Next.Enabled = page.CanNext || (flow[index] == PageKind.Done);
+            footer.Next.Text = page.NextText;
+            footer.Prev.Enabled = index > 0;
+            footer.Hint = page.Hint;
+            footer.Invalidate();
+        }
+
+        void NextClicked()
+        {
+            if (page == null) return;
+            if (!page.CanNext && flow[index] != PageKind.Done) return;
+            if (flow[index] == PageKind.Start)
+            {
+                BuildFlow();
+                Go(1);
+                return;
+            }
+            if (index == flow.Count - 1)
+            {
+                Close();
+                return;
+            }
+            Go(index + 1);
+        }
+
+        public void SwitchToFirstInstall()
+        {
+            S.Mode = InstallMode.FirstInstall;
+            BuildFlow();
+            int i = flow.IndexOf(PageKind.Eeprom);
+            Go(i < 0 ? 0 : i);
+        }
+
+        public void RefreshFlowPreview()
+        {
+            BuildFlow();
+            string[] labels = new string[flow.Count];
+            for (int k = 0; k < flow.Count; k++) labels[k] = LabelOf(flow[k]);
+            sidebar.SetItems(labels, 0);
+            if (page != null) page.SetStepLabel("STEP 1 / " + flow.Count + "   ·   开始");
+        }
+
+        public void ShowTools()
+        {
+            using (ToolsDialog d = new ToolsDialog(this)) d.ShowDialog(this);
+        }
+
+        public void ScrollCurrentToBottom()
+        {
+            if (page != null) page.ScrollBodyToBottom();
+        }
+
+        public string DumpCurrentPage()
+        {
+            if (page == null) return "(no page)";
+            return page.DebugLayout();
+        }
+
+        public int StepCount
+        {
+            get { return flow.Count; }
+        }
+
+        public HeaderBar Header
+        {
+            get { return header; }
+        }
+
+        /// <summary>Sets up deterministic state for the /uitest screenshot harness.</summary>
+        public void PrepareForTest(InstallMode mode, CardInfo card, string bootPath)
+        {
+            S.Disclaimer = true;
+            S.Mode = mode;
+            if (card != null) S.Card = card;
+            if (!string.IsNullOrEmpty(bootPath)) S.BootFirmwarePath = bootPath;
+            S.RuntimeWritten = true;
+            WrittenFile w1 = new WrittenFile();
+            w1.Name = Consts.LdrName; w1.Size = Consts.LdrSize; w1.Sha = Consts.LdrSha; w1.Path = "D:\\" + Consts.LdrName;
+            WrittenFile w2 = new WrittenFile();
+            w2.Name = Consts.UiName; w2.Size = Consts.UiSize; w2.Sha = Consts.UiSha; w2.Path = "D:\\" + Consts.UiName;
+            S.Written.Add(w1); S.Written.Add(w2);
+            LutBaker.LutFile l1 = new LutBaker.LutFile();
+            l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.Sha = "demo";
+            LutBaker.LutFile l2 = new LutBaker.LutFile();
+            l2.Name = "Portra400.cube"; l2.Slot = 2; l2.Title = "Portra400"; l2.Sha = "demo";
+            S.Luts.Add(l1); S.Luts.Add(l2);
+            S.VerifyMenu = true; S.VerifyLut = true; S.VerifyHud = true;
+            if (mode == InstallMode.FirstInstall)
+            {
+                S.EepromCopied = true;
+                S.PolicyVerified = true;
+                S.PolicyEmitted = true;
+                S.PolicyOnCard = true;
+                S.PolicyRemoved = true;
+                S.FirmwareCopied = true;
+                S.FirmwareFlashed = true;
+            }
+            BuildFlow();
+            Go(0);
+        }
+    }
+}

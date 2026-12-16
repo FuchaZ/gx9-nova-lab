@@ -1,0 +1,7 @@
+out/
+test-selftest/
+test-uitest/
+_payload/
+dist/
+更新/
+test-*/

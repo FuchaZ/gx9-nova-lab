@@ -1,0 +1,67 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace NovaGx9
+{
+    static class Consts
+    {
+        public const string AppName = "NOVA GX9 固件刷入助手";
+        public const string AppVersion = "1.1.0";
+        public const string EmbeddedReleaseTag = "gx9-nova-v14.1";
+        public const string NovaVersion = "NOVA GX9 v14.1 + LUT 浮窗 v2";
+        public const string ProjectUrl = "https://github.com/FuchaZ/gx9-nova-lab";
+
+        public const string LdrName = "GX9LDR.BIN";
+        public const string UiName = "NOVAUI.BIN";
+        public const string BootName = "GX9__V15.bin";
+
+        public const string LdrSha = "355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45";
+        public const string UiSha = "fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427";
+        public const string BootSha = "e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918";
+        public const string OfficialSha = "c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801";
+
+        public const long LdrSize = 109884;
+        public const long UiSize = 254326;
+        public const long BootSize = 102538240;
+        public const int S5L17Size = 22660;
+
+        public const string EepromFFile = "GX9F.TXT";
+        public const string EepromAFile = "GX9A.TXT";
+        public const string EepromUFile = "GX9U.TXT";
+
+        // Files that older builds left behind and that are safe to remove after a backup.
+        public static readonly string[] LegacyFiles = new string[]
+        {
+            "NOVAHOLD.CFG", "NOVAHOLD.LOG", "NOVALANG.BIN",
+            "NOVAUI.CFG", "NOVAUI.LUT", "GX9BOOT.RUN", "NOVADBG.TXT"
+        };
+
+        // Files that must survive a normal upgrade write.
+        public static readonly string[] KeepFiles = new string[]
+        {
+            "GX9CFG.BIN"
+        };
+
+        public const string Disclaimer =
+            "本项目是非官方社区项目，与 Panasonic Corporation 没有任何隶属、合作、授权或背书关系。\r\n" +
+            "\r\n" +
+            "首次安装会修改相机的 EEPROM 安全策略（policy 0x0000 → 0x0001），并刷写修改版引导固件 " +
+            "GX9__V15.bin（来自 hoangphi01/novax9，GPLv3）。这些操作存在风险，可能导致：\r\n" +
+            "  · 相机无法开机、启动循环、黑屏或反复重启；\r\n" +
+            "  · 相机硬件损坏、保修失效；\r\n" +
+            "  · SD 卡数据丢失。\r\n" +
+            "\r\n" +
+            "本程序只适用于 Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 MC282），且官方固件必须为 " +
+            "Ver. 1.5（0x0151）。机型或版本不符时请立即停止。\r\n" +
+            "\r\n" +
+            "工具会尽量帮你做校验、备份和读回核对，但不对任何结果作出保证。是否安装、是否继续，完全由你决定，" +
+            "一切后果由使用者自行承担。如果你不同意，请立即退出并保持相机原厂状态。\r\n" +
+            "\r\n" +
+            "回滚方式：\r\n" +
+            "  · 临时回原厂：拔掉 SD 卡，或开机时按住 DISP 约 1 秒跳过本次加载。\r\n" +
+            "  · 卡上恢复旧版：把备份的旧 GX9LDR.BIN / GX9CFG.BIN 复制回卡根，拔电池约 30 秒后冷启动。\r\n" +
+            "  · 彻底恢复原厂：用你自己相机备份的 EEPROM 母版 GX9F/GX9A/GX9U.TXT 写回，并刷回官方 v1.5 固件。\r\n" +
+            "  · 出现黑屏、反复重启或连续异响：立刻同时拔出电池和 SD 卡，停止操作后再排查。";
+    }
+}

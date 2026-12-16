@@ -1,0 +1,976 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Windows.Forms;
+
+namespace NovaGx9
+{
+    class StartPage : WizardPage
+    {
+        OptionCard upgrade;
+        OptionCard first;
+        OptionCard probe;
+        CheckBox agree;
+
+        public StartPage(MainForm m) : base(m)
+        {
+            PageTitle = "把 NOVA GX9 装进你的相机";
+            PageSubtitle = "适用 Panasonic Lumix DC-GX9 / GX7 Mark III（MC282）· 官方固件必须为 Ver. 1.5";
+            Hint = "首次安装有风险。建议先完整读完第 1 步的风险告知再决定。";
+            Build();
+        }
+
+        void Build()
+        {
+            P("这个工具会一步一步带你完成 " + Consts.NovaVersion + " 的安装：自动校验文件、备份旧文件、写入 SD 卡、烘焙 LUT，并给出相机上的按键步骤。相机上的操作仍然需要你亲手完成。");
+
+            H2("你的相机之前安装过 NOVA 吗？");
+            upgrade = new OptionCard("已经装过 NOVA（推荐）",
+                "以前刷过 novax9 持久化引导固件，开机长按 MENU/SET 能看到 NOVA GX9 菜单。只需要把新版运行文件写进 SD 卡，5 分钟完成。", 82);
+            first = new OptionCard("从来没有装过（首次安装）",
+                "原厂机身。需要导出相机 EEPROM、把 policy 改成 0x0001、刷写修改版引导固件，再写运行卡。风险更高，约 30 分钟。", 82);
+            probe = new OptionCard("我不确定",
+                "先按普通方式写运行卡，插回相机试一下：能进 NOVA 菜单说明已解锁；进不去再回到首次安装流程。", 76);
+
+            Add(upgrade, 82);
+            Add(first, 82);
+            Add(probe, 76);
+
+            upgrade.SelectedChanged += delegate { Pick(InstallMode.Upgrade); };
+            first.SelectedChanged += delegate { Pick(InstallMode.FirstInstall); };
+            probe.SelectedChanged += delegate { Pick(InstallMode.Probe); };
+
+            if (S.Mode == InstallMode.Upgrade) upgrade.SetSelectedNoEvent(true);
+            if (S.Mode == InstallMode.FirstInstall) first.SetSelectedNoEvent(true);
+            if (S.Mode == InstallMode.Probe) probe.SetSelectedNoEvent(true);
+
+            H2("开始前请确认");
+            Bullet("相机菜单「设置 → 版本显示」显示 DC-GX9 / GX7 Mark III 和 Ver. 1.5。只要不是这个版本，先不要继续。");
+            Bullet("电池电量充足（尽量满电）。刷写引导固件期间绝对不能断电、拔卡或按键。");
+            Bullet("用读卡器把相机的 SD 卡接到电脑，卡里的照片已经备份到别处。");
+            Bullet("下载或保存好本工具需要的文件（内置文件不用管，大文件请见第 3 步说明）。");
+            Bullet("整个安装不联网：内置文件、校验、LUT 烘焙都在本机完成。");
+
+            Warn("首次安装会修改相机 EEPROM 的签名策略并刷入修改版引导固件，属于非官方操作，存在变砖风险。请自行决定是否继续。");
+
+            agree = Check("我已经阅读并理解风险告知，自愿承担一切后果。", S.Disclaimer);
+            agree.CheckedChanged += delegate { S.Disclaimer = agree.Checked; UpdateNav(); };
+
+            Link("查看完整风险告知与回滚方法", delegate { TextViewDialog.Show(this, "风险告知与回滚方法", Consts.Disclaimer); });
+
+            Info("如果相机固件低于 1.5：请先用官方 v1.5 固件升级到 1.5，再使用本工具。官方固件不能当作引导固件刷写，两者文件名相同，但哈希完全不同。");
+        }
+
+        void Pick(InstallMode mode)
+        {
+            S.Mode = mode;
+            upgrade.SetSelectedNoEvent(mode == InstallMode.Upgrade);
+            first.SetSelectedNoEvent(mode == InstallMode.FirstInstall);
+            probe.SetSelectedNoEvent(mode == InstallMode.Probe);
+            M.RefreshFlowPreview();
+            UpdateNav();
+        }
+
+        public override void OnEnter()
+        {
+            upgrade.SetSelectedNoEvent(S.Mode == InstallMode.Upgrade);
+            first.SetSelectedNoEvent(S.Mode == InstallMode.FirstInstall);
+            probe.SetSelectedNoEvent(S.Mode == InstallMode.Probe);
+            agree.Checked = S.Disclaimer;
+            UpdateNav();
+        }
+
+        public override bool CanNext
+        {
+            get { return S.Disclaimer && S.Mode != InstallMode.Unset; }
+        }
+    }
+
+    class CardPage : WizardPage
+    {
+        ListBox list;
+        Label detail;
+        CheckBox confirm;
+        Label hintLabel;
+        List<CardInfo> cards = new List<CardInfo>();
+        bool writable;
+        string writeError = "";
+
+        public CardPage(MainForm m) : base(m)
+        {
+            PageTitle = "选择相机的 SD 卡";
+            PageSubtitle = "请用读卡器把相机里的 SD 卡接到电脑。不要选择电脑硬盘。";
+            Hint = "本工具不会格式化 SD 卡，也不会删除你的照片。";
+            Build();
+        }
+
+        void Build()
+        {
+            P("插好读卡器后点「刷新磁盘列表」。下面只列出可移动磁盘，选择你的 SD 卡盘符。");
+
+            Panel btns = new Panel();
+            btns.BackColor = Color.Transparent;
+            RButton refresh = Secondary("刷新磁盘列表", 150);
+            refresh.Location = new Point(0, 0);
+            refresh.Click += delegate { RefreshDrives(); };
+            btns.Controls.Add(refresh);
+            AddRaw(btns, 44, 8);
+
+            list = new ListBox();
+            list.Font = T.FBody;
+            list.BorderStyle = BorderStyle.FixedSingle;
+            list.IntegralHeight = false;
+            list.ItemHeight = 26;
+            list.BackColor = Color.White;
+            list.ForeColor = T.Text;
+            list.SelectedIndexChanged += delegate { SelectDrive(); };
+            AddRaw(list, 132, 10);
+
+            hintLabel = Label("", T.FSmall, T.Muted);
+            AddRaw(hintLabel, 20, 6);
+
+            CardPanel card = new CardPanel();
+            card.FillColor = Color.White;
+            card.BorderColor = T.CardBorder;
+            detail = Label("还没有选择磁盘。", T.FBody, T.Text2);
+            detail.SetBounds(18, 14, W - 40, 90);
+            card.Controls.Add(detail);
+            AddRaw(card, 118, 12);
+
+            confirm = Check("我确认这张卡就是相机里的存储卡，卡里的照片已经备份。", false);
+            confirm.CheckedChanged += delegate { UpdateNav(); };
+
+            Link("没有看到我的卡？", delegate
+            {
+                TextViewDialog.Show(this, "没有看到 SD 卡",
+                    "可以按下面的顺序检查：\r\n\r\n" +
+                    "1. 读卡器是否插紧，换一个 USB 口试试。\r\n" +
+                    "2. 点「刷新磁盘列表」。\r\n" +
+                    "3. 有些读卡器会显示成「硬盘分区」，勾选「显示硬盘分区（不推荐）」后再找。\r\n" +
+                    "4. 换一个读卡器或换一台电脑。\r\n\r\n" +
+                    "注意：不要选择 C: 系统盘，也不要在资源管理器里格式化这张卡。");
+            });
+        }
+
+        public override void OnEnter()
+        {
+            RefreshDrives();
+        }
+
+        void RefreshDrives()
+        {
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                cards = CardDrives.List(false);
+                list.Items.Clear();
+                foreach (CardInfo c in cards)
+                {
+                    list.Items.Add(c);
+                }
+                if (cards.Count == 0)
+                {
+                    hintLabel.Text = "没有检测到可移动磁盘。请插好读卡器后点「刷新磁盘列表」。";
+                    hintLabel.ForeColor = T.Danger;
+                    S.Card = null;
+                }
+                else
+                {
+                    hintLabel.Text = "检测到 " + cards.Count + " 个磁盘，请选择相机 SD 卡。";
+                    hintLabel.ForeColor = T.Muted;
+                    int idx = 0;
+                    if (S.Card != null)
+                    {
+                        for (int i = 0; i < cards.Count; i++)
+                        {
+                            if (cards[i].Root == S.Card.Root) { idx = i; break; }
+                        }
+                    }
+                    list.SelectedIndex = idx;
+                }
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+            }
+            SelectDrive();
+        }
+
+        void SelectDrive()
+        {
+            if (list.SelectedIndex < 0 || list.SelectedIndex >= cards.Count)
+            {
+                S.Card = null;
+                detail.Text = "还没有选择磁盘。";
+                if (confirm != null) confirm.Enabled = false;
+                UpdateNav();
+                return;
+            }
+            CardInfo c = cards[list.SelectedIndex];
+            S.Card = c;
+            string sysRoot = Path.GetPathRoot(Environment.SystemDirectory);
+            if (string.Equals(c.Root, sysRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                writable = false;
+                writeError = "这是系统盘，不能写入";
+                detail.Text = "不能选择系统盘（" + c.Root + "）。请选择相机的 SD 卡。";
+                detail.ForeColor = T.Danger;
+                confirm.Checked = false;
+                confirm.Enabled = false;
+                UpdateNav();
+                return;
+            }
+            string err;
+            writable = CardDrives.CanWrite(c.Root, out err);
+            writeError = err;
+
+            List<CardOps.Existing> old = CardOps.ScanPayload(c.Root);
+            int luts = CardOps.CountLuts(c.Root);
+            string[] lines = new string[]
+            {
+                "盘符：" + c.Root + "      卷标：" + (string.IsNullOrEmpty(c.Label) ? "（无）" : c.Label),
+                "文件系统：" + (string.IsNullOrEmpty(c.Format) ? "未知" : c.Format) + "      总容量：" + Fs.FormatSize(c.Total) + "      可用：" + Fs.FormatSize(c.Free),
+                writable ? "写入测试：通过" : "写入测试：失败（" + writeError + "）",
+                old.Count > 0 ? ("卡根已有：" + string.Join("、", Names(old)) + (luts > 0 ? "，LUTS " + luts + " 个" : "")) : "卡根尚未发现 NOVA 文件"
+            };
+            detail.Text = string.Join("\r\n", lines);
+            detail.ForeColor = writable ? T.Text2 : T.Danger;
+
+            confirm.Checked = false;
+            confirm.Enabled = writable && c.Free > 5L * 1024 * 1024;
+            UpdateNav();
+        }
+
+        static string[] Names(List<CardOps.Existing> list)
+        {
+            string[] a = new string[list.Count];
+            for (int i = 0; i < list.Count; i++) a[i] = list[i].Name;
+            return a;
+        }
+
+        public override bool CanNext
+        {
+            get
+            {
+                return S.Card != null && writable && confirm.Checked && S.Card.Free > 5L * 1024 * 1024;
+            }
+        }
+    }
+
+    class AssetRowUI
+    {
+        public CardPanel Card;
+        public Label Name;
+        public Label Desc;
+        public Label Size;
+        public Label Sha;
+        public Pill Pill;
+    }
+
+    class AssetsPage : WizardPage
+    {
+        AssetRowUI ldrRow;
+        AssetRowUI uiRow;
+        AssetRowUI policyRow;
+        AssetRowUI bakeRow;
+        AssetRowUI bootRow;
+        Label noteLabel;
+        bool embeddedOk;
+        bool bootOk;
+
+        public AssetsPage(MainForm m) : base(m)
+        {
+            PageTitle = "检查安装文件";
+            PageSubtitle = "小文件已经打包在这个程序里，不需要联网；引导固件体积太大，需要放在程序旁边。";
+            Hint = "第 3 步只会检查，不会写卡。";
+            Build();
+        }
+
+        void Build()
+        {
+            P("安装需要的文件：");
+            ldrRow = Row(Consts.LdrName, "运行引导 · 内置", Consts.LdrSize, "？");
+            uiRow = Row(Consts.UiName, "界面与中文字库 · 内置", Consts.UiSize, "？");
+            policyRow = Row("gx9_setpolicy.py", "EEPROM 解锁脚本 · 内置", 0, "—");
+            bakeRow = Row("bake_s5l_gx9.py", "LUT 烘焙脚本 · 内置", 0, "—");
+            bootRow = Row(Consts.BootName, "修改版引导固件 · 需自备（首次安装用）", 0, "？");
+
+            Panel btns = new Panel();
+            btns.BackColor = Color.Transparent;
+            RButton recheck = Secondary("重新检查", 130);
+            recheck.Location = new Point(0, 0);
+            recheck.Click += delegate { CheckAll(); };
+            btns.Controls.Add(recheck);
+            RButton pick = Secondary("手动选择引导固件…", 190);
+            pick.Location = new Point(144, 0);
+            pick.Click += delegate { PickBoot(); };
+            btns.Controls.Add(pick);
+            AddRaw(btns, 44, 10);
+
+            noteLabel = Label("", T.FSmall, T.Text2);
+            AddRaw(noteLabel, 44, 4);
+
+            Info("内置文件的 SHA-256 会在每次启动时核对。引导固件不会被写进 exe，因为它有 102 MB；请把它放在本程序所在文件夹的「素材」目录，或点「手动选择引导固件」。");
+
+            Link("打开项目主页（需要联网）", delegate
+            {
+                try { System.Diagnostics.Process.Start(Consts.ProjectUrl); }
+                catch { }
+            });
+        }
+
+        AssetRowUI Row(string name, string desc, long size, string sha)
+        {
+            CardPanel card = new CardPanel();
+            card.FillColor = Color.White;
+            card.BorderColor = T.CardBorder;
+            card.Radius = 8;
+
+            AssetRowUI ui = new AssetRowUI();
+            ui.Card = card;
+            ui.Name = Label(name, T.FBodyBold, T.Text);
+            ui.Name.SetBounds(16, 8, 260, 20);
+            ui.Desc = Label(desc, T.FSmall, T.Text2);
+            ui.Desc.SetBounds(16, 30, 360, 18);
+            ui.Size = Label(size > 0 ? Fs.FormatSize(size) : "—", T.FSmall, T.Text2);
+            ui.Size.SetBounds(380, 10, 150, 18);
+            ui.Size.TextAlign = ContentAlignment.MiddleRight;
+            ui.Sha = Label(sha, T.FTiny, T.Muted);
+            ui.Sha.SetBounds(380, 30, 150, 18);
+            ui.Sha.TextAlign = ContentAlignment.MiddleRight;
+            ui.Pill = new Pill();
+            ui.Pill.Set("检查中", Color.FromArgb(241, 245, 249), T.Text2);
+            ui.Pill.Location = new Point(560, 17);
+            card.Controls.Add(ui.Name);
+            card.Controls.Add(ui.Desc);
+            card.Controls.Add(ui.Size);
+            card.Controls.Add(ui.Sha);
+            card.Controls.Add(ui.Pill);
+            AddRaw(card, 58, 8);
+            return ui;
+        }
+
+        public override void OnEnter()
+        {
+            if (S.BootFirmwarePath == "" && S.Mode == InstallMode.FirstInstall)
+            {
+                string note;
+                string found = Locator.FindBootFirmware(out note);
+                if (found != "") S.BootFirmwarePath = found;
+            }
+            CheckAll();
+        }
+
+        void CheckAll()
+        {
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                embeddedOk = true;
+                embeddedOk &= CheckPayload(ldrRow, Payload.GetLdrInfo(), "运行引导");
+                embeddedOk &= CheckPayload(uiRow, Payload.GetUiInfo(), "界面与中文字库");
+                SetEmbeddedScript(policyRow, Assets.ResPolicy);
+                SetEmbeddedScript(bakeRow, Assets.ResBake);
+
+                bootOk = false;
+                string path = S.BootFirmwarePath;
+                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                {
+                    string kind = Locator.Classify(path);
+                    if (kind == "boot")
+                    {
+                        bootOk = true;
+                        bootRow.Size.Text = Fs.FormatSize(new FileInfo(path).Length);
+                        bootRow.Sha.Text = Fs.ShortHash(Consts.BootSha);
+                        bootRow.Desc.Text = "修改版引导固件 · " + ShortPath(path);
+                        SetPill(bootRow, "✓ 已找到", true);
+                    }
+                    else if (kind == "official")
+                    {
+                        bootRow.Size.Text = Fs.FormatSize(new FileInfo(path).Length);
+                        bootRow.Sha.Text = Fs.ShortHash(Consts.OfficialSha);
+                        bootRow.Desc.Text = "这是官方原厂 v1.5 固件，不能当引导固件用";
+                        SetPill(bootRow, "文件不对", false);
+                    }
+                    else
+                    {
+                        bootRow.Desc.Text = "文件大小或哈希不对：" + ShortPath(path);
+                        SetPill(bootRow, "校验失败", false);
+                    }
+                }
+                else
+                {
+                    string note;
+                    string found = Locator.FindBootFirmware(out note);
+                    if (found != "")
+                    {
+                        S.BootFirmwarePath = found;
+                        bootOk = true;
+                        bootRow.Size.Text = Fs.FormatSize(new FileInfo(found).Length);
+                        bootRow.Sha.Text = Fs.ShortHash(Consts.BootSha);
+                        bootRow.Desc.Text = "修改版引导固件 · " + ShortPath(found);
+                        SetPill(bootRow, "✓ 已找到", true);
+                    }
+                    else
+                    {
+                        bootRow.Size.Text = "—";
+                        bootRow.Sha.Text = "—";
+                        bootRow.Desc.Text = "修改版引导固件 · 未找到（首次安装必需）";
+                        SetPill(bootRow, "需要提供", false);
+                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到程序旁边的「素材」文件夹，或点「手动选择引导固件…」。";
+                        noteLabel.ForeColor = T.Danger;
+                    }
+                }
+                if (bootOk) noteLabel.Text = "引导固件已通过 SHA-256 校验，可以继续。";
+                else if (noteLabel.Text == "") noteLabel.Text = "首次安装还需要修改版引导固件 GX9__V15.bin（102,538,240 B）。";
+                if (!bootOk && S.Mode != InstallMode.FirstInstall)
+                {
+                    SetPill(bootRow, "可选", true);
+                    bootRow.Pill.Set("可选", Color.FromArgb(241, 245, 249), T.Text2);
+                    noteLabel.Text = "已解锁机身升级不需要引导固件；只有「首次安装」才需要 GX9__V15.bin。";
+                    noteLabel.ForeColor = T.Text2;
+                }
+                else if (bootOk) noteLabel.ForeColor = T.Success;
+                UpdateNav();
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+            }
+        }
+
+        static string ShortPath(string path)
+        {
+            string exeDir = Fs.ExeDir.TrimEnd('\\');
+            if (path.StartsWith(exeDir + "\\", StringComparison.OrdinalIgnoreCase))
+            {
+                return "本目录\\" + path.Substring(exeDir.Length + 1);
+            }
+            if (path.Length <= 48) return path;
+            return "…" + path.Substring(path.Length - 32);
+        }
+
+        bool CheckPayload(AssetRowUI row, PayloadInfo info, string label)
+        {
+            try
+            {
+                if (info == null || info.Data == null || info.Data.Length == 0)
+                    throw new ToolException("载荷内容为空");
+                string actual = Fs.Sha256Bytes(info.Data);
+                row.Size.Text = Fs.FormatSize(info.Size);
+                row.Sha.Text = Fs.ShortHash(actual);
+                bool ok = Fs.EqualsHash(actual, info.Sha);
+                row.Desc.Text = label + " · " + info.Source + (info.Tag == "" ? "" : " · " + info.Tag);
+                SetPill(row, ok ? (info.Source == "内置" ? "✓ 已内置" : "✓ 已更新并校验") : "校验失败", ok);
+                return ok;
+            }
+            catch (Exception ex)
+            {
+                row.Desc.Text = label + " · 读取失败";
+                SetPill(row, "读取失败", false);
+                noteLabel.Text = ex.Message;
+                return false;
+            }
+        }
+
+        void SetEmbeddedScript(AssetRowUI row, string res)
+        {
+            try
+            {
+                byte[] data = Assets.Get(res);
+                row.Size.Text = Fs.FormatSize(data.Length);
+                row.Sha.Text = Fs.ShortHash(Fs.Sha256Bytes(data));
+                SetPill(row, "✓ 已内置", true);
+            }
+            catch
+            {
+                SetPill(row, "缺失", false);
+                embeddedOk = false;
+            }
+        }
+
+        void SetPill(AssetRowUI row, string text, bool ok)
+        {
+            row.Pill.Set(text, ok ? T.SuccessBg : T.DangerBg, ok ? T.Success : T.Danger);
+            row.Pill.Location = new Point(T.U(560), T.U(17));
+        }
+
+        void PickBoot()
+        {
+            using (OpenFileDialog d = new OpenFileDialog())
+            {
+                d.Title = "选择修改版引导固件 GX9__V15.bin";
+                d.Filter = "固件文件 (*.bin)|*.bin|所有文件 (*.*)|*.*";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                string kind = Locator.Classify(d.FileName);
+                if (kind == "boot")
+                {
+                    S.BootFirmwarePath = d.FileName;
+                    CheckAll();
+                }
+                else if (kind == "official")
+                {
+                    MessageBox.Show(this,
+                        "你选的是官方原厂 v1.5 固件（哈希 " + Fs.ShortHash(Consts.OfficialSha) + "）。\r\n\r\n" +
+                        "它只能用于“相机低于 1.5 时升级到 1.5”，不能当作引导固件刷写，否则安装不会生效。\r\n" +
+                        "请选择来自 novax9 v0.1.0 的修改版 GX9__V15.bin。",
+                        "文件不对", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                else
+                {
+                    MessageBox.Show(this,
+                        "这个文件的大小或 SHA-256 与预期不符，不能使用。\r\n\r\n预期：102,538,240 B，SHA-256 " + Fs.ShortHash(Consts.BootSha),
+                        "校验失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        public override bool CanNext
+        {
+            get { return embeddedOk; }
+        }
+    }
+
+    class BackupPage : WizardPage
+    {
+        Label existingLabel;
+        Label resultLabel;
+        CheckBox cleanLegacy;
+        CheckBox backupLuts;
+        RButton backupButton;
+        CardPanel resultCard;
+
+        public BackupPage(MainForm m) : base(m)
+        {
+            PageTitle = "备份卡上的旧文件";
+            PageSubtitle = "写卡前，先把会被替换或删除的文件备份到电脑。";
+            Hint = "备份只读取 SD 卡，不会改动你的照片。";
+            Build();
+        }
+
+        void Build()
+        {
+            P("下面的文件如果已经存在，会被本工具替换或清理。建议全部备份：");
+            CardPanel card = new CardPanel();
+            card.FillColor = Color.White;
+            card.BorderColor = T.CardBorder;
+            existingLabel = Label("正在检查…", T.FBody, T.Text2);
+            existingLabel.SetBounds(18, 14, W - 40, 84);
+            card.Controls.Add(existingLabel);
+            AddRaw(card, 112, 12);
+
+            backupLuts = Check("同时备份卡根 LUTS 文件夹里的全部 .S5L（不会删除）", true);
+            cleanLegacy = Check("备份完成后清理旧版遗留文件：" + string.Join("、", Consts.LegacyFiles), true);
+            cleanLegacy.ForeColor = T.Text2;
+
+            backupButton = Primary("备份到电脑", 190);
+            backupButton.Click += delegate { RunBackup(); };
+            AddRaw(backupButton, 44, 8);
+
+            resultCard = new CardPanel();
+            resultCard.FillColor = T.SuccessBg;
+            resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+            resultLabel = Label("", T.FSmall, T.Success);
+            resultLabel.SetBounds(18, 12, W - 40, 60);
+            resultCard.Controls.Add(resultLabel);
+            resultCard.Visible = false;
+            AddRaw(resultCard, 84, 8);
+
+            Neutral("备份位置默认在「文档\\NOVA-GX9 备份」下，每次安装都会新建一个带时间戳的文件夹。GX9CFG.BIN（你的界面/水印设置）和 LUTS 会被保留。");
+        }
+
+        public override void OnEnter()
+        {
+            ScanExisting();
+        }
+
+        void ScanExisting()
+        {
+            if (S.Card == null)
+            {
+                existingLabel.Text = "还没有选择 SD 卡，请回到第 2 步选择。";
+                backupButton.Enabled = false;
+                UpdateNav();
+                return;
+            }
+            List<CardOps.Existing> files = CardOps.ScanPayload(S.CardRoot);
+            List<CardOps.Existing> legacy = CardOps.ScanLegacy(S.CardRoot);
+            int luts = CardOps.CountLuts(S.CardRoot);
+            List<string> lines = new List<string>();
+            foreach (CardOps.Existing e in files) lines.Add("· " + e.Name + "   " + Fs.FormatSize(e.Size));
+            foreach (CardOps.Existing e in legacy) lines.Add("· " + e.Name + "（旧版遗留）");
+            if (luts > 0) lines.Add("· LUTS\\  共 " + luts + " 个 .S5L");
+            if (lines.Count == 0)
+            {
+                existingLabel.Text = "卡根没有旧版 NOVA 文件，不需要备份。";
+                existingLabel.ForeColor = T.Success;
+                S.BackupDone = true;
+                S.BackupSkipped = true;
+                backupButton.Enabled = false;
+                cleanLegacy.Enabled = false;
+                UpdateNav();
+                return;
+            }
+            existingLabel.Text = "检测到以下文件：\r\n" + string.Join("\r\n", lines.ToArray());
+            existingLabel.ForeColor = T.Text2;
+            existingLabel.Height = T.U(Math.Min(150, 20 + lines.Count * 18));
+            backupButton.Enabled = true;
+            UpdateNav();
+        }
+
+        void RunBackup()
+        {
+            if (S.Card == null) return;
+            Cursor = Cursors.WaitCursor;
+            backupButton.Enabled = false;
+            try
+            {
+                if (S.BackupDir == "") S.BackupDir = Path.Combine(Fs.DocumentsNew, "卡备份-" + Fs.Stamp());
+                List<string> manifest;
+                List<string> copied = CardOps.Backup(S.CardRoot, S.BackupDir, backupLuts.Checked, out manifest);
+                List<string> removed = new List<string>();
+                if (cleanLegacy.Checked)
+                {
+                    List<CardOps.Existing> legacyList = CardOps.ScanLegacy(S.CardRoot);
+                    if (legacyList.Count > 0)
+                    {
+                        CardTx legacyTx = CardTx.Begin(S.CardRoot, "清理旧版遗留文件", false);
+                        try
+                        {
+                            foreach (CardOps.Existing le in legacyList)
+                                if (legacyTx.Delete(le.Name)) removed.Add(le.Name);
+                            legacyTx.Commit();
+                            S.LastTxDir = legacyTx.Dir;
+                        }
+                        catch (Exception lex)
+                        {
+                            List<string> lerrs = legacyTx.Rollback();
+                            throw new ToolException("清理旧版文件失败：" + lex.Message +
+                                (lerrs.Count == 0 ? "（已自动回滚）" : "（回滚问题：" + string.Join("；", lerrs.ToArray()) + "）"));
+                        }
+                    }
+                }
+                S.BackupDone = true;
+                S.BackupSkipped = false;
+
+                resultCard.Visible = true;
+                resultCard.FillColor = T.SuccessBg;
+                resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+                resultLabel.ForeColor = T.Success;
+                resultLabel.Text = "备份完成，共 " + copied.Count + " 项。" +
+                    (removed.Count > 0 ? "\r\n已清理：" + string.Join("、", removed.ToArray()) : "") +
+                    "\r\n备份位置：" + S.BackupDir;
+                resultLabel.Height = 60;
+            }
+            catch (Exception ex)
+            {
+                resultCard.Visible = true;
+                resultCard.FillColor = T.DangerBg;
+                resultCard.BorderColor = Color.FromArgb(244, 189, 184);
+                resultLabel.ForeColor = T.Danger;
+                resultLabel.Text = "备份失败：" + ex.Message;
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+                backupButton.Enabled = true;
+                UpdateNav();
+            }
+        }
+
+        public override bool CanNext
+        {
+            get { return S.BackupDone; }
+        }
+
+        public override string NextText
+        {
+            get { return S.BackupDone ? "下一步：写入运行卡" : "请先备份"; }
+        }
+    }
+
+    class WritePage : WizardPage
+    {
+        CheckBox confirm;
+        RButton writeButton;
+        ProgressBar bar;
+        Label status;
+        Label backupState;
+        Label result;
+        CardPanel resultCard;
+        Panel backupRow;
+        Label rootLabel;
+        Label ldrSizeLabel, ldrShaLabel, uiSizeLabel, uiShaLabel;
+        Label ldrDescLabel, uiDescLabel;
+
+        public WritePage(MainForm m) : base(m)
+        {
+            PageTitle = "写入运行文件";
+            PageSubtitle = "GX9LDR.BIN 和 NOVAUI.BIN 会被复制到 SD 卡根目录，并逐个读回校验。";
+            Hint = "不要套文件夹：两个文件必须直接位于 SD 卡根目录。";
+            Build();
+        }
+
+        void Build()
+        {
+            rootLabel = P("即将写入 SD 卡根目录（尚未选择 SD 卡）：");
+
+            AddFilePlan(Consts.LdrName, "运行引导", true);
+            AddFilePlan(Consts.UiName, "界面与中文字库", false);
+
+            Info("写入后程序会重新读取卡上的文件并比较 SHA-256。如果卡是写保护或读卡器不稳定，这里会直接报错。");
+
+            backupRow = new Panel();
+            backupRow.BackColor = Color.Transparent;
+            backupState = Label("", T.FSmall, T.WarnText);
+            backupState.SetBounds(0, 12, 480, 40);
+            backupRow.Controls.Add(backupState);
+            RButton b = Secondary("先备份卡上旧文件", 160);
+            b.Location = new Point(500, 0);
+            b.Click += delegate { BackupInline(); };
+            backupRow.Controls.Add(b);
+            AddRaw(backupRow, 44, 6);
+
+            confirm = Check("我确认卡里的照片已经备份，现在把运行文件写入这张卡。", false);
+            confirm.CheckedChanged += delegate { UpdateNav(); };
+
+            writeButton = Primary("写入并校验", 190);
+            writeButton.Click += delegate { RunWrite(); };
+            AddRaw(writeButton, 44, 6);
+
+            bar = new ProgressBar();
+            bar.Minimum = 0;
+            bar.Maximum = 100;
+            bar.Style = ProgressBarStyle.Continuous;
+            bar.Visible = false;
+            AddRaw(bar, 10, 6);
+
+            status = Label("", T.FSmall, T.Text2);
+            AddRaw(status, 20, 4);
+
+            resultCard = new CardPanel();
+            resultCard.FillColor = T.SuccessBg;
+            resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+            result = Label("", T.FBody, T.Success);
+            result.SetBounds(18, 12, W - 40, 54);
+            resultCard.Controls.Add(result);
+            resultCard.Visible = false;
+            AddRaw(resultCard, 78, 6);
+
+            Warn("写完后：安全弹出 SD 卡 → 插回相机 → 拔掉电池约 30 秒再装回 → 开机。GX9 的电源开关是软关机，不拔电池不生效。");
+        }
+
+        void AddFilePlan(string name, string desc, bool isLdr)
+        {
+            CardPanel card = new CardPanel();
+            card.FillColor = Color.White;
+            card.BorderColor = T.CardBorder;
+            card.Radius = 8;
+            Label n = Label(name, T.FBodyBold, T.Text);
+            n.SetBounds(16, 10, 260, 20);
+            Label d = Label(desc, T.FSmall, T.Text2);
+            d.SetBounds(16, 32, 300, 16);
+            Label s = Label("", T.FSmall, T.Text2);
+            s.SetBounds(390, 16, 150, 18);
+            s.TextAlign = ContentAlignment.MiddleRight;
+            Label h = Label("", T.FTiny, T.Muted);
+            h.SetBounds(552, 16, 170, 18);
+            card.Controls.Add(n);
+            card.Controls.Add(d);
+            card.Controls.Add(s);
+            card.Controls.Add(h);
+            if (isLdr) { ldrDescLabel = d; ldrSizeLabel = s; ldrShaLabel = h; }
+            else { uiDescLabel = d; uiSizeLabel = s; uiShaLabel = h; }
+            AddRaw(card, 56, 8);
+        }
+
+        void RefreshPlan()
+        {
+            PayloadInfo ldr = Payload.GetLdrInfo();
+            PayloadInfo ui = Payload.GetUiInfo();
+            if (ldrDescLabel != null) ldrDescLabel.Text = "运行引导 · " + ldr.Source + " · " + ldr.Tag;
+            if (ldrSizeLabel != null) ldrSizeLabel.Text = Fs.FormatSize(ldr.Size);
+            if (ldrShaLabel != null) ldrShaLabel.Text = "SHA " + Fs.ShortHash(ldr.Sha);
+            if (uiDescLabel != null) uiDescLabel.Text = "界面与中文字库 · " + ui.Source + " · " + ui.Tag;
+            if (uiSizeLabel != null) uiSizeLabel.Text = Fs.FormatSize(ui.Size);
+            if (uiShaLabel != null) uiShaLabel.Text = "SHA " + Fs.ShortHash(ui.Sha);
+        }
+
+        public override void OnEnter()
+        {
+            RefreshPlan();
+            if (rootLabel != null)
+            {
+                rootLabel.Text = "即将写入 SD 卡根目录（" + (S.Card == null ? "尚未选卡" : S.CardRoot) + "）：";
+            }
+            if (S.Card == null)
+            {
+                backupState.Text = "还没有选择 SD 卡，请回到第 2 步选择。";
+                backupState.ForeColor = T.Danger;
+                backupRow.Visible = false;
+                UpdateNav();
+                return;
+            }
+            if (S.RuntimeWritten)
+            {
+                string ldr = Fs.ResolveLoose(S.CardRoot, Consts.LdrName);
+                string ui = Fs.ResolveLoose(S.CardRoot, Consts.UiName);
+                bool stillThere = File.Exists(ldr) && File.Exists(ui) &&
+                    Fs.EqualsHash(Fs.Sha256File(ldr), Consts.LdrSha) &&
+                    Fs.EqualsHash(Fs.Sha256File(ui), Consts.UiSha);
+                if (!stillThere)
+                {
+                    S.RuntimeWritten = false;
+                    S.Written.Clear();
+                }
+            }
+            List<CardOps.Existing> old = CardOps.ScanPayload(S.CardRoot);
+            if (old.Count == 0)
+            {
+                backupState.Text = "卡根没有旧版运行文件，会直接写入。";
+                backupState.ForeColor = T.Text2;
+                backupRow.Visible = false;
+                S.BackupDone = true;
+            }
+            else if (S.BackupDone)
+            {
+                backupState.Text = "卡上旧文件已备份：" + S.BackupDir;
+                backupState.ForeColor = T.Success;
+                backupRow.Visible = true;
+            }
+            else
+            {
+                backupState.Text = "卡根已有 " + old.Count + " 个旧文件，写入前建议先备份。";
+                backupState.ForeColor = T.WarnText;
+                backupRow.Visible = true;
+            }
+            if (S.RuntimeWritten)
+            {
+                resultCard.Visible = true;
+                result.Text = "这张卡已经写入过运行文件。如需重新写入，勾选确认后再次点击「写入并校验」。";
+                result.ForeColor = T.Success;
+            }
+            UpdateNav();
+        }
+
+        void BackupInline()
+        {
+            if (S.Card == null) return;
+            Cursor = Cursors.WaitCursor;
+            try
+            {
+                if (S.BackupDir == "") S.BackupDir = Path.Combine(Fs.DocumentsNew, "卡备份-" + Fs.Stamp());
+                List<string> manifest;
+                CardOps.Backup(S.CardRoot, S.BackupDir, true, out manifest);
+                S.BackupDone = true;
+                backupState.Text = "已备份到：" + S.BackupDir;
+                backupState.ForeColor = T.Success;
+                UpdateNav();
+            }
+            catch (Exception ex)
+            {
+                backupState.Text = "备份失败：" + ex.Message;
+                backupState.ForeColor = T.Danger;
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+            }
+        }
+
+        void RunWrite()
+        {
+            if (S.Card == null) return;
+            if (!confirm.Checked)
+            {
+                MessageBox.Show(this, "请先勾选确认。", "还没有确认", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            writeButton.Enabled = false;
+            bar.Visible = true;
+            bar.Value = 0;
+            Cursor = Cursors.WaitCursor;
+            CardTx tx = null;
+            try
+            {
+                PayloadInfo ldr = Payload.GetLdrInfo();
+                PayloadInfo ui = Payload.GetUiInfo();
+                string root = S.CardRoot;
+                tx = CardTx.Begin(root, "写入运行卡", false);
+                status.Text = "正在写入 " + Consts.LdrName + "…";
+                Application.DoEvents();
+                tx.WriteBytes(Consts.LdrName, ldr.Data);
+                bar.Value = 50;
+                Application.DoEvents();
+                status.Text = "正在写入 " + Consts.UiName + "…";
+                tx.WriteBytes(Consts.UiName, ui.Data);
+                bar.Value = 100;
+                tx.Commit();
+                S.LastTxDir = tx.Dir;
+                S.BackupDone = true;
+
+                List<WrittenFile> written = new List<WrittenFile>();
+                WrittenFile a = new WrittenFile();
+                a.Name = Consts.LdrName; a.Path = Path.Combine(root, Consts.LdrName);
+                a.Size = ldr.Size; a.Sha = ldr.Sha;
+                WrittenFile b = new WrittenFile();
+                b.Name = Consts.UiName; b.Path = Path.Combine(root, Consts.UiName);
+                b.Size = ui.Size; b.Sha = ui.Sha;
+                written.Add(a); written.Add(b);
+                foreach (WrittenFile w in written) S.AddWritten(w.Path, w.Sha);
+                S.RuntimeWritten = true;
+                resultCard.Visible = true;
+                resultCard.FillColor = T.SuccessBg;
+                resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+                result.ForeColor = T.Success;
+                result.Height = T.U(86);
+                result.Text = "写入完成，已逐个读回校验：\r\n" + Consts.LdrName + "  " + Fs.ShortHash(a.Sha) +
+                    "\r\n" + Consts.UiName + "  " + Fs.ShortHash(b.Sha) +
+                    "\r\n写入前自动备份：" + tx.Dir;
+                status.Text = "完成。";
+            }
+            catch (Exception ex)
+            {
+                string rb = "";
+                if (tx != null)
+                {
+                    List<string> errs = tx.Rollback();
+                    rb = errs.Count == 0 ? "\r\n已自动回滚到写入前状态。" : "\r\n回滚存在问题：" + string.Join("；", errs.ToArray());
+                }
+                resultCard.Visible = true;
+                resultCard.FillColor = T.DangerBg;
+                resultCard.BorderColor = Color.FromArgb(244, 189, 184);
+                result.ForeColor = T.Danger;
+                result.Text = "写入失败：\r\n" + ex.Message + rb;
+                status.Text = "失败。";
+            }
+            finally
+            {
+                Cursor = Cursors.Default;
+                writeButton.Enabled = true;
+                if (bar.Value < 100) bar.Value = 100;
+                UpdateNav();
+            }
+        }
+
+        void CopyWithProgress(string src, string dst, int startPct, int endPct)
+        {
+            Fs.CopyVerify(src, dst, delegate (int pct)
+            {
+                bar.Value = Math.Min(100, startPct + (endPct - startPct) * pct / 100);
+                Application.DoEvents();
+            });
+        }
+
+        public override bool CanNext
+        {
+            get { return S.RuntimeWritten; }
+        }
+
+        public override string NextText
+        {
+            get { return "下一步：LUT（可选）"; }
+        }
+    }
+}
