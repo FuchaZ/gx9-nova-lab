@@ -18,7 +18,8 @@
   `update.py`（GitHub Release 下载校验，更新目录格式与 Windows 版共用）、`assets.py`（内置载荷、
   分享包 `GX9__V15.bin` / `.cube` 文件夹自动定位）。
 - **构建与验证**：`build-mac.sh`（PyInstaller + python.org 3.12 + 图标 + ad-hoc 签名 + 自测 + zip），
-  `.github/workflows/build-mac.yml` 在 `macos-latest`（arm64）与 `macos-15-intel`（x64）构建 `.app` 并跑 `--selftest`；
+  `.github/workflows/build-mac.yml` 在 `macos-15`（arm64）与 `macos-15-intel`（x64）构建 `.app`、跑 `--selftest` 与 `--uitest` 并上传 zip；
+  Release `gx9-nova-v14.1` 已附 `NOVA-GX9-Assistant-macOS-arm64.zip` / `-x64.zip` 与更新后的 `SHA256SUMS.txt`；
   Windows 上 `--selftest` 全 PASS，`--uitest` 在假 SD 卡上走完升级流程并生成全部页面截图；
   5³ 测试 LUT 与分享包真实 `.cube` 烘焙结果和 C# 版逐字节一致。
 
