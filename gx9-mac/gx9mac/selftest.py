@@ -255,6 +255,8 @@ def run(args=None) -> int:
                and volumes.normalize_fs("apfs", "APFS") == "")
         vol_dir = fsutil.ensure_dir(out_dir / "mac-volume")
         mb = volumes.MacVolumeBackend()
+        orig_is_macos = volumes.is_macos
+        volumes.is_macos = lambda: False  # 测试目录不在 /Volumes 下，临时绕过挂载点限制
         base_info = {
             "MountPoint": str(vol_dir), "VolumeName": "CARD", "FilesystemType": "exfat",
             "FilesystemName": "ExFAT", "VolumeUUID": "UUID-TEST", "TotalSize": 64 * 1024 * 1024,
@@ -274,6 +276,7 @@ def run(args=None) -> int:
         _check("mac diskutil rejects internal disk", mb.probe_with_reason(vol_dir)[0] is None)
         mb._diskutil = lambda _path: None
         _check("mac diskutil missing info rejected", mb.probe_with_reason(vol_dir)[0] is None)
+        volumes.is_macos = orig_is_macos
 
         # ---- 更新解析 ----
         sums_text = ("%s  GX9LDR.BIN\n%s *NOVAUI.BIN\n" % (consts.LDR_SHA, consts.UI_SHA))
