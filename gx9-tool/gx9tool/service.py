@@ -21,6 +21,7 @@ __all__ = [
     "REPO_ROOT",
     "AssetPaths",
     "guess_default_assets",
+    "import_share_package",
     "resolve_assets",
     "verify_assets",
     "asset_report_text",
@@ -47,6 +48,7 @@ class AssetPaths:
     luts_dir: Optional[Path] = None
     policy_script: Optional[Path] = None
     official_fw: Optional[Path] = None
+    cubes_dir: Optional[Path] = None
 
     def to_dict(self) -> dict:
         return {k: (str(v) if v else None) for k, v in self.__dict__.items()}
@@ -60,11 +62,89 @@ def _latest_dir(parent: Path, prefix: str) -> Optional[Path]:
     return cands[0] if cands else None
 
 
+def _is_share_root(p: Path) -> bool:
+    """判断目录是不是「gx9nova所需文件分享」这种分发包根目录。"""
+    if not p.is_dir():
+        return False
+    return ((p / "GX9LDR.BIN").is_file() or (p / "NOVAUI.BIN").is_file()
+            or (p / "首次安装-引导层").is_dir()
+            or (p / "官方固件-v1.5-原厂（仅相机低于v1.5时需要）").is_dir())
+
+
+def _find_share_root(base: str | Path) -> Optional[Path]:
+    """从给定目录 / 父目录附近定位分享包根目录。"""
+    b = Path(base).expanduser()
+    cands = [b, b / "gx9nova所需文件分享", b.parent / "gx9nova所需文件分享", b.parent]
+    seen: set[Path] = set()
+    for c in cands:
+        try:
+            rc = c.resolve()
+        except OSError:
+            continue
+        if rc in seen:
+            continue
+        seen.add(rc)
+        if _is_share_root(rc):
+            return rc
+    return None
+
+
+def import_share_package(folder: str | Path) -> AssetPaths:
+    """从「gx9nova所需文件分享」目录结构一次性识别全部文件。
+
+    识别项：根目录 GX9LDR.BIN / NOVAUI.BIN、首次安装-引导层/（修改版引导固件
+    GX9__V15.bin 与解锁脚本）、官方固件-v1.5-原厂…/GX9__V15.bin、以及包含 .cube
+    的胶片 LUT 文件夹。找不到的项保持 None。
+    """
+    base = Path(folder).expanduser()
+    if not base.is_dir():
+        raise Gx9ToolError(f"文件夹不存在：{base}")
+    root = _find_share_root(base) or base.resolve()
+    ap = AssetPaths()
+    for name, attr in (("GX9LDR.BIN", "ldr"), ("NOVAUI.BIN", "ui")):
+        p = root / name
+        if p.is_file():
+            setattr(ap, attr, p)
+    if (root / "LUTS").is_dir():
+        ap.luts_dir = root / "LUTS"
+
+    cube_candidates: list[tuple[int, Path]] = []
+    try:
+        children = list(root.iterdir())
+    except OSError as exc:
+        raise Gx9ToolError(f"无法读取文件夹：{exc}") from exc
+    for d in children:
+        if not d.is_dir():
+            continue
+        name = d.name
+        boot = d / "GX9__V15.bin"
+        pol = d / policy.POLICY_SCRIPT_NAME
+        if ("首次安装" in name or "引导层" in name) and ap.bootfw is None and boot.is_file():
+            ap.bootfw = boot
+        if ("首次安装" in name or "引导层" in name) and ap.policy_script is None and pol.is_file():
+            ap.policy_script = pol
+        if ("官方固件" in name or "原厂" in name) and ap.official_fw is None and boot.is_file():
+            ap.official_fw = boot
+        try:
+            n_cube = sum(1 for x in d.iterdir() if x.is_file() and x.suffix.lower() == ".cube")
+        except OSError:
+            n_cube = 0
+        if n_cube:
+            cube_candidates.append((n_cube, d))
+    if cube_candidates:
+        cube_candidates.sort(key=lambda t: (-t[0], str(t[1]).lower()))
+        ap.cubes_dir = cube_candidates[0][1]
+    if ap.policy_script is None and (root / policy.POLICY_SCRIPT_NAME).is_file():
+        ap.policy_script = root / policy.POLICY_SCRIPT_NAME
+    return ap
+
+
 def guess_default_assets(repo_root: Optional[str | Path] = None) -> AssetPaths:
     """按仓库本地已知位置探测默认资产（全部可选；不存在则留空）。
 
     当前部署流程（v14.1 纯自定义 LUT 构建）优先使用 ``out/card-v14.1-port-*`` 快照；
     更早的构建仅作为回退候选。纯自定义构建不需要 NOVALUTS.BIN（仅在显式指定时使用）。
+    同时会识别分享包目录结构（gx9nova所需文件分享），方便把 exe 与分享包放在一起直接运行。
     """
     repo = Path(repo_root) if repo_root else REPO_ROOT
     ap = AssetPaths()
@@ -119,6 +199,28 @@ def guess_default_assets(repo_root: Optional[str | Path] = None) -> AssetPaths:
     if luts_dir is not None:
         ap.luts_dir = luts_dir
     ap.policy_script = policy.find_policy_script(repo)
+
+    # 分享包目录自动识别：repo 本身就是分享包时优先采用分享包字段；
+    # 否则只补齐仓库探测不到的字段（例如 LUT 源文件夹）。
+    try:
+        share_root = _find_share_root(repo)
+        if share_root is not None:
+            share_ap = import_share_package(share_root)
+            prefer_share = _is_share_root(repo)
+            for attr in ("ldr", "ui", "luts", "bootfw", "luts_dir",
+                         "policy_script", "official_fw", "cubes_dir"):
+                val = getattr(share_ap, attr)
+                if val is None:
+                    continue
+                if prefer_share or getattr(ap, attr) is None:
+                    setattr(ap, attr, val)
+            # 仓库/兄弟工作树里可能残留旧版解锁脚本；分享包里有已知锚点版本时优先用分享包
+            if share_ap.policy_script is not None:
+                cur = ap.policy_script
+                if cur is None or not assets.check_file(policy.POLICY_SCRIPT_NAME, cur).ok:
+                    ap.policy_script = share_ap.policy_script
+    except Exception:
+        pass
     return ap
 
 
@@ -136,10 +238,15 @@ def resolve_assets(
     luts_dir: Optional[str | Path] = None,
     policy_script: Optional[str | Path] = None,
     official_fw: Optional[str | Path] = None,
+    cubes_dir: Optional[str | Path] = None,
+    share_dir: Optional[str | Path] = None,
     repo_root: Optional[str | Path] = None,
 ) -> AssetPaths:
     """合并默认探测 / 资产目录 / 显式单文件路径（显式优先）。"""
     ap = guess_default_assets(repo_root)
+    if share_dir:
+        share_ap = import_share_package(share_dir)
+        ap = share_ap
     if assets_dir:
         d = Path(assets_dir).expanduser().resolve()
         ap.ldr = d / "GX9LDR.BIN"
@@ -151,7 +258,8 @@ def resolve_assets(
         if (d / "GX9__V15.official.bin").is_file():
             ap.official_fw = d / "GX9__V15.official.bin"
     for value, attr in ((ldr, "ldr"), (ui, "ui"), (luts, "luts"), (bootfw, "bootfw"),
-                        (luts_dir, "luts_dir"), (policy_script, "policy_script"), (official_fw, "official_fw")):
+                        (luts_dir, "luts_dir"), (policy_script, "policy_script"),
+                        (official_fw, "official_fw"), (cubes_dir, "cubes_dir")):
         if value:
             setattr(ap, attr, _abs(value))
     return ap
@@ -170,13 +278,26 @@ def verify_assets(ap: AssetPaths, catalog: assets.AssetCatalog = assets.DEFAULT_
     ldr_anchor = checks["GX9LDR.BIN"].anchor
     if checks["GX9LDR.BIN"].ok and ldr_anchor is not None:
         overall = overall and (checks["NOVALUTS.BIN"].ok or not ldr_anchor.requires_novaluts)
+    boot_check = checks["GX9__V15.bin"]
+    policy_check = checks[policy.POLICY_SCRIPT_NAME]
+    boot_ok = bool(boot_check.ok and boot_check.anchor is not None and boot_check.anchor.kind == "boot")
+    policy_ok = bool(policy_check.status == "ok")
+    first_install_ready = bool(overall and boot_ok and policy_ok)
     report = {
         "overall_runtime_ok": overall,
         "items": {k: v.to_dict() for k, v in checks.items()},
         "checks": checks,
         "luts_dir": str(ap.luts_dir) if ap.luts_dir else None,
         "official_fw": str(ap.official_fw) if ap.official_fw else None,
+        "cubes_dir": str(ap.cubes_dir) if ap.cubes_dir else None,
         "paths": ap.to_dict(),
+        "first_install": {
+            "runtime_ok": bool(overall),
+            "bootfw_ok": boot_ok,
+            "policy_ok": policy_ok,
+            "bootfw_kind": (boot_check.anchor.kind if boot_check.anchor is not None else None),
+            "ready": first_install_ready,
+        },
     }
     return report
 

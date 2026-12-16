@@ -61,6 +61,23 @@ UPDATE_STEPS = (
     ("readback", "5 核对结果"),
 )
 
+# 一键安装流水线步骤（纯傻瓜模式：每步只做一个动作，自动推进）
+PIPE_UPDATE_STEPS = (
+    ("确认 SD 卡", "检查目标卡与文件"),
+    ("写入运行文件", "自动备份、写入、核对"),
+    ("冷启动验收", "相机上拔电池重启"),
+)
+PIPE_INSTALL_STEPS = (
+    ("确认相机与 SD 卡", "机型 / 固件 / 满电 / 格式化"),
+    ("相机导出原始数据", "工程菜单备份 EEPROM 到 SD 卡"),
+    ("生成解锁文件并写入 SD 卡", "自动生成解锁版 GX9F + 三件套"),
+    ("相机写回解锁状态", "工程菜单 SD → DSC，然后清理卡上数据"),
+    ("写入修改版引导固件", "把 GX9__V15.bin 写到 SD 卡"),
+    ("相机刷写 Ver 1.6", "只按回放键开机，等待约 2 分钟"),
+    ("写入运行程序", "GX9LDR.BIN + NOVAUI.BIN（可选 LUT）"),
+    ("冷启动并验收", "拔电池 30 秒后长按 MENU/SET"),
+)
+
 ASSET_ROWS = (
     ("GX9LDR.BIN", "主程序 GX9LDR.BIN"),
     ("NOVAUI.BIN", "界面文件 NOVAUI.BIN"),
@@ -252,7 +269,19 @@ class Gx9ToolApp:
         self.last_asset_report = None
         self.session = guide.GuideSession(session_path)
         self.guide_selected_step = min(int(self.session.state.get("current_step", 1) or 1), 6)
-        self.current_page = "selfcheck"
+        self.cubes_dir_var = tk.StringVar()
+        self.target_status_var = tk.StringVar(
+            value="目标卡：尚未选择。请先在上方选择 SD 卡，或点「查找存储卡」。")
+        self.pipe: dict = {"mode": None, "step": 0, "completed": [], "master_dir": None}
+        saved_pipe = self.session.state.get("pipeline")
+        if isinstance(saved_pipe, dict) and saved_pipe.get("mode") in ("update", "install"):
+            self.pipe.update({
+                "mode": saved_pipe.get("mode"),
+                "step": int(saved_pipe.get("step", 0) or 0),
+                "completed": [int(x) for x in saved_pipe.get("completed", []) if isinstance(x, (int, str)) and str(x).isdigit()],
+                "master_dir": saved_pipe.get("master_dir"),
+            })
+        self.current_page = "pipeline"
         self.current_scroll: Optional[ScrollFrame] = None
         self.update_subtab = "upgrade"
 
@@ -271,16 +300,16 @@ class Gx9ToolApp:
         self._build_layout()
         self._build_pages()
 
-        self._load_assets_into_vars(service.guess_default_assets())
+        self._load_assets_into_vars(self._initial_assets())
         self._refresh_selfcheck_cards_from_vars()
         self.refresh_volumes(initial=True)
         self.refresh_guide_view()
-        self._show_page("selfcheck")
+        self._show_page("pipeline")
         self._show_update_subtab("upgrade")
 
-        self._append_log("信息", f"欢迎使用 {APP_NAME} v{VERSION}。先点“查找存储卡”选目标卡，再运行“电脑端自检”。")
+        self._append_log("信息", f"欢迎使用 {APP_NAME} v{VERSION}。点「一键安装」：选分享包文件夹 → 选 SD 卡 → 跟着当前步骤点按钮。")
         self._append_log("信息", "所有写卡都会先让你确认并自动备份，写完会核对，失败会自动还原；相机上的写回和刷机不会自动执行。")
-        self._set_status("就绪 · 先运行电脑端自检")
+        self._set_status("就绪 · 在「一键安装」里按步骤点击即可")
         self.root.bind_all("<MouseWheel>", self._on_mousewheel)
         self.root.after(120, self._poll_queue)
         self.root.after(180, self._init_sash)
@@ -330,11 +359,12 @@ class Gx9ToolApp:
         nav.pack(fill="x", padx=16, pady=(4, 8))
         self.nav_buttons: dict[str, tk.Button] = {}
         for name, title in (
-            ("selfcheck", "电脑端自检"),
-            ("update", "更新 SD 卡"),
-            ("first", "首次安装准备"),
+            ("pipeline", "一键安装"),
+            ("update", "高级：更新 SD 卡"),
+            ("first", "高级：首次安装"),
             ("recovery", "回滚与恢复"),
             ("help", "使用说明"),
+            ("selfcheck", "高级：电脑自检"),
         ):
             b = tk.Button(nav, text=title, command=lambda n=name: self._show_page(n), cursor="hand2",
                           font=_font(10, True), relief="flat", bd=0, highlightthickness=0, padx=16, pady=7)
@@ -402,6 +432,7 @@ class Gx9ToolApp:
 
     def _build_pages(self) -> None:
         builders = (
+            ("pipeline", self._build_page_pipeline),
             ("selfcheck", self._build_page_selfcheck),
             ("update", self._build_page_update),
             ("first", self._build_page_first_install),
@@ -446,6 +477,93 @@ class Gx9ToolApp:
         self.step_labels[key] = lbl
         return card
 
+    # ------------------------------------------------------------------ 页面 0：一键安装（流水线）
+
+    def _build_page_pipeline(self, p: "tk.Frame") -> None:
+        _label(p, "一键安装", 22, True, TEXT, BG).pack(anchor="w", pady=(2, 0))
+        _label(p, "只做两件事：选好分享包和 SD 卡，然后跟着「当前步骤」点大按钮。"
+                  "相机上的按键和刷机步骤会有大字提示，照着做几下就行。",
+               10, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(4, 10))
+        self._make_strip(p)
+
+        # 文件 / 分享包卡片
+        ac = _card(p)
+        ac.pack(fill="x", pady=(0, 10))
+        abody = _card_body(ac, padx=16, pady=14)
+        head = tk.Frame(abody, bg=CARD_BG)
+        head.pack(fill="x")
+        _label(head, "第 0 步：确认分享包文件（自动检查）", 12, True, TEXT, CARD_BG).pack(side="left")
+        _btn(head, "选择分享包文件夹…", self._pipe_choose_share_folder, "primary", small=True).pack(side="right")
+        _btn(head, "修改文件…", self._open_asset_dialog, "secondary", small=True).pack(side="right", padx=(0, 6))
+        self.pipe_asset_status_var = tk.StringVar(value="正在检查分享包文件…")
+        _label(abody, textvariable=self.pipe_asset_status_var, size=11, bold=True, fg=BLUE_DARK,
+               bg=CARD_BG, wraplength=1040).pack(anchor="w", pady=(8, 4))
+        self.pipe_asset_detail_var = tk.StringVar(value="")
+        _label(abody, textvariable=self.pipe_asset_detail_var, size=9, fg=MUTED, bg=CARD_BG,
+               wraplength=1040, justify="left").pack(anchor="w")
+        self.pipe_lut_var = tk.BooleanVar(value=True)
+        self.pipe_lut_cb = tk.Checkbutton(
+            abody, text="同时安装分享包里的胶片 LUT（可选）", variable=self.pipe_lut_var,
+            bg=CARD_BG, activebackground=CARD_BG, selectcolor="#ffffff", highlightthickness=0,
+            font=_font(9), fg=TEXT)
+        self.pipe_lut_cb.pack(anchor="w", pady=(8, 0))
+        _label(abody, "怎么用：把 exe 放在分享包文件夹里会自动找到全部文件；放在别处就点右上角「选择分享包文件夹…」。",
+               8, False, MUTED, CARD_BG, wraplength=1040).pack(anchor="w", pady=(6, 0))
+        _btn(abody, "打开图文教程 / 使用说明", self._open_readme, "link").pack(anchor="w", pady=(2, 0))
+
+        # 开始选择面板
+        self.pipe_start_frame = tk.Frame(p, bg=BG)
+        self.pipe_start_frame.pack(fill="x")
+        sc = _card(self.pipe_start_frame)
+        sc.pack(fill="x")
+        sb = _card_body(sc, padx=16, pady=14)
+        _label(sb, "第 1 步：选择你的相机情况，开始一键安装", 12, True, TEXT, CARD_BG).pack(anchor="w")
+        _label(sb, "不确定选哪个？全新原厂机从没装过 → 选左边一号按钮；相机以前装过 NOVA GX9 / 刷过 novax9 → 选右边。",
+               9, False, MUTED, CARD_BG, wraplength=1000).pack(anchor="w", pady=(4, 10))
+        row = tk.Frame(sb, bg=CARD_BG)
+        row.pack(fill="x")
+        row.grid_columnconfigure(0, weight=1, uniform="pipego")
+        row.grid_columnconfigure(1, weight=1, uniform="pipego")
+        _btn(row, "① 全新原厂机 → 首次安装（8 步流水线）",
+             lambda: self._pipe_start("install"), "primary").grid(row=0, column=0, sticky="nsew", padx=(0, 5))
+        _btn(row, "② 我的相机装过 NOVA → 只写 SD 卡（约 1 分钟）",
+             lambda: self._pipe_start("update"), "primary").grid(row=0, column=1, sticky="nsew", padx=(5, 0))
+        _label(sb, "开始后每一步只显示一个当前步骤；上一步没完成，下一步不会出现。",
+               9, False, MUTED, CARD_BG, wraplength=1000).pack(anchor="w", pady=(8, 0))
+
+        # 流水线运行面板
+        self.pipe_run_frame = tk.Frame(p, bg=BG)
+        top = tk.Frame(self.pipe_run_frame, bg=BG)
+        top.pack(fill="x", pady=(0, 6))
+        _label(top, "当前安装进度", 12, True, TEXT, BG).pack(side="left")
+        _btn(top, "重新开始", self._pipe_restart, "secondary", small=True).pack(side="right")
+        self.pipe_progress_frame = tk.Frame(self.pipe_run_frame, bg=BG)
+        self.pipe_progress_frame.pack(fill="x", pady=(0, 8))
+
+        pc = _card(self.pipe_run_frame)
+        pc.pack(fill="x")
+        pb = _card_body(pc, padx=18, pady=16)
+        self.pipe_step_title_var = tk.StringVar(value="")
+        _label(pb, textvariable=self.pipe_step_title_var, size=14, bold=True, fg=TEXT,
+               bg=CARD_BG, wraplength=1020).pack(anchor="w")
+        self.pipe_feedback_var = tk.StringVar(value="")
+        self.pipe_feedback_label = _label(pb, textvariable=self.pipe_feedback_var, size=9, bold=True,
+                                          fg=GREEN, bg=CARD_BG, wraplength=1020)
+        self.pipe_feedback_label.pack(anchor="w", pady=(4, 0))
+        self.pipe_step_body = tk.Text(pb, height=13, bg=SOFT_BG, fg=TEXT, font=_font(10), wrap="word",
+                                      relief="flat", bd=0, padx=12, pady=10, state="disabled")
+        self.pipe_step_body.pack(fill="x", pady=(8, 12))
+        btn_row = tk.Frame(pb, bg=CARD_BG)
+        btn_row.pack(fill="x")
+        self.pipe_action_btn = _btn(btn_row, "下一步", lambda: None, "primary")
+        self.pipe_action_btn.pack(fill="x")
+        self.pipe_secondary_btn = _btn(btn_row, "", lambda: None, "secondary", small=True)
+        self.pipe_secondary_btn.pack(anchor="w", pady=(8, 0))
+        self.pipe_secondary_btn.pack_forget()
+        _label(pb, "所有写卡都会先显示清单让你点确认，并自动备份到电脑；写入后自动核对，失败会自动还原。"
+                   "相机上的工程菜单写回和刷机不会自动执行，必须你按提示手动操作。",
+               8, False, MUTED, CARD_BG, wraplength=1020).pack(anchor="w", pady=(10, 0))
+
     # ------------------------------------------------------------------ 页面 1：电脑端自检
 
     def _build_page_selfcheck(self, p: "tk.Frame") -> None:
@@ -454,8 +572,7 @@ class Gx9ToolApp:
                  "适用于 DC-GX9 / GX7 Mark III，官方固件 v1.5。",
                10, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(4, 10))
 
-        self.target_status_var = tk.StringVar(
-            value="目标卡：尚未选择。请先点击“查找存储卡”，核对盘符、卷标与容量。")
+        self.target_status_var.set("目标卡：尚未选择。请先点击“查找存储卡”，核对盘符、卷标与容量。")
         self._make_strip(p)
 
         row = tk.Frame(p, bg=BG)
@@ -509,6 +626,9 @@ class Gx9ToolApp:
             self.asset_summary_labels[key] = st_lbl
             path_var = tk.StringVar(value="")
             self.asset_summary_path_vars[key] = path_var
+        self.asset_route_status_var = tk.StringVar(value="更新/只写卡：待检查　·　首次安装：待检查")
+        _label(abody, textvariable=self.asset_route_status_var, size=9, bold=True, fg=BLUE_DARK,
+               bg=CARD_BG, wraplength=1040).pack(anchor="w", pady=(8, 0))
 
         # 最近扫描
         sc_card = _card(p)
@@ -735,11 +855,14 @@ class Gx9ToolApp:
             status_lbl.pack(side="right")
             _label(body, GUIDE_DESCS.get(sid, step.get("tool", "")), 9, False, MUTED, CARD_BG,
                    wraplength=330).pack(anchor="w", pady=(8, 10))
+            step_buttons = []
             for text, cmd, kind in buttons_spec.get(sid, []):
                 b = _btn(body, text, cmd, kind, small=len(buttons_spec.get(sid, [])) > 1)
                 b.pack(fill="x", pady=(0, 5))
+                step_buttons.append(b)
             _btn(body, "查看详细步骤", lambda s=sid: self._select_guide_step(s), "link").pack(anchor="w", pady=(2, 0))
-            self.guide_cards[sid] = {"frame": cf, "status_var": status_var, "status_label": status_lbl}
+            self.guide_cards[sid] = {"frame": cf, "status_var": status_var, "status_label": status_lbl,
+                                     "buttons": step_buttons}
 
         # 当前步骤完整指引
         dc = _card(p)
@@ -821,20 +944,22 @@ class Gx9ToolApp:
                 "· 不会自动刷写相机或改写相机里的数据；需要进相机菜单的操作都会提示你手动完成。",
                 "· GX9F.TXT / GX9A.TXT / GX9U.TXT 是你这台相机独有的数据，不要外传，也不要用别人的备份。",
             ]),
-            ("更新 SD 卡", [
-                "1) 点顶部“查找存储卡”，选好 SD 卡。",
-                "2) 在“电脑端自检”点“开始电脑端自检”，确认程序文件和 SD 卡都没问题。",
-                "3) 到“更新 SD 卡”点蓝色按钮，看一遍改动清单，勾选确认并输入 GX9。",
-                "4) 写完后安全弹出 SD 卡，插回相机。",
-                "5) 拔掉电池约 30 秒再装回开机，取景约 1 秒后长按 MENU/SET 半秒以上进入 NOVA GX9；长按 AF/AE 约 0.6 秒打开 LUT 浮窗。",
+            ("一键安装（推荐，日常只用这一页）", [
+                "1) 把 exe 放进「gx9nova所需文件分享」文件夹，或打开后点「选择分享包文件夹…」自动导入。",
+                "2) 把 SD 卡插进读卡器连电脑，在顶部「目标存储卡」选中它。",
+                "3) 按你的相机情况点开始：装过 NOVA 就选「只写 SD 卡」；全新原厂机选「首次安装」。",
+                "4) 之后只看页面上的「当前步骤」，照着文字提示操作相机，每个自动步骤只需点一个大按钮。",
+                "5) 写卡前会显示清单让你点确认并自动备份；写完自动核对，失败自动还原。",
             ]),
-            ("首次安装（6 步）", [
-                "01 确认相机型号和固件版本（Ver. 1.5），电池满电；",
-                "02 在相机工程菜单 ROM BACKUP → DSC→SD 导出三个数据文件，再用程序备份到电脑；",
-                "03 程序生成解锁文件并写回 SD 卡；",
-                "04 在相机工程菜单 ROM BACKUP → SD→DSC 写回，完成后删除 SD 卡上的三个文件；",
-                "05 程序写入引导固件；在相机上按住回放键 ▶ 开机确认 Ver. 1.6 更新（约 2 分钟），刷完删除 SD 卡上的固件文件；",
-                "06 程序写入运行程序；拔掉电池约 30 秒再开机验证。",
+            ("首次安装（8 步流水线）", [
+                "01 确认相机是 DC-GX9 / GX7 Mark III、固件 Ver 1.5、电池满电、卡已格式化；",
+                "02 相机工程菜单 ROM BACKUP → DSC→SD 导出数据，回电脑点按钮备份；",
+                "03 点按钮自动生成解锁版 GX9F.TXT 并写入 SD 卡三件套；",
+                "04 相机工程菜单 ROM BACKUP → SD→DSC 写回，回电脑点按钮清理三件套；",
+                "05 点按钮把修改版引导固件写入 SD 卡；",
+                "06 相机上按住回放键 ▶ 开机确认 Ver. 1.6 更新（约 2 分钟），回电脑点按钮删除固件；",
+                "07 点按钮把运行程序（以及可选的分享包 LUT）写入 SD 卡；",
+                "08 拔电池约 30 秒冷启动，长按 MENU/SET / AF/AE 验收。",
             ]),
             ("需要还原时", [
                 "· 想暂时不用：拔掉 SD 卡，或者开机时按住 DISP 约 1 秒。",
@@ -871,7 +996,7 @@ class Gx9ToolApp:
 
         row = tk.Frame(p, bg=BG)
         row.pack(fill="x", pady=(0, 12))
-        _btn(row, "打开使用说明文档", self._open_readme, "secondary").pack(side="left")
+        _btn(row, "打开图文教程 / 使用说明", self._open_readme, "secondary").pack(side="left")
         _btn(row, "程序自检（不写卡）", self.selftest_flow, "secondary").pack(side="left", padx=8)
 
     # ------------------------------------------------------------------ 页面/子标签切换
@@ -891,6 +1016,9 @@ class Gx9ToolApp:
                 btn.configure(bg=BLUE, fg="#ffffff", activebackground=BLUE_DARK, activeforeground="#ffffff")
             else:
                 btn.configure(bg="#e5ecf7", fg="#1f4fa8", activebackground=BLUE_SOFT, activeforeground=BLUE_DARK)
+        if name == "pipeline" and hasattr(self, "pipe_run_frame"):
+            self._pipe_render()
+            self._pipe_update_pipeline_asset_ui()
 
     def _show_update_subtab(self, name: str) -> None:
         if name not in getattr(self, "update_subtabs", {}):
@@ -997,16 +1125,26 @@ class Gx9ToolApp:
             messagebox.showerror("打开日志失败", str(exc), parent=self.root)
 
     def _open_readme(self) -> None:
-        p = service.REPO_ROOT / "gx9-tool" / "README.md"
-        if not p.is_file():
-            p = Path(__file__).resolve().parent.parent / "README.md"
+        cands = [
+            service.REPO_ROOT / "gx9-tool" / "README.md",
+            service.REPO_ROOT / "图文部署教程.html",
+            Path(__file__).resolve().parent.parent / "README.md",
+        ]
+        if getattr(sys, "frozen", False):
+            exe_dir = Path(sys.executable).resolve().parent
+            cands = [exe_dir / "图文部署教程.html", exe_dir / "使用说明.txt",
+                     exe_dir / "README.md", *cands]
+            for par in list(exe_dir.parents)[:3]:
+                cands.extend([par / "图文部署教程.html", par / "gx9-tool" / "README.md"])
+        p = next((Path(c) for c in cands if Path(c).is_file()), None)
         try:
-            if p.is_file() and hasattr(os, "startfile"):
+            if p is not None and hasattr(os, "startfile"):
                 os.startfile(str(p))  # type: ignore[attr-defined]
-            elif p.is_file():
+            elif p is not None:
                 self._set_status(f"使用说明：{p}")
             else:
-                messagebox.showinfo("使用说明", "未找到 README.md；请查看仓库 gx9-tool/README.md。", parent=self.root)
+                messagebox.showinfo("使用说明", "未找到说明文档；请查看分享包里的「使用说明.txt」或「图文部署教程.html」。",
+                                    parent=self.root)
         except Exception as exc:
             messagebox.showerror("打开失败", str(exc), parent=self.root)
 
@@ -1258,6 +1396,8 @@ class Gx9ToolApp:
         self._set_target_status(v)
         self._refresh_selfcheck_cards_from_vars()
         self.logger.info(f"已选择目标卡 {v.drive}（卷标 {v.label or '(无)'}，{v.fs_type}，剩余 {_fmt_size(v.free_bytes)}）")
+        if hasattr(self, "pipe_run_frame"):
+            self._pipe_render()
         if not silent:
             self._scan_async()
         elif not self.auto_refresh:
@@ -1326,6 +1466,8 @@ class Gx9ToolApp:
                 f"SD 卡上的 LUT：{n5} 个" + (f"（另有 {ncube} 个 .cube 文件）" if ncube else ""))
         if hasattr(self, "step_vars") and "scan" in self.step_vars:
             self._set_step("scan", "完成", "ok")
+        if hasattr(self, "pipe_run_frame"):
+            self._pipe_render()
 
     def _scan_async(self, on_done: Optional[Callable] = None) -> None:
         t = self.target
@@ -1451,16 +1593,37 @@ class Gx9ToolApp:
 
     # ------------------------------------------------------------------ 资产
 
+    def _initial_assets(self) -> service.AssetPaths:
+        """启动时探测资产：优先使用上次选择过的分享包文件夹，其次自动探测。"""
+        saved_share = self.session.state.get("share_dir")
+        if saved_share and Path(str(saved_share)).is_dir():
+            try:
+                share_ap = service.import_share_package(saved_share)
+                if any((share_ap.ldr, share_ap.ui, share_ap.bootfw, share_ap.policy_script)):
+                    return share_ap
+            except Exception:
+                pass
+        return service.guess_default_assets()
+
     def _assets_from_vars(self, vars_map: dict[str, "tk.StringVar"]) -> service.AssetPaths:
         def val(key: str) -> Optional[Path]:
             s = vars_map[key].get().strip()
             return Path(s).expanduser() if s else None
 
+        cubes_s = self.cubes_dir_var.get().strip() if hasattr(self, "cubes_dir_var") else ""
+        official = None
+        if hasattr(self, "asset_vars"):
+            opt = self.session.state.get("official_fw")
+            if opt and Path(str(opt)).is_file():
+                official = Path(str(opt))
+        if official is None:
+            official = service.guess_default_assets().official_fw
         return service.AssetPaths(
             ldr=val("GX9LDR.BIN"), ui=val("NOVAUI.BIN"), luts=val("NOVALUTS.BIN"),
             bootfw=val("GX9__V15.bin"), luts_dir=val("LUTS_DIR"),
             policy_script=val(policy.POLICY_SCRIPT_NAME),
-            official_fw=service.guess_default_assets().official_fw,
+            official_fw=official,
+            cubes_dir=Path(cubes_s).expanduser() if cubes_s else None,
         )
 
     def _current_assets(self) -> service.AssetPaths:
@@ -1476,6 +1639,10 @@ class Gx9ToolApp:
         for k, v in mapping.items():
             if k in self.asset_vars:
                 self.asset_vars[k].set(str(v) if v else "")
+        if hasattr(self, "cubes_dir_var"):
+            self.cubes_dir_var.set(str(ap.cubes_dir) if ap.cubes_dir else "")
+        if ap.official_fw is not None:
+            self.session.state["official_fw"] = str(ap.official_fw)
         self.refresh_asset_summary_unchecked()
         self._refresh_selfcheck_cards_from_vars()
 
@@ -1499,7 +1666,7 @@ class Gx9ToolApp:
             elif key == "NOVALUTS.BIN" and not v:
                 text, fg = "未选择（旧版需要）", MUTED
             elif key in ("GX9__V15.bin", policy.POLICY_SCRIPT_NAME) and not v:
-                text, fg = "未选择（选填）", MUTED
+                text, fg = "未选择（首次安装需选）", MUTED
             elif not v:
                 text, fg = "未找到", RED
             else:
@@ -1519,7 +1686,7 @@ class Gx9ToolApp:
             if key == "NOVALUTS.BIN":
                 return "未选择（旧版需要）", MUTED
             if key in ("GX9__V15.bin", policy.POLICY_SCRIPT_NAME):
-                return "未选择（选填）", MUTED
+                return "未选择（首次安装需选）", MUTED
             return "未找到", RED
         return "读不出来", RED
 
@@ -1539,6 +1706,18 @@ class Gx9ToolApp:
         self._set_selfcheck_card("assets", "通过" if ok else "未通过（看下面的文件列表）", GREEN if ok else RED)
         if hasattr(self, "step_vars") and "assets" in self.step_vars:
             self._set_step("assets", "通过" if ok else "未通过", "ok" if ok else "err")
+        fi = rep.get("first_install") or {}
+        if hasattr(self, "asset_route_status_var"):
+            miss = []
+            if not fi.get("bootfw_ok"):
+                miss.append("修改版引导固件")
+            if not fi.get("policy_ok"):
+                miss.append("解锁脚本")
+            fi_text = "已就绪" if fi.get("ready") else ("缺少：" + "、".join(miss) if miss else "未就绪")
+            self.asset_route_status_var.set(
+                f"更新/只写卡：{'已就绪' if ok else '缺少运行文件'}　·　首次安装：{fi_text}")
+        if hasattr(self, "pipe_asset_status_var"):
+            self._pipe_update_pipeline_asset_ui(rep)
 
     def refresh_asset_summary_unchecked_luts_only(self) -> None:
         v = self.asset_vars["LUTS_DIR"].get().strip()
@@ -2084,8 +2263,16 @@ class Gx9ToolApp:
                 text, fg = "→ 当前步骤", BLUE
             else:
                 text, fg = "待开始", MUTED
+            locked = any(prev not in completed for prev in range(1, sid)) if sid > 1 else False
+            if locked and sid not in completed:
+                text, fg = "请先完成上一步", MUTED
             c["status_var"].set(text)
             c["status_label"].configure(fg=fg)
+            for b in c.get("buttons", []):
+                try:
+                    b.configure(state=("disabled" if locked else "normal"))
+                except Exception:
+                    pass
             try:
                 c["frame"].configure(highlightbackground=(BLUE if sid == self.guide_selected_step else CARD_BORDER))
             except Exception:
@@ -2124,6 +2311,8 @@ class Gx9ToolApp:
 
     def _guide_mark(self, step: int, note: str = "") -> None:
         self.session.mark_done(step, note)
+        nxt = int(self.session.state.get("current_step", step) or step)
+        self.guide_selected_step = min(max(nxt, 1), 6)
         self.refresh_guide_view()
         self._set_status(f"已标记第 {step} 步完成")
 
@@ -2486,6 +2675,893 @@ class Gx9ToolApp:
             self._refresh_after_write()
 
         self.run_bg("写入官方固件（先备份，再核对）", job, done)
+
+
+    # ------------------------------------------------------------------ 一键安装流水线方法
+
+    def _pipe_save_state(self) -> None:
+        d = {
+            "mode": self.pipe.get("mode"),
+            "step": int(self.pipe.get("step", 0)),
+            "completed": [int(x) for x in self.pipe.get("completed", [])],
+            "master_dir": self.pipe.get("master_dir"),
+            "last_note": self.pipe.get("last_note", ""),
+        }
+        self.session.state["pipeline"] = d
+        if d.get("master_dir"):
+            self.session.state["master_dir"] = d["master_dir"]
+        self.session.save()
+
+    def _pipe_update_pipeline_asset_ui(self, rep: Optional[dict] = None) -> None:
+        if not hasattr(self, "pipe_asset_status_var"):
+            return
+        rep = rep if rep is not None else getattr(self, "last_asset_report", None)
+        if rep is None:
+            self.pipe_asset_status_var.set("正在检查分享包文件…")
+            return
+        fi = rep.get("first_install") or {}
+        runtime_ok = bool(rep.get("overall_runtime_ok"))
+        boot_ok = bool(fi.get("bootfw_ok"))
+        policy_ok = bool(fi.get("policy_ok"))
+        items = rep.get("items") or {}
+        cubes_s = rep.get("cubes_dir") or (self.cubes_dir_var.get().strip() if hasattr(self, "cubes_dir_var") else "")
+        n_cube = 0
+        if cubes_s and Path(cubes_s).is_dir():
+            try:
+                n_cube = sum(1 for x in Path(cubes_s).iterdir() if x.is_file() and x.suffix.lower() == ".cube")
+            except OSError:
+                n_cube = 0
+        lines: list[str] = []
+        if runtime_ok:
+            lines.append("✅ 运行文件：GX9LDR.BIN + NOVAUI.BIN 已核对通过")
+        else:
+            miss = []
+            if items.get("GX9LDR.BIN", {}).get("status") != "ok":
+                miss.append("GX9LDR.BIN")
+            if items.get("NOVAUI.BIN", {}).get("status") != "ok":
+                miss.append("NOVAUI.BIN")
+            lines.append("❌ 运行文件：" + ("缺少或版本不对：" + "、".join(miss) if miss else "未通过检查"))
+        if boot_ok and policy_ok:
+            lines.append("✅ 首次安装文件：修改版引导固件 + 解锁脚本 已核对通过")
+        else:
+            miss = []
+            if not boot_ok:
+                if fi.get("bootfw_kind") == "official":
+                    miss.append("修改版引导固件（当前选成了官方固件，请换成「首次安装-引导层」里的 GX9__V15.bin）")
+                else:
+                    miss.append("修改版引导固件（首次安装-引导层/GX9__V15.bin）")
+            if not policy_ok:
+                miss.append(f"解锁脚本（首次安装-引导层/{policy.POLICY_SCRIPT_NAME}）")
+            lines.append("❌ 首次安装文件：" + "；".join(miss))
+        if n_cube:
+            lines.append(f"✅ 胶片 LUT：找到 {n_cube} 个 .cube 文件（可选，默认会一起安装）")
+        elif cubes_s:
+            lines.append("○ LUT：文件夹里没有 .cube 文件（可选，不影响安装）")
+        else:
+            lines.append("○ LUT：未找到分享包的胶片 LUT（可选，不影响安装）")
+        if runtime_ok and boot_ok and policy_ok:
+            title = "✅ 文件已就绪：更新 / 首次安装都可以直接开始"
+        elif runtime_ok:
+            title = "✅ 运行文件已就绪（选「首次安装」时还需要修改版引导固件和解锁脚本）"
+        else:
+            title = "⚠ 还没有找到运行文件：请点右上角「选择分享包文件夹…」"
+        self.pipe_asset_status_var.set(title)
+        self.pipe_asset_detail_var.set("\n".join(lines))
+        if hasattr(self, "pipe_lut_cb"):
+            prev_count = getattr(self, "_pipe_lut_last_count", None)
+            if n_cube:
+                self.pipe_lut_cb.configure(text=f"同时安装分享包里的胶片 LUT（{n_cube} 个 .cube）", state="normal")
+                if prev_count == 0:
+                    self.pipe_lut_var.set(True)
+            else:
+                self.pipe_lut_var.set(False)
+                self.pipe_lut_cb.configure(text="同时安装分享包里的胶片 LUT（未找到 .cube 文件，跳过）",
+                                           state="disabled")
+            self._pipe_lut_last_count = n_cube
+
+    def _pipe_verify_assets_now(self) -> Optional[dict]:
+        ap = self._current_assets()
+        try:
+            rep = service.verify_assets(ap)
+        except Exception as exc:
+            messagebox.showerror("文件检查失败", str(exc), parent=self.root)
+            return None
+        self._apply_asset_report(rep)
+        return rep
+
+    def _pipe_choose_share_folder(self) -> bool:
+        init = str(self.session.state.get("share_dir") or "") or None
+        d = filedialog.askdirectory(title="选择「gx9nova所需文件分享」文件夹", initialdir=init, parent=self.root)
+        if not d:
+            return False
+        try:
+            share_ap = service.import_share_package(d)
+        except Exception as exc:
+            messagebox.showerror("读取分享包失败", str(exc), parent=self.root)
+            return False
+        if not any((share_ap.ldr, share_ap.ui, share_ap.bootfw, share_ap.policy_script)):
+            messagebox.showwarning(
+                "没有找到分享包文件",
+                "这个文件夹里没有找到 GX9LDR.BIN、NOVAUI.BIN 或「首次安装-引导层」。\n"
+                "请选择包含这些文件的「gx9nova所需文件分享」文件夹。", parent=self.root)
+            return False
+        ap = share_ap
+        self._load_assets_into_vars(ap)
+        self.session.set_value("share_dir", str(Path(d).resolve()))
+        self._set_status("已读取分享包文件，正在核对…")
+        rep = self._pipe_verify_assets_now()
+        if rep is not None:
+            self._set_status("分享包文件检查完成")
+        return True
+
+    def _pipe_missing_assets(self, mode: str, rep: dict) -> list[str]:
+        missing: list[str] = []
+        items = rep.get("items") or {}
+        if not rep.get("overall_runtime_ok"):
+            if items.get("GX9LDR.BIN", {}).get("status") != "ok":
+                missing.append("主程序 GX9LDR.BIN")
+            if items.get("NOVAUI.BIN", {}).get("status") != "ok":
+                missing.append("界面文件 NOVAUI.BIN")
+            if not missing:
+                missing.append("运行文件（版本不对）")
+        if mode == "install":
+            fi = rep.get("first_install") or {}
+            if not fi.get("bootfw_ok"):
+                if fi.get("bootfw_kind") == "official":
+                    missing.append("修改版引导固件（当前选成了官方固件，请换成「首次安装-引导层/GX9__V15.bin」）")
+                else:
+                    missing.append("修改版引导固件（首次安装-引导层/GX9__V15.bin）")
+            if not fi.get("policy_ok"):
+                missing.append(f"解锁脚本（首次安装-引导层/{policy.POLICY_SCRIPT_NAME}）")
+        return missing
+
+    def _pipe_ensure_assets(self, mode: str) -> Optional[dict]:
+        rep = self._pipe_verify_assets_now()
+        if rep is None:
+            return None
+        missing = self._pipe_missing_assets(mode, rep)
+        if not missing:
+            return rep
+        if messagebox.askyesno(
+                "还缺文件",
+                "还没有找到：\n  · " + "\n  · ".join(missing) +
+                "\n\n现在选择「gx9nova所需文件分享」文件夹自动导入吗？", parent=self.root):
+            if self._pipe_choose_share_folder():
+                rep = self._pipe_verify_assets_now()
+                if rep is None:
+                    return None
+                missing = self._pipe_missing_assets(mode, rep)
+                if not missing:
+                    return rep
+        messagebox.showwarning(
+            "文件还不齐全",
+            "还需要：\n  · " + "、".join(missing) +
+            "\n\n请点页面上的「选择分享包文件夹…」自动导入，或点「修改文件…」手动指定。", parent=self.root)
+        return None
+
+    def _pipe_auto_select_card(self) -> None:
+        """重新枚举可移动盘；如果只有一张可写 SD 卡就自动选中（不弹额外提示）。"""
+        if self.target is not None and Path(self.target.root).is_dir():
+            return
+        try:
+            self.refresh_volumes(auto_select=False)
+            valid = [i for i, v in enumerate(self.volumes) if v.is_removable and v.fs_supported]
+            if len(valid) == 1:
+                self.card_combo.current(valid[0] + 1)
+                self._on_card_selected(silent=True)
+        except Exception:
+            pass
+
+    def _pipe_require_target(self) -> Optional[card.VolumeTarget]:
+        if self.target is None or not Path(self.target.root).is_dir():
+            self._pipe_auto_select_card()
+        if self.target is None:
+            messagebox.showinfo(
+                "请先插好 SD 卡",
+                "没有检测到可写的 SD 卡。\n请把 SD 卡插进读卡器并连到电脑，再点上方「查找存储卡」选择它。",
+                parent=self.root)
+            return None
+        if not (self.target.info.is_removable and self.target.info.fs_supported):
+            messagebox.showwarning("目标卡不可写", "只接受 FAT32 / exFAT 的可移动 SD 卡。", parent=self.root)
+            return None
+        try:
+            self.target.reprobe()
+        except SafetyError as exc:
+            messagebox.showwarning("SD 卡状态变了", str(exc) + "\n请重新选择目标存储卡。", parent=self.root)
+            self._pipe_auto_select_card()
+            return None
+        return self.target
+
+    def _pipe_show_run(self, run: bool) -> None:
+        if not hasattr(self, "pipe_run_frame"):
+            return
+        self.pipe_start_frame.pack_forget()
+        self.pipe_run_frame.pack_forget()
+        if run:
+            self.pipe_run_frame.pack(fill="x")
+        else:
+            self.pipe_start_frame.pack(fill="x")
+
+    def _pipe_cube_count(self) -> int:
+        ap = self._current_assets()
+        if not ap.cubes_dir or not Path(ap.cubes_dir).is_dir():
+            return 0
+        try:
+            return sum(1 for x in Path(ap.cubes_dir).iterdir() if x.is_file() and x.suffix.lower() == ".cube")
+        except OSError:
+            return 0
+
+    def _pipe_target_desc(self) -> str:
+        if self.target is None:
+            return "未选择（请在上方「目标存储卡」下拉框选择 SD 卡）"
+        v = self.target.info
+        return f"{v.drive}（卷标 {v.label or '无'}，{v.fs_type}，剩余 {_fmt_size(v.free_bytes)}）"
+
+    def _pipe_start(self, mode: str) -> None:
+        if self.busy:
+            messagebox.showinfo("请稍候", "上一个操作还在进行中，请等它完成。", parent=self.root)
+            return
+        if self.target is None or not Path(self.target.root).is_dir():
+            self._pipe_auto_select_card()
+        if self.target is None:
+            messagebox.showinfo(
+                "请先插好 SD 卡",
+                "没有检测到可写的 SD 卡。\n把 SD 卡插进读卡器并连到电脑，再点上方「查找存储卡」选择它，然后再点开始。",
+                parent=self.root)
+            return
+        rep = self._pipe_ensure_assets(mode)
+        if rep is None:
+            return
+        old_master = self.pipe.get("master_dir") or self.session.state.get("master_dir")
+        self.pipe = {
+            "mode": mode, "step": 0, "completed": [],
+            "master_dir": old_master if old_master and Path(str(old_master)).is_dir() else None,
+            "last_note": "",
+        }
+        self._pipe_save_state()
+        self._pipe_show_run(True)
+        self._pipe_render()
+        self._set_status("一键安装已开始：跟着当前步骤操作")
+
+    def _pipe_render_progress(self, steps, completed: set[int], step: int) -> None:
+        for w in self.pipe_progress_frame.winfo_children():
+            w.destroy()
+        for i, (title, _desc) in enumerate(steps):
+            done = i in completed
+            current = (i == step)
+            bg = "#dff3e6" if done else ("#e3efff" if current else "#ffffff")
+            fg = GREEN if done else (BLUE_DARK if current else MUTED)
+            card_f = tk.Frame(self.pipe_progress_frame, bg=bg, highlightbackground=CARD_BORDER, highlightthickness=1)
+            card_f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 4, 0))
+            self.pipe_progress_frame.grid_columnconfigure(i, weight=1, uniform="pipeprog")
+            tk.Label(card_f, text=("✔" if done else str(i + 1)), bg=bg, fg=fg,
+                     font=_font(9, True)).pack(anchor="w", padx=7, pady=(6, 0))
+            tk.Label(card_f, text=title, bg=bg, fg=fg, font=_font(8, current),
+                     justify="left", wraplength=108).pack(anchor="w", padx=7, pady=(1, 6))
+
+    def _pipe_done_content(self, mode: str) -> tuple[str, str]:
+        if mode == "update":
+            return ("🎉 更新完成！", "SD 卡已经写好，最后在相机上确认一下：\n\n"
+                    "1. 安全弹出 SD 卡，插回相机。\n"
+                    "2. 取出电池等约 30 秒，再装回电池开机。\n"
+                    "3. 取景约 1 秒后：长按 MENU/SET 0.5 秒 → 出现 NOVA GX9 菜单。\n"
+                    "4. 长按 AF/AE 0.6 秒 → 出现 LUT 浮窗。\n\n"
+                    "想临时回原厂：拔掉 SD 卡，或开机时按住 DISP 约 1 秒。\n"
+                    "如果长按 MENU/SET 没反应（还是原厂界面）：点「再安装一张 SD 卡」回到开始页，选「原厂机首次安装」。")
+        return ("🎉 首次安装完成！", "所有步骤都已完成，相机现在可以使用 NOVA GX9：\n\n"
+                "• 长按 MENU/SET 0.5 秒 → NOVA GX9 菜单\n"
+                "• 长按 AF/AE 0.6 秒 → LUT 浮窗\n"
+                "• 需要极简 HUD：NOVA 菜单 → 显示 → 极简取景 HUD\n\n"
+                "想临时回原厂：拔掉 SD 卡，或开机时按住 DISP 约 1 秒。\n"
+                "电脑里保留了相机原始数据备份和每次写卡前的备份，别删。")
+
+    def _pipe_step_content(self, mode: str, step: int) -> dict:
+        tdesc = self._pipe_target_desc()
+        ncube = self._pipe_cube_count()
+        if mode == "update":
+            if step == 0:
+                return {
+                    "title": "第 1 步 / 共 3 步：确认 SD 卡",
+                    "body": "目标存储卡：" + tdesc + "\n\n"
+                            "1. 确认这张 SD 卡就是要装 NOVA 的卡（不是别的 U 盘/移动硬盘）。\n"
+                            "2. 点击下方按钮：程序只读检查卡里的内容，不会改动任何文件。\n"
+                            "3. 检查通过后会自动进入下一步。\n\n"
+                            f"接下来将写入：GX9LDR.BIN + NOVAUI.BIN" +
+                            (f"（并顺便安装 {ncube} 个 LUT）" if (self.pipe_lut_var.get() and ncube) else "") + "。",
+                    "action_text": "检查 SD 卡并继续",
+                    "action": "update_check",
+                }
+            if step == 1:
+                return {
+                    "title": "第 2 步 / 共 3 步：写入运行文件到 SD 卡",
+                    "body": "点击下方按钮后，会先显示「将要写入 / 替换 / 删除的文件清单」，确认后程序会自动：\n\n"
+                            "1. 把卡上将被覆盖的文件备份到电脑；\n"
+                            "2. 写入新的 GX9LDR.BIN 和 NOVAUI.BIN" +
+                            (f"（以及 {ncube} 个 LUT）" if (self.pipe_lut_var.get() and ncube) else "") + "；\n"
+                            "3. 写完后自动逐个核对，失败会自动还原。\n\n"
+                            "写入时不要拔卡、不要断开读卡器。",
+                    "action_text": "查看清单并写入 SD 卡",
+                    "action": "update_write",
+                }
+            return {
+                "title": "第 3 步 / 共 3 步：相机冷启动验收",
+                "body": "现在把卡插回相机，做最后几步：\n\n"
+                        "1. 安全弹出 SD 卡（Windows 任务栏右下角「安全删除硬件」）。\n"
+                        "2. 把 SD 卡插回相机。\n"
+                        "3. 取出电池等约 30 秒，再装回电池开机（必须拔电池冷启动）。\n"
+                        "4. 取景约 1 秒后，长按 MENU/SET 0.5 秒 → 看到 NOVA GX9 菜单 = 成功！\n"
+                        "5. 长按 AF/AE 0.6 秒 → 看到 LUT 浮窗 = 成功！\n\n"
+                        "如果长按 MENU/SET 没有任何反应（还是原厂界面）：说明这台相机还没解锁，"
+                        "点下面「返回开始页」重新选「原厂机首次安装」。",
+                "action_text": "✅ 我看到 NOVA 菜单了，完成",
+                "action": "finish_update",
+                "secondary": ("没看到菜单 / 返回开始页", lambda: self._pipe_show_run(False)),
+            }
+        # install mode
+        if step == 0:
+            return {
+                "title": "第 1 步 / 共 8 步：开始前确认",
+                "body": "目标存储卡：" + tdesc + "\n\n"
+                        "开始前请逐项确认（必须同时满足）：\n"
+                        "□ 相机是 Panasonic Lumix DC-GX9 / GX7 Mark III（MC282）\n"
+                        "□ 相机菜单「设置 → 版本显示」显示 Ver. 1.5（低于 1.5 不要继续）\n"
+                        "□ 电池满电（刷写固件全程不能断电）\n"
+                        "□ 已把 SD 卡里的照片备份到电脑，并在相机里格式化过这张 SD 卡\n"
+                        "□ 相机模式转盘拨到 P，SD 卡插在相机里，读卡器连好电脑\n\n"
+                        "全部确认后点下面按钮，开始第 2 步。",
+                "action_text": "我已确认，开始第 2 步",
+                "action": "install_confirm",
+            }
+        if step == 1:
+            return {
+                "title": "第 2 步 / 共 8 步：在相机上导出原始数据",
+                "body": "现在操作相机（跟着按一遍）：\n\n"
+                        "1. 关机，插入 SD 卡，模式转盘拨到 P。\n"
+                        "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机。\n"
+                        "3. 屏幕黑屏后，松开所有按键。\n"
+                        "4. 立即同时按 [AF/AE LOCK] + [MENU/SET] + [左方向键] → 进入工程菜单。\n"
+                        "5. 用方向键选择「ROM BACKUP」→「DSC → SD」。\n"
+                        "6. 等完成后关机，取出 SD 卡，插到电脑读卡器。\n\n"
+                        "然后点下面按钮：程序会读取卡上的 GX9F.TXT / GX9A.TXT / GX9U.TXT，并永久备份到电脑。",
+                "action_text": "已导出，读取并备份到电脑",
+                "action": "install_backup_eeprom",
+            }
+        if step == 2:
+            return {
+                "title": "第 3 步 / 共 8 步：生成解锁文件并写入 SD 卡",
+                "body": "程序会自动完成下面的文件操作，你只需要点按钮确认：\n\n"
+                        "1. 检查你的原厂 GX9F.TXT（确认是未解锁状态 0x00）；\n"
+                        "2. 生成解锁版 GX9F.TXT（只改 1 个字节）；\n"
+                        "3. 把解锁版 GX9F.TXT + 原版 GX9A.TXT + 原版 GX9U.TXT 写入 SD 卡根目录。\n\n"
+                        "写入前自动备份卡上原有文件；写入后自动核对，失败会自动还原。\n"
+                        "这三个文件包含你这台相机独有的数据，不要外传。",
+                "action_text": "生成解锁文件并写入 SD 卡",
+                "action": "install_prepare_trio",
+            }
+        if step == 3:
+            return {
+                "title": "第 4 步 / 共 8 步：在相机上写回解锁状态",
+                "body": "把 SD 卡插回相机，完成解锁写回：\n\n"
+                        "1. 关机，插入 SD 卡，模式转盘拨到 P，电池满电。\n"
+                        "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机。\n"
+                        "3. 屏幕黑屏后松开，立即同时按 [AF/AE LOCK] + [MENU/SET] + [左方向键] 进入工程菜单。\n"
+                        "4. 选择「ROM BACKUP」→「SD → DSC」，等待写回完成（不要断电/拔卡）。\n"
+                        "5. 写回完成后关机，取出 SD 卡，插回电脑读卡器。\n\n"
+                        "完成后点下面按钮：程序会先备份，再删除 SD 卡上的 GX9F.TXT / GX9A.TXT / GX9U.TXT"
+                        "（电脑里的母版永久保留）。",
+                "action_text": "已写回相机 → 清理 SD 卡并继续",
+                "action": "install_delete_trio",
+            }
+        if step == 4:
+            return {
+                "title": "第 5 步 / 共 8 步：写入修改版引导固件到 SD 卡",
+                "body": "程序将把分享包里的修改版引导固件写入 SD 卡根目录：\n\n"
+                        "• 首次安装-引导层/GX9__V15.bin\n\n"
+                        "⚠ 必须是「首次安装-引导层」文件夹里的这个文件，不是「官方固件」文件夹里的原厂固件。\n"
+                        "写入前自动备份，写完后自动核对；卡根其他 .bin 文件请先移走（程序会检查）。",
+                "action_text": "写入引导固件到 SD 卡",
+                "action": "install_write_boot",
+            }
+        if step == 5:
+            return {
+                "title": "第 6 步 / 共 8 步：在相机上刷写 Ver 1.6 引导固件",
+                "body": "现在在相机上刷写（约 2 分钟，务必照做）：\n\n"
+                        "1. 确认相机已关机，电池满电，把 SD 卡插回相机（卡根只有 GX9__V15.bin）。\n"
+                        "2. 只按住 [回放键 ▶] 不放，再拨电源开关开机（不要按其他键）。\n"
+                        "3. 屏幕出现「Ver. 1.6」更新提示 → 按屏幕提示确认更新。\n"
+                        "4. 等待进度条走完，期间不要断电、不要关机、不要拔卡、不要碰任何按键。\n"
+                        "5. 相机会自动重启；重启后菜单「版本显示」仍显示 Ver. 1.5 是正常的。\n"
+                        "6. 关机，取出 SD 卡，插回电脑读卡器。\n\n"
+                        "确认已经刷写完成并正常重启后，点下面按钮：程序会删除卡上的 GX9__V15.bin，避免以后开机又弹更新提示。",
+                "action_text": "刷写完成 → 删除固件文件并继续",
+                "action": "install_delete_boot",
+            }
+        if step == 6:
+            return {
+                "title": "第 7 步 / 共 8 步：写入运行程序到 SD 卡",
+                "body": "程序将把运行程序写入 SD 卡根目录：\n\n"
+                        "• GX9LDR.BIN（NOVA 主程序）\n"
+                        "• NOVAUI.BIN（界面文件）" +
+                        (f"\n• 分享包里的 {ncube} 个胶片 LUT（放到 LUTS/ 文件夹）" if (self.pipe_lut_var.get() and ncube) else "") +
+                        "\n\n点击下方按钮后先显示写入清单，确认后自动备份、写入并核对；失败会自动还原。",
+                "action_text": "查看清单并写入运行程序",
+                "action": "install_write_runtime",
+            }
+        return {
+            "title": "第 8 步 / 共 8 步：冷启动并验收",
+            "body": "最后几步：\n\n"
+                    "1. 安全弹出 SD 卡，插回相机。\n"
+                    "2. 取出电池等约 30 秒，再装回电池开机（必须拔电池冷启动）。\n"
+                    "3. 取景约 1 秒后，长按 MENU/SET 0.5 秒 → 看到 NOVA GX9 菜单。\n"
+                    "4. 长按 AF/AE 0.6 秒 → 看到 LUT 浮窗。\n"
+                    "5. 需要极简 HUD：NOVA 菜单 → 显示 → 极简取景 HUD。\n\n"
+                    "看到菜单和浮窗后，点下面按钮完成安装。没看到的话，先检查是否真的拔电池 30 秒冷启动、"
+                    "卡根是否有 GX9LDR.BIN 和 NOVAUI.BIN。",
+            "action_text": "✅ 我看到 NOVA 菜单了，完成安装",
+            "action": "finish_install",
+        }
+
+    def _pipe_render(self) -> None:
+        if not hasattr(self, "pipe_run_frame"):
+            return
+        mode = self.pipe.get("mode")
+        if not mode:
+            self._pipe_show_run(False)
+            return
+        self._pipe_show_run(True)
+        steps = PIPE_UPDATE_STEPS if mode == "update" else PIPE_INSTALL_STEPS
+        completed = set(int(x) for x in self.pipe.get("completed", []))
+        step = int(self.pipe.get("step", 0))
+        self._pipe_render_progress(steps, completed, step)
+        secondary = None
+        if step >= len(steps):
+            title, body = self._pipe_done_content(mode)
+            action_text = "再安装一张 SD 卡（重新开始）"
+            action = "restart_done"
+        else:
+            info = self._pipe_step_content(mode, step)
+            title, body = info["title"], info["body"]
+            action_text, action = info["action_text"], info["action"]
+            secondary = info.get("secondary")
+        self.pipe_step_title_var.set(title)
+        _set_text(self.pipe_step_body, body)
+        self.pipe_feedback_var.set(self.pipe.get("last_note") or "")
+        self.pipe_action_btn.configure(
+            text=action_text,
+            command=lambda k=action: self._pipe_dispatch(k),
+            state=("disabled" if self.busy else "normal"),
+        )
+        if secondary:
+            self.pipe_secondary_btn.configure(text=secondary[0], command=secondary[1], state="normal")
+            self.pipe_secondary_btn.pack(anchor="w", pady=(8, 0))
+        else:
+            self.pipe_secondary_btn.pack_forget()
+
+    def _pipe_mark_step(self, idx: int, note: str = "") -> None:
+        comp = set(int(x) for x in self.pipe.get("completed", []))
+        comp.add(int(idx))
+        self.pipe["completed"] = sorted(comp)
+        self.pipe["step"] = int(idx) + 1
+        self.pipe["last_note"] = note
+        self._pipe_save_state()
+        self._pipe_render()
+
+    def _pipe_run_bg(self, desc: str, fn: Callable[[], object], on_ok: Callable[[object], None]) -> None:
+        def wrapped_ok(res):
+            self.pipe_action_btn.configure(state="normal")
+            on_ok(res)
+
+        def on_err(exc: Exception):
+            self._set_status("操作失败")
+            messagebox.showerror("操作失败", str(exc), parent=self.root)
+            self._pipe_render()
+
+        self.pipe_action_btn.configure(state="disabled")
+        self.run_bg(desc, fn, wrapped_ok, on_err)
+
+    def _pipe_confirm(self, title: str, lines: list[str], ok_text: str = "确认继续") -> bool:
+        dlg = tk.Toplevel(self.root)
+        dlg.title(title)
+        dlg.configure(bg=BG)
+        dlg.transient(self.root)
+        dlg.grab_set()
+        dlg.geometry("900x620")
+        frm = tk.Frame(dlg, bg=BG)
+        frm.pack(fill="both", expand=True, padx=16, pady=14)
+        _label(frm, title, 13, True, TEXT, BG).pack(anchor="w", pady=(0, 8))
+        tf = tk.Frame(frm, bg="#ffffff", highlightbackground=CARD_BORDER, highlightthickness=1)
+        tf.pack(fill="both", expand=True)
+        txt = tk.Text(tf, height=18, width=88, wrap="word", bg="#ffffff", fg=TEXT,
+                      font=_font(9), relief="flat", bd=0, padx=10, pady=8)
+        sb = ttk.Scrollbar(tf, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.insert("1.0", "\n".join(lines))
+        txt.configure(state="disabled")
+        _label(frm, "点击确认后才会开始；所有写卡都会先自动备份到电脑，写入后自动核对，失败自动还原。",
+               8, False, MUTED, BG).pack(anchor="w", pady=(8, 6))
+        result = {"ok": False}
+
+        def on_ok():
+            result["ok"] = True
+            dlg.destroy()
+
+        btns = tk.Frame(frm, bg=BG)
+        btns.pack(fill="x")
+        _btn(btns, "取消", dlg.destroy, "secondary").pack(side="right")
+        _btn(btns, ok_text, on_ok, "primary").pack(side="right", padx=8)
+        dlg.bind("<Escape>", lambda _e: dlg.destroy())
+        self.root.wait_window(dlg)
+        return result["ok"]
+
+    def _pipe_plan_lines(self, label: str, plan: card.CardPlan) -> list[str]:
+        pv = service.preview_plan(plan)
+        out = [f"【{label}】"]
+        if plan.is_noop:
+            out.append("  已经是最新，无需改动。")
+        else:
+            for r in pv["rows"]:
+                sha = (r.get("sha256") or "")[:16]
+                if r["operation"] == "删除":
+                    out.append(f"  删除  {r['rel']}（原文件 {_fmt_size(r.get('old_size'))}）")
+                else:
+                    out.append(f"  {r['operation']}  {r['rel']}  {_fmt_size(r.get('size'))}  校验码 {sha}…")
+        for n in pv.get("notes", []):
+            out.append("  · " + n)
+        for w in pv.get("warnings", []):
+            out.append("  ⚠ " + w)
+        return out
+
+    def _pipe_apply_plans(self, mode: str, step_idx: int,
+                          upgrade_plan: card.CardPlan, lut_plan: Optional[card.CardPlan]) -> None:
+        lines: list[str] = ["SD 卡：" + self._pipe_target_desc(), ""]
+        lines += self._pipe_plan_lines("运行程序", upgrade_plan)
+        if lut_plan is not None:
+            lines.append("")
+            lines += self._pipe_plan_lines("胶片 LUT", lut_plan)
+        if upgrade_plan.is_noop and (lut_plan is None or lut_plan.is_noop):
+            service.cleanup_plan(upgrade_plan)
+            if lut_plan is not None:
+                service.cleanup_plan(lut_plan)
+            messagebox.showinfo("无需写入", "SD 卡上的文件已经是最新，不用改动。", parent=self.root)
+            self._pipe_mark_step(step_idx, "文件已经是最新，无需写入")
+            return
+        if not self._pipe_confirm("确认写入 SD 卡", lines, ok_text="自动备份并写入"):
+            service.cleanup_plan(upgrade_plan)
+            if lut_plan is not None:
+                service.cleanup_plan(lut_plan)
+            return
+
+        def job():
+            out = {"ok": True, "message": "", "lines": []}
+            try:
+                for label, plan in (("运行程序", upgrade_plan), ("胶片 LUT", lut_plan)):
+                    if plan is None:
+                        continue
+                    if plan.is_noop:
+                        out["lines"].append(f"{label}：已经是最新，无需改动")
+                        continue
+                    res = service.apply_plan(plan, confirmed=True,
+                                             backup_root=default_backup_root(), logger=self.logger)
+                    if not res.ok:
+                        out["ok"] = False
+                        out["message"] = f"{label}写入失败：{res.message}"
+                        return out
+                    out["lines"].append(f"{label}：写入完成并核对通过（{len(res.actions)} 项）")
+                return out
+            finally:
+                service.cleanup_plan(upgrade_plan)
+                if lut_plan is not None:
+                    service.cleanup_plan(lut_plan)
+
+        def done(out):
+            if not out.get("ok"):
+                messagebox.showwarning("写入没有完成", out.get("message") or "写入失败，SD 卡已自动还原。",
+                                       parent=self.root)
+                self._pipe_render()
+                return
+            self._pipe_mark_step(step_idx, "；".join(out.get("lines", [])))
+
+        self._pipe_run_bg("写入 SD 卡（先备份，再写入并核对）", job, done)
+
+    def _pipe_write_runtime(self, mode: str) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+        ap = self._current_assets()
+        step_idx = 1 if mode == "update" else 6
+        with_luts = bool(self.pipe_lut_var.get() and ap.cubes_dir and Path(ap.cubes_dir).is_dir())
+
+        def build(allow_unknown: bool) -> None:
+            try:
+                upgrade_plan = service.build_upgrade_plan(
+                    t, ap, clean_legacy=True, include_prebaked_luts=False,
+                    allow_unknown_runtime=allow_unknown, logger=self.logger)
+            except SafetyError as exc:
+                if not allow_unknown and "不在已知列表中" in str(exc):
+                    if messagebox.askyesno("认不出的主程序版本",
+                                           f"{exc}\n\n如果这是你自己编译的版本，可以继续写入。是否继续？",
+                                           parent=self.root):
+                        build(True)
+                    return
+                messagebox.showerror("无法生成写卡计划", str(exc), parent=self.root)
+                return
+            except Exception as exc:
+                messagebox.showerror("无法生成写卡计划", str(exc), parent=self.root)
+                return
+
+            lut_plan = None
+            if with_luts:
+                try:
+                    lut_plan = service.build_lut_plan(t, cubes_dir=ap.cubes_dir, size=17,
+                                                      overwrite=False, logger=self.logger)
+                except SafetyError as exc:
+                    if "冲突" in str(exc):
+                        if messagebox.askyesno("LUT 位置冲突",
+                                               f"{exc}\n\n是否替换 SD 卡上已有的 LUT？（会先备份旧文件）",
+                                               parent=self.root):
+                            try:
+                                lut_plan = service.build_lut_plan(t, cubes_dir=ap.cubes_dir, size=17,
+                                                                  overwrite=True, logger=self.logger)
+                            except Exception as exc2:
+                                service.cleanup_plan(upgrade_plan)
+                                messagebox.showerror("LUT 写入计划失败", str(exc2), parent=self.root)
+                                return
+                        # 不替换则只写运行程序，跳过 LUT
+                    else:
+                        service.cleanup_plan(upgrade_plan)
+                        messagebox.showerror("LUT 写入计划失败", str(exc), parent=self.root)
+                        return
+                except Exception as exc:
+                    service.cleanup_plan(upgrade_plan)
+                    messagebox.showerror("LUT 写入计划失败", str(exc), parent=self.root)
+                    return
+            self._pipe_apply_plans(mode, step_idx, upgrade_plan, lut_plan)
+
+        build(False)
+
+    def _pipe_update_check(self) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+
+        def job():
+            return scan_card(t.info)
+
+        def done(sc):
+            self._apply_scan_result(sc)
+            if sc.primary_mode == "unfinished_transaction":
+                messagebox.showwarning(
+                    "SD 卡上有上次写卡没完成的标记",
+                    "请先到「回滚与恢复」点「恢复到最近一次写卡前…」处理，再回来一键安装。", parent=self.root)
+                self._pipe_render()
+                return
+            self._pipe_mark_step(0, f"SD 卡检查完成：{sc.headline}")
+
+        self._pipe_run_bg("检查 SD 卡", job, done)
+
+    def _pipe_install_backup_eeprom(self) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+
+        def job():
+            return guide.backup_eeprom_master(t.root, default_backup_root(), logger=self.logger)
+
+        def done(res):
+            self.pipe["master_dir"] = res.get("dir")
+            self._pipe_save_state()
+            self._pipe_mark_step(1, f"原始数据已备份到电脑：{res.get('dir')}")
+
+        try:
+            self._pipe_run_bg("读取并备份相机原始数据", job, done)
+        except Exception:
+            self._pipe_render()
+            raise
+
+    def _pipe_install_prepare_trio(self) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+        md = self.pipe.get("master_dir") or self.session.state.get("master_dir") or ""
+        if not md or not Path(str(md)).is_dir():
+            md = filedialog.askdirectory(title="选择电脑里的相机原始数据备份文件夹", parent=self.root)
+            if not md:
+                return
+            self.pipe["master_dir"] = md
+            self._pipe_save_state()
+        ps = self.asset_vars[policy.POLICY_SCRIPT_NAME].get().strip()
+        if not ps or not Path(ps).is_file():
+            ps = filedialog.askopenfilename(
+                title=f"选择解锁脚本（首次安装-引导层/{policy.POLICY_SCRIPT_NAME}）", parent=self.root)
+            if not ps:
+                return
+            self.asset_vars[policy.POLICY_SCRIPT_NAME].set(ps)
+        lines = [
+            "SD 卡：" + self._pipe_target_desc(),
+            f"相机原始数据备份：{md}",
+            f"解锁脚本：{ps}",
+            "",
+            "将执行：",
+            "  1) 检查原厂 GX9F.TXT 并生成解锁版（只改 1 个字节）；",
+            "  2) 把解锁版 GX9F.TXT + 原版 GX9A.TXT + 原版 GX9U.TXT 写入 SD 卡根目录；",
+            "  3) 写入前自动备份，写完自动核对，失败自动还原。",
+            "",
+            "⚠ 这三个文件包含你这台相机独有的数据，不要外传。",
+        ]
+        if not self._pipe_confirm("生成解锁文件并写入 SD 卡", lines, ok_text="生成并写入 SD 卡"):
+            self._pipe_render()
+            return
+
+        def job():
+            return guide.prepare_unlocked_trio(t, md, ps, confirmed=True,
+                                                backup_root=default_backup_root(), logger=self.logger)
+
+        def done(res):
+            if not res.get("ok"):
+                messagebox.showwarning("第 3 步没有完成", res.get("message", "写入失败"), parent=self.root)
+                self._pipe_render()
+                return
+            self._pipe_mark_step(2, res.get("message", "解锁版三件套已写入 SD 卡"))
+
+        self._pipe_run_bg("生成解锁文件并写入 SD 卡", job, done)
+
+    def _pipe_install_delete_trio(self) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+        lines = [
+            "SD 卡：" + self._pipe_target_desc(),
+            "",
+            "请确认：你已经在相机工程菜单完成「ROM BACKUP → SD → DSC」写回，并且相机已关机取卡、把卡插回电脑。",
+            "",
+            "点确认后，程序会先备份，再删除 SD 卡上的 GX9F.TXT / GX9A.TXT / GX9U.TXT。",
+            "电脑里的原始数据母版不会被删除。",
+        ]
+        if not self._pipe_confirm("确认已写回相机 → 清理卡上数据文件", lines, ok_text="已写回，删除并继续"):
+            self._pipe_render()
+            return
+
+        def job():
+            return guide.delete_trio_from_card(t, confirmed=True,
+                                                backup_root=default_backup_root(), logger=self.logger)
+
+        def done(res):
+            if not res.get("ok"):
+                messagebox.showwarning("清理没有完成", res.get("message", "删除失败"), parent=self.root)
+                self._pipe_render()
+                return
+            self._pipe_mark_step(3, res.get("message", "SD 卡上的三件套已清理"))
+
+        self._pipe_run_bg("清理 SD 卡上的三件套", job, done)
+
+    def _pipe_install_write_boot(self) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+        fw = self.asset_vars["GX9__V15.bin"].get().strip()
+        if not fw or not Path(fw).is_file():
+            fw = filedialog.askopenfilename(
+                title="选择修改版引导固件（首次安装-引导层/GX9__V15.bin）", parent=self.root)
+            if not fw:
+                return
+            self.asset_vars["GX9__V15.bin"].set(fw)
+        chk = assets.check_file("GX9__V15.bin", Path(fw))
+        if not chk.ok or chk.anchor is None or chk.anchor.kind != "boot":
+            messagebox.showerror(
+                "引导固件不对",
+                "这个文件不是修改版引导固件。\n请选择「首次安装-引导层/GX9__V15.bin」"
+                "（不是「官方固件」文件夹里的那个）。\n\n" + chk.message, parent=self.root)
+            return
+        lines = [
+            "SD 卡：" + self._pipe_target_desc(),
+            f"引导固件：{fw}",
+            f"大小：{_fmt_size(chk.size)}　SHA-256：{chk.sha256 or '—'}",
+            "文件核对：通过（修改版引导固件）",
+            "",
+            "将把引导固件写入 SD 卡根目录（先备份，写完核对）。",
+            "⚠ 写卡后请在相机上按住回放键 ▶ 开机，确认 Ver. 1.6 更新（约 2 分钟）；程序不会自动刷写相机。",
+        ]
+        if not self._pipe_confirm("第 5 步：写入修改版引导固件到 SD 卡", lines, ok_text="写入引导固件"):
+            self._pipe_render()
+            return
+
+        def job():
+            return guide.write_boot_firmware(t, fw, confirmed=True,
+                                              backup_root=default_backup_root(), logger=self.logger)
+
+        def done(res):
+            if not res.get("ok"):
+                messagebox.showwarning("引导固件写入没有完成", res.get("message", "写入失败"), parent=self.root)
+                self._pipe_render()
+                return
+            self._pipe_mark_step(4, "修改版引导固件已写入 SD 卡，等待相机刷写")
+
+        self._pipe_run_bg("写入修改版引导固件到 SD 卡", job, done)
+
+    def _pipe_install_delete_boot(self) -> None:
+        if self.busy:
+            return
+        t = self._pipe_require_target()
+        if t is None:
+            return
+        lines = [
+            "SD 卡：" + self._pipe_target_desc(),
+            "",
+            "请确认：你已经在相机上按住回放键 ▶ 开机，看到了 Ver. 1.6 更新提示并确认，"
+            "进度条走完约 2 分钟，相机已自动重启并能正常开机。",
+            "",
+            "点确认后，程序会先备份，再删除 SD 卡上的 GX9__V15.bin（避免以后开机又提示更新）。",
+            "（重启后菜单「版本显示」仍显示 Ver. 1.5 是正常的。）",
+        ]
+        if not self._pipe_confirm("确认已刷写完成 → 删除固件文件", lines, ok_text="已刷写完成，删除并继续"):
+            self._pipe_render()
+            return
+
+        def job():
+            return guide.delete_boot_firmware(t, confirmed=True,
+                                               backup_root=default_backup_root(), logger=self.logger)
+
+        def done(res):
+            if not res.get("ok"):
+                messagebox.showwarning("删除固件文件没有完成", res.get("message", "删除失败"), parent=self.root)
+                self._pipe_render()
+                return
+            self._pipe_mark_step(5, "引导固件文件已删除，准备写入运行程序")
+
+        self._pipe_run_bg("删除已经用完的固件文件", job, done)
+
+    def _pipe_finish(self, idx: int, note: str) -> None:
+        self._pipe_mark_step(idx, note)
+
+    def _pipe_restart(self) -> None:
+        if self.busy:
+            messagebox.showinfo("请稍候", "上一个操作还在进行中，请等它完成。", parent=self.root)
+            return
+        if not messagebox.askyesno("重新开始",
+                                   "确定清空当前安装进度、回到开始页面吗？\n不会改动 SD 卡，也不会删除电脑里的备份。",
+                                   parent=self.root):
+            return
+        self.pipe = {"mode": None, "step": 0, "completed": [], "master_dir": None, "last_note": ""}
+        self.session.state.pop("pipeline", None)
+        self.session.save()
+        self._pipe_show_run(False)
+        self._pipe_render()
+        self._set_status("已回到开始页面")
+
+    def _pipe_dispatch(self, action: str) -> None:
+        if action == "restart_done":
+            self._pipe_restart()
+            return
+        mapping = {
+            "update_check": self._pipe_update_check,
+            "update_write": lambda: self._pipe_write_runtime("update"),
+            "finish_update": lambda: self._pipe_finish(2, "更新完成，验收通过"),
+            "install_confirm": lambda: self._pipe_mark_step(0, "已确认相机准备就绪"),
+            "install_backup_eeprom": self._pipe_install_backup_eeprom,
+            "install_prepare_trio": self._pipe_install_prepare_trio,
+            "install_delete_trio": self._pipe_install_delete_trio,
+            "install_write_boot": self._pipe_install_write_boot,
+            "install_delete_boot": self._pipe_install_delete_boot,
+            "install_write_runtime": lambda: self._pipe_write_runtime("install"),
+            "finish_install": lambda: self._pipe_finish(7, "首次安装完成，验收通过"),
+        }
+        fn = mapping.get(action)
+        if fn is not None:
+            fn()
 
 
 class _NullLoggerBridge:

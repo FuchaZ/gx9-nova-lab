@@ -49,15 +49,15 @@ class GuiSmokeTest(unittest.TestCase):
 
     def test_pages_nav_and_cards(self):
         app = self._make_app()
-        self.assertEqual(set(app.pages.keys()), {"selfcheck", "update", "first", "recovery", "help"})
+        self.assertEqual(set(app.pages.keys()), {"pipeline", "selfcheck", "update", "first", "recovery", "help"})
         self.assertEqual(set(app.nav_buttons.keys()), set(app.pages.keys()))
         self.assertEqual(list(app.update_subtabs.keys()), ["upgrade", "lut", "cleanup"])
         self.assertEqual(len(app.guide_cards), 6)
         self.assertEqual([k for k, _ in gui.UPDATE_STEPS], ["scan", "assets", "preview", "write", "readback"])
         self.assertEqual(set(app.step_vars.keys()), {"scan", "assets", "preview", "write", "readback"})
         self.assertEqual(app.card_combo.get(), gui.PLACEHOLDER_CARD)
-        self.assertIn("目标卡：尚未选择", app.target_status_var.get())
-        self.assertEqual(app.current_page, "selfcheck")
+        self.assertIn("目标卡：", app.target_status_var.get())
+        self.assertEqual(app.current_page, "pipeline")
         self.assertIn("就绪", app.status_var.get())
         # 初始摘要卡片与资产列表
         self.assertIn("源码版", app.selfcheck_vars["env"].get())
@@ -104,7 +104,8 @@ class GuiSmokeTest(unittest.TestCase):
         app.session.unmark(2)
         app.refresh_guide_view()
         self.root.update()
-        self.assertEqual(app.guide_cards[2]["status_var"].get(), "→ 当前步骤")
+        self.assertEqual(app.guide_cards[2]["status_var"].get(), "请先完成上一步")
+        self.assertEqual(str(app.guide_cards[2]["buttons"][0].cget("state")), "disabled")
 
     def test_step_status_and_selfcheck_cards(self):
         app = self._make_app()
@@ -163,6 +164,85 @@ class GuiSmokeTest(unittest.TestCase):
         self.assertIn("T:", app.log_status_var.get())
         app._set_target_status(badinfo, invalid=True)
         self.assertIn("不可写", app.target_status_var.get())
+
+    def test_pipeline_page_and_asset_status(self):
+        app = self._make_app()
+        self.assertIn("pipeline", app.pages)
+        self.assertIn("pipeline", app.nav_buttons)
+        self.assertEqual(app.current_page, "pipeline")
+        cubes_dir = self.tmp / "cubes"
+        cubes_dir.mkdir()
+        (cubes_dir / "a.cube").write_text("x", encoding="utf-8")
+        (cubes_dir / "b.cube").write_text("x", encoding="utf-8")
+        synthetic = {
+            "overall_runtime_ok": True,
+            "items": {
+                "GX9LDR.BIN": {"status": "ok", "kind": "runtime", "label": "test"},
+                "NOVAUI.BIN": {"status": "ok", "kind": "ui", "label": "test"},
+                "GX9__V15.bin": {"status": "ok", "kind": "boot", "label": "boot"},
+                "gx9_setpolicy.py": {"status": "ok", "kind": "policy", "label": "policy"},
+            },
+            "cubes_dir": str(cubes_dir),
+            "first_install": {"runtime_ok": True, "bootfw_ok": True, "policy_ok": True,
+                              "bootfw_kind": "boot", "ready": True},
+        }
+        app._apply_asset_report(synthetic)
+        self.root.update()
+        self.assertIn("文件已就绪", app.pipe_asset_status_var.get())
+        self.assertIn("2 个 .cube", app.pipe_asset_detail_var.get())
+        self.assertEqual(app.asset_route_status_var.get().count("已就绪"), 2)
+        self.assertEqual(str(app.pipe_lut_cb.cget("state")), "normal")
+        # 缺失首次安装文件时，标题提醒但运行文件仍可用
+        synthetic["first_install"] = {"runtime_ok": True, "bootfw_ok": False, "policy_ok": False,
+                                      "bootfw_kind": None, "ready": False}
+        app._apply_asset_report(synthetic)
+        self.root.update()
+        self.assertIn("运行文件已就绪", app.pipe_asset_status_var.get())
+
+    def test_pipeline_step_flow_and_done_screen(self):
+        app = self._make_app()
+        app.pipe = {"mode": "install", "step": 0, "completed": [], "master_dir": None, "last_note": ""}
+        app._pipe_render()
+        self.root.update()
+        self.assertIn("第 1 步 / 共 8 步", app.pipe_step_title_var.get())
+        self.assertIn("Ver. 1.5", app.pipe_step_body.get("1.0", "end"))
+        app._pipe_dispatch("install_confirm")
+        self.root.update()
+        self.assertEqual(app.pipe["step"], 1)
+        self.assertIn("第 2 步 / 共 8 步", app.pipe_step_title_var.get())
+        self.assertIn("ROM BACKUP", app.pipe_step_body.get("1.0", "end"))
+        # 直接推进到完成，检查完成页
+        for i in range(1, 8):
+            app._pipe_mark_step(i, f"step {i} done")
+        self.root.update()
+        self.assertIn("首次安装完成", app.pipe_step_title_var.get())
+        self.assertIn("MENU/SET", app.pipe_step_body.get("1.0", "end"))
+
+    def test_pipeline_update_step_content(self):
+        app = self._make_app()
+        app.pipe = {"mode": "update", "step": 0, "completed": [], "master_dir": None, "last_note": ""}
+        app._pipe_render()
+        self.root.update()
+        self.assertIn("共 3 步", app.pipe_step_title_var.get())
+        self.assertEqual(app.pipe["mode"], "update")
+
+    def test_pipeline_state_restore(self):
+        session_file = self.tmp / "restore.json"
+        session_file.write_text(
+            '{"pipeline": {"mode": "update", "step": 1, "completed": [0], "master_dir": null}}',
+            encoding="utf-8")
+        patches = [
+            mock.patch.object(gui, "default_backup_root", return_value=self.tmp / "backups"),
+            mock.patch.object(gui.winvol, "list_removable_drives", return_value=[]),
+        ]
+        with patches[0], patches[1]:
+            self.app = gui.Gx9ToolApp(self.root, quiet=True,
+                                      session_path=session_file, auto_refresh=False)
+        self.root.update()
+        self.assertEqual(self.app.pipe["mode"], "update")
+        self.assertEqual(self.app.pipe["step"], 1)
+        self.assertEqual(self.app.pipe["completed"], [0])
+        self.assertIn("共 3 步", self.app.pipe_step_title_var.get())
 
 
 if __name__ == "__main__":

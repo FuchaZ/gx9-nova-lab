@@ -57,10 +57,12 @@ def _add_common(p: argparse.ArgumentParser) -> None:
 
 def _add_asset_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--assets-dir", help="统一资产目录（GX9LDR.BIN / NOVAUI.BIN / 可选 NOVALUTS.BIN / 可选 LUTS/）")
+    p.add_argument("--share-dir", help="分享包文件夹（gx9nova所需文件分享，自动识别全部文件）")
     p.add_argument("--ldr", help="GX9LDR.BIN 路径（覆盖）")
     p.add_argument("--ui", help="NOVAUI.BIN 路径（覆盖）")
     p.add_argument("--luts", help="NOVALUTS.BIN 路径（可选；旧构建需要）")
     p.add_argument("--luts-dir", help="预烘焙 LUTS 目录（1..64.S5L，例如统一资产包的 LUTS/）")
+    p.add_argument("--cubes-dir", help=".cube 源文件夹（可选，如分享包里的胶片 LUT 文件夹）")
     p.add_argument("--bootfw", help="引导固件 GX9__V15.bin 路径（首次安装步骤 5）")
     p.add_argument("--policy-script", help="gx9_setpolicy.py 路径（用户自备）")
     p.add_argument("--official-fw", help="官方固件 v1.5 路径（回滚用）")
@@ -68,9 +70,11 @@ def _add_asset_args(p: argparse.ArgumentParser) -> None:
 
 def _ap_from_args(a) -> service.AssetPaths:
     return service.resolve_assets(
-        assets_dir=getattr(a, "assets_dir", None), ldr=getattr(a, "ldr", None),
+        assets_dir=getattr(a, "assets_dir", None), share_dir=getattr(a, "share_dir", None),
+        ldr=getattr(a, "ldr", None),
         ui=getattr(a, "ui", None), luts=getattr(a, "luts", None),
         bootfw=getattr(a, "bootfw", None), luts_dir=getattr(a, "luts_dir", None),
+        cubes_dir=getattr(a, "cubes_dir", None),
         policy_script=getattr(a, "policy_script", None), official_fw=getattr(a, "official_fw", None),
     )
 
