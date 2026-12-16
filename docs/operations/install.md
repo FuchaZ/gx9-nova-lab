@@ -23,7 +23,7 @@
 | `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 254,326 B / `fbc83da5…` |
 | `GX9__V15.bin`（仅首次安装） | 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载（本仓库不重新分发 GPLv3 引导层） | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（仅首次安装） | 同上 | 15,743 B / `0b182759…` |
-| `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --size 17`；上限 64，纯自定义构建不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
+| `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --start 1 --size 17`（仅 3D `.cube`；`.vlt` 需先导出为 `.cube`；已有 LUT 用 `--start <空槽>` 或 `gx9-tool write-luts` 自动找空位）；上限 64，不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
 
 说明：引导层文件不放进本仓库 Release，是因为 `hoangphi01/novax9` 虽为 GPLv3，但完整源码目前未公开；
 本仓库不重新托管这些二进制。详见根 README 与 `NOTICE`。
