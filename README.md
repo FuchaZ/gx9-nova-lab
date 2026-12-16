@@ -178,7 +178,7 @@
 - **当前推荐方式**：只用本文步骤 + 下方 AI 提示词，手动备份、写卡并校验；本仓库暂不提供自动化刷入工具。
 
 <a id="ai-deploy"></a>
-### 给小白：让 AI Agent 一步步帮你部署（复制这段提示词）
+### AI Agent 部署提示词（复制这段提示词）
 
 > 不需要懂代码或命令行：先按下面清单准备好东西，然后把代码块里的**整段提示词**原样复制给你的 AI Agent（能读写本地文件、执行命令的编程助手效果最好）。不要只发一个仓库链接，把提示词一起发给它。
 
@@ -193,7 +193,34 @@
 **安全提醒：**首次安装会向相机 EEPROM 写入 1 字节 policy 并刷写一次修改版引导固件，这是唯一有风险的阶段。只能用**你自己相机**导出的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`，**绝不能使用别人的备份**。已解锁机身升级只需写卡，不碰 EEPROM / 固件。
 
 ```text
-你是我的 gx9-nova-lab 部署助手。请一步一步帮我（小白用户）在 Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 MC282，官方固件必须为 Ver 1.5 / 0x0151）上安装本项目（NOVA GX9 + LUT 浮窗 v2，纯自定义 LUT 构建）。
+你是我的 gx9-nova-lab 部署助手。请一步一步帮我在 Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 MC282，官方固件必须为 Ver. 1.5 / 0x0151）上安装本项目（NOVA GX9 v14.1 + LUT 浮窗 v2，纯自定义 LUT 构建）。
+
+【固定入口（提示词可独立使用；以下 GitHub 链接已包含全部所需入口）】
+- 主仓库（main 分支）：https://github.com/FuchaZ/gx9-nova-lab
+- 主分支文件：https://github.com/FuchaZ/gx9-nova-lab/tree/main
+- 可构建源码分支（feat/custom-lut-only）：https://github.com/FuchaZ/gx9-nova-lab/tree/feat/custom-lut-only
+- 克隆主仓库：`git clone https://github.com/FuchaZ/gx9-nova-lab.git`
+- 克隆源码分支：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`
+- 当前 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v14.1
+- 最新 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/latest
+- 卡包直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/gx9-nova-card.zip
+- GX9LDR.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/GX9LDR.BIN
+- NOVAUI.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/NOVAUI.BIN
+- SHA256SUMS.txt 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/SHA256SUMS.txt
+- LICENSE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/LICENSE
+- NOTICE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/NOTICE
+- README 在线版：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md
+- 部署概览：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#deploy-overview
+- 首次安装：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#first-install
+- AI 提示词：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#ai-deploy
+- 安装文档：https://github.com/FuchaZ/gx9-nova-lab/blob/main/docs/operations/install.md
+- 回滚/救砖：https://github.com/FuchaZ/gx9-nova-lab/blob/main/docs/operations/recovery.md
+- 构建文档：https://github.com/FuchaZ/gx9-nova-lab/blob/main/docs/operations/build.md
+- 工具文档：https://github.com/FuchaZ/gx9-nova-lab/blob/main/tools/README.md
+- LUT 烘焙脚本：https://github.com/FuchaZ/gx9-nova-lab/blob/main/tools/bake_s5l_gx9.py
+- NOVAUI_M 原文件：https://raw.githubusercontent.com/FuchaZ/gx9-nova-lab/main/out/novaui-opt/NOVAUI_M.BIN
+- 上游引导层（GX9__V15.bin 与 gx9_setpolicy.py，首次安装需要）Release：https://github.com/hoangphi01/novax9/releases/tag/v0.1.0
+- 上游基座 NOVA GX9 v14.1 Release（对照/参考）：https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v14.1
 
 【总原则（必须遵守）】
 1. 先检测我的真实环境，再决定命令和步骤。不要假设操作系统、目录、SD 卡盘符、Python 命令名（python/python3/py）或工具链位置；每个路径都用占位符或以实际探测结果为准。所有命令都要适配我的系统（Windows / macOS / Linux）。
@@ -215,19 +242,19 @@
 - 是否需要自定义 LUT；如果需要，让我提供 .cube 文件夹路径（没有也可以先装）。
 
 【阶段 1：获取或构建并核验资产】
-1. 定位我的 gx9-nova-lab 仓库（我给你的目录或 clone 来的目录；不要假设固定路径）。如果还没有主仓库，请先 clone。
+1. 定位我的 gx9-nova-lab 仓库（我给你的目录或 clone 来的目录；不要假设固定路径）。如果还没有主仓库，请克隆 `https://github.com/FuchaZ/gx9-nova-lab.git`；需要源码构建时，请克隆分支 `feat/custom-lut-only`：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`。
 2. 获取当前版本的 GX9LDR.BIN（优先下载 Release，失败再源码构建）：
-   - **优先**：从本仓库的 GitHub Releases（最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `gx9-nova-v14.1`）下载 `gx9-nova-card.zip` 和/或 `GX9LDR.BIN`、`NOVAUI.BIN`。有 `gh` CLI 时可用 `gh release download gx9-nova-v14.1 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
+   - **优先**：从本仓库的 GitHub Releases（当前页面 https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v14.1 ，最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `gx9-nova-v14.1`）下载 `gx9-nova-card.zip`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/gx9-nova-card.zip ）和/或 `GX9LDR.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/GX9LDR.BIN ）、`NOVAUI.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v14.1/NOVAUI.BIN ）。有 `gh` CLI 时可用 `gh release download gx9-nova-v14.1 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
    - 下载后核对：`GX9LDR.BIN` 必须为 109,884 B，SHA-256 = 355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45。若 release 不可用、下载失败或哈希不符，再改用下面的源码构建：
-     - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）。
+     - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`（在线分支页：https://github.com/FuchaZ/gx9-nova-lab/tree/feat/custom-lut-only ）。
      - 在它的 `gx9-studio/` 目录运行 `sh ./build.sh`。如果当前系统不能直接运行，根据我的系统选择 WSL / Git Bash / MSYS2 或说明如何安装 `arm-none-eabi-gcc` 后在可用的类 Unix shell 里构建；不要伪造二进制。
      - 产物应在 `gx9-studio/out/GX9LDR.BIN`。预期：109,884 B，SHA-256 = 355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45。若构建失败或哈希不符：停下来报告完整报错，不要继续。
 3. 准备 NOVAUI.BIN：
    - **优先**使用 Release 中的 `NOVAUI.BIN`，或主仓库 `out/novaui-opt/NOVAUI_M.BIN` 复制到资产目录时改名为 `NOVAUI.BIN`（254,326 B，SHA-256 = fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427）。
-   - 如果该文件不存在，备选：`feat/custom-lut-only` 分支的 `gx9-studio/dist/NOVAUI.BIN`（321,924 B，SHA-256 = 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb）或 `out/novaui-opt/NOVAUI_C.BIN`（137,190 B，SHA-256 = 6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23）；选备选时告诉我中文显示可能不如 M 版完整。
+   - 如果该文件不存在，备选：`feat/custom-lut-only` 分支的 `gx9-studio/dist/NOVAUI.BIN`（321,924 B，SHA-256 = 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb）或 `out/novaui-opt/NOVAUI_C.BIN`（137,190 B，SHA-256 = 6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23）；在线获取 NOVAUI_M 可用 https://raw.githubusercontent.com/FuchaZ/gx9-nova-lab/main/out/novaui-opt/NOVAUI_M.BIN ；选备选时告诉我中文显示可能不如 M 版完整。
 4. 仅首次安装（原厂机）需要准备（这两个上游文件不随本仓库 Release 分发，需从上游下载并核对）：
    - 修改版引导固件 `GX9__V15.bin`（文件名两条下划线）：从 https://github.com/hoangphi01/novax9/releases/tag/v0.1.0 下载，或执行 `gh release download v0.1.0 -R hoangphi01/novax9 -p GX9__V15.bin`。预期 102,538,240 B，SHA-256 = e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918。不要从其他来源拿。
-   - 解锁脚本 `gx9_setpolicy.py`：从同一 release 下载（同上，把 `-p` 换成该脚本文件名，或浏览器/curl 下载）。预期 15,743 B，SHA-256 = 0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72。
+   - 解锁脚本 `gx9_setpolicy.py`：从同一 release 页面 https://github.com/hoangphi01/novax9/releases/tag/v0.1.0 下载（`gh release download v0.1.0 -R hoangphi01/novax9 -p 'gx9_setpolicy.py'`，或用浏览器/curl 从 release 页面下载）。预期 15,743 B，SHA-256 = 0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72。
 5. 把我系统上实际存在的哈希工具（sha256sum / shasum / PowerShell Get-FileHash / Python hashlib）用于以上每个文件，逐项报告实际大小和 SHA-256 前 16 位；任何一项不符就停止。
 6. 把核验过的文件整理到一个明确的临时资产目录（例如 `<工作目录>/assets/`），里面放齐 `GX9LDR.BIN`、`NOVAUI.BIN`；如果首次安装，再放 `GX9__V15.bin` 和 `gx9_setpolicy.py`；有 LUT 的话放 `LUTS/`（见阶段 4）。告诉我这个目录的实际绝对路径。
 
