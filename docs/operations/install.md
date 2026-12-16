@@ -23,7 +23,7 @@
 | `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 254,326 B / `fbc83da5…` |
 | `GX9__V15.bin`（仅首次安装） | 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载（本仓库不重新分发 GPLv3 引导层） | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（仅首次安装） | 同上 | 15,743 B / `0b182759…` |
-| `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --start 1 --size 17`（仅 3D `.cube`；`.vlt` 需先导出为 `.cube`；已有 LUT 用 `--start <空槽>` 或 `gx9-tool write-luts` 自动找空位）；上限 64，不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
+| `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --start 1 --size 17`（仅 3D `.cube`；`.vlt` 需先导出为 `.cube`；已有 LUT 先列出占用槽位、用 `--start <连续空闲槽号>`，不覆盖已有 LUT）；上限 64，不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
 
 说明：引导层文件不放进本仓库 Release，是因为 `hoangphi01/novax9` 虽为 GPLv3，但完整源码目前未公开；
 本仓库不重新托管这些二进制。详见根 README 与 `NOTICE`。
@@ -51,8 +51,7 @@
 ## 5. 写卡与回滚
 
 - 手动：先备份卡上将被覆盖的文件 → 复制到卡根（不能套文件夹）→ 安全弹出 → 插回相机 → 冷启动。
-- Windows 可用 [`gx9-tool/`](../../gx9-tool/README.md)（Python 3.10+，无 pip 依赖）做校验、备份、
-  事务写卡、写后读回与失败回滚；相机侧 EEPROM 写回/刷机始终由用户手动完成。
+- 当前**只通过手动流程与 AI 提示词**部署；`gx9-tool/` 尚未完善、未在真实 SD 卡/真机验证，暂不纳入安装/刷入方式。
 - 回滚/救回见 [`recovery.md`](recovery.md)。
 
 ## 6. 按键区分（service mode vs 刷机）

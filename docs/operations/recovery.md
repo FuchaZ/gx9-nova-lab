@@ -12,7 +12,7 @@
 | 本次启动回到原厂 | 拔卡，或开机时**按住 `DISP` 约 1 秒** |
 | 临时停用卡载荷 | 删除/改名卡根 `GX9LDR.BIN`（先备份），或拔卡 |
 | 3 次启动失败熔断 | `GX9BOOT.RUN` 连续 3 次失败自动跳过加载；排除问题后删除该文件恢复 |
-| 还原卡文件 | 用电脑端备份恢复 `GX9LDR.BIN` / `NOVAUI.BIN` / `GX9CFG.BIN` / `LUTS/`（`gx9-tool restore-last` 也可） |
+| 还原卡文件 | 用电脑端备份恢复 `GX9LDR.BIN` / `NOVAUI.BIN` / `GX9CFG.BIN` / `LUTS/`（手动从电脑备份复制） |
 | 彻底恢复原厂 | 用自己的 EEPROM 母版 `GX9F/A/U.TXT` 在工程菜单 `ROM BACKUP → SD→DSC` 写回，再刷回官方 v1.5 固件 |
 
 > **绝不要使用别人的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`**：内含本机独有的校准数据。

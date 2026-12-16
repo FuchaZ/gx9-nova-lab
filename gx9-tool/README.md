@@ -1,5 +1,9 @@
 # gx9工具（v0.1.0 初版）
 
+> **状态：实验性 / 未完善，暂不纳入现行刷入与部署方式。** 本工具尚未在真实 SD 卡上写卡、未连接真实相机验证；
+> 当前推荐安装/升级流程见根目录 [`README.md`](../README.md) 与 [`docs/operations/install.md`](../docs/operations/install.md)，
+> 只使用手动步骤 + AI 部署提示词；请勿在主力卡上依赖本工具。
+
 **gx9工具** 是 DC-GX9 / GX7 Mark III（`MC282`，官方固件 v1.5 / `0x0151`）NOVA GX9 部署链的
 一站式 Windows 程序：图形界面 + 同源命令行，只依赖 Python 3.10+ 标准库（tkinter 仅 GUI 需要）。
 

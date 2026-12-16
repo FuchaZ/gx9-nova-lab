@@ -12,12 +12,12 @@
 | LUT 浮窗 v2 | 长按 AF/AE 唤起、8×34 玻璃卡片、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 收起；真机通过 2026-12-15 |
 | 纯自定义 SD LUT | 移除内置 56 款/分类与 `NOVALUTS.BIN` 回退；`A:\LUTS\1..64.S5L` 上限 64；真机通过 2026-12-16 |
 | 中文 LUT 名全链路 | 浮窗/HUD 2-bit + UTF-8 修复；水印 f0/f1 中文回退；NOVAUI_M 601 汉字；真机通过 2026-12-16 |
-| 发布与部署工具 | GitHub Release `card-20261216`（卡包 + LICENSE/NOTICE）；`gx9-tool` GUI/CLI；README AI 部署提示词 |
+| 发布与部署方式 | GitHub Release `card-20261216`（卡包 + LICENSE/NOTICE）；README AI 部署提示词（当前只用手动流程 + 提示词；`gx9-tool` 实验性，暂不纳入刷入方式） |
 
 ## 2. 下一步
 
 1. **维护当前构建**：任何新构建先过 `build.sh`、`verify_gxld.py`、host 测试与真机验证，再更新
-   `gx9-tool` 锚点、README、[`status.md`](status.md) 与 Release。预算维持 `__bss_end ≤ 0x047df000`。
+   README、[`status.md`](status.md) 与 Release（`gx9-tool` 暂不纳入刷入流程，暂不维护其锚点）。预算维持 `__bss_end ≤ 0x047df000`。
 2. **结合 luminol**：读 [`analysis/luminol.md`](analysis/luminol.md) 与缺口清单
    [`analysis/luminol-gaps-2026-12-15.md`](analysis/luminol-gaps-2026-12-15.md)，在 nova-gx9 基座上
    选择可移植的软件层模式；FDL 文字接口（M3）是已知真缺口。

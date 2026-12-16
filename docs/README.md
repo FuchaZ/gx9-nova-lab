@@ -68,11 +68,11 @@
 
 | 位置 | 内容 |
 |---|---|
-| 本仓库 `main` | 文档、工具、`gx9-tool/`、`out/` 索引与 `main` 上的 `NOVAUI` 字库变体 |
+| 本仓库 `main` | 文档、工具、实验性 `gx9-tool/`、`out/` 索引与 `main` 上的 `NOVAUI` 字库变体 |
 | `feat/custom-lut-only` 分支 | 现行可构建源码（`gx9-studio/`、`build.sh`）；`GX9LDR.BIN` 从该分支构建 |
 | [`../archive/legacy/`](../archive/legacy/README.md) | 旧 navv 载荷源码、补丁、探针与早期研究脚本 |
 | [`../tools/`](../tools/README.md) · [`../usb/`](../usb/README.md) | 离线工具 / service mode 工具（会连相机，慎用） |
-| [`../gx9-tool/`](../gx9-tool/README.md) | Windows 部署助手（GUI + CLI） |
+| [`../gx9-tool/`](../gx9-tool/README.md) | 实验性 Windows 工具（未完善；暂不纳入刷入/部署流程） |
 | [`../out/README.md`](../out/README.md) | 产物与日志索引（大二进制不入库） |
 
 ## 5. 命名与写作规范

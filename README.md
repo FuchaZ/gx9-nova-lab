@@ -171,7 +171,7 @@
 **写卡方式**
 
 - **手动（所有系统）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）。
-- **`gx9-tool`（Windows 10/11 + Python 3.10+，无 pip 依赖）**：[`gx9-tool/`](gx9-tool/README.md) 提供 GUI 与同源 CLI，支持资产校验、电脑端备份、事务写卡、写后读回、失败自动回滚，以及首次安装 6 步向导；**相机上的 EEPROM 写回和刷机永远由你手动完成**，工具不会自动刷写。
+- **当前推荐方式**：只用本文步骤 + 下方 AI 提示词，手动备份、写卡并校验；本仓库暂不提供自动化刷入工具。
 
 <a id="ai-deploy"></a>
 ### 给小白：让 AI Agent 一步步帮你部署（复制这段提示词）
@@ -182,7 +182,7 @@
 
 1. **相机**：Panasonic Lumix DC-GX9 / GX7 Mark III（内部型号 `MC282`），官方固件必须严格为 **Ver. 1.5（`0x0151`）**——在相机菜单「设置 → 版本显示」确认。GX80 / GX85 / GX7 Mark II（`MC262`）或其他机型**不要装**。
 2. **电池与 SD 卡**：电池满电（首次安装全程不能断电/拔卡/拔卡仓）；一张 SD 卡（建议先在相机内格式化；卡上如有照片请先自行备份）；读卡器。
-3. **电脑与网络**：能上网；Git（克隆仓库/获取工具用）；Python 3.10+（可选，用于 `gx9-tool` 与 LUT 烘焙）。**正常安装不需要自己编译**：Release 已提供已核验的卡文件；只有想自行构建或 Release 不可用时，才需要 `arm-none-eabi-gcc` 工具链和一个能运行 `build.sh` 的 shell（Linux/macOS 原生；Windows 可用 WSL 或 Git Bash/MSYS2）。
+3. **电脑与网络**：能上网；Git（克隆仓库/获取工具用）；Python 3.10+（可选，仅 LUT 烘焙需要）。**正常安装不需要自己编译**：Release 已提供已核验的卡文件；只有想自行构建或 Release 不可用时，才需要 `arm-none-eabi-gcc` 工具链和一个能运行 `build.sh` 的 shell（Linux/macOS 原生；Windows 可用 WSL 或 Git Bash/MSYS2）。
 4. **首次安装（仅原厂机）额外需要**：能访问 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载 `GX9__V15.bin` 与 `gx9_setpolicy.py`（提示词会让 AI 核对哈希；本仓库 Release 不重新托管这两个 GPLv3 上游文件）；电脑上一个长期保存 EEPROM 母版的文件夹。
 5. **可选**：你想用的 `.cube` LUT 文件（3D LUT；`.vlt` 需先自己用 Resolve 等工具导出为 `.cube`，烘焙脚本不支持 `.vlt`；没有 LUT 也能装，界面会显示空列表）。
 
@@ -193,7 +193,7 @@
 
 【总原则（必须遵守）】
 1. 先检测我的真实环境，再决定命令和步骤。不要假设操作系统、目录、SD 卡盘符、Python 命令名（python/python3/py）或工具链位置；每个路径都用占位符或以实际探测结果为准。所有命令都要适配我的系统（Windows / macOS / Linux）。
-2. 先读仓库文档再动手：至少读 README.md、docs/operations/install.md、docs/operations/recovery.md、docs/operations/build.md、gx9-tool/README.md。以仓库文档为准；不要编造文件名、下载 URL、SHA-256、命令输出或成功结果。
+2. 先读仓库文档再动手：至少读 README.md、docs/operations/install.md、docs/operations/recovery.md、docs/operations/build.md。以仓库文档为准；不要编造文件名、下载 URL、SHA-256、命令输出或成功结果。
 3. 一次只推进一个阶段/检查点：先说明目的、要我在相机或电脑上做什么、预期现象和完成判据，等我确认后再继续。任何写 SD 卡、写 EEPROM、刷固件的操作前，先明确说明风险和将要改动什么，并问我是否继续。
 4. 相机上的工程菜单操作（ROM BACKUP → DSC→SD / SD→DSC）和固件刷写（按住回放键开机）只能由我手动完成；你负责给出准确步骤、预期现象和完成判据，并在每步后等我反馈。不要尝试自动执行这些步骤。
 5. 绝不使用别人的 GX9F.TXT / GX9A.TXT / GX9U.TXT；只能用我这台相机自己导出的备份。不要在任何日志或回复里输出这些文件的内容。
@@ -248,20 +248,14 @@
 2. 备份卡根现有的 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN（如有）、GX9CFG.BIN（如有）和整个 LUTS/ 到电脑固定目录。
 3. 清理旧版遗留（先备份再删）：NOVAHOLD.CFG、NOVAHOLD.LOG、NOVALANG.BIN、NOVAUI.CFG、NOVAUI.LUT、GX9BOOT.RUN、NOVADBG.TXT；保留 GX9CFG.BIN 和我的 LUTS/。
 4. 把核验过的 `GX9LDR.BIN`、`NOVAUI.BIN` 复制到 SD 卡**根目录**；可选把 `LUTS/1..64.S5L` 放在卡根 `LUTS/`（总数不超过 64；纯自定义构建不需要 NOVALUTS.BIN）。写前把新增/替换/删除清单（文件、大小、SHA-256 前 16 位）给我看，我确认后再写；写后逐文件读回核对。macOS 上注意安全弹出前清理 `._*` 资源文件。
-5. 如果我的系统是 Windows 10/11 且 Python 3.10+ 可用，可以优先用仓库自带 `gx9-tool`（不强制）：
-   - `python gx9-tool/gx9_tool.py selftest` 先自检。
-   - 先只读检查：`verify-assets --assets-dir <资产目录>`、`scan`、`check --drive <盘符> --assets-dir <资产目录>`。
-   - 写运行卡：`upgrade --drive <盘符> --assets-dir <资产目录>` 先看预览，确认后加 `--apply --confirm-word GX9`（只接受可移动 FAT32/exFAT 卡，自动备份、读回、失败回滚）。
-   - 首次安装可让我自己在终端运行 `python gx9-tool/gx9_tool.py` 用图形向导，或 `first-install --drive <盘符> --assets-dir <资产目录>`（交互式）；相机侧步骤仍由我手动操作。
-   - 不是 Windows 或没有 Python 就按上面的手动复制 + 哈希核对流程做，不要强行运行 gx9-tool。
-6. 安全弹出 SD 卡，插回相机，拔掉电池约 30 秒再装回电池开机（冷启动；GX9 电源开关是软关机，不拔电池不生效）。
+5. 安全弹出 SD 卡，插回相机，拔掉电池约 30 秒再装回电池开机（冷启动；GX9 电源开关是软关机，不拔电池不生效）。
 
 【阶段 5：验收、LUT 与收尾】
 1. 相机取景约 1 秒后，长按 MENU/SET ≥ 0.5 秒：应进入 NOVA GX9 菜单；长按 AF/AE ≥ 0.6 秒：应唤出 LUT 浮窗。可到「显示 → 极简取景 HUD」打开 HUD 检查。若菜单/浮窗没出现，按 README 的排查清单逐项检查（卡根文件、冷启动、SHA-256、旧文件残留），不要盲目重刷。
 2. 可选 LUT（只有我提供 LUT 文件时做；没有或转换失败就跳过，不影响主安装）：
    - **格式**：只支持 3D `.cube`（`LUT_3D_SIZE` 2–65；含 `LUT_1D_SIZE` 的 shaper LUT 不支持）。`.vlt` 烘焙脚本未实现，必须先让我用 Resolve/其他 LUT 工具导出为 `.cube`（不要直接改扩展名）；转换不了就跳过 LUT。
    - **准备输入目录**：建一个临时目录（如 `<工作目录>/cubes/`），只放要装的 `.cube` 文件（不要放 `.vlt`、子目录或无关文件；`--batch` 只扫描目录第一层，遇到 `.vlt` 会报错退出）。确认文件数 1..64，且不超过卡上 LUT 总槽位 64。
-   - **烘焙到 S5L**：卡根 `LUTS/` 为空时运行 `python tools/bake_s5l_gx9.py --batch <cubes目录> --out-dir <SD卡>/LUTS --nova-slots --start 1 --size 17`。如果卡上已有 LUT，**不要从 1 开始覆盖**：优先在 Windows 用 `gx9-tool write-luts --drive <盘符> --input <cubes目录>`（自动找空槽并维护 `LUTS/S5L.TXT`），或先备份并确认连续空闲槽后用 `--start <空槽号>`；没有空槽就停止并告诉我。
+   - **烘焙到 S5L**：卡根 `LUTS/` 为空时运行 `python tools/bake_s5l_gx9.py --batch <cubes目录> --out-dir <SD卡>/LUTS --nova-slots --start 1 --size 17`。如果卡上已有 LUT：先列出 `LUTS/*.S5L` 占用情况，找连续空闲槽号，备份原文件后用 `--start <第一个空闲槽号>`；不要覆盖已有槽位，剩余槽位不足就停止并告诉我。`S5L.TXT` 是辅助清单（相机按 `LUTS\1..64.S5L` 文件名扫描，不依赖它），可备份并在需要时手工合并。
    - **校验**：每个输出 `N.S5L` 应为 22,660 B（17³），`LUTS/` 总数 ≤ 64，脚本会写 `LUTS/S5L.TXT`；运行前把“输入文件 → 输出槽位/文件名”清单给我确认，写前备份、写后核对数量/大小/SHA-256，并可用 `python tools/bake_s5l_gx9.py --info <文件>` 检查。
    - **中文标题**：标题取 `.cube` 的 `TITLE`（≤23 UTF-8 字节）或文件名；NOVAUI_M 601 汉字未覆盖的字会缺字，先告诉我并记下，不要假装显示正常；需要时用 `tools/rebuild_novaui_misans.py --lut-dir <cubes目录> --update-extra-file ...` 重建 NOVAUI（见 docs/operations/build.md）并重新核对哈希。
 3. 给我一份最终完成清单：卡根文件列表与实际 SHA-256、是否执行过首次安装（机身是否已解锁）、相机验收结果、后续如何添加/替换 LUT。
@@ -420,7 +414,7 @@ cd gx9-nova-gx9/gx9-studio
   ```bash
   python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <SD卡>/LUTS --nova-slots --start 1 --size 17
   ```
-  空卡/空 `LUTS/` 从 1 开始；已有 LUT 时用 `--start <空闲槽号>`（或 Windows 下 `gx9-tool write-luts` 自动找空位并维护清单），不要覆盖已有槽位。`LUTS` 总数 ≤ 64；`.cube` 直接放 `A:\LUTS\1..64.CUB` 仍可兜底（较慢，不推荐）。
+  空卡/空 `LUTS/` 从 1 开始；已有 LUT 时先列出占用槽位、找连续空闲槽后用 `--start <空闲槽号>`，不要覆盖已有槽位。`LUTS` 总数 ≤ 64；`.cube` 直接放 `A:\LUTS\1..64.CUB` 仍可兜底（较慢，不推荐）。
 - 旧卡根 `LUT00..03.S5L` 请改名/复制为 `A:\LUTS\1.S5L` 等编号。
 
 <a id="update-rollback"></a>
@@ -558,7 +552,7 @@ cd gx9-nova-gx9/gx9-studio
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `docs/` · `archive/` | 现行文档（[`docs/README.md`](docs/README.md)）/ 历史文档与旧源码（[`archive/README.md`](archive/README.md)） |
-| `gx9-tool/` · `tools/` · `usb/` | Windows 部署助手 / 离线工具 / service-mode 工具（慎用） |
+| `gx9-tool/` · `tools/` · `usb/` | 实验性 Windows 工具（暂不纳入刷入/部署流程）/ 离线工具 / service-mode 工具（慎用） |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁、探针与早期研究脚本（历史参考） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |
 | `.nova-src/` | `frxncyyy/nova` 本地只读克隆（不入库） |
