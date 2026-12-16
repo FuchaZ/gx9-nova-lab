@@ -35,6 +35,7 @@ namespace NovaGx9
         List<LutEntry> entries = new List<LutEntry>();
         List<int> occupied = new List<int>();
         RButton bakeButton;
+        bool autoLutTried;
 
         public LutPage(MainForm m) : base(m)
         {
@@ -194,6 +195,22 @@ namespace NovaGx9
                 grid.Columns[2].Width = T.U(120);
                 grid.Columns[3].Width = T.U(50);
                 grid.Columns[4].Width = T.U(170);
+            }
+            if (!autoLutTried && entries.Count == 0)
+            {
+                autoLutTried = true;
+                string folder = Locator.FindLutFolder();
+                if (!string.IsNullOrEmpty(folder))
+                {
+                    List<string> files = new List<string>(Directory.GetFiles(folder, "*.cube"));
+                    files.Sort(StringComparer.OrdinalIgnoreCase);
+                    if (files.Count > 0)
+                    {
+                        AddPaths(files.ToArray());
+                        status.Text = "已自动发现 exe 旁边分享包里的 " + entries.Count + " 个 .cube（" + folder + "），已加入列表；不需要可点「清空列表」。";
+                        status.ForeColor = T.Text2;
+                    }
+                }
             }
             ReloadOccupancy();
         }

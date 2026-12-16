@@ -229,6 +229,45 @@ namespace NovaGx9
             return kind;
         }
 
+        /// <summary>在 exe 同目录附近查找分享包里的 .cube 文件夹（例如「★精选胶片模拟Lut…」）。</summary>
+        public static string FindLutFolder()
+        {
+            string best = "";
+            int bestCount = 0;
+            List<string> roots = new List<string>();
+            roots.Add(Fs.ExeDir);
+            try
+            {
+                string parent = Path.GetDirectoryName(Fs.ExeDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (!string.IsNullOrEmpty(parent) && parent.Length > 3) roots.Add(parent);
+            }
+            catch { }
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
+                try
+                {
+                    foreach (string dir in Directory.GetDirectories(root))
+                    {
+                        string name = Path.GetFileName(dir);
+                        if (name.StartsWith(".") || name.Equals("out", StringComparison.OrdinalIgnoreCase) ||
+                            name.Equals("更新", StringComparison.OrdinalIgnoreCase)) continue;
+                        int count = 0;
+                        try { count = Directory.GetFiles(dir, "*.cube").Length; }
+                        catch { count = 0; }
+                        if (count > bestCount)
+                        {
+                            bestCount = count;
+                            best = dir;
+                        }
+                    }
+                }
+                catch { }
+                if (bestCount > 0) break;
+            }
+            return best;
+        }
+
         public static string FindOfficialFirmware(out string path)
         {
             path = "";
