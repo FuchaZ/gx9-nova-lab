@@ -66,7 +66,7 @@
 |---|---|---|
 | `README.md` | 用户门面：安装、AI 提示词、使用、FAQ | ✅ |
 | `docs/` | 现行文档（入口 [`docs/README.md`](README.md)） | ✅ |
-| `gx9-tool/` | 实验性 Windows 工具（GUI+CLI；未完善，**暂不纳入当前刷入/部署流程**） | ✅ |
+| `gx9-tool/` | 实验性 Windows 工具（GUI+CLI；已同步 v14.1 部署流程、无 USB 驱动/Zadig；未真机验证，**暂不纳入当前刷入/部署流程**） | ✅ |
 | `tools/` | 离线工具：造包/验包/解包/烘焙/重打包/NOVAUI 字库/文档检查 | ✅ |
 | `usb/` | service mode 工具（会连相机，慎用） | ✅ |
 | `archive/` | 历史归档：旧文档、旧分析、旧源码（`archive/legacy/`） | ✅ |

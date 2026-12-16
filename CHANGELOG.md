@@ -6,6 +6,18 @@
 
 ## 2026-12-16
 
+### gx9-tool 同步当前 v14.1 部署流程（移除 USB/Zadig 驱动编排）
+
+- **移除驱动子系统**：删除 `gx9tool/usb_driver.py`、`zadig_sources.example.json` 与 `test_usb_driver.py`；
+  CLI 移除 `usb-status` / `driver-download` / `driver-install`，GUI 移除「USB 驱动」页（主页面 6→5），
+  自检移除 USB 分类项。当前部署流程只读写 SD 卡 + 相机按键操作，不需要 USB 驱动或 Zadig。
+- **资产探测对齐 v14.1**：`service.guess_default_assets` 优先 `out/card-v14.1-port-20261216/`
+  （`GX9LDR.BIN 355bb137…` + `NOVAUI.BIN fbc83da5…` + `LUTS/`），不再默认附带 `NOVALUTS.BIN`；
+  README 默认路径/命令示例与第 7 节同步更新，`.gitignore` 移除 Zadig 清单条目。
+- **测试与产物**：`python -m unittest` 94 项 OK（1 跳过）、`selftest` 16 项 PASS；
+  `python gx9-tool/build_exe.py` 重建 exe（`gx9工具.exe` 13,255,573 B / `a85bbf1c…`、
+  `gx9工具-cli.exe` 13,259,199 B / `f4851890…`）；根 README / docs 中的 gx9-tool 描述同步更新。
+
 ### 合并上游 NOVA GX9 v14.1 基座（移植到 `feat/custom-lut-only`）
 
 - **合并**：`nova-gx9-v14.1`（tag `15f6a64`）合入 `feat/custom-lut-only`；保留本项目全部增量

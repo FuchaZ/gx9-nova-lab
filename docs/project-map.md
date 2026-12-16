@@ -36,7 +36,7 @@
 | `feat/custom-lut-only` 分支 `gx9-studio/` | 现行源码（`gx9_ldr.c`、`gx9_ui.c`、`gx9_hud.c`、`gx9_float.c`、`gx9_s5l.c`、`gx9_post.c`…）与 `build.sh` |
 | `main` 分支 `out/novaui-opt/` | NOVAUI 字库变体 `NOVAUI_A/B/C/M.BIN`（M 为当前验证版） |
 | `main` 分支 `tools/` | 离线工具：解包/造包/验签/LUT 烘焙/NOVAUI 重打包/文档链接检查 |
-| `main` 分支 `gx9-tool/` | 实验性 Windows 工具（未完善，未真机验证；**暂不纳入刷入/部署流程**） |
+| `main` 分支 `gx9-tool/` | 实验性 Windows 工具（已同步 v14.1 部署流程、无 USB 驱动/Zadig；未真机验证；**暂不纳入刷入/部署流程**） |
 | `main` 分支 `usb/` | service mode 工具（会连相机，慎用） |
 | `archive/legacy/port/` | 旧 navv 载荷源码（`navv4/` 为旧基线；历史与回归参考） |
 | `archive/legacy/patches/` | 相对参考实现的历史补丁集（`gx9-nova-menu/`） |

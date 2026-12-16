@@ -584,7 +584,7 @@ cd gx9-nova-gx9/gx9-studio
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `docs/` · `archive/` | 现行文档（[`docs/README.md`](docs/README.md)）/ 历史文档与旧源码（[`archive/README.md`](archive/README.md)） |
-| `gx9-tool/` · `tools/` · `usb/` | 实验性 Windows 工具（暂不纳入刷入/部署流程）/ 离线工具 / service-mode 工具（慎用） |
+| `gx9-tool/` · `tools/` · `usb/` | 实验性 Windows 工具（v0.2.1 圆角一键安装流水线，已同步 v14.1 部署流程、无 USB 驱动/Zadig；未真机写入验证，暂不纳入刷入/部署流程）/ 离线工具 / service-mode 工具（慎用） |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁、探针与早期研究脚本（历史参考） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |
 | `.nova-src/` | `frxncyyy/nova` 本地只读克隆（不入库） |
