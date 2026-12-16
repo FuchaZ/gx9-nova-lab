@@ -61,37 +61,62 @@ def _latest_dir(parent: Path, prefix: str) -> Optional[Path]:
 
 
 def guess_default_assets(repo_root: Optional[str | Path] = None) -> AssetPaths:
-    """按仓库本地已知位置探测默认资产（全部可选；不存在则留空）。"""
+    """按仓库本地已知位置探测默认资产（全部可选；不存在则留空）。
+
+    当前部署流程（v14.1 纯自定义 LUT 构建）优先使用 ``out/card-v14.1-port-*`` 快照；
+    更早的构建仅作为回退候选。纯自定义构建不需要 NOVALUTS.BIN（仅在显式指定时使用）。
+    """
     repo = Path(repo_root) if repo_root else REPO_ROOT
     ap = AssetPaths()
-    custom = repo / "out" / "card-custom-lut-only-20261215"
-    ldr_candidates = [
-        custom / "GX9LDR.BIN",
-        repo.parent / "gx9-nova-gx9" / "gx9-studio" / "out" / "GX9LDR.BIN",
-        repo / "out" / "card-s5l-unified-20261215" / "GX9LDR.BIN",
-        repo / "out" / "card-lut-float-20261215" / "GX9LDR.BIN",
-        repo / "out" / "card-nova-gx9-v12" / "GX9LDR.BIN",
+    current_dirs: list[Path] = []
+    latest = _latest_dir(repo / "out", "card-v14.1-port-")
+    if latest is not None:
+        current_dirs.append(latest)
+    current_dirs += [
+        repo / "out" / "card-v14.1-port-20261216",
+        repo / "out" / "card-custom-lut-only-20261215",
+        repo / "out" / "card-s5l-unified-20261215",
+        repo / "out" / "card-lut-float-20261215",
+        repo / "out" / "card-nova-gx9-v12",
     ]
-    for c in ldr_candidates:
-        if c.is_file():
-            ap.ldr = c
+    for d in current_dirs:
+        if (d / "GX9LDR.BIN").is_file():
+            ap.ldr = d / "GX9LDR.BIN"
             break
+    if ap.ldr is None:
+        sibling = repo.parent / "gx9-nova-gx9" / "gx9-studio" / "out" / "GX9LDR.BIN"
+        if sibling.is_file():
+            ap.ldr = sibling
+    if ap.ldr is not None and (ap.ldr.parent / "NOVAUI.BIN").is_file():
+        ap.ui = ap.ldr.parent / "NOVAUI.BIN"
+    if ap.ui is None:
+        for c in (repo / "out" / "novaui-opt" / "NOVAUI_M.BIN",
+                  repo / "out" / "card-v14.1-port-20261216" / "NOVAUI.BIN",
+                  repo / "out" / "card-custom-lut-only-20261215" / "NOVAUI.BIN",
+                  repo / "out" / "card-nova-gx9-v12" / "NOVAUI.BIN"):
+            if c.is_file():
+                ap.ui = c
+                break
     for name, attr in (
-        (custom / "NOVAUI.BIN", "ui"),
-        (repo / "out" / "card-nova-gx9-v12" / "NOVAUI.BIN", "ui"),
-        (repo / "out" / "card-nova-gx9-v12" / "NOVALUTS.BIN", "luts"),
         (repo / "out" / "packages" / "nova-gx9" / "GX9__V15.bin", "bootfw"),
         (repo / "firmware" / "GX9__V15.bin", "official_fw"),
     ):
         if name.is_file():
             setattr(ap, attr, name)
-    # 纯自定义 LUT 构建：不再默认套用旧统一卡包的 1..56 自带 LUT 目录
-    luts_dir = (custom / "LUTS") if (custom / "LUTS").is_dir() else None
+    # 纯自定义 LUT 构建：LUTS 与主程序同目录优先（当前快照），旧统一卡包仅作回退
+    luts_dir = None
+    if ap.ldr is not None and (ap.ldr.parent / "LUTS").is_dir():
+        luts_dir = ap.ldr.parent / "LUTS"
     if luts_dir is None:
-        latest = _latest_dir(repo / "out", "card-custom-lut-")
-        if latest is not None and (latest / "LUTS").is_dir():
-            luts_dir = latest / "LUTS"
-    if luts_dir is not None and luts_dir.is_dir():
+        for d in current_dirs:
+            if (d / "LUTS").is_dir():
+                luts_dir = d / "LUTS"
+                break
+    if luts_dir is None:
+        latest_lut = _latest_dir(repo / "out", "card-custom-lut-")
+        if latest_lut is not None and (latest_lut / "LUTS").is_dir():
+            luts_dir = latest_lut / "LUTS"
+    if luts_dir is not None:
         ap.luts_dir = luts_dir
     ap.policy_script = policy.find_policy_script(repo)
     return ap

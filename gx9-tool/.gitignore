@@ -4,9 +4,6 @@ __pycache__/
 *.pyo
 .pytest_cache/
 
-# 用户本地填入的 Zadig 来源清单（模板见 zadig_sources.example.json）
-zadig_sources.json
-
 # PyInstaller 打包中间产物与 dist（exe 本地构建产物，不入库）
 build/
 dist/

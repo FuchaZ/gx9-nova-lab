@@ -1,4 +1,4 @@
-# gx9工具（v0.1.0 初版）
+# gx9工具（v0.1.0 · 已同步 v14.1 部署流程）
 
 > **状态：实验性 / 未完善，暂不纳入现行刷入与部署方式。** 本工具尚未在真实 SD 卡上写卡、未连接真实相机验证；
 > 当前推荐安装/升级流程见根目录 [`README.md`](../README.md) 与 [`docs/operations/install.md`](../docs/operations/install.md)，
@@ -10,20 +10,23 @@
 它把原本需要手工分步的流程做成一个可运行的整体：
 
 **只读扫卡与状态分流 → 资产哈希校验 → 写前预览与用户确认 → 电脑端备份 → 事务写卡 → 写后读回 →
-失败自动回滚 → 首次安装 6 步向导（含 EEPROM 母版备份、解锁版三件套准备）→ 回滚/恢复 →
-LUT 烘焙（S5L）→ Windows service 模式 USB（`04DA:2370`）驱动检测与 Zadig 安装编排。**
+失败自动回滚 → 首次安装 6 步向导（含 EEPROM 母版备份、解锁版三件套准备）→ 回滚/恢复 → LUT 烘焙（S5L）。**
 
-> 初版状态：**离线实现 + 110 项单元测试（含 6 项 GUI 冒烟）+ 17 项离线自检全部通过**；**未在真实 SD 卡上写卡、未连接真实相机、
-> 未执行真实 Zadig 安装**。首次真机使用请先用备用卡按第 10 节验证。
+> **已同步当前部署流程（NOVA GX9 v14.1 纯自定义 LUT 构建）**：默认资产优先探测
+> `out/card-v14.1-port-20261216/`（`GX9LDR.BIN 355bb137…` + `NOVAUI.BIN fbc83da5…` + `LUTS/`）；
+> 纯自定义构建不需要 `NOVALUTS.BIN`；**不需要 USB 驱动或 Zadig**（主流程只读写 SD 卡，不连接相机）。
+>
+> 初版状态：**离线实现 + 94 项单元测试 + 16 项离线自检全部通过**；**未在真实 SD 卡上写卡、未连接真实相机**。
+> 首次真机使用请先用备用卡按第 10 节验证。
 
 ## 1. 适用范围与安全边界
 
 - 仅适用于 **Panasonic Lumix DC-GX9 / GX7 Mark III（`MC282`）官方固件 v1.5（`0x0151`）**；
   切勿用于 GX80 / GX85 / GX7 Mark II（`MC262`）或其他机型。
-- 本工具**不做**：不格式化 SD 卡；不删除用户照片；不自动刷写固件/NAND/EEPROM；不连相机发送 USB 命令；
+- 本工具**不做**：不格式化 SD 卡；不删除用户照片；不自动刷写固件/NAND/EEPROM；不连相机、不发送 USB 命令；
   不复制/执行 S5 助手里的任何程序；不把第三方二进制、固件、LUT 或样张打包进仓库。
-- 本工具**不随附二进制**（`GX9__V15.bin`、`GX9LDR.BIN`、`NOVAUI.BIN`、`NOVALUTS.BIN`、`gx9_setpolicy.py`、
-  Zadig 等均由用户自备或从本仓库本地 `out/` 取用）；只记录 SHA-256 锚点。
+- 本工具**不随附二进制**（`GX9__V15.bin`、`GX9LDR.BIN`、`NOVAUI.BIN`、`gx9_setpolicy.py` 以及旧版才需要的
+  `NOVALUTS.BIN` 等均由用户自备或从本仓库本地 `out/` 取用）；只记录 SHA-256 锚点。
 - 三件套 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT` 是每台机身唯一的 EEPROM 校准数据：工具只在本机电脑与 SD 卡之间
   复制、只记录文件名/大小/SHA-256，**日志与界面绝不显示其内容**，不会上传，**绝不能外传或使用别人的备份**。
 - 危险相机操作（工程菜单 `ROM BACKUP → SD→DSC` 写回 EEPROM、按住回放键 ▶ 刷写引导固件）**只给步骤与完成判据**，
@@ -37,7 +40,7 @@ LUT 烘焙（S5L）→ Windows service 模式 USB（`04DA:2370`）驱动检测�
 # 图形界面（无子命令默认 GUI；标题为“gx9工具”）
 python gx9-tool/gx9_tool.py
 
-# 离线自检（不会碰真实 SD 卡、相机、驱动安装或网络）
+# 离线自检（不会碰真实 SD 卡、相机或网络）
 python gx9-tool/gx9_tool.py selftest
 
 # 查看帮助 / 各子命令
@@ -48,7 +51,7 @@ python gx9-tool/gx9_tool.py --help
 
 ### 界面布局（v0.1.0 卡片式）
 
-- 顶部：大标题「gx9工具」+ 版本副标题；一行主导航按钮：**电脑端自检 / 更新 SD 卡 / 首次安装准备 / 回滚与恢复 / USB 驱动 / 使用说明**。
+- 顶部：大标题「gx9工具」+ 版本副标题；一行主导航按钮：**电脑端自检 / 更新 SD 卡 / 首次安装准备 / 回滚与恢复 / 使用说明**。
 - 导航下方固定一行「目标存储卡」：长下拉框 + 「查找存储卡」按钮，显示盘符、卷标、文件系统、剩余容量与序列号，选卡后自动只读检查 SD 卡。
 - 页面采用卡片式流程布局：状态卡（程序版本 / 文件检查 / 目标 SD 卡 / 最近备份）、全宽主按钮、5 个写卡步骤卡（读取 SD 卡 → 检查文件 → 确认改动 → 备份并写入 → 核对结果）、首次安装 6 步卡片与详细步骤说明。
 - 底部常驻「操作日志」面板（可拖动上方分隔条调整高度），带「打开备份 / 查看日志 / 复制日志」按钮、目标卡状态行，最底为状态栏与进度条。
@@ -62,9 +65,9 @@ python gx9-tool/gx9_tool.py --help
 - **`gx9-tool/dist/gx9工具-cli.exe`** —— **控制台 CLI 版**：命令行使用（与源码 `gx9_tool.py` 等价）。
 
 - 内嵌 Python 运行时、tkinter 与 `tools/bake_s5l_gx9.py`，LUT 烘焙无需外部 Python；
-- **不内嵌**固件/UI/LUT/驱动等资产：exe 位于仓库 `gx9-tool/dist/` 时会向上自动找到仓库 `out/`
+- **不内嵌**固件/UI/LUT 等资产：exe 位于仓库 `gx9-tool/dist/` 时会向上自动找到仓库 `out/`
   （或 `--assets-dir` / `--ui` / `--luts-dir` 指定；移动 exe 到别处可设 `GX9TOOL_REPO_ROOT`）；
-  policy 脚本与 Zadig 仍由用户自备；
+  policy 脚本仍由用户自备；
 - `gx9工具.exe` 双击无参数启动 GUI（无控制台黑框）；带参数调用也能运行命令行，但命令行请优先使用 `gx9工具-cli.exe`；
 - 命令行：`gx9工具-cli.exe --help`、`gx9工具-cli.exe selftest`、`gx9工具-cli.exe scan`；
 - 修改源码后重建：`python gx9-tool/build_exe.py`（同时产出以上两个 exe；加 `--no-cli` 只构建无控制台 GUI 版；需要 `python -m pip install pyinstaller`）。
@@ -73,9 +76,9 @@ python gx9-tool/gx9_tool.py --help
 python gx9-tool/build_exe.py      # → dist/gx9工具.exe（无控制台 GUI）+ dist/gx9工具-cli.exe（控制台 CLI）
 ```
 
-当前构建（2026-12-15）：
-- `gx9工具.exe`（无控制台 GUI，PE 子系统 Windows GUI）：13,282,992 B / SHA-256 `a2afa0819cdd602bd785777e9a78583f87c7c0738286de2836e63009a892a29b`
-- `gx9工具-cli.exe`（控制台 CLI）：13,286,244 B / SHA-256 `d09abe84a5da686d45728dc43e9aea70f58b3efd754b52a62941a89fd04de68d`
+当前构建（2026-12-16，已同步 v14.1 流程并移除 USB/Zadig 驱动编排）：
+- `gx9工具.exe`（无控制台 GUI，PE 子系统 Windows GUI）：13,255,573 B / SHA-256 `a85bbf1c3932b3890f0c3991bee46634dba856c018761d7520a809890e672b53`
+- `gx9工具-cli.exe`（控制台 CLI）：13,259,199 B / SHA-256 `f4851890ea7862df93f11da351e62a1d36640a714e0010aa144c296ee2774b2c`
 
 ### 常用命令行（与 GUI 同源）
 
@@ -94,10 +97,9 @@ python gx9-tool/gx9_tool.py verify-assets --json
 python gx9-tool/gx9_tool.py upgrade --drive F:
 python gx9-tool/gx9_tool.py upgrade --drive F: --apply --confirm-word GX9
 
-# 指定统一资产目录（GX9LDR.BIN / NOVAUI.BIN / 可选 NOVALUTS.BIN / 可选 LUTS/）
+# 指定当前 v14.1 卡文件目录（GX9LDR.BIN / NOVAUI.BIN / 可选 LUTS/）
 python gx9-tool/gx9_tool.py upgrade --drive F: \
-  --assets-dir out/card-s5l-unified-20261215 \
-  --ui out/card-nova-gx9-v12/NOVAUI.BIN
+  --assets-dir out/card-v14.1-port-20261216
 
 # 只清理旧 navv 文件（GX9CFG.BIN、LUTS/ 保留）
 python gx9-tool/gx9_tool.py clean-legacy --drive F: --apply --confirm-word GX9
@@ -105,7 +107,7 @@ python gx9-tool/gx9_tool.py clean-legacy --drive F: --apply --confirm-word GX9
 # LUT：烘到本地目录（不写卡）/ 烘到卡 LUTS/1..64.S5L
 python gx9-tool/gx9_tool.py bake-lut --input cubes/ --out out-luts/
 python gx9-tool/gx9_tool.py write-luts --drive F: --input cubes/ --apply --confirm-word GX9
-python gx9-tool/gx9_tool.py write-luts --drive F: --luts-dir out/card-s5l-unified-20261215/LUTS
+python gx9-tool/gx9_tool.py write-luts --drive F: --luts-dir out/card-v14.1-port-20261216/LUTS
 
 # 从电脑备份恢复（默认最近一次；先预览）
 python gx9-tool/gx9_tool.py restore-last --drive F:
@@ -118,11 +120,6 @@ python gx9-tool/gx9_tool.py first-install --status
 # 回滚指引 / 准备原厂写回三件套 / 准备官方固件回滚包（都不自动刷写）
 python gx9-tool/gx9_tool.py rollback
 python gx9-tool/gx9_tool.py rollback --action prepare-trio --drive F: --master-dir <你的母版目录>
-
-# USB service 模式驱动：只读检测 / 启动本地 Zadig 编排（默认只预览）
-python gx9-tool/gx9_tool.py usb-status
-python gx9-tool/gx9_tool.py driver-install --zadig tools/zadig/zadig.exe
-python gx9-tool/gx9_tool.py driver-install --zadig tools/zadig/zadig.exe --apply --confirm-word GX9
 ```
 
 日志默认写入 `%LOCALAPPDATA%\gx9tool\logs\`，备份默认写入 `%LOCALAPPDATA%\gx9tool\backups\`
@@ -140,9 +137,9 @@ python gx9-tool/gx9_tool.py driver-install --zadig tools/zadig/zadig.exe --apply
 | **预烘焙 LUTS 写入** | 升级时可选写入预烘焙的 `LUTS/1..64.S5L` + 清单（`--luts-dir` / GUI 自动探测；纯自定义构建没有自带 56 条，需自己准备/烘焙）；内容一致的槽位自动跳过；内容不同需显式允许覆盖 | 确认清单 |
 | **首次安装 6 步向导** | 第 2 步把卡根三件套备份到电脑母版目录（记录哈希）；第 3 步调用你的 policy 脚本校验原厂 policy=0 → 生成解锁版候选（policy→1，只改 1 字节）→ 事务写卡根三件套；第 4/5 步给步骤与判据，用户确认后工具可代删三件套/固件包；第 5 步校验引导固件 `e74d9bc9…` 并写卡；第 6 步写运行卡；全程保存检查点 | **相机上**：备份 EEPROM、工程菜单 SD→DSC 写回、按住回放键 ▶ 刷写 Ver. 1.6（约 2 分钟）、拔电池冷启动、长按 `MENU/SET` / `AF/AE` 验证 |
 | **回滚 / 恢复** | 从最近/指定事务备份恢复（校验备份清单 SHA-256、卷身份、卡当前状态；不允许覆盖后续改动）；准备原厂写回三件套（可核对 policy=0x00，拒绝解锁版母版）；准备官方 v1.5 固件回滚包（校验 `c08354c9…`）；给出 A/B/C 分级回滚指引 | 相机工程菜单 SD→DSC 写回原厂、回放键刷官方固件；异常时按 `docs/operations/recovery.md` 操作 |
-| **USB 驱动编排** | 只读 PnP 检测 `04DA:2370` 与 WinUSB 绑定（8 类状态 + 人话下一步）；查找/校验本地 Zadig（路径+来源+SHA-256）；可选从 https 来源按 SHA-256 下载到用户缓存；确认后启动本地 Zadig 并轮询 PnP 直到 `ready` 或超时 | 在 Zadig 窗口里选 `04DA:2370` → `WinUSB` → Install/Replace Driver |
 
-> 主流程（升级/首次安装/写运行卡）**不需要** USB 驱动或连接相机；只有仓库 `usb/` 的 service mode 只读核对工具需要 `04DA:2370`。
+> 当前部署流程（升级/首次安装/写运行卡）**只读写 SD 卡 + 相机按键操作，不需要 USB 驱动、Zadig 或连接相机**；
+> 如需 service mode 只读核对，请使用仓库 `usb/` 下的独立工具（慎用）。
 
 ## 4. 目录结构
 
@@ -150,7 +147,6 @@ python gx9-tool/gx9_tool.py driver-install --zadig tools/zadig/zadig.exe --apply
 gx9-tool/
 ├─ README.md                    # 本文件（显示名称：gx9工具）
 ├─ gx9_tool.py                  # 入口：无子命令启动 GUI，有子命令走 CLI
-├─ zadig_sources.example.json   # 可选的 Zadig 下载来源清单模板（不含真实 URL/哈希）
 ├─ .gitignore
 └─ gx9tool/
    ├─ __init__.py               # 名称/版本/目标机型固件常量
@@ -162,13 +158,12 @@ gx9-tool/
    ├─ scan.py                   # 只读扫卡 + 状态分流 + 推荐动作
    ├─ policy.py                 # 包装外部 gx9_setpolicy.py（只调用、只输出摘要）
    ├─ lut.py                    # 调用 tools/bake_s5l_gx9.py + S5L1 校验 + 槽位/清单
-   ├─ usb_driver.py             # 04DA:2370 PnP 检测 + Zadig 发现/下载校验/安装编排
    ├─ guide.py                  # 首次安装 6 步状态机、母版备份、三件套/固件准备、回滚指引
    ├─ service.py                # 高层编排（CLI/GUI 共用）
    ├─ cli.py                    # argparse 子命令
-   ├─ gui.py                    # tkinter 卡片式界面（6 个主页面 + 3 个次级标签）
+   ├─ gui.py                    # tkinter 卡片式界面（5 个主页面 + 3 个次级标签）
    ├─ selftest.py               # 离线自检（临时目录假卷）
-   └─ tests/                    # 单元测试（unittest；110 项）
+   └─ tests/                    # 单元测试（unittest；94 项）
 ```
 
 ## 5. 资产锚点表（只记录哈希，不随工具分发二进制）
@@ -196,9 +191,10 @@ gx9-tool/
 | `GX9__V15.bin` | 102,538,240 B | `c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801` | 松下官方固件 v1.5（回滚原厂用） |
 | `gx9_setpolicy.py` | 15,743 B | `0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72` | novax9 v0.1.0 release 参考哈希；用户自备其他版本时只显示实际 SHA-256 |
 
-默认资产探测（GUI 启动时自动填入存在的路径）：统一卡包 `out/card-s5l-unified-20261215/`（`GX9LDR.BIN` + `LUTS/`）、
-`out/card-nova-gx9-v12/NOVAUI.BIN` / `NOVALUTS.BIN`、`out/packages/nova-gx9/GX9__V15.bin`、
-`firmware/GX9__V15.bin`、兄弟工作树 `../gx9-nova-gx9/gx9-studio/gx9_setpolicy.py`。
+默认资产探测（GUI 启动时自动填入存在的路径）：当前 v14.1 快照 `out/card-v14.1-port-20261216/`
+（`GX9LDR.BIN 355bb137…`、`NOVAUI.BIN fbc83da5…`、`LUTS/`）、`out/packages/nova-gx9/GX9__V15.bin`、
+`firmware/GX9__V15.bin`、兄弟工作树 `../gx9-nova-gx9/gx9-studio/gx9_setpolicy.py`；
+更早的构建目录仅作回退候选，纯自定义构建不默认附带 `NOVALUTS.BIN`。
 
 ## 6. 写卡事务与安全护栏
 
@@ -219,69 +215,48 @@ gx9-tool/
 - **确认**：CLI 写卡需 `--apply --confirm-word GX9`（交互终端也可手输）；GUI 弹预览对话框，必须勾选核对项并输入 `GX9`。
 - **日志脱敏**：只记文件名/大小/哈希/阶段/结果；Windows 用户名路径替换为 `<user>`；任何 EEPROM `Hxxxx` 数据行替换为
   `[EEPROM 数据行已脱敏]`；policy 脚本输出只保留 `policy` / `verify` / `VERDICT` 等摘要行，不记录原文件内容或完整路径。
-- **不做的事**：不格式化卡；不删除用户照片；不自动写 EEPROM/刷固件；不联网（除非用户显式触发驱动下载）；不执行 S5 助手程序。
+- **不做的事**：不格式化卡；不删除用户照片；不自动写 EEPROM/刷固件；不联网；不执行 S5 助手程序。
 
-## 7. Windows service 模式 USB 驱动自动化（`04DA:2370`）
+## 7. 不包含 USB 驱动 / Zadig 编排
 
-相关文件：`gx9tool/usb_driver.py`、GUI“USB 驱动”页、CLI `usb-status` / `driver-install` / `driver-download`。
-
-- **检测（只读）**：用 Windows PowerShell `Get-PnpDevice -PresentOnly` 查询 `VID_04DA&PID_2370` 的 `Status` /
-  `ProblemCode` / `Service`（不返回/不记录 InstanceId 或序列号），归为：
-  `ready`（WinUSB 已绑定且 Status OK）、`missing_driver`（如 ProblemCode 28 / 无驱动服务）、`other_driver`（如 `usbccgp` 复合驱动，提示不要盲目替换）、
-  `device_error`、`absent`、`multiple`、`unknown`、`unsupported`。每类给出人话说明与下一步。
-- **设备进入方式（service mode）**：关机拔电池 ≥10 秒 → 装回电池，按住 **右方向键（WB/→）+ 回放键（▶）+ AF/AE LOCK** 不放，再拨电源开关开机（service mode，约 4 分钟自动关机）；
-  正常 P 模式枚举为 `04DA:2372`。本工具不发送任何 USB 命令/不猜造 S5 地址或 opcode。
-- **Zadig 来源（不纳入仓库）**：优先级 = 显式 `--zadig`/界面路径 → 环境变量 `GX9TOOL_ZADIG` → 项目本地
-  `tools/zadig/zadig.exe`（已被 `.gitignore` 排除）→ 用户缓存 `%LOCALAPPDATA%\gx9tool\drivers\zadig.exe`。
-  启动前必须展示路径、来源、大小与 **实际 SHA-256**，并由用户确认（可选 `--expected-sha256` 强制匹配）。
-- **下载（可选、可校验）**：`driver-download --manifest zadig_sources.json` 或 `--url https://... --sha256 <64 hex>`；
-  只接受 https、流式计算 SHA-256、校验大小上限与期望哈希，**不匹配即丢弃**；下载到用户缓存，不写仓库。仓库只提供
-  `zadig_sources.example.json` 模板，**不内置任何未核实的 URL 或哈希**。
-- **安装编排**：仅当状态为 `missing_driver` 且用户确认后，工具启动上面校验过的本地 Zadig（不猜用未经验证的命令行开关，
-  不做静默安装），提示用户在 Zadig 窗口：`Options → List All Devices` → 选择 `04DA:2370`（不要选错设备）→ 目标驱动 `WinUSB`
-  → `Install/Replace Driver`；工具每 2 秒轮询 PnP 状态直到 `ready` 或超时（默认 180 秒）。
-- **`gx9service.inf`**：仓库本地 `tools/zadig/gx9service.inf`（inbox WinUSB INF）只做存在性提示；初版**不自动**调用
-  `pnputil`/`devcon` 安装（未验证、且签名/权限行为因系统而异），留待用户拍板与真机验证。
+当前部署流程（v14.1 纯自定义 LUT 构建）只读写 SD 卡 + 相机按键操作，**不需要**任何 USB 驱动或 Zadig；
+本工具不检测 PnP、不下载或启动外部驱动工具，也不连接相机。
+如需 service mode（`04DA:2370`）只读核对，请使用仓库 `usb/` 下的独立工具（慎用）。
 
 ## 8. 测试与自检
 
 ```bash
-# 单元测试（110 项；约 32 秒；只用系统临时目录 + 假卷，不碰真实 SD 卡/相机/驱动）
+# 单元测试（94 项；约 12 秒；只用系统临时目录 + 假卷，不碰真实 SD 卡/相机）
 cd gx9-tool
 python -m unittest discover -s gx9tool/tests -t . -v
 
-# 离线自检（临时目录假卷：扫描 → 护栏 → 升级 → 备份/读回 → 恢复 → LUT 烘焙写卡 → USB 分类 → 向导状态）
+# 离线自检（临时目录假卷：扫描 → 护栏 → 升级 → 备份/读回 → 恢复 → LUT 烘焙写卡 → 向导状态）
 python gx9_tool.py selftest
 ```
 
-本机结果（2026-12-15）：
+本机结果（2026-12-16）：
 
-- `Ran 110 tests ... OK (skipped=1)`：跳过项为“环境无法创建符号链接”的重解析点用例（其余用例覆盖白名单、卷护栏、
+- `Ran 94 tests ... OK (skipped=1)`：跳过项为“环境无法创建符号链接”的重解析点用例（其余用例覆盖白名单、卷护栏、
   预览/提交/读回、模拟中途失败回滚、读回失败回滚、卷身份变化中止、恢复幂等/外卡拒绝/清单篡改拒绝、扫描分流、
   S5L 烘焙与 CRC 校验、槽位冲突与覆盖、真实 policy 脚本（合成 dump 0x0000→0x0001，只改 ≤4 字节）、
-  驱动状态分类/下载哈希/启动轮询编排、向导母版备份与三件套/固件准备、CLI 子进程测试）。
-- `python gx9_tool.py selftest`：17 项全部 PASS。
-- GUI 冒烟（6 项）：withdraw 模式初始化 6 个主页面 / 3 个次级标签 / 6 张向导卡片 / 5 个步骤状态，验证页面与子标签切换、指引选择、状态更新与资产摘要；另用真实窗口截图逐页核对了排版与文案（未做自动化鼠标点击测试）。
-- 只读实机检查：`usb-status` 在本机真实 PowerShell 下返回 `absent` 并正确列出本地 `tools/zadig/zadig.exe` 的路径/哈希；
-  `scan` 无参数只读列出可移动盘。
+  向导母版备份与三件套/固件准备、CLI 子进程测试）。
+- `python gx9_tool.py selftest`：16 项全部 PASS。
+- GUI 冒烟（6 项）：withdraw 模式初始化 5 个主页面 / 3 个次级标签 / 6 张向导卡片 / 5 个步骤状态，验证页面与子标签切换、指引选择、状态更新与资产摘要；另用真实窗口截图逐页核对了排版与文案（未做自动化鼠标点击测试）。
+- 只读实机检查：`scan` 无参数只读列出可移动盘；`verify-assets` 可校验当前 v14.1 快照资产。
 
 ## 9. 未覆盖 / 已知限制（初版）
 
 - **未真机写卡**：没有对真实 SD 卡执行写卡/恢复，也没有在真实相机上验证冷启动后的菜单/浮窗（由用户执行，见第 10 节）。
-- **未运行真实 Zadig 安装**：`install_driver_via_zadig` 的真实启动/轮询只在注入假 launcher/probe 下测试；
-  真实相机 service mode 枚举与 WinUSB 绑定后的状态检测需真机验证。Zadig 无可验证 CLI 开关，故不做静默安装。
-- **不内置下载源**：没有内置任何 Zadig URL/哈希；`zadig_sources.example.json` 需要用户填写自己核验过的来源。
-- **不自动调用 `gx9service.inf` / `pnputil`**：只提示文件存在。
 - **不做自动刷机/写 EEPROM**：首次安装步骤 4（SD→DSC 写回）与步骤 5（回放键刷写）只有步骤、检查点与完成判据；
   步骤 3 的解锁版候选与三件套写卡由工具完成（需确认、先备份、写后读回），但写回相机必须用户手动操作。
-- **不连相机**：`usb/` 的只读核对工具未接入主流程；本工具不发送任何 USB 命令。
+- **不连相机**：`usb/` 的只读核对工具未接入主流程；本工具不连接相机、不发送任何 USB 命令。
 - **`.vlt` 不支持**：烘焙脚本当前只接受 `.cube`；目录含 `.vlt` 会明确报错，需要先转 `.cube`。
 - **LUT 槽位**：`--nova-slots` 支持 1..64（自动探测脚本是否有 `--start`；旧脚本不支持追加槽）；槽位冲突必须显式
   `--overwrite`/`--overwrite-luts`；空卡/已有 LUT 时默认从空闲槽开始，不自动替换已有 LUT。
 - **恢复后的空 `LUTS/` 目录**：若恢复删除了所有 LUT 文件，可能留下空 `LUTS/` 目录（无害，相机忽略空目录）；不自动删目录。
 - **GUI**：已做 withdraw 冒烟测试与真实窗口截图核对；未做自动化鼠标点击测试（确认框、写卡等交互仍建议真机走一遍）。
 - **打包**：支持 PyInstaller onefile 打包（`python gx9-tool/build_exe.py` → 无控制台 GUI 版 `dist/gx9工具.exe` + 控制台 CLI 版 `dist/gx9工具-cli.exe`；
-  内嵌 Python/tkinter 与 `bake_s5l_gx9.py`，不内嵌固件/UI/LUT/驱动资产）。Windows 10/11 x64 本地构建验证
+  内嵌 Python/tkinter 与 `bake_s5l_gx9.py`，不内嵌固件/UI/LUT 资产）。Windows 10/11 x64 本地构建验证
   `--help`/`scan`/`selftest` 通过；未在其它 Windows 版本或杀软环境验证。源码运行仍需 Python 3.10+。
 - **未知构建判定**：未知 `GX9LDR.BIN` 无法判断是否需要 `NOVALUTS.BIN`，工具给警告而非强制；`NOVAUI.BIN` 始终必须命中锚点。
 - **并行维护的锚点**：`docs/` 与 `out/` 正在其他会话更新；若出现新的构建哈希，需在 `gx9tool/assets.py` 增补锚点
@@ -295,14 +270,11 @@ python gx9_tool.py selftest
 2. **首次安装真机验收（高风险，可选）**：在已备份 EEPROM 母版的机身上走 6 步向导：备份三件套 → 生成解锁版并写卡 →
    相机工程菜单 SD→DSC 写回 → 删除三件套 → 写引导固件 → 相机回放键刷写 Ver. 1.6 → 写运行卡。
    每一步都以相机屏幕/菜单实际状态为准（不要仅凭“是否还弹更新”判断成功）。
-3. **USB 驱动**：是否启用 Zadig 安装编排（先在真机 service mode 下确认 `04DA:2370` 检测与 Zadig 启动/轮询）；
-   是否需要提供你信任的 Zadig 来源 URL + SHA-256 写入 `zadig_sources.json`；是否要尝试把 `gx9service.inf`
-   做成 `pnputil` 自动安装（初版未实现，涉及驱动签名/管理员权限，需单独验证）。
-4. **锚点策略**：当前锚点包含 v14.1 基座移植构建 `355bb137…`（109,884 B，真机验证通过）、纯自定义 LUT 构建 `c55b8ddd…`（106,592 B，浮窗/HUD 字体修复 + 水印中文回退，真机验证）、`985690ae…`（106,256 B，浮窗/HUD 字体修复）与旧 `b8af53c4…`（105,108 B）、统一 S5L 的 `1c1fb91e…`、`0989925c…`；
+3. **锚点策略**：当前锚点包含 v14.1 基座移植构建 `355bb137…`（109,884 B，真机验证通过）、纯自定义 LUT 构建 `c55b8ddd…`（106,592 B，浮窗/HUD 字体修复 + 水印中文回退，真机验证）、`985690ae…`（106,256 B，浮窗/HUD 字体修复）与旧 `b8af53c4…`（105,108 B）、统一 S5L 的 `1c1fb91e…`、`0989925c…`；
    是否保留旧构建锚点、是否把后续新构建纳入（以及是否要求列表之外的一律拒绝——当前已如此）。
-5. **默认路径与打包**：是否接受 `%LOCALAPPDATA%\gx9tool\{logs,backups,drivers}` 默认目录；是否需要打包 exe 以便
-   分发给没有 Python 的用户（初版按仓库风格只提供 Python 源码运行）。
-6. **policy 脚本来源**：默认会尝试兄弟工作树 `../gx9-nova-gx9/gx9-studio/gx9_setpolicy.py`；是否需要固定使用
+4. **默认路径与打包**：是否接受 `%LOCALAPPDATA%\gx9tool\{logs,backups}` 默认目录；本地已可构建 exe（`dist/` 不入库），
+   是否随 Release 分发仍需拍板。
+5. **policy 脚本来源**：默认会尝试兄弟工作树 `../gx9-nova-gx9/gx9-studio/gx9_setpolicy.py`；是否需要固定使用
    novax9 v0.1.0 release 的 `0b182759…` 版本（当前只展示 SHA-256 并允许任意用户自备脚本）。
 
 ## 11. 设计取舍与文档缺口
@@ -310,14 +282,13 @@ python gx9_tool.py selftest
 - **为什么是 Python 标准库 + tkinter**：与仓库 `tools/` 同语言、零 pip 依赖、几十 KB 源码；无需 500 MB 运行时。
 - **为什么写卡事务放一个模块**：CLI 与 GUI 共用 `card.py`/`service.py`，预览与提交同一进程、同一计划对象，
   避免 TOCTOU；测试可在临时目录注入假卷，不需要真实 SD 卡。
-- **为什么驱动安装只做“启动 Zadig + 轮询”**：仓库文档与调研报告未给出 GX9 可用的 Zadig 命令行安装开关，
-  不猜造开关；Zadig 二进制许可/来源由用户确认，仓库不打包；本地已有 `tools/zadig/zadig.exe` 只做候选并展示哈希。
-  没有采用 S5 助手的任何代码、文案、地址、opcode 或 RAM 解锁逻辑。
+- **为什么不再包含 USB 驱动/Zadig 编排**：当前部署流程只读写 SD 卡 + 相机按键操作，不需要连接相机或驱动；
+  已从工具中移除（旧版文档与 `tools/zadig/` 仅作历史/独立 service-mode 工具参考）。没有采用 S5 助手的任何代码、
+  文案、地址、opcode 或 RAM 解锁逻辑。
 - **文档缺口（明确列出，未猜造）**：
-  - 文档没有 GX9 专用的 WinUSB INF 自动安装验证记录（`tools/zadig/gx9service.inf` 存在但未验证 `pnputil` 流程）；
-  - 文档没有 Zadig 版本/官方下载 URL/哈希的权威锚点（因此不内置）；
-  - 文档只给出 GX9 service mode `04DA:2370` 的设备号、正常模式 `04DA:2372`、只读工具在 `usb/`；本工具据此实现检测与指引，
-    不涉及任何内存地址/协议。
+  - 首次安装的相机端按键步骤仍需以 [`docs/operations/install.md`](../docs/operations/install.md) 与
+    [`docs/operations/recovery.md`](../docs/operations/recovery.md) 为准（工具只给步骤、检查点与完成判据）；
+  - 旧版需要 `NOVALUTS.BIN` 的构建仍保留锚点与兼容路径，但当前 v14.1 纯自定义 LUT 构建不需要该文件。
 - **未复制调研报告方案中的共享目录**：报告建议 `tools/gx9_deploy/` 与 `docs/operations/gx9-deployer.md`；
   本次并行开发约定只新增 `gx9-tool/`，故全部代码与说明都在本目录，不改动仓库现有 README/CHANGELOG/docs/tools 文件。
 

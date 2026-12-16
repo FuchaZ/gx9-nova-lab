@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""命令行入口（与 GUI 同源，共用 service/card/guide/lut/usb_driver）。
+"""命令行入口（与 GUI 同源，共用 service/card/guide/lut）。
 
 所有会写卡的子命令默认只做**只读预览**；加 ``--apply --confirm-word GX9`` 才会真正写卡。
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional
 
 from . import APP_NAME, APP_TITLE, TARGET_FIRMWARE, TARGET_MODEL, VERSION
-from . import assets, card, guide, lut, policy, selftest, service, usb_driver, winvol
+from . import assets, card, guide, lut, policy, selftest, service, winvol
 from .errors import ConfirmationError, Gx9ToolError, SafetyError
 from .logutil import default_backup_root, make_logger
 
@@ -548,104 +548,6 @@ def cmd_rollback(a, log) -> int:
     raise Gx9ToolError(f"未知回滚动作：{action}（可选 guide / prepare-trio / prepare-official）")
 
 
-def cmd_usb_status(a, log) -> int:
-    st = usb_driver.detect_usb_driver()
-    try:
-        zc = usb_driver.find_zadig(repo_root=service.REPO_ROOT, explicit=a.zadig)
-    except Gx9ToolError as exc:
-        zc = None
-        log.warn(str(exc))
-    inf = usb_driver.find_service_inf(service.REPO_ROOT)
-    out = {
-        "status": st.to_dict(),
-        "zadig": zc.to_dict() if zc else None,
-        "service_inf": str(inf) if inf else None,
-    }
-    if a.json:
-        _out_json(out)
-        return 0
-    print("==== service 模式 USB（04DA:2370）驱动状态（只读） ====")
-    print(usb_driver.format_driver_status(st))
-    print("\n本地 Zadig：")
-    if zc:
-        print(f"  {zc.path}\n  来源：{zc.source}\n  大小：{zc.size:,} B\n  SHA-256：{zc.sha256}")
-    else:
-        print("  未找到本地 Zadig。可放到 tools/zadig/zadig.exe（不入库）、设置 GX9TOOL_ZADIG、"
-              "或用 driver-download 从你信任且已核对 SHA-256 的 https 来源下载到用户缓存。")
-    if inf:
-        print(f"\n本地还有 gx9service.inf：{inf}（inbox WinUSB INF；初版仅提示，不自动调用 pnputil 安装）")
-    print("\n说明：本工具只读查询 PnP 驱动状态；不会向相机发送 USB 命令，不会自动安装未知驱动。")
-    return 0
-
-
-def cmd_driver_download(a, log) -> int:
-    if a.manifest:
-        sources = usb_driver.load_zadig_manifest(a.manifest)
-        idx = (a.index or 1) - 1
-        if idx < 0 or idx >= len(sources):
-            raise Gx9ToolError(f"--index 超出范围（清单共 {len(sources)} 个来源）")
-        src = sources[idx]
-    else:
-        if not a.url or not a.sha256:
-            raise Gx9ToolError("请用 --manifest，或同时提供 --url 与 --sha256")
-        src = {"url": a.url.strip(), "sha256": a.sha256.strip().lower(), "size": None, "note": ""}
-    print("下载来源：")
-    print(f"  URL：{src['url']}")
-    print(f"  SHA-256（必须匹配）：{src['sha256']}")
-    if src.get("note"):
-        print(f"  说明：{src['note']}")
-    print("将下载到用户缓存（不写入仓库）：" + str(Path(a.dest) if a.dest else "默认用户缓存 drivers/"))
-    if not a.apply:
-        print("预览模式：未下载。确认来源可信后加 --apply --confirm-word GX9。")
-        return 0
-    _confirm(a.confirm_word, "确认从上述 https 来源下载 Zadig 到用户缓存（SHA-256 不符会自动丢弃）？输入 GX9 确认：")
-    cand = usb_driver.download_zadig(src["url"], src["sha256"], dest_dir=a.dest, confirmed=True,
-                                     expected_size=src.get("size"))
-    if a.json:
-        _out_json(cand.to_dict())
-    else:
-        print(f"下载完成并通过 SHA-256 校验：{cand.path}（{cand.size:,} B）")
-    return 0
-
-
-def cmd_driver_install(a, log) -> int:
-    st = usb_driver.detect_usb_driver()
-    print("==== service 模式 USB 驱动安装编排 ====")
-    print(usb_driver.format_driver_status(st))
-    if st.code == "ready":
-        print("驱动已就绪，无需安装。")
-        return 0
-    try:
-        zc = usb_driver.find_zadig(repo_root=service.REPO_ROOT, explicit=a.zadig)
-    except Gx9ToolError:
-        zc = None
-    if zc is None:
-        print("\n未找到本地 Zadig。请提供 --zadig PATH，或你先手动下载并用 driver-download 校验到用户缓存。")
-        print("也可按上面的手动步骤在已有 Zadig 中安装 WinUSB。")
-        return 1 if a.apply else 0
-    print(f"\n本地 Zadig：{zc.path}\n  来源：{zc.source}\n  大小：{zc.size:,} B\n  SHA-256：{zc.sha256}")
-    for s in usb_driver.driver_steps(st, zc):
-        print(f"  · {s}")
-    if not a.apply:
-        print("\n预览模式：未启动 Zadig。确认路径/哈希后加 --apply --confirm-word GX9。")
-        return 0
-    if st.code != "missing_driver":
-        raise SafetyError(f"当前状态 {st.code} 不适合自动启动 Zadig 安装；请按提示手动处理")
-    _confirm(a.confirm_word,
-             f"\n即将启动本地 Zadig：{zc.path}\nSHA-256：{zc.sha256}\n"
-             "工具不会静默安装驱动；启动后请在 Zadig 中选择 04DA:2370 → WinUSB → Install/Replace Driver。\n"
-             "输入 GX9 确认启动：")
-    res = usb_driver.install_driver_via_zadig(
-        st, zc.path, confirmed=True, expected_sha256=a.expected_sha256,
-        wait_seconds=a.wait, logger=log,
-    )
-    if a.json:
-        _out_json(res.to_dict())
-    else:
-        print(("成功：" if res.ok else "未完成：") + res.message)
-    return 0 if res.ok else 1
-
-
 def cmd_selftest(a, log) -> int:
     rep = selftest.run_selftest()
     if a.json:
@@ -771,32 +673,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--confirm-word")
     _add_common(p); p.set_defaults(func=cmd_rollback)
 
-    p = sub.add_parser("usb-status", help="只读：检测 04DA:2370 service 模式设备与 WinUSB 绑定状态")
-    p.add_argument("--zadig", help="本地 Zadig 路径（可选）")
-    p.add_argument("--json", action="store_true")
-    _add_common(p); p.set_defaults(func=cmd_usb_status)
-
-    p = sub.add_parser("driver-download", help="下载 Zadig 到用户缓存（需清单/URL+SHA-256 与确认）")
-    p.add_argument("--manifest", help="zadig_sources.json（https URL + SHA-256）")
-    p.add_argument("--index", type=int, default=1, help="清单中的来源序号（从 1 开始）")
-    p.add_argument("--url", help="https 下载地址")
-    p.add_argument("--sha256", help="期望的 SHA-256（64 位十六进制）")
-    p.add_argument("--dest", help="缓存目录（默认用户数据目录 drivers/）")
-    p.add_argument("--apply", action="store_true")
-    p.add_argument("--confirm-word")
-    p.add_argument("--json", action="store_true")
-    _add_common(p); p.set_defaults(func=cmd_driver_download)
-
-    p = sub.add_parser("driver-install", help="编排：启动本地 Zadig 安装 WinUSB 并轮询状态（默认预览）")
-    p.add_argument("--zadig", help="本地 zadig.exe 路径（默认自动查找）")
-    p.add_argument("--expected-sha256", help="期望的 Zadig SHA-256（可选；不匹配拒绝启动）")
-    p.add_argument("--wait", type=float, default=180.0, help="等待就绪秒数（默认 180）")
-    p.add_argument("--apply", action="store_true", help="真正启动 Zadig（需 --confirm-word GX9）")
-    p.add_argument("--confirm-word")
-    p.add_argument("--json", action="store_true")
-    _add_common(p); p.set_defaults(func=cmd_driver_install)
-
-    p = sub.add_parser("selftest", help="离线自检（假卷 + 合成资产，不碰真实 SD 卡/相机/驱动）")
+    p = sub.add_parser("selftest", help="离线自检（假卷 + 合成资产，不碰真实 SD 卡/相机）")
     p.add_argument("--json", action="store_true")
     _add_common(p); p.set_defaults(func=cmd_selftest)
 

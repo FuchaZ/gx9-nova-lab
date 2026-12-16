@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """离线自检：在系统临时目录里用假卷 + 合成资产完整走一遍写卡/读回/回滚/恢复/LUT 烘焙。
 
-不会接触真实 SD 卡、相机、USB 驱动或任何外部网络。
+不会接触真实 SD 卡、相机或任何外部网络。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from . import assets, card, guide, lut, service, usb_driver, winvol
+from . import assets, card, guide, lut, service, winvol
 
 
 def _sha(data: bytes) -> str:
@@ -143,16 +143,7 @@ def run_selftest() -> dict:
         manifest_text = (luts_root / "S5L.TXT").read_text(encoding="utf-8") if (luts_root / "S5L.TXT").is_file() else ""
         rec("生成 LUTS/S5L.TXT 清单", "1.S5L" in manifest_text, manifest_text.strip().splitlines()[-1] if manifest_text else "")
 
-        # 7) USB 驱动状态分类（离线，仅分类函数）
-        st_ready = usb_driver.classify_devices([{"Status": "OK", "Class": "USBDevice", "FriendlyName": "GX9",
-                                                 "ProblemCode": 0, "Service": "WinUSB"}])
-        st_missing = usb_driver.classify_devices([{"Status": "Error", "Class": "Unknown", "FriendlyName": "GX9",
-                                                   "ProblemCode": 28, "Service": ""}])
-        rec("USB 状态分类（ready/missing_driver）",
-            st_ready.code == "ready" and st_missing.code == "missing_driver" and st_missing.can_install,
-            f"{st_ready.code}/{st_missing.code}")
-
-        # 8) 五步/六步向导文案与状态机
+        # 7) 五步/六步向导文案与状态机
         session = guide.GuideSession(tmp / "guide_state.json")
         session.mark_done(1, "selftest")
         rec("向导状态机保存/加载",

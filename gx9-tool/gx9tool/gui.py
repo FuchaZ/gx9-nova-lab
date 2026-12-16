@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import APP_NAME, TARGET_FIRMWARE, TARGET_MODEL, VERSION
-from . import assets, card, guide, lut, policy, selftest, service, usb_driver, winvol
+from . import assets, card, guide, lut, policy, selftest, service, winvol
 from .errors import Gx9ToolError, SafetyError
 from .logutil import ToolLogger, default_backup_root
 from .scan import scan_card
@@ -250,7 +250,6 @@ class Gx9ToolApp:
         self.volumes: list[winvol.VolumeInfo] = []
         self.last_scan = None
         self.last_asset_report = None
-        self.zadig_candidate: Optional[usb_driver.ZadigCandidate] = None
         self.session = guide.GuideSession(session_path)
         self.guide_selected_step = min(int(self.session.state.get("current_step", 1) or 1), 6)
         self.current_page = "selfcheck"
@@ -335,7 +334,6 @@ class Gx9ToolApp:
             ("update", "更新 SD 卡"),
             ("first", "首次安装准备"),
             ("recovery", "回滚与恢复"),
-            ("usb", "USB 驱动"),
             ("help", "使用说明"),
         ):
             b = tk.Button(nav, text=title, command=lambda n=name: self._show_page(n), cursor="hand2",
@@ -408,7 +406,6 @@ class Gx9ToolApp:
             ("update", self._build_page_update),
             ("first", self._build_page_first_install),
             ("recovery", self._build_page_recovery),
-            ("usb", self._build_page_usb),
             ("help", self._build_page_help),
         )
         self.pages: dict[str, ScrollFrame] = {}
@@ -804,64 +801,7 @@ class Gx9ToolApp:
         _label(p, "更详细的说明见 docs/operations/recovery.md（相机异常时按里面的顺序操作）。",
                9, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(2, 12))
 
-    # ------------------------------------------------------------------ 页面 5：USB 驱动
-
-    def _build_page_usb(self, p: "tk.Frame") -> None:
-        _label(p, "USB 驱动（高级功能）", 20, True, TEXT, BG).pack(anchor="w", pady=(2, 0))
-        _label(p, "平时更新 SD 卡、首次安装都不需要这里，也不用把相机连到电脑。只有你要用 service mode 连接相机做高级读取时，"
-                  "才需要给相机安装 WinUSB 驱动（用 Zadig）。程序只检查连接状态并帮你启动 Zadig，不会自己安装驱动，也不会修改相机数据。",
-               10, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(4, 10))
-
-        grid = tk.Frame(p, bg=BG)
-        grid.pack(fill="x", pady=(0, 10))
-        grid.grid_columnconfigure(0, weight=1, uniform="usbcol")
-        grid.grid_columnconfigure(1, weight=1, uniform="usbcol")
-
-        # 左：设备状态
-        c1 = _card(grid)
-        c1.grid(row=0, column=0, sticky="nsew", padx=(0, 5), pady=0)
-        b1 = _card_body(c1, padx=16, pady=14)
-        head = tk.Frame(b1, bg=CARD_BG)
-        head.pack(fill="x")
-        _label(head, "相机连接状态", 12, True, TEXT, CARD_BG).pack(side="left")
-        _btn(head, "检查相机是否已连接", self.usb_detect_flow, "secondary", small=True).pack(side="right")
-        self.usb_status_head = tk.StringVar(value="尚未检查")
-        _label(b1, size=11, bold=True, fg=BLUE_DARK, bg=CARD_BG, wraplength=500, textvariable=self.usb_status_head).pack(anchor="w", pady=(10, 6))
-        self.usb_text = tk.Text(b1, height=7, bg=SOFT_BG, fg=TEXT, font=_font(9), wrap="word", relief="flat", bd=0,
-                                padx=10, pady=8)
-        self.usb_text.insert("1.0", "点上面的按钮检查相机。只有相机进入 service mode 才会被识别：关机、拔掉电池等 10 秒以上，")
-        self.usb_text.insert("end", "装回电池，按住 右方向键（WB/→）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机，然后用 USB 线连到电脑。")
-        self.usb_text.configure(state="disabled")
-        self.usb_text.pack(fill="both", expand=True)
-
-        # 右：Zadig 来源与安装编排
-        c2 = _card(grid)
-        c2.grid(row=0, column=1, sticky="nsew", padx=(5, 0), pady=0)
-        b2 = _card_body(c2, padx=16, pady=14)
-        _label(b2, "安装 WinUSB 驱动（Zadig）", 12, True, TEXT, CARD_BG).pack(anchor="w")
-        _label(b2, "如果电脑上还没有 Zadig，可以把 zadig.exe 放到程序旁边的 tools/zadig 文件夹，或者在下面填写它的位置。",
-               9, False, MUTED, CARD_BG, wraplength=500).pack(anchor="w", pady=(6, 8))
-        zrow = tk.Frame(b2, bg=CARD_BG)
-        zrow.pack(fill="x", pady=(0, 6))
-        _label(zrow, "Zadig 程序：", 9, True, TEXT, CARD_BG).pack(side="left", padx=(0, 6))
-        self.zadig_var = tk.StringVar()
-        tk.Entry(zrow, textvariable=self.zadig_var, font=_font(9), relief="solid", bd=1).pack(side="left", fill="x", expand=True)
-        _btn(zrow, "浏览…", self._browse_zadig, "secondary", small=True).pack(side="left", padx=(6, 0))
-        self.zadig_info_var = tk.StringVar(value="尚未查找。")
-        _label(b2, size=9, fg=MUTED, bg=CARD_BG, wraplength=500, textvariable=self.zadig_info_var).pack(anchor="w", pady=(0, 8))
-        r = tk.Frame(b2, bg=CARD_BG)
-        r.pack(fill="x", pady=(0, 6))
-        _btn(r, "查找 Zadig", self.usb_find_zadig_flow, "secondary", small=True).pack(side="left")
-        _btn(r, "从清单下载 Zadig…", self.usb_download_flow, "secondary", small=True).pack(side="left", padx=8)
-        _btn(b2, "安装 WinUSB 驱动（启动 Zadig）…", self.usb_install_flow, "primary").pack(fill="x", pady=(2, 8))
-        _label(b2, "手动操作也可以：打开 Zadig → Options → List All Devices → 只选相机（04DA:2370）→ 目标驱动选 WinUSB → "
-                   "点 Install/Replace Driver。如果相机显示的是其它驱动，不要随便替换。",
-               9, False, MUTED, CARD_BG, wraplength=500).pack(anchor="w")
-
-        _label(p, "提示：这里只检查驱动并启动 Zadig，不会连接相机或修改相机里的内容。不知道这是什么功能的话，可以不用管这一页。",
-               9, False, MUTED, BG, wraplength=1080).pack(anchor="w", pady=(2, 12))
-
-    # ------------------------------------------------------------------ 页面 6：使用说明
+    # ------------------------------------------------------------------ 页面 5：使用说明
 
     def _build_page_help(self, p: "tk.Frame") -> None:
         _label(p, "使用说明", 20, True, TEXT, BG).pack(anchor="w", pady=(2, 0))
@@ -917,7 +857,7 @@ class Gx9ToolApp:
             ("关于程序", [
                 f"· 当前版本 v{VERSION}，{'单文件版' if getattr(sys, 'frozen', False) else '源码版'}。",
                 "· 也可以使用命令行完成同样的操作：运行 gx9_tool.py --help 查看说明。",
-                "· 程序不会把固件、LUT 或驱动打包在里面，这些文件需要你自己准备。",
+                "· 程序不会把固件、LUT 等文件打包在里面，这些文件需要你自己准备。",
             ]),
         ]
         for i, (title, lines) in enumerate(cards):
@@ -1499,8 +1439,8 @@ class Gx9ToolApp:
                 messagebox.showinfo(
                     "离线自检",
                     f"程序自检全部通过（{len(rep['steps'])} 项）。\n\n"
-                    "自检在临时文件夹里模拟完成：扫描、检查、写卡、备份还原、LUT 转换、驱动状态判断和向导状态。\n"
-                    "没有碰真实 SD 卡、相机、驱动或网络。", parent=self.root)
+                    "自检在临时文件夹里模拟完成：扫描、检查、写卡、备份还原、LUT 转换和向导状态。\n"
+                    "没有碰真实 SD 卡、相机或网络。", parent=self.root)
             else:
                 lines = "\n".join(f"[FAIL] {s['name']} — {s['detail']}" for s in failed[:12])
                 self.logger.warn(f"程序自检有 {len(failed)} 项没有通过")
@@ -2546,150 +2486,6 @@ class Gx9ToolApp:
             self._refresh_after_write()
 
         self.run_bg("写入官方固件（先备份，再核对）", job, done)
-
-    # ------------------------------------------------------------------ USB 驱动
-
-    def _show_usb_status(self, st: usb_driver.DriverStatus) -> None:
-        self.usb_status_head.set(st.headline)
-        lines = [f"[{st.code}] {st.headline}"]
-        if st.detail:
-            lines.append(st.detail)
-        for h in st.hints:
-            lines.append("· " + h)
-        _set_text(self.usb_text, "\n".join(lines))
-
-    def usb_detect_flow(self) -> None:
-        self.run_bg("检查相机（只读）", lambda: usb_driver.detect_usb_driver(),
-                    lambda st: (self._show_usb_status(st), self._set_status("检查完成")))
-
-    def _browse_zadig(self) -> None:
-        p = filedialog.askopenfilename(title="选择本地 zadig.exe",
-                                       filetypes=[("可执行文件", "*.exe"), ("所有文件", "*.*")], parent=self.root)
-        if p:
-            self.zadig_var.set(p)
-
-    def usb_find_zadig_flow(self) -> None:
-        explicit = self.zadig_var.get().strip() or None
-
-        def job():
-            return usb_driver.find_zadig(repo_root=service.REPO_ROOT, explicit=explicit)
-
-        def done(zc):
-            self.zadig_candidate = zc
-            if zc is None:
-                self.zadig_info_var.set("没有找到 Zadig。可以把 zadig.exe 放到程序旁边的 tools/zadig 文件夹，"
-                                        "或者点“从清单下载 Zadig…”。")
-                self._set_status("没有找到 Zadig")
-            else:
-                self.zadig_var.set(str(zc.path))
-                self.zadig_info_var.set(f"来源：{zc.source}　大小：{zc.size:,} B　校验值：{zc.sha256}")
-                self._set_status("找到 Zadig（请自行核对来源和校验值）")
-
-        self.run_bg("查找 Zadig", job, done)
-
-    def usb_install_flow(self) -> None:
-        if self.busy:
-            messagebox.showinfo("请稍候", "上一个操作还在进行中。", parent=self.root)
-            return
-
-        def after_status(st: usb_driver.DriverStatus):
-            self._show_usb_status(st)
-            if st.code == "ready":
-                messagebox.showinfo("驱动已装好", st.headline, parent=self.root)
-                return
-            if st.code != "missing_driver":
-                messagebox.showwarning("当前状态不适合启动 Zadig",
-                                       st.headline + "\n\n" + "\n".join(st.hints), parent=self.root)
-                return
-            explicit = self.zadig_var.get().strip() or None
-            try:
-                zc = usb_driver.find_zadig(repo_root=service.REPO_ROOT, explicit=explicit)
-            except Gx9ToolError as exc:
-                messagebox.showerror("找不到 Zadig", str(exc), parent=self.root)
-                return
-            if zc is None:
-                messagebox.showinfo("没有找到 Zadig",
-                                    "请先填写 zadig.exe 的位置并点“查找 Zadig”，或者使用“从清单下载 Zadig…”。\n\n"
-                                    "也可以按手动步骤操作：运行 Zadig → Options → List All Devices → 选 04DA:2370 → WinUSB → Install/Replace Driver。",
-                                    parent=self.root)
-                return
-            lines = [
-                f"本地 Zadig：{zc.path}",
-                f"来源：{zc.source}",
-                f"大小：{zc.size:,} B",
-                f"SHA-256：{zc.sha256}",
-                "",
-                "程序会启动上面这个 Zadig，不会自己安装驱动。",
-                "启动后请你在 Zadig 窗口里操作：",
-                "  1) Options → List All Devices（勾选）",
-                "  2) 在设备下拉里只选择 04DA:2370（不要选错设备！）",
-                "  3) 目标驱动选择 WinUSB → 点击 Install/Replace Driver",
-                "  4) 装好后回到本窗口；程序会自动检查，看到“相机已连接，驱动正常”就成功了（最多等约 3 分钟）。",
-                "",
-                "⚠ 如果相机现在用的是其它驱动，先确认不要替换错设备。",
-            ]
-            if not self._confirm_write_dialog("启动 Zadig 安装 WinUSB", lines,
-                                              checkbox_text="我已核对上面的 Zadig 程序和校验值，并了解操作步骤",
-                                              ok_text="确认启动 Zadig"):
-                return
-
-            def job_install():
-                return usb_driver.install_driver_via_zadig(st, zc.path, confirmed=True, wait_seconds=180.0,
-                                                           logger=self.logger)
-
-            def done(res: usb_driver.DriverInstallResult):
-                if res.status is not None:
-                    self._show_usb_status(res.status)
-                if res.ok:
-                    messagebox.showinfo("驱动安装完成", res.message, parent=self.root)
-                else:
-                    messagebox.showwarning("驱动安装没有完成", res.message, parent=self.root)
-
-            self.run_bg("等待你在 Zadig 里安装 WinUSB 驱动", job_install, done)
-
-        self.run_bg("检查相机和驱动状态", lambda: usb_driver.detect_usb_driver(), after_status)
-
-    def usb_download_flow(self) -> None:
-        mf = filedialog.askopenfilename(
-            title="选择 Zadig 下载清单（zadig_sources.json）",
-            filetypes=[("JSON", "*.json"), ("所有文件", "*.*")], parent=self.root)
-        if not mf:
-            return
-        try:
-            sources = usb_driver.load_zadig_manifest(mf)
-        except Exception as exc:
-            messagebox.showerror("下载清单不可用", str(exc), parent=self.root)
-            return
-        listing = "\n".join(f"{i + 1}) {s['url']}\n   SHA-256: {s['sha256']}" + (f"\n   说明: {s['note']}" if s.get("note") else "")
-                            for i, s in enumerate(sources))
-        idx = simpledialog.askinteger("选择下载来源", "可用来源：\n\n" + listing + "\n\n输入要下载的来源序号：",
-                                      minvalue=1, maxvalue=len(sources), parent=self.root)
-        if not idx:
-            return
-        src = sources[idx - 1]
-        lines = [f"下载地址：{src['url']}", f"文件校验值（SHA-256）：{src['sha256']}"]
-        if src.get("size"):
-            lines.append(f"期望大小：{src['size']:,} B")
-        if src.get("note"):
-            lines.append(f"说明：{src['note']}")
-        lines += ["", "会下载到电脑的用户文件夹；如果校验值不符会自动删掉。",
-                  "请确认你信任这个下载来源。"]
-        if not self._confirm_write_dialog("下载 Zadig", lines,
-                                          checkbox_text="我已确认来源可信，并核对过校验值", ok_text="确认下载"):
-            return
-
-        def job():
-            return usb_driver.download_zadig(src["url"], src["sha256"], dest_dir=None, confirmed=True,
-                                             expected_size=src.get("size"))
-
-        def done(cand: usb_driver.ZadigCandidate):
-            self.zadig_var.set(str(cand.path))
-            self.zadig_candidate = cand
-            self.zadig_info_var.set(f"来源：{cand.source}　大小：{cand.size:,} B　SHA-256：{cand.sha256}")
-            messagebox.showinfo("下载完成", f"下载完成，校验通过：\n{cand.path}\n{cand.size:,} B\n{cand.sha256}",
-                                parent=self.root)
-
-        self.run_bg("下载 Zadig 并校验", job, done)
 
 
 class _NullLoggerBridge:

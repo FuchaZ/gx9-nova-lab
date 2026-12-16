@@ -96,7 +96,7 @@ FIRST_INSTALL_STEPS: list[dict] = [
         "id": 6,
         "title": "写入运行程序",
         "risk": "normal",
-        "tool": "把 GX9LDR.BIN、NOVAUI.BIN（旧版本还需要 NOVALUTS.BIN）以及可选的 LUT 写入 SD 卡，"
+        "tool": "把 GX9LDR.BIN、NOVAUI.BIN 以及可选的 LUT（LUTS/1..64.S5L）写入 SD 卡，"
                 "同时清理旧版遗留文件；写入后自动核对，失败会自动还原。",
         "user": "插卡；拔掉电池等约 30 秒，再装回电池开机；进入取景画面约 1 秒后，长按 MENU/SET 半秒以上进入 NOVA GX9；"
                 "长按 AF/AE 约 0.6 秒打开 LUT 浮窗。",

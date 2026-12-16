@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""GUI 构建冒烟测试（不点击会写卡/弹窗的流程；不碰真实 SD 卡、相机、驱动）。"""
+"""GUI 构建冒烟测试（不点击会写卡/弹窗的流程；不碰真实 SD 卡、相机）。"""
 
 import shutil
 import tempfile
@@ -49,7 +49,7 @@ class GuiSmokeTest(unittest.TestCase):
 
     def test_pages_nav_and_cards(self):
         app = self._make_app()
-        self.assertEqual(set(app.pages.keys()), {"selfcheck", "update", "first", "recovery", "usb", "help"})
+        self.assertEqual(set(app.pages.keys()), {"selfcheck", "update", "first", "recovery", "help"})
         self.assertEqual(set(app.nav_buttons.keys()), set(app.pages.keys()))
         self.assertEqual(list(app.update_subtabs.keys()), ["upgrade", "lut", "cleanup"])
         self.assertEqual(len(app.guide_cards), 6)
@@ -69,7 +69,7 @@ class GuiSmokeTest(unittest.TestCase):
 
     def test_page_and_subtab_switching(self):
         app = self._make_app()
-        for name in ("update", "first", "recovery", "usb", "help", "selfcheck"):
+        for name in ("update", "first", "recovery", "help", "selfcheck"):
             app._show_page(name)
             self.root.update()
             self.assertEqual(app.current_page, name)
