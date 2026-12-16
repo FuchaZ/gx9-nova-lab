@@ -1,0 +1,65 @@
+name: build-mac
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'gx9-mac/**'
+      - '.github/workflows/build-mac.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install python.org Python 3.12 (bundled Tcl/Tk)
+        run: |
+          curl -fsSL -o /tmp/python.pkg https://www.python.org/ftp/python/3.12.8/python-3.12.8-macos11.pkg
+          sudo installer -pkg /tmp/python.pkg -target /
+          PY="/Library/Frameworks/Python.framework/Versions/3.12/bin/python3"
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" --version
+          "$PY" -c "import tkinter; print('Tk', tkinter.TkVersion)"
+          "$PY" -m pip install --upgrade pip pyinstaller
+
+      - name: Build .app
+        run: |
+          uname -m
+          PYTHON="$PY" bash gx9-mac/build-mac.sh
+
+      - name: Self-test built app (CLI, no GUI)
+        run: |
+          APP="gx9-mac/dist/NOVA GX9 固件刷入助手.app"
+          BIN="$APP/Contents/MacOS/NOVA GX9 固件刷入助手"
+          test -x "$BIN"
+          "$BIN" --selftest "$RUNNER_TEMP/selftest-${{ matrix.arch }}"
+          cat "$RUNNER_TEMP/selftest-${{ matrix.arch }}/selftest.log"
+
+      - name: Check Tk/Tcl bundled
+        run: |
+          APP="gx9-mac/dist/NOVA GX9 固件刷入助手.app"
+          find "$APP/Contents" \( -name "_tkinter*" -o -name "Tcl.framework" -o -name "Tk.framework" -o -name "tk.tcl" \) | head -20
+
+      - name: Smoke-test GUI pages (best effort)
+        run: |
+          BIN="gx9-mac/dist/NOVA GX9 固件刷入助手.app/Contents/MacOS/NOVA GX9 固件刷入助手"
+          "$BIN" --uitest "$RUNNER_TEMP/uitest-${{ matrix.arch }}" || echo "GUI smoke test skipped in headless runner"
+          ls -la "$RUNNER_TEMP/uitest-${{ matrix.arch }}" 2>/dev/null | head -20 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-GX9-Assistant-macOS-${{ matrix.arch }}
+          path: gx9-mac/dist/*.zip
+          if-no-files-found: error

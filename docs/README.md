@@ -72,8 +72,9 @@
 | `feat/custom-lut-only` 分支 | 现行可构建源码（`gx9-studio/`、`build.sh`）；`GX9LDR.BIN` 从该分支构建 |
 | [`../archive/legacy/`](../archive/legacy/README.md) | 旧 navv 载荷源码、补丁、探针与早期研究脚本 |
 | [`../tools/`](../tools/README.md) · [`../usb/`](../usb/README.md) | 离线工具 / service mode 工具（会连相机，慎用） |
-| [`../gx9-win/`](../gx9-win/README.md) | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（向导、安全事务与恢复、集成 LUT、自动更新） |
-| [`../gx9-tool/`](../gx9-tool/README.md) | 旧版实验性 Python 工具（已被 `gx9-win/` 取代，仅保留参考） |
+| [`../gx9-win/`](../gx9-win/README.md) | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（向导、安全事务与恢复、集成 LUT、自动更新） |
+| [`../gx9-mac/`](../gx9-mac/README.md) | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.2.0（Tkinter 向导、`/Volumes` + `diskutil` 卷探测、安全事务与恢复、集成 LUT、自动更新；`build-mac.sh`） |
+| [`../gx9-tool/`](../gx9-tool/README.md) | 旧版实验性 Python 工具（已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考） |
 | [`../out/README.md`](../out/README.md) | 产物与日志索引（大二进制不入库） |
 
 ## 5. 命名与写作规范

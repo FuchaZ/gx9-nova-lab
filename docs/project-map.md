@@ -36,8 +36,9 @@
 | `feat/custom-lut-only` 分支 `gx9-studio/` | 现行源码（`gx9_ldr.c`、`gx9_ui.c`、`gx9_hud.c`、`gx9_float.c`、`gx9_s5l.c`、`gx9_post.c`…）与 `build.sh` |
 | `main` 分支 `out/novaui-opt/` | NOVAUI 字库变体 `NOVAUI_A/B/C/M.BIN`（M 为当前验证版） |
 | `main` 分支 `tools/` | 离线工具：解包/造包/验签/LUT 烘焙/NOVAUI 重打包/文档链接检查 |
-| `main` 分支 `gx9-win/` | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（Windows 原生向导；只读选卡、事务备份/回滚、恢复写卡前、集成 LUT 工具、GitHub Release 自动更新） |
-| `main` 分支 `gx9-tool/` | 旧版实验性 Python 工具（已被 `gx9-win/` 取代，仅保留参考） |
+| `main` 分支 `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（Windows 原生向导；只读选卡、事务备份/回滚、恢复写卡前、集成 LUT 工具、GitHub Release 自动更新） |
+| `main` 分支 `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手 macOS 版 v1.2.0（Tkinter 分步向导；`/Volumes` + `diskutil` 只读卷探测、事务备份/回滚/恢复、集成 LUT、自动更新；GitHub Actions 构建 `.app`） |
+| `main` 分支 `gx9-tool/` | 旧版实验性 Python 工具（已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考） |
 | `main` 分支 `usb/` | service mode 工具（会连相机，慎用） |
 | `archive/legacy/port/` | 旧 navv 载荷源码（`navv4/` 为旧基线；历史与回归参考） |
 | `archive/legacy/patches/` | 相对参考实现的历史补丁集（`gx9-nova-menu/`） |

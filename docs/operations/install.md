@@ -52,14 +52,15 @@
 ## 5. 写卡与回滚
 
 - 手动：先备份卡上将被覆盖的文件 → 复制到卡根（不能套文件夹）→ 安全弹出 → 插回相机 → 冷启动。
-- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.2.0**（C# WinForms，Windows 10/11）：
+- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.2.0**（C# WinForms，Windows 10/11）与 **`gx9-mac/`「NOVA GX9 固件刷入助手」v1.2.0**（纯 Python 标准库 + Tkinter，macOS 12+，Apple Silicon / Intel）：
   - 首次安装 10 步 / 已解锁升级向导，内置 `GX9LDR.BIN`、`NOVAUI.BIN`、解锁脚本与 LUT 烘焙；引导固件从 exe 附近（`素材\` 或分享包目录）自动查找或手动选择；
   - 只读选卡护栏（FAT32/exFAT 可移动盘，不写探测文件）、卷身份绑定、写前自动备份、写后读回校验、失败自动回滚；工具箱可恢复到任意一次写卡前；
   - 集成独立 LUT 转换工具功能（拖拽、改名、照片格调、批次 `S5L.TXT`/`MAP.TXT`）；
   - 工具箱可从 GitHub Release 检查/下载/校验最新 `GX9LDR.BIN`/`NOVAUI.BIN`（SHA-256 校验后启用，可启动时自动检查）；
-  - 构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`；
+  - 构建：Windows 用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`；macOS 用 `PYTHON=<带 Tk 的 Python 3.12> bash gx9-mac/build-mac.sh` → `gx9-mac/dist/NOVA GX9 固件刷入助手.app`（GitHub Actions 工作流 `build-mac.yml` 分别构建 arm64 / x64 zip）；
+  - macOS 版使用 `/Volumes` + `diskutil info -plist` 只读探测 FAT32/exFAT 可移动卡，卷身份用 `VolumeUUID`/`DiskUUID` + 格式 + 容量绑定；未做 Apple 公证，首次打开需右键 → 打开或 `xattr -dr com.apple.quarantine`；LUT 用文件/文件夹选择（无拖拽）；
   - 仍需在真实 SD 卡/真机做首次写入验证；首次真机使用请先用备用卡走一遍。
-- 手动流程与 AI 提示词继续作为备用 / 高级方案保留；旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` 取代，仅保留参考。
+- 手动流程与 AI 提示词继续作为备用 / 高级方案保留；旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考。
 - 回滚/救回见 [`recovery.md`](recovery.md)。
 
 ## 6. 按键区分（service mode vs 刷机）

@@ -6,6 +6,22 @@
 
 ## 2026-12-16
 
+### macOS 安装助手（gx9-mac v1.2.0）
+
+- **新增 `gx9-mac/`**：与 `gx9-win/` 1.2.0 功能对齐的 macOS 版「NOVA GX9 固件刷入助手」，
+  纯 Python 标准库 + Tkinter 实现（`gx9mac/` 包，11 个向导页面 + 7 页工具箱 + LUT 批量转换窗口），
+  路线与界面沿用同样的开始 / 选卡 / 检查文件 / 首次安装三步 / 写卡 / LUT / 验收 / 完成流水线。
+- **macOS 卷与写卡安全**：`volumes.py` 用 `/Volumes` + `diskutil info -plist` 只读探测 FAT32/exFAT 可移动卡
+  （不写探测文件、拒绝内置盘/只读挂载）；`safety.py` 移植 `VolumeIdentity` / `CardGuard` / `CardTx`
+  （`VolumeUUID`/`DiskUUID` + 格式 + 容量绑定、写前自动备份、读回校验、失败回滚、白名单、恢复写卡前）。
+- **逻辑移植**：`policy.py`（EEPROM 解锁）、`lut.py`（17³ S5L 烘焙 + 23 字节命名/重名/格调规则）、
+  `update.py`（GitHub Release 下载校验，更新目录格式与 Windows 版共用）、`assets.py`（内置载荷、
+  分享包 `GX9__V15.bin` / `.cube` 文件夹自动定位）。
+- **构建与验证**：`build-mac.sh`（PyInstaller + python.org 3.12 + 图标 + ad-hoc 签名 + 自测 + zip），
+  `.github/workflows/build-mac.yml` 在 `macos-latest`（arm64）与 `macos-15-intel`（x64）构建 `.app` 并跑 `--selftest`；
+  Windows 上 `--selftest` 全 PASS，`--uitest` 在假 SD 卡上走完升级流程并生成全部页面截图；
+  5³ 测试 LUT 与分享包真实 `.cube` 烘焙结果和 C# 版逐字节一致。
+
 ### 官方安装工具切换为 gx9-win（C# WinForms 向导 v1.2.0）
 
 - **项目官方安装工具**：新增 `gx9-win/`（复用 `NOVA GX9 源码工程 1.0.1` 原生 WinForms 前端），

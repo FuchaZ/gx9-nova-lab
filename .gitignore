@@ -126,3 +126,12 @@ repo/**/out/
 # 它是 unicorn 测试的只读输入（test_novahold_unicorn.py 的 PB1_FILE），
 # 也是固件内容——不入库，与 out/mem/*.bin 同一条铁律。
 out/gx9_dec/
+
+# 2026-12-16: gx9-mac 构建/测试产物（应用与 zip 由 GitHub Actions 构建后放 Release）
+gx9-mac/build/
+gx9-mac/dist/
+gx9-mac/test-out/
+gx9-mac/test-ui/
+gx9-mac/app.icns
+gx9-mac/**/__pycache__/
+gx9-mac/**/*.pyc
