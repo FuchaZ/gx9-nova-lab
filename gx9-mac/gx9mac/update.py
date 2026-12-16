@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -21,13 +22,22 @@ REPO_URL = "https://github.com/FuchaZ/gx9-nova-lab"
 USER_AGENT = "NovaGx9Assistant/" + consts.APP_VERSION + " (+" + REPO_URL + ")"
 
 
+def _ssl_context():
+    """优先用 certifi 的 CA 证书（python.org macOS 版默认可能没有安装证书）。"""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa: BLE001
+        return ssl.create_default_context()
+
+
 def _http_get(url: str, timeout: int = 25) -> bytes:
     req = urllib.request.Request(url, headers={
         "User-Agent": USER_AGENT,
         "Accept": "application/vnd.github+json",
     })
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
             return resp.read()
     except urllib.error.HTTPError as ex:
         raise ToolError("GitHub 返回 HTTP %s：%s" % (ex.code, ex.reason))
@@ -38,7 +48,7 @@ def _http_get(url: str, timeout: int = 25) -> bytes:
 def _http_download(url: str, progress=None, timeout: int = 30) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
             total = int(resp.headers.get("Content-Length") or 0)
             chunks = []
             done = 0

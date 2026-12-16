@@ -111,7 +111,7 @@ class MacVolumeBackend:
         removable = bool(info.get("RemovableMedia") or info.get("RemovableMediaOrExternalDevice")
                          or info.get("Ejectable"))
         external = removable or bus in EXTERNAL_BUSES
-        if is_macos() and not external:
+        if not external:
             return None, "这不是可移动 SD 卡（总线：%s），已拒绝写入。" % (bus or "未知")
         total = 0
         for k in ("TotalSize", "VolumeTotalSpace", "Size", "MediaSize"):

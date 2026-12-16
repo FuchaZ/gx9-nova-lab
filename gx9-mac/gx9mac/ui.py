@@ -128,8 +128,8 @@ class AssistantApp(tk.Tk):
         self._auto_update_started = False
 
         self.title("%s v%s" % (consts.APP_NAME, consts.APP_VERSION))
-        self.geometry("1140x760")
-        self.minsize(1040, 680)
+        self.geometry("1120x700")
+        self.minsize(1000, 640)
         self.configure(bg=BG)
         configure_ttk(self)
 

@@ -32,7 +32,7 @@ jobs:
           echo "PY=$PY" >> "$GITHUB_ENV"
           "$PY" --version
           "$PY" -c "import tkinter; print('Tk', tkinter.TkVersion)"
-          "$PY" -m pip install --upgrade pip pyinstaller
+          "$PY" -m pip install --upgrade pip pyinstaller certifi
 
       - name: Build .app
         run: |

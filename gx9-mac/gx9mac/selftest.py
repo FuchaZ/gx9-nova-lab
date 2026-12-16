@@ -248,6 +248,33 @@ def run(args=None) -> int:
                len(long_plans[0]["title"].encode("utf-8")) <= 23 and len(long_plans[0]["title"]) > 0,
                "%s bytes=%d" % (long_plans[0]["title"], len(long_plans[0]["title"].encode("utf-8"))))
 
+        # ---- macOS 卷探测（用假的 diskutil 输出验证解析与过滤规则） ----
+        _check("filesystem normalize",
+               volumes.normalize_fs("exfat", "ExFAT") == "EXFAT"
+               and volumes.normalize_fs("msdos", "MS-DOS FAT32") == "FAT32"
+               and volumes.normalize_fs("apfs", "APFS") == "")
+        vol_dir = fsutil.ensure_dir(out_dir / "mac-volume")
+        mb = volumes.MacVolumeBackend()
+        base_info = {
+            "MountPoint": str(vol_dir), "VolumeName": "CARD", "FilesystemType": "exfat",
+            "FilesystemName": "ExFAT", "VolumeUUID": "UUID-TEST", "TotalSize": 64 * 1024 * 1024,
+            "FreeSpace": 32 * 1024 * 1024, "RemovableMedia": True,
+            "RemovableMediaOrExternalDevice": True, "Ejectable": True, "Internal": False,
+            "BusProtocol": "USB", "DeviceIdentifier": "disk9s1",
+        }
+        mb._diskutil = lambda _path: dict(base_info)
+        v1, why1 = mb.probe_with_reason(vol_dir)
+        _check("mac diskutil probe exFAT volume",
+               v1 is not None and v1.fs_type == "EXFAT" and v1.uuid == "UUID-TEST"
+               and v1.removable and v1.bus == "USB", why1)
+        mb._diskutil = lambda _path: dict(base_info, FilesystemType="apfs", FilesystemName="APFS")
+        _check("mac diskutil rejects APFS volume", mb.probe_with_reason(vol_dir)[0] is None)
+        mb._diskutil = lambda _path: dict(base_info, RemovableMedia=False, RemovableMediaOrExternalDevice=False,
+                                          Ejectable=False, Internal=True, BusProtocol="PCI-Express")
+        _check("mac diskutil rejects internal disk", mb.probe_with_reason(vol_dir)[0] is None)
+        mb._diskutil = lambda _path: None
+        _check("mac diskutil missing info rejected", mb.probe_with_reason(vol_dir)[0] is None)
+
         # ---- 更新解析 ----
         sums_text = ("%s  GX9LDR.BIN\n%s *NOVAUI.BIN\n" % (consts.LDR_SHA, consts.UI_SHA))
         _check("SHA256SUMS parse",

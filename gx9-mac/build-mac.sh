@@ -57,6 +57,10 @@ if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1 && [ -
 fi
 
 APP_NAME="NOVA GX9 固件刷入助手"
+EXTRA_ARGS=()
+if "$PY" -c "import certifi" >/dev/null 2>&1; then
+  EXTRA_ARGS+=(--collect-data certifi)
+fi
 echo "Building $APP_NAME.app with $("$PY" --version 2>&1) …"
 "$PY" -m PyInstaller \
   --noconfirm --clean --windowed \
@@ -68,6 +72,7 @@ echo "Building $APP_NAME.app with $("$PY" --version 2>&1) …"
   --add-data "$HERE/res:res" \
   --exclude-module PIL \
   --exclude-module pytest \
+  "${EXTRA_ARGS[@]}" \
   "${ICON_ARGS[@]}" \
   "$HERE/gx9_mac.py"
 
