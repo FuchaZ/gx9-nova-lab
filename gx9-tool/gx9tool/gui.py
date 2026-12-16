@@ -830,7 +830,7 @@ class Gx9ToolApp:
         self.usb_text = tk.Text(b1, height=7, bg=SOFT_BG, fg=TEXT, font=_font(9), wrap="word", relief="flat", bd=0,
                                 padx=10, pady=8)
         self.usb_text.insert("1.0", "点上面的按钮检查相机。只有相机进入 service mode 才会被识别：关机、拔掉电池等 10 秒以上，")
-        self.usb_text.insert("end", "装回电池，同时按住 AF/AE LOCK + PLAYBACK + → 开机，再用 USB 线连到电脑。")
+        self.usb_text.insert("end", "装回电池，按住 右方向键（WB/→）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机，然后用 USB 线连到电脑。")
         self.usb_text.configure(state="disabled")
         self.usb_text.pack(fill="both", expand=True)
 

@@ -57,7 +57,7 @@ FIRST_INSTALL_STEPS: list[dict] = [
         "title": "备份相机里的原始数据",
         "risk": "caution",
         "tool": "从 SD 卡读取 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件，检查后备份到电脑的固定位置，并记下校验值。",
-        "user": "关机、插卡，模式转到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机；"
+        "user": "关机、插卡，模式转到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（进入 service mode）；"
                 "开机后松开，马上同时按 AF/AE LOCK + MENU/SET + 左方向键 进入工程菜单；"
                 "选择 ROM BACKUP → DSC→SD；完成后关机取卡，把卡插到电脑。",
         "done": "SD 卡里有 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件，并且已经备份到电脑。",
@@ -87,7 +87,7 @@ FIRST_INSTALL_STEPS: list[dict] = [
         "risk": "danger",
         "tool": "检查 GX9__V15.bin 是否正确，然后写入 SD 卡。本程序不会刷写相机；你在相机上刷写完成后，"
                 "程序可以帮你删除这个文件。",
-        "user": "关机、电池满电、插卡；按住回放键（▶）不放，再拨电源开关开机；屏幕提示 Ver. 1.6 更新时点确认；"
+        "user": "关机、电池满电、插卡；只按住回放键（▶）不放，再拨电源开关开机（刷机不是 service mode 的按键组合）；屏幕提示 Ver. 1.6 更新时点确认；"
                 "等约 2 分钟，期间不要断电、关机、拔卡或按键；相机会自动重启（版本仍显示 1.5 是正常的）；"
                 "之后关机取卡，删除 SD 卡上的 GX9__V15.bin。",
         "done": "相机已经完成 Ver. 1.6 更新并正常重启；SD 卡上的 GX9__V15.bin 已经删除。",

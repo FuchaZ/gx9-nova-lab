@@ -185,7 +185,7 @@ def classify_devices(devices: list[dict]) -> DriverStatus:
             code="absent", headline="没有检测到相机（04DA:2370）",
             detail="电脑上没有发现处于 service mode 的相机。", device_count=0,
             hints=[
-                "如果要使用这个功能：先关机、拔掉电池等 10 秒以上；装回电池，同时按住 AF/AE LOCK + PLAYBACK + → 开机。",
+                "如果要使用这个功能：先关机、拔掉电池等 10 秒以上；装回电池，按住 右方向键（WB/→）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机。",
                 "然后用 USB 线把相机连到电脑。service mode 大约 4 分钟后会自动关机。",
                 "只是更新 SD 卡或首次安装的话，不需要连接相机，也不用管这个页面。",
             ],

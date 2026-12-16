@@ -419,7 +419,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 | A 临时停用（不写卡） | 拔卡，或删/改名卡根 `GX9LDR.BIN`；或开机时按住 `DISP` 1 秒跳过本次加载 | 只显示步骤 |
 | B 卡内容还原 | 用电脑端最近事务记录还原（`--restore-last`） | 复用 §4.9 事务还原（先预览，再确认） |
 | C 彻底恢复原厂 | 用户自己的原厂母版 `GX9F.TXT`（+ `GX9A.TXT`/`GX9U.TXT`）→ 工程菜单 `ROM BACKUP → SD→DSC` 写回 EEPROM → 刷回官方 v1.5 固件（`firmware/GX9__V15.bin`，哈希 `c08354c9…`，用户自备、命名 `GX9__V15.bin` 放卡根 → 回放键更新） | 只做文件准备 + 校验 + 指引；**永不**使用别人的 EEPROM 文本；对未知哈希的固件包直接拒绝 |
-| 变砖/异常 | 引用 `docs/operations/recovery.md` 决策树：拔电池 ≥ 2 分钟 → 卡根放回滚包 → **先插卡** → 按住 `PLAYBACK + Q.MENU` 上电 → 回放模式 → 更新确认；提醒三键不可靠 | 显示指引 + 链接到文档 |
+| 变砖/异常 | 引用 `docs/operations/recovery.md` 决策树：拔电池 ≥ 2 分钟 → 卡根放回滚包 → **先插卡** → 按住 `PLAYBACK + Q.MENU` 上电 → 回放模式 → 更新确认；提醒旧三键口径已过时（现行按键区分见 docs/operations/install.md） | 显示指引 + 链接到文档 |
 
 ### 4.8 LUT 烘焙（`tools/gx9_deploy/lut.py`）
 

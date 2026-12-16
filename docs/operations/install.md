@@ -54,3 +54,11 @@
 - Windows 可用 [`gx9-tool/`](../../gx9-tool/README.md)（Python 3.10+，无 pip 依赖）做校验、备份、
   事务写卡、写后读回与失败回滚；相机侧 EEPROM 写回/刷机始终由用户手动完成。
 - 回滚/救回见 [`recovery.md`](recovery.md)。
+
+## 6. 按键区分（service mode vs 刷机）
+
+- **进入 service mode / 工程菜单**：关机、插卡、模式转盘 `P`；按住 **右方向键（WB）+ 回放键（▶）+
+  AF/AE LOCK** 不放，再拨电源开关开机（service mode 为黑屏、USB `04DA:2370`）；开机后松开按键，
+  立即同时按 **AF/AE LOCK + MENU/SET + 左方向键** 进入工程菜单（`ROM BACKUP` 等）。
+- **进入刷机 / 固件更新**：关机、满电插卡；**只按住回放键（▶）不放**，再拨电源开关开机 → 屏幕提示
+  Ver. 1.6 更新 → 确认。**不要**用 service mode 的按键组合来触发刷机。

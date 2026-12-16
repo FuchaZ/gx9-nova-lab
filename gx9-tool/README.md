@@ -224,7 +224,7 @@ gx9-tool/
   `ProblemCode` / `Service`（不返回/不记录 InstanceId 或序列号），归为：
   `ready`（WinUSB 已绑定且 Status OK）、`missing_driver`（如 ProblemCode 28 / 无驱动服务）、`other_driver`（如 `usbccgp` 复合驱动，提示不要盲目替换）、
   `device_error`、`absent`、`multiple`、`unknown`、`unsupported`。每类给出人话说明与下一步。
-- **设备进入方式**：关机拔电池 ≥10 秒 → 按住 `AF/AE LOCK + PLAYBACK + →` 开机（service mode，约 4 分钟自动关机）；
+- **设备进入方式（service mode）**：关机拔电池 ≥10 秒 → 装回电池，按住 **右方向键（WB/→）+ 回放键（▶）+ AF/AE LOCK** 不放，再拨电源开关开机（service mode，约 4 分钟自动关机）；
   正常 P 模式枚举为 `04DA:2372`。本工具不发送任何 USB 命令/不猜造 S5 地址或 opcode。
 - **Zadig 来源（不纳入仓库）**：优先级 = 显式 `--zadig`/界面路径 → 环境变量 `GX9TOOL_ZADIG` → 项目本地
   `tools/zadig/zadig.exe`（已被 `.gitignore` 排除）→ 用户缓存 `%LOCALAPPDATA%\gx9tool\drivers\zadig.exe`。
