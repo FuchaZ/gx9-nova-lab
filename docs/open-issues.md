@@ -8,7 +8,7 @@
 
 | ID | 问题 | 现状 | 下一步 / 判据 |
 |---|---|---|---|
-| **N1** | **BSS 余量** | 当前 `GX9LDR.BIN` `c55b8ddd…`（106,592 B）：`__bss_end=0x047dc708`，距 `0x047df000` 余 **10,488 B**（距 `0x047e0000` 余 14,584 B）。约束：image ≤ 224 KiB、`__bss_end ≤ 0x047df000`、0 FPU | 加功能前先评估预算；保持 `verify_gxld.py` 通过 |
+| **N1** | **BSS 余量** | 当前 v14.1 移植构建 `355bb137…`（109,884 B）：`__bss_end=0x047d9b44`，距 `0x047df000` 余 **21,692 B**（距 `0x047e0000` 余 25,788 B）；上一验证版 `c55b8ddd…` 为 10,488 B。约束：image ≤ 224 KiB、`__bss_end ≤ 0x047df000`、0 FPU | 加功能前先评估预算；保持 `verify_gxld.py` 通过 |
 | **N2** | **EVF / HDMI 非 1:1 不显示浮窗** | `is_1to1 == 0` 时 gate 掉绘制：仍可长按唤起/按键/退出 | 需要时按卡片矩形做缩放 blit（不能整带缩放） |
 | **N3** | **stock Live View 退出清理的边角** | 关闭时清两片 OSD 卡片矩形，会抹掉矩形内原生 OSD 等固件重绘；task 清 front 与 present 有理论竞态；真机“无残留”通过，未在 EVF/高速场景压测 | 若出现残影：评估退出后前几帧在 hook 内清；对照 custom HUD 开关 |
 | **N4** | **结合 luminol 的软件层移植** | 下一路线，尚未开始；已有 M1–M6 缺口盘点（[`analysis/luminol-gaps-2026-12-15.md`](analysis/luminol-gaps-2026-12-15.md)） | 按 [`roadmap.md`](roadmap.md) §2 选模式在 nova-gx9 上做；真机结论进 `status.md` |

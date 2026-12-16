@@ -1,6 +1,6 @@
 # 架构：固件、加载链与卡载荷
 
-> 状态：**现行**（2026-12-16 更新：纯自定义 LUT 构建 + 浮窗/HUD 字体修复 + 水印中文回退）。
+> 状态：**现行**（2026-12-16 更新：基座合并到 NOVA GX9 v14.1，保留纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退）。
 > 本文只描述结构；当前值见 [`status.md`](status.md)，地址的字节级证据见
 > [`analysis/addresses.md`](analysis/addresses.md)。旧 navv 路线已归档，见 §8。
 
@@ -41,7 +41,8 @@
 关键约束：
 
 - `__image_end - __image_start ≤ 0x38000`（224 KiB）；`__bss_end ≤ 0x047df000`（不碰 loader 与
-  postboot1）。当前 `c55b8ddd…`：`__bss_end=0x047dc708`，余 **10,488 B**。
+  postboot1）。当前 v14.1 移植构建 `355bb137…`：`__bss_end=0x047d9b44`，距 `0x047df000` 余 **21,692 B**
+  （上一验证版 `c55b8ddd…` 为 `0x047dc708` / 余 10,488 B）。
 - 显示钩子里不做卡 I/O；0 VFP/NEON（`-mfloat-abi=soft`）。
 - 冷启动：换 `GX9LDR.BIN` / `NOVAUI.BIN` 后必须拔电池约 30 s（电源开关不断 DRAM 供电）；
   进 NOVA 菜单长按 `MENU/SET` ≥ 0.5 s，浮窗长按 `AF/AE` ≥ 0.6 s。
@@ -50,11 +51,11 @@
 
 | 层 | 文件 | 职责 |
 |---|---|---|
-| 入口 / 链接 | `novax9_entry.S`、`novax9_ldr.ld`、`gx9_tramp.S`、`gx9_ldr.c` | 12 B GXLD 头、入口、钩子 trampoline、主循环与键扫描 |
-| UI / HUD | `gx9_ui.c`、`gx9_hud.c`、`gx9_ovl.c`、`gx9_font.h` | 全屏菜单、3:2 HUD、OSD 叠加、字体（`NOVAUI.BIN`） |
+| 入口 / 链接 | `novax9_entry.S`、`novax9_ldr.ld`、`gx9_tramp.S`、`gx9_ldr.c`、`gx9_live.h`、`gx9_level.h` | 12 B GXLD 头、入口、钩子 trampoline、主循环与键扫描、FN1 预览 / 拨轮 / 测光（v14.1 `gx9_live.h`）、水平仪 RAM 补丁（v14.1 `gx9_level.h`） |
+| UI / HUD | `gx9_ui.c`、`gx9_hud.c`、`gx9_ovl.c`、`gx9_font.h` | 全屏菜单（含 720×52 预览条，由 DISP 进入；上游 Fn1 首页预览入口未移植）、3:2 HUD（v14.1 极简布局 / 测光 / 闪光灯图标 / 直方图诊断）、OSD 叠加、字体（`NOVAUI.BIN`） |
 | 调色 / LUT | `gx9_cube.c`、`gx9_s5l.c/.h`、`gx9_grade.c`、`gx9_isp.c`、`gx9_post.c`、`gx9_grain.c`、`gx9_shelf.c` | `.cube`/S5L 解析与子集、LUT 应用、色调/白平衡、水印/颗粒（水印中文回退） |
 | LUT 浮窗（增量） | `gx9_float.c/.h` + `gx9_ldr.c` 接入 | 8 行 × 34 px 玻璃卡片、长按 AF/AE、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 收起 |
-| 构建 / 测试 | `build.sh`、`tools/verify_gxld.py`、`tools/test_float.c`、`tools/test_host.c`、`tools/sim_ui.c` | 构建、GXLD/内存/零 FPU 校验、host 测试与模拟器 |
+| 构建 / 测试 | `build.sh`、`tools/verify_gxld.py`、`tools/test_host.c`、`tools/test_float.c`、`tools/test_level.c`、`tools/sim_ui.c`、`tools/check_v14.py` | 构建、GXLD/内存/零 FPU 校验、host 测试、水平仪站点测试、v14 站点 / 缺字检查与模拟器 |
 
 构建与验证见 [`operations/build.md`](operations/build.md)；接入点与证据见
 [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md)。
@@ -77,14 +78,14 @@
 
 ```
 SD 卡根
-  GX9LDR.BIN      主程序（12 B GXLD 头 + 固定链接 0x04758000；106,592 B / c55b8ddd…）
+  GX9LDR.BIN      主程序（12 B GXLD 头 + 固定链接 0x04758000；v14.1 移植版 109,884 B / 355bb137…；已验证旧版 106,592 B / c55b8ddd…）
   NOVAUI.BIN      UI 资源/字体（M 版 254,326 B / fbc83da5…）
   LUTS/           1..64.S5L（总数上限 64，22,660 B/张；.CUB 回退）
   GX9CFG.BIN      运行时持久配置（自动保存）
         │
 loader 0x047e0000 → 0x04758000（GXLD 校验）→ entry
-        ├─ gx9_hud_before()：custom HUD / stock 卡片矩形叠加
-        ├─ gx9_key_after() + gx9_ldr_step()：长按 AF/AE 唤起浮窗、方向键/拨盘、SET/退出
+        ├─ gx9_hud_before()：custom HUD / stock 卡片矩形叠加；v14.1 Q.MENU 识别与 Fn 抽屉避让
+        ├─ gx9_key_after() + gx9_ldr_step()：长按 AF/AE 唤起浮窗、方向键/拨盘、SET/退出；DISP 全屏预览（Fn1 首页预览未移植）
         ├─ LUT：gx9_apply_lut_slot / 强度 ±10% / 持久化
         └─ 全屏 UI：长按 MENU/SET ≥ 0.5 s 打开
 ```

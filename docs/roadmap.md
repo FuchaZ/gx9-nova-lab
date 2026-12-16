@@ -9,10 +9,11 @@
 | 里程碑 | 结果 |
 |---|---|
 | 迁移到 nova-gx9 v12.0 基座 | 真机菜单出现，功能测试无 bug（2026-12-15） |
+| 合并 nova-gx9 v14.1 基座（极简 HUD / 水平仪 RAM 补丁 / Q.MENU；Fn1 预览不移植） | 源码合并 + host/模拟全部 PASS + 真机验证通过（2026-12-16） |
 | LUT 浮窗 v2 | 长按 AF/AE 唤起、8×34 玻璃卡片、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 收起；真机通过 2026-12-15 |
 | 纯自定义 SD LUT | 移除内置 56 款/分类与 `NOVALUTS.BIN` 回退；`A:\LUTS\1..64.S5L` 上限 64；真机通过 2026-12-16 |
 | 中文 LUT 名全链路 | 浮窗/HUD 2-bit + UTF-8 修复；水印 f0/f1 中文回退；NOVAUI_M 601 汉字；真机通过 2026-12-16 |
-| 发布与部署方式 | GitHub Release `card-20261216`（卡包 + LICENSE/NOTICE）；README AI 部署提示词（当前只用手动流程 + 提示词；`gx9-tool` 实验性，暂不纳入刷入方式） |
+| 发布与部署方式 | GitHub Release `gx9-nova-v14.1`（卡包 + LICENSE/NOTICE；上一版 `card-20261216`）；README AI 部署提示词（当前只用手动流程 + 提示词；`gx9-tool` 实验性，暂不纳入刷入方式） |
 
 ## 2. 下一步
 

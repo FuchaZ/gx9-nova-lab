@@ -6,6 +6,31 @@
 
 ## 2026-12-16
 
+### 合并上游 NOVA GX9 v14.1 基座（移植到 `feat/custom-lut-only`）
+
+- **合并**：`nova-gx9-v14.1`（tag `15f6a64`）合入 `feat/custom-lut-only`；保留本项目全部增量
+  （LUT 浮窗 v2、统一 S5L / 纯自定义 LUT、浮窗/HUD 2-bit + UTF-8 字库、水印 f0/f1 中文回退）。
+- **冲突/集成修复**：
+  - 浮窗事件码避开 v14.1 新拨轮事件：`EV_OPEN_FLOAT=0x01000000`、`EV_CLOSE_FLOAT=0x00800000`
+    （原值与 `EV_RDIAL_INC/DEC` 撞车）；浮窗键滤波改用 v14.1 `gx9_read_dials()` + 分前后拨轮事件。
+  - 不移植上游 v14.1 的 `Fn1` 首页全屏预览（真机反馈保留本项目 LUT 浮窗 v2 即可），`Fn2` 仍用于浮窗退出；`do_open` 同时关闭浮窗并设置 `g_ldr.open`。
+  - stock 取景改为只叠加浮窗卡片（v14.1 已移除原厂水平仪擦除 / 暗角模拟 / LUT 角标；水平仪改 RAM 补丁），
+    补齐 `gx9_paint_lv_stock_target_locked()` 浮窗分支与 `gx9_hud_before()` 放行条件。
+  - 修正自动合并误放进 `gx9_paint_peek_locked()` 的浮窗绘制块；`gx9_s5l.c` 静态 `rd32` 改名
+    `s5l_rd32`，避免与 `gx9_ui.c` 同翻译单元重定义；`sim_ui.c` 预览片名改为自定义 `"My LUT 01"`。
+- **构建**：`GX9LDR.BIN` **109,884 B**，SHA-256 `355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45`；
+  `__image=0x04758000..0x04772d3c`、`__bss=0x04772d3c..0x047d9b44`（距 `0x047df000` 余 **21,692 B**）；
+  `verify_gxld` PASS（0 FPU / 10 trampolines / 无 `__aeabi_*`）。
+- **验证**：host 全 PASS — `test_host`（`ALL v14.1 HOST TESTS PASSED`，含 S5L、水印中文回退、
+  v14.1 720×52 预览条 / 测光 / 闪光灯 / HUD 用例）、`test_float`、`sim_ui`（v14.1 14 PPM）、
+  `test_level`（1151 失配 / 6 跳转 / 部分唤醒恢复）、`check_v14`（19 个原始站点字匹配、NOVAUI_M 无缺字）。
+  首轮机反馈移除了上游 `Fn1` 首页全屏预览（保留本项目 LUT 浮窗 v2）；第二轮真机验证通过（2026-12-16，用户：没问题）。
+  已发布 Release `gx9-nova-v14.1`（`GX9LDR.BIN` 109,884 B / `355bb137…`、`NOVAUI.BIN`、`gx9-nova-card.zip`、
+  `SHA256SUMS.txt`、`LICENSE`、`NOTICE`）；卡上 `GX9LDR.BIN` 已写为 `355bb137…`。
+  本地快照：`out/card-v14.1-port-20261216/`。
+- **版本口径**：README / status / architecture / project-map / build / install 同步改为 v14.1；
+  Release Notes 来自上游 `gx9-studio/RELEASE_NOTES_v14.1.md`。
+
 ### 仓库结构与文档整理
 
 - **旧 navv 源码归档**：`port/`、`patches/`、`p1-touch/`、`p2/` 与根目录早期研究脚本

@@ -19,7 +19,7 @@
 
 | 文件 | 来源 | 校验 |
 |---|---|---|
-| `GX9LDR.BIN` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `gx9-nova-card.zip`（推荐）或单独资产；也可按 [`build.md`](build.md) 从 `feat/custom-lut-only` 分支构建 | 106,592 B / `c55b8ddd…` |
+| `GX9LDR.BIN` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v14.1) 的 `gx9-nova-card.zip` / `GX9LDR.BIN`；也可按 [`build.md`](build.md) 从 `feat/custom-lut-only` 分支构建 | 109,884 B / `355bb137…` |
 | `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 254,326 B / `fbc83da5…` |
 | `GX9__V15.bin`（仅首次安装） | 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载（本仓库不重新分发 GPLv3 引导层） | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（仅首次安装） | 同上 | 15,743 B / `0b182759…` |
@@ -32,7 +32,7 @@
 
 ```
 <SD 卡根>/
-├─ GX9LDR.BIN      # 主程序（106,592 B / c55b8ddd…）
+├─ GX9LDR.BIN      # 主程序（v14.1 移植版 109,884 B / 355bb137…）
 ├─ NOVAUI.BIN      # UI 字库与资源（254,326 B / fbc83da5…）
 ├─ LUTS/           # 可选：1.S5L .. 64.S5L（总数 ≤ 64）
 └─ GX9CFG.BIN      # 相机首次运行自动生成，不要手工创建

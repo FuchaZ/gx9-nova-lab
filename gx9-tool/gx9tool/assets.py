@@ -76,6 +76,19 @@ class AssetCatalog:
 RUNTIME_ANCHORS: tuple[Anchor, ...] = (
     Anchor(
         key="GX9LDR.BIN",
+        sha256="355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45",
+        size=109884,
+        label="v14.1 基座移植构建（355bb137…，feat/custom-lut-only，真机验证通过 2026-12-16）",
+        kind="runtime",
+        verified_hw=True,
+        requires_novaluts=False,
+        note="合并上游 nova-gx9-v14.1（720×52 DISP 预览条 / 极简 HUD / M 档测光 / 闪光灯与测光图标 / "
+             "水平仪 RAM 补丁 / Q.MENU 识别；上游 Fn1 首页全屏预览按真机反馈不移植），保留 LUT 浮窗 v2、纯自定义 SD LUT、浮窗/HUD 2-bit+UTF-8 与"
+             "水印中文回退；__image=0x04758000..0x04772d3c，__bss=0x04772d3c..0x047d9b44"
+             "（距 0x047df000 余 21,692 B）。host 测试全部通过，真机验证通过 2026-12-16（用户：没问题）。",
+    ),
+    Anchor(
+        key="GX9LDR.BIN",
         sha256="c55b8ddddd818b2f3c76a21e5336bb358c28ebf5f9655ee42515703ad2f6cbcd",
         size=106592,
         label="纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退构建（c55b8ddd…，feat/custom-lut-only，真机验证通过 2026-12-16）",

@@ -7,7 +7,7 @@
 
 本仓库（**本体**）是文档 / 工具 / 知识库与唯一事实源：固件逆向、刷机/救回、地址表、
 造包/验签工具、部署工具、文档与真机实验都在这里。2026-12-15 起**现行基座**是
-`xwx-maker/nova` 的 `nova-gx9` 分支 v12.0（NOVA GX9 v12.0），**引导层**来自
+`xwx-maker/nova` 的 `nova-gx9` 分支 v14.1（NOVA GX9 v14.1），**引导层**来自
 `hoangphi01/novax9`。现行代码在分支 `feat/custom-lut-only`（本地 worktree `../gx9-nova-gx9`），
 文档与工具在 `main`。旧 navv 自研载荷源码已归档到 `archive/legacy/port/`。
 
@@ -16,14 +16,14 @@
 | 角色 | 仓库 | 是什么 | 我们与它的关系 | 写权限 |
 |---|---|---|---|---|
 | **本体** | <https://github.com/FuchaZ/gx9-nova-lab> | 文档 / 状态 / 分析 / 工具 / `gx9-tool/` / 旧源码归档 / 真机日志 | 唯一写通道与事实源；当前分支 `main`（文档/工具）与 `feat/custom-lut-only`（可构建源码） | ✅ |
-| **现行基座** | <https://github.com/xwx-maker/nova>（`nova-gx9` 分支） | NOVA GX9 v12.0：`gx9-studio/` 源码 + 卡资产；`frxncyyy/nova` 的 fork | **应用层底包**。`feat/custom-lut-only` 基于 `nova/nova-gx9` @ `f99a3c0`（tag `nova-gx9-v12.0`）叠加 LUT 浮窗、统一 S5L、纯自定义 LUT 与中文修复；本地 remote `nova` 只读（`pushurl=no_push`） | ❌（只 fetch） |
+| **现行基座** | <https://github.com/xwx-maker/nova>（`nova-gx9` 分支） | NOVA GX9 v14.1：`gx9-studio/` 源码 + 卡资产；`frxncyyy/nova` 的 fork | **应用层底包**。`feat/custom-lut-only` 2026-12-16 合并 `nova-gx9-v14.1` @ `15f6a64`，并在其叠加 LUT 浮窗、统一 S5L、纯自定义 LUT 与中文修复；本地 remote `nova` 只读（`pushurl=no_push`） | ❌（只 fetch） |
 | **引导层** | <https://github.com/hoangphi01/novax9> | 修改版持久化引导固件 `GX9__V15.bin`（Ver 1.6 / `0x0160`）+ `0x047e0000` loader + `gx9_setpolicy.py` + LUT 包 | **引导/安装层来源**：现行 flash `GX9__V15.bin`（`e74d9bc9…`）、`gx9_setpolicy.py`（`0b182759…`）、`NOVALUTS.BIN`（`bd14acf9…`）与 v0.1.0 release 同名资产逐字节同 hash；loader 读 `A:\GX9LDR.BIN` → `0x04758000` | ❌ |
 | **上游父项目** | <https://github.com/frxncyyy/nova> | GX80/GX85 的 NOVA 界面层与 3D LUT（MIT + Commons Clause） | `xwx-maker/nova` 的 parent；`.nova-src/` 为本地只读克隆（不入库）；派生文件保留许可（见 [`../NOTICE`](../NOTICE)） | ❌ |
 | **参考套件（下一路线）** | <https://github.com/LumiMod/Luminol> | DC-S5(D) 的模块化固件与插件套件（MIT） | “在 nova-gx9 基座上结合 luminol”的软件层模式参考（M1–M6）；S5L1 容器布局参考 | ❌ |
 | **早期参考实现** | <https://github.com/angelevil-code/gx9-nova-menu> | GX9 的 RAM-only NOVA 菜单载荷（旧 navv 路线的对照） | 只读对照；合并前差异存档于 `archive/legacy/patches/` | ❌ |
 
 **底包来源一句话**：**引导层**来自 `hoangphi01/novax9`；**应用层**来自 `xwx-maker/nova`
-`nova-gx9` v12.0（基于 `frxncyyy/nova`、复用 novax9 loader ABI）；**我们的增量**是 LUT 浮窗 v2 +
+`nova-gx9` v14.1（基于 `frxncyyy/nova`、复用 novax9 loader ABI）；**我们的增量**是 LUT 浮窗 v2 +
 统一 S5L / 纯自定义 SD LUT + 中文 LUT 名修复。逐项 hash 对照见 [`analysis/nova-gx9.md`](analysis/nova-gx9.md) §3.1。
 
 旁证（参考，不是角色）：`Muyky/gx9-film-test`（第三方 GX9 纯 RAM 实现，仅 JPEG/颜色旁证）；

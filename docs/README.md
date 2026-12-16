@@ -38,7 +38,7 @@
 
 | 文档 | 内容 |
 |---|---|
-| [`analysis/nova-gx9.md`](analysis/nova-gx9.md) | 现行基座 NOVA GX9 v12.0 与底包来源 hash 核对（§3.1） |
+| [`analysis/nova-gx9.md`](analysis/nova-gx9.md) | 现行基座 NOVA GX9 v14.1 与底包来源 hash 核对（§3.1 / §5） |
 | [`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md) | LUT 浮窗 v2 接入点、渲染/按键/数据/清理；纯自定义 LUT 记录 |
 | [`analysis/s5l-lut.md`](analysis/s5l-lut.md) | S5L 17³ → GX9 9³ 烘焙、子集与切表 |
 | [`analysis/luminol.md`](analysis/luminol.md) | 下一路线：在 nova-gx9 上结合 luminol 的总览 |

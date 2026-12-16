@@ -1,4 +1,4 @@
-# 外部参考：xwx-maker/nova 的 GX9 分支（NOVA GX9 v12.0 / v9.0）
+# 外部参考：xwx-maker/nova 的 GX9 分支（NOVA GX9 v14.1 / v12.0 / v9.0）
 
 > 2026-12-15 调研（用户提供链接）：只读分析 + 下载核对（调研时未安装、未刷写）；
 > **当日已采用为现行基座并完成真机迁移**（见 [`../operations/install.md`](../operations/install.md)、[`迁移记录`](../../archive/docs/operations/nova-gx9-migration-2026-12-15.md)、
@@ -66,3 +66,15 @@ loader + `gx9_setpolicy.py` + `NOVALUTS.BIN`）。卡上运行的 `GX9LDR.BIN` �
 - 借用方式：把我们的 payload 改 link 到 `0x04758000` + 12 B GXLD 头（去掉 boot.S），并换成
   `hoangphi01/novax9` 的 loader；我们的 payload 261 KB + BSS 200 KB 超过它的 224 KiB cap / 544 KiB
   窗，需要缩体或把 UI/LUT 资源挪到卡上（像它的 NOVAUI.BIN / NOVALUTS.BIN）。
+
+
+## 5. 2026-12-16：合并 v14.1 到 `feat/custom-lut-only`
+
+- 上游最新 tag：**`nova-gx9-v14.1`**（`15f6a64`，2026-12-15 发布；相较 v12.0 新增 Fn1 全屏预览 /
+  720×52 预览条、极简 HUD（放大 EV/时钟、剩余张数移至直方图右侧、0 张修复）、M 档测光偏差、
+  闪光灯/测光图标、水平仪 RAM 补丁、Q.MENU 识别优化、移除屏幕暗角模拟与按区域擦除逻辑）。
+- 上游 release 资产（不作为本仓库发布）：`GX9LDR.BIN` 109,264 B / `4a424c4d…`；
+  `NOVAUI.BIN` 与 `NOVALUTS.BIN` 与 v12.0 相同（`209808f1…` / `bd14acf9…`）；
+  `NOVAX9-Studio-v14.1-SDCard.zip` `0707ece4…`；许可同步为 **AGPL-3.0**。
+- 合并到 `feat/custom-lut-only` 并保留 LUT 浮窗 v2 / 纯自定义 SD LUT / 2-bit+UTF-8 字库 / 水印中文回退；
+  当前自行构建 `GX9LDR.BIN` **109,884 B / `355bb137…`**（真机验证通过 2026-12-16；上游 Fn1 首页全屏预览不移植，保留本项目 LUT 浮窗 v2）。
