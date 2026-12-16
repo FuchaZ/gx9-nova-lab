@@ -16,9 +16,12 @@ from .safety import set_tx_root_override
 from .state import InstallMode
 
 _errors: list[str] = []
+_snap_warned = False
 
 
 def _snap(widget, out_dir: Path, name: str) -> None:
+    """保存页面截图（开发辅助）。打包后的 app 不含 Pillow 时静默跳过。"""
+    global _snap_warned
     try:
         widget.update_idletasks()
         widget.update()
@@ -50,7 +53,9 @@ def _snap(widget, out_dir: Path, name: str) -> None:
         except Exception:  # noqa: BLE001
             pass
     except Exception as ex:  # noqa: BLE001
-        _errors.append("snap %s failed: %s" % (name, ex))
+        if not _snap_warned:
+            _snap_warned = True
+            print("snapshot skipped: %s" % ex, flush=True)
 
 
 def run(args=None) -> int:
