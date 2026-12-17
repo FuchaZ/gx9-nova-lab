@@ -18,7 +18,7 @@ typedef unsigned char  u8;
 /* ---- Verified Memory Map & Identity Landmarks (DC-GX9 v1.5 / MC282) ---- */
 #define GX9_PROGRAM_BASE        0x03e80000u   /* 9,895,936 B (0x00970000), Cortex-A7 SMP */
 #define GX9_PROGRAM_SIZE        0x00970000u
-#define GX9_MODEL_STR           0x03f1c020u   /* "DC-GX9" */
+#define GX9_MODEL_STR           0x03f1c020u   /* "DC-GX9" or "DC-GX7MK3" (Japan) */
 #define GX9_FW_PREFIX_STR       0x03f1c040u   /* "GX9__" */
 #define GX9_VERSION_WORD_ADDR   0x03f60002u   /* u16: 0x0151 for firmware v1.5 (matches UPD header) */
 #define GX9_MC282_STR_1         0x04077110u   /* "MC282" */

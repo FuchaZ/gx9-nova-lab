@@ -13,6 +13,7 @@
 #include "../src/gx9_post.h"
 #include "../src/gx9_hud.h"
 #include "../src/gx9_ui.h"
+#include "../src/gx9_model.h"
 
 void *fw_fopen(const char *path, const char *mode)
 {
@@ -37,6 +38,41 @@ int   fw_fseek(void *fp, int off, int origin) { return fseek((FILE *)fp, off, or
 #include "../src/gx9_post.c"
 #include "../src/gx9_hud.c"
 #include "../src/gx9_ui.c"
+
+static void test_model_identity(void)
+{
+    /* Complete NUL-terminated model strings from GX9_MODEL_STR (padded like the 8-byte field). */
+    static const char gx9_ok[]    = "DC-GX9";
+    static const char gx7m3_ok[]  = "DC-GX7MK3";
+    static const char gx9_bad1[]  = "DC-GX9X";
+    static const char gx9_bad2[]  = "DC-GX9 ";
+    static const char gx7_bad1[]  = "DC-GX7MK";
+    static const char gx7_bad2[]  = "DC-GX7MK2";
+    static const char gx7_bad3[]  = "DC-GX7MK30";
+    static const char gx7_bad4[]  = "DC-GX7MK3 ";
+    static const char gx85_bad[]  = "DC-GX85";
+    static const char gx80_bad[]  = "DC-GX80";
+    static const char gx7m2_bad[] = "DC-GX7MK2";
+    static const char gx8_bad[]   = "DC-GX8";
+    static const char dmc_bad[]   = "DMC-GX9";
+    static const char empty_bad[] = "";
+    assert(gx9_supported_model((const volatile u8 *)gx9_ok) == 1);
+    assert(gx9_supported_model((const volatile u8 *)gx7m3_ok) == 1);
+    assert(gx9_supported_model((const volatile u8 *)gx9_bad1) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx9_bad2) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx7_bad1) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx7_bad2) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx7_bad3) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx7_bad4) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx85_bad) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx80_bad) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx7m2_bad) == 0);
+    assert(gx9_supported_model((const volatile u8 *)gx8_bad) == 0);
+    assert(gx9_supported_model((const volatile u8 *)dmc_bad) == 0);
+    assert(gx9_supported_model((const volatile u8 *)empty_bad) == 0);
+    assert(gx9_supported_model(0) == 0);
+    printf("  [PASS] gx9_model: exact MC282 whitelist accepts DC-GX9 + DC-GX7MK3, rejects other GX models\n");
+}
 
 static void test_isp(void)
 {
@@ -815,7 +851,8 @@ static void test_watermark_cjk(const char *ui_path)
 
 int main(int argc, char **argv)
 {
-    printf("Running NOVAX9-Port v14.1 host verification suite...\n");
+    printf("Running NOVAX9-Port v15.0 host verification suite...\n");
+    test_model_identity();
     test_isp();
     test_cube_file();
     test_s5l_file();
@@ -829,6 +866,6 @@ int main(int argc, char **argv)
     test_custom_hud();
     if (argc > 2) test_watermark_cjk(argv[2]);
     test_fn1_peek_bar();
-    printf("ALL v14.1 HOST TESTS PASSED!\n");
+    printf("ALL v15.0 HOST TESTS PASSED!\n");
     return 0;
 }

@@ -1,4 +1,4 @@
-/* NOVAX9-Port v8.0 — Full Chinese Lumix/NOVA Studio Runtime for DC-GX9 (MC282, v1.5 / 0x0151)
+/* NOVAX9-Port v8.0 — Full Chinese Lumix/NOVA Studio Runtime for DC-GX9 / DC-GX7MK3 (MC282, v1.5 / 0x0151)
  *
  * Highlights:
  *   - 100% compatible with hoangphi01/novax9 flashed SD loader (12-byte GXLD header @ 0x04758000)
@@ -27,6 +27,7 @@
 #include "gx9_ui.h"
 #include "gx9_lcd.h"
 #include "gx9_float.h"
+#include "gx9_model.h"
 
 #define FS_QUIET_MS     3000u
 #define CARD_SETTLE_MS  4000u
@@ -5003,7 +5004,7 @@ static int gx9_fw_identity_ok(void)
 {
     if (*(volatile u16 *)GX9_VERSION_WORD_ADDR != 0x0151u) return 0;
     const volatile u8 *m = (const volatile u8 *)GX9_MODEL_STR;
-    if (m[0] != 'D' || m[1] != 'C' || m[2] != '-' || m[3] != 'G' || m[4] != 'X' || m[5] != '9') return 0;
+    if (!gx9_supported_model(m)) return 0;
     /* Idempotent across warm-DRAM sleep/wake & soft power-cycle: accept ORIG OR our own BL! */
     if (!gx9_site_is_orig_or_ours(GX9_KEY_SITE, GX9_KEY_SITE_ORIG, gx9_key_tramp)) return 0;
     if (!gx9_site_is_orig_or_ours(GX9_LUT_SITE, GX9_LUT_SITE_ORIG, gx9_lut_tramp)) return 0;
