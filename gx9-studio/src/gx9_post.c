@@ -222,13 +222,6 @@ int gx9_wm_format_exif(const gx9_wm_cfg_t *wm, const gx9_live_exif_t *live, char
         any = 1;
     }
 
-    if ((wm->ap_idx == WM_EXIF_AUTO || wm->tv_idx == WM_EXIF_AUTO || wm->iso_idx == WM_EXIF_AUTO) &&
-        live && live->fl_ok && live->fl100 >= 400u && live->fl100 <= 80000u) {
-        if (any) p = post_str_cat(p, "  ", end);
-        gx9_fmt_focal(tmp, live->fl100);
-        p = post_str_cat(p, tmp, end);
-        any = 1;
-    }
 
     *p = '\0';
     return any;
@@ -725,6 +718,183 @@ void gx9_post_apply_vignette(u8 *dy, u32 w, u32 h, u32 stride,
     gx9_post_apply_vignette_yuv(dy, (u8 *)0, 0u, w, h, stride, band_y, full_h, vig);
 }
 
+/* ---- 2b. Cinema Film Halation (Zero-FPU, 2.6 KiB Ring Buffer, Fast Block-Skip!) ----
+ * Simulates red-orange emulsion reflection glow around intense highlights:
+ *   1. Extract highlight excess map (max+avg hybrid so thin speculars/neon trigger cleanly)
+ *   2. Separable 2-pass horizontal + 5-tap vertical binomial Gaussian [1,4,6,4,1]>>4
+ *   3. Fast zero-block skip + bilinear upsample + specular-preserving warm crimson-orange bleed
+ */
+#define HAL_MAX_GW 176u
+static u8 g_hal_ring[6][HAL_MAX_GW]; /* 1,056 B */
+static u8 g_hal_out[2][HAL_MAX_GW];  /*   352 B -> 1,408 B total BSS */
+
+static void hal_extract_hblur_row(const u8 *dy, u32 w, u32 h, u32 stride,
+                                  u32 gy, u32 gw, u32 sh, int thr, u8 *dst_row)
+{
+    u32 cell = 1u << sh;
+    u32 y0 = gy << sh;
+    if (y0 >= h) y0 = h - 1u;
+    u32 y1 = y0 + cell;
+    if (y1 > h) y1 = h;
+    u32 ystep = (cell >= 4u) ? (cell >> 2) : 1u;
+    int inv_span = (255 > thr) ? (65536 / (255 - thr)) : 65536;
+
+    u8 tmp[HAL_MAX_GW];
+    for (u32 gx = 0u; gx < gw; gx++) {
+        u32 x0 = gx << sh;
+        u32 x1 = x0 + cell;
+        if (x1 > w) x1 = w;
+        u32 xstep = (cell >= 4u) ? (cell >> 2) : 1u;
+        int sum_ex = 0, max_ex = 0, cnt = 0;
+        for (u32 y = y0; y < y1; y += ystep) {
+            const u8 *rp = dy + y * stride;
+            for (u32 x = x0; x < x1; x += xstep) {
+                int yv = (int)rp[x];
+                if (yv > thr) {
+                    int ex = ((yv - thr) * inv_span) >> 8;
+                    if (ex > 255) ex = 255;
+                    sum_ex += ex;
+                    if (ex > max_ex) max_ex = ex;
+                }
+                cnt++;
+            }
+        }
+        int avg_ex = (cnt > 0) ? (sum_ex / cnt) : 0;
+        int val = (max_ex * 5 + avg_ex * 3) >> 3;
+        if (val > 255) val = 255;
+        tmp[gx] = (u8)val;
+    }
+
+    /* 2-pass horizontal binomial Gaussian [1, 4, 6, 4, 1] >> 4 */
+    for (int pass = 0; pass < 2; pass++) {
+        const u8 *src = (pass == 0) ? tmp : dst_row;
+        u8 *out = (pass == 0) ? dst_row : tmp;
+        for (u32 gx = 0u; gx < gw; gx++) {
+            u32 xm2 = (gx >= 2u) ? (gx - 2u) : 0u;
+            u32 xm1 = (gx >= 1u) ? (gx - 1u) : 0u;
+            u32 xp1 = (gx + 1u < gw) ? (gx + 1u) : (gw - 1u);
+            u32 xp2 = (gx + 2u < gw) ? (gx + 2u) : (gw - 1u);
+            u32 s = (u32)src[xm2] + ((u32)src[xm1] << 2) + (u32)src[gx] * 6u +
+                    ((u32)src[xp1] << 2) + (u32)src[xp2] + 8u;
+            out[gx] = (u8)(s >> 4);
+        }
+    }
+    for (u32 gx = 0u; gx < gw; gx++) dst_row[gx] = tmp[gx];
+}
+
+static void hal_composite_strip(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 stride,
+                                u32 py0, u32 py1, u32 gw, u32 sh,
+                                const u8 *top, const u8 *bot, int g_lvl)
+{
+    u32 cell = 1u << sh;
+    u32 mask = cell - 1u;
+    for (u32 gx = 0u; gx < gw; gx++) {
+        u32 gx1 = (gx + 1u < gw) ? (gx + 1u) : gx;
+        int h00 = (int)top[gx], h10 = (int)top[gx1];
+        int h01 = (int)bot[gx], h11 = (int)bot[gx1];
+        if ((h00 | h10 | h01 | h11) == 0) continue;
+
+        u32 x0 = gx << sh;
+        u32 x1 = x0 + cell;
+        if (x1 > w) x1 = w;
+        for (u32 py = py0; py < py1; py++) {
+            int fy = (int)(py & mask);
+            int ify = (int)cell - fy;
+            int hl_l = (h00 * ify + h01 * fy) >> sh;
+            int hl_r = (h10 * ify + h11 * fy) >> sh;
+            u8 *ry = dy + py * stride;
+            u8 *rc = (dc && (fmt == 0u || (py & 1u) == 0u))
+                     ? (dc + ((fmt == 0u) ? py : (py >> 1)) * stride) : (u8 *)0;
+            for (u32 px = x0; px < x1; px++) {
+                int fx = (int)(px & mask);
+                int hv = (hl_l * ((int)cell - fx) + hl_r * fx) >> sh;
+                int hl = (hv * g_lvl) >> 8;
+                if (hl < 2) continue;
+
+                int yv = (int)ry[px];
+                int wy = (yv < 236) ? 256 : ((255 - yv) * 13);
+                int dyv = (hl * 110 * wy) >> 16;
+                int ny = yv + dyv;
+                ry[px] = (u8)((ny > 255) ? 255 : ny);
+
+                if (rc && (px & 1u) == 0u && px + 1u < w) {
+                    int wc = (yv < 228) ? 256 : ((255 - yv) * 9);
+                    int dcb = -((hl * 64 * wc) >> 16);
+                    int dcr =  ((hl * 120 * wc) >> 16);
+                    int cb = (int)(i8)rc[px] + dcb;
+                    int cr = (int)(i8)rc[px + 1u] + dcr;
+                    rc[px]      = (u8)clamp_i8(cb);
+                    rc[px + 1u] = (u8)clamp_i8(cr);
+                }
+            }
+        }
+    }
+}
+
+void gx9_post_apply_halation_yuv(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 h, u32 stride, int level)
+{
+    if (!dy || level <= 0 || w < 16u || h < 16u) return;
+    if (level > 9) level = 9;
+
+    u32 sh = (w >= 2800u) ? 5u : ((w >= 1400u) ? 4u : ((w >= 700u) ? 3u : 2u));
+    while (((w + (1u << sh) - 1u) >> sh) > HAL_MAX_GW && sh < 6u) sh++;
+    u32 cell = 1u << sh;
+    u32 gw = (w + cell - 1u) >> sh;
+    u32 gh = (h + cell - 1u) >> sh;
+    if (gw == 0u || gh == 0u || gw > HAL_MAX_GW) return;
+
+    int thr   = 212 - level * 3; /* 209 (subtle) .. 185 (rich cinema glow) */
+    int g_lvl = 32 + level * 24; /* 56 .. 248 (Q8) */
+
+    /* Prime first 3 blurred highlight rows (gy = 0, 1, 2 clamped) */
+    u32 loaded = 0u;
+    u32 prime_end = (gh < 3u) ? gh : 3u;
+    for (u32 r = 0u; r < prime_end; r++) {
+        hal_extract_hblur_row(dy, w, h, stride, r, gw, sh, thr, g_hal_ring[r % 6u]);
+        loaded = r + 1u;
+    }
+
+    for (u32 gy = 0u; gy < gh; gy++) {
+        /* Ensure gy + 2 is loaded into ring before vertical blur */
+        if (gy + 2u < gh && loaded <= gy + 2u) {
+            hal_extract_hblur_row(dy, w, h, stride, gy + 2u, gw, sh, thr, g_hal_ring[(gy + 2u) % 6u]);
+            loaded = gy + 3u;
+        }
+        u32 rm2 = (gy >= 2u) ? (gy - 2u) : 0u;
+        u32 rm1 = (gy >= 1u) ? (gy - 1u) : 0u;
+        u32 rp1 = (gy + 1u < gh) ? (gy + 1u) : (gh - 1u);
+        u32 rp2 = (gy + 2u < gh) ? (gy + 2u) : (gh - 1u);
+        const u8 *r0 = g_hal_ring[rm2 % 6u];
+        const u8 *r1 = g_hal_ring[rm1 % 6u];
+        const u8 *r2 = g_hal_ring[gy  % 6u];
+        const u8 *r3 = g_hal_ring[rp1 % 6u];
+        const u8 *r4 = g_hal_ring[rp2 % 6u];
+        u8 *cur_out = g_hal_out[gy & 1u];
+        for (u32 gx = 0u; gx < gw; gx++) {
+            u32 s = (u32)r0[gx] + (((u32)r1[gx] + (u32)r2[gx] + (u32)r3[gx]) << 1) +
+                    (u32)r4[gx] + 4u;
+            cur_out[gx] = (u8)(s >> 3);
+        }
+        if (gy >= 1u) {
+            u32 py0 = (gy - 1u) << sh;
+            u32 py1 = gy << sh;
+            if (py1 > h) py1 = h;
+            hal_composite_strip(dy, dc, fmt, w, stride, py0, py1, gw, sh,
+                                g_hal_out[(gy - 1u) & 1u], cur_out, g_lvl);
+        }
+    }
+    /* Composite final bottom strip [((gh-1)<<sh) .. h) */
+    {
+        u32 last = gh - 1u;
+        u32 py0 = last << sh;
+        if (py0 < h) {
+            const u8 *last_row = g_hal_out[last & 1u];
+            hal_composite_strip(dy, dc, fmt, w, stride, py0, h, gw, sh,
+                                last_row, last_row, g_lvl);
+        }
+    }
+}
+
 /* ---- 3. Unified Orientation-Aware Signed-Chroma Direct-Out Watermark Canvas ---- */
 typedef struct {
     u8 *dy;
@@ -955,6 +1125,19 @@ static void wm_draw_text_5x7(const wm_cv_t *cv, int x0, int y0, int scale, const
 }
 
 /* Iconic Micro Four Thirds 4-Bar Wave Crest Emblem (rendered from NOVAUI.BIN 4-bit AA mask w/ crisp bilinear!) */
+#include "gx9_logo.h"
+static void wm_draw_lumix(const wm_cv_t *cv,int cx,int top,int h){
+    if(h<1)return;
+    int w=h*540/112;
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+        int ink=0,red=0;
+        for(int j=1;j<=3;j+=2)for(int i=1;i<=3;i+=2){
+            int v=gx9_logo_sample((4*x+i)*28/h,(4*y+j)*28/h);
+            ink+=v!=0;red+=v==2;
+        }
+        if(ink)wm_set_px(cv,cx-w/2+x,top+y,red?80:22,red?-36:0,red?101:0,(ink*255+2)/4);
+    }
+}
 static void wm_draw_m43_emblem(const wm_cv_t *cv, int cx, int y0, int eh, u8 yv)
 {
     if (eh < 12) eh = 12;
@@ -1065,7 +1248,9 @@ void gx9_post_apply_watermark_orient(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 h, u32 
     if (aa_scale_q8 < 96) aa_scale_q8 = 96;
     int aa_text_h = ((int)aa_lh * aa_scale_q8 + 128) >> 8;
 
-    const char *fname = (film_name && *film_name) ? film_name : "STANDARD";
+    gx9_wm_cfg_t plain;
+    if(!film_name||!*film_name){plain=*wm;plain.content=WM_CONTENT_GX9_ONLY;wm=&plain;}
+    const char *fname=film_name?film_name:"";
     char exif_s[40];
     int has_exif = gx9_wm_format_exif(wm, live_exif, exif_s, sizeof(exif_s));
 
@@ -1126,7 +1311,8 @@ void gx9_post_apply_watermark_orient(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 h, u32 
         int cx = cv.vw >> 1;
 
         /* Tier 1: Iconic Micro Four Thirds 4-Bar Wave Crest Emblem! */
-        wm_draw_m43_emblem(&cv, cx, y_emb, eh, 20u);
+        if(wm->pos==WM_POS_BL)wm_draw_lumix(&cv,cx,y_emb,eh);
+        else wm_draw_m43_emblem(&cv, cx, y_emb, eh, 20u);
 
         /* Tier 2 & Tier 3: Hasselblad-Style Wide-Tracked Futura Geometric Typography (+width auto-fit!) */
         if (use_aa) {

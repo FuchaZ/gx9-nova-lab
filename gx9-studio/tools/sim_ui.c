@@ -385,10 +385,10 @@ int main(int argc, char **argv)
     if (!gx9_ui_hit_test(&st, 300, 100, &hit) || hit.kind != UI_HIT_SHELF_TILE || hit.param != 0u) { fprintf(stderr, "Touch FAIL: 4x3 tile 0\n"); return 2; }
     st.page = UI_PAGE_INTERFACE; st.iface_scroll = 0u;
     if (!gx9_ui_hit_test(&st, 450, 70, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Display row 0 Language\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 450, 54 + 5 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 5u) { fprintf(stderr, "Touch FAIL: Display row 5 Minimal HUD\n"); return 2; }
-    st.iface_scroll = 2u;
-    if (!gx9_ui_hit_test(&st, 450, 54 + 6 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 8u) { fprintf(stderr, "Touch FAIL: Display row 8 WM Editor\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 222 + 44, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: theme swatch 7\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 450, 54 + 5 * 64 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 5u) { fprintf(stderr, "Touch FAIL: Display row 5 Animation\n"); return 2; }
+    st.page = UI_PAGE_PERSONAL;
+    if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 82 + 56, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: personal theme swatch 7\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 98 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: personal watermark row 2\n"); return 2; }
     st.page = UI_PAGE_TOOLS;
     if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
     st.peek = 1u;
@@ -588,8 +588,18 @@ int main(int argc, char **argv)
     }
 
     /* 7. v14.1 Home Page (Fn1 Preview keycap) & Adjust Page (Vignette direction cue) */
-    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_STRENGTH; st.prefs.lang = UI_LANG_CN;
+    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_SHELF; st.prefs.lang = UI_LANG_CN;
+    st.cube_count = 8u; st.cube_enabled_count = 8u; st.total_luts = 8u; st.rec.halation = 4u;
     render_full(&st, "out/v13_ui_home_fn1.ppm", NULL);
+    st.page = UI_PAGE_PERSONAL; st.personal_row = 0u;
+    render_full(&st, "out/v15_port_personal.ppm", NULL);
+    st.page = UI_PAGE_FINETUNE; st.ft_row = 4u;
+    render_full(&st, "out/v15_port_finetune.ppm", NULL);
+    st.page = UI_PAGE_CAL; st.cal.row = 3u; st.cal.patch = 1u; st.cal.v[3] = -17; st.cal.v[4] = 12;
+    render_full(&st, "out/v15_port_cal.ppm", NULL);
+    st.cal.zoom = 1u;
+    render_full(&st, "out/v15_port_cal_zoom.ppm", NULL);
+    st.cal.zoom = 0u;
     st.page = UI_PAGE_ADJUST; st.adj_row = 7u; st.adj_scroll = 3u; st.rec.vignette = -4; st.prefs.lang = UI_LANG_EN;
     render_full(&st, "out/v13_ui_adjust_vig_en.ppm", NULL);
 

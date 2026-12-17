@@ -314,6 +314,7 @@ static void test_grade_and_vscope(void)
     r_ft.contrast = +5; r_ft.saturation = -3; r_ft.warmth = +4; r_ft.tint = -2; r_ft.film_wb_off = 1;
     gx9_recipe_reset_finetune(&r_ft);
     assert(r_ft.ft_contrast == 0 && r_ft.ft_saturation == 0 && r_ft.warmth == 0 && r_ft.tint == 0 && r_ft.film_wb_off == 0);
+    assert(r_ft.strength == 100 && r_ft.grain_level == 0 && r_ft.halation == 0);
     assert(r_ft.contrast == +5 && r_ft.saturation == -3); /* Pro Adjust untouched! */
 
     gx9_grade_build_false_color_lut(iy, out);
@@ -355,7 +356,7 @@ static void test_grain_and_post(void)
     gx9_wm_cfg_t wm_auto = { 1, WM_STYLE_FUJI_WHITE, WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
                              WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
     assert(gx9_wm_format_exif(&wm_auto, &live_ex, eb, sizeof(eb)) == 1);
-    assert(strcmp(eb, "f/2.2  1/40s  ISO 640  20mm") == 0);
+    assert(strcmp(eb, "f/2.2  1/40s  ISO 640") == 0);
 
     /* v10.0: Test TRUE 0.00%-crop Landscape (full_y Band 0 + Band 1 untouched) & Adaptive Portrait CW/CCW + Optical Vignette! */
     u32 w = 640, h = 480, bh = 240; /* Exact 2-band split matching GX9 5184x3888 (1944+1944)! */
@@ -693,6 +694,32 @@ static void test_fn1_peek_bar(void)
            name_fg, pct_fg);
 }
 
+static void test_halation(void)
+{
+    enum { HW = 320, HH = 240 };
+    u8 *hy = calloc(HW * HH, 1);
+    u8 *hc = calloc(HW * HH, 1);
+    assert(hy && hc);
+    memset(hy, 40, HW * HH);
+    gx9_post_apply_halation_yuv(hy, hc, 0u, HW, HH, HW, 6);
+    for (int i = 0; i < HW * HH; i++) assert(hy[i] == 40 && hc[i] == 0);
+    for (int y = 112; y < 128; y++)
+        for (int x = 152; x < 168; x++)
+            hy[y * HW + x] = 252;
+    gx9_post_apply_halation_yuv(hy, hc, 0u, HW, HH, HW, 7);
+    int halo_y  = hy[120 * HW + 146];
+    int halo_cb = (i8)hc[120 * HW + 146];
+    int halo_cr = (i8)hc[120 * HW + 147];
+    int vhalo_y  = hy[106 * HW + 160];
+    int vhalo_cr = (i8)hc[106 * HW + 161];
+    assert(halo_y > 42 && halo_cb < -2 && halo_cr > 4);
+    assert(vhalo_y > 42 && vhalo_cr > 4);
+    assert(hy[10 * HW + 10] == 40 && hc[10 * HW + 10] == 0 && hc[10 * HW + 11] == 0);
+    free(hy); free(hc);
+    printf("  [PASS] gx9_post Halation: dark-frame skip=exact, specular halo H(Y=%d Cb=%d Cr=%+d) V(Y=%d Cr=%+d)\n",
+           halo_y, halo_cb, halo_cr, vhalo_y, vhalo_cr);
+}
+
 static void test_watermark_zero_stretch(void)
 {
     static const u32 dims[4][2] = { {5184u, 3888u}, {5184u, 3456u}, {5184u, 2912u}, {3888u, 3888u} };
@@ -774,6 +801,7 @@ int main(int argc, char **argv)
     if (argc > 1) test_novaluts(argv[1]);
     test_grade_and_vscope();
     test_grain_and_post();
+    test_halation();
     test_watermark_zero_stretch();
     test_strength_repeat();
     test_live_controls();

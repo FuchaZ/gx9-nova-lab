@@ -7,6 +7,8 @@
 #pragma once
 #include "../sdk/gx9.h"
 #include "gx9_grade.h"
+#include "gx9_cal.h"
+#include "gx9_groups.h"
 #include "gx9_post.h"
 
 #define UI_CLEAR_CHUNK 216u
@@ -21,11 +23,12 @@
 
 /* Live View Lumix LUT icon: empty black pillarbox under [A] (zero native icon overlap!) */
 
-/* Bottom 1-line Live Peek bar geometry (720x52 slice height <= 16 -> 46,080 B <= 55,296 B g_band_buf) */
+/* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
 #define PEEK_X          72u
 #define PEEK_Y         414u
 #define PEEK_W         720u
 #define PEEK_H          52u
+#define PEEK_VISIBLE     7u
 
 /* Hardware OSD Alpha=0x00 transparent Live View window inside UI_PAGE_ADJUST (bottom-left 1/4) */
 #define ADJ_LV_X        18u
@@ -36,27 +39,42 @@
 #define NOVAUI_MAGIC     0x4955564eu /* "NVUI" */
 #define NOVAUI_VER       4u
 #define NOVAUI_CAN_COUNT 13u
-#define NOVAUI_MAX_SZ    323584u     /* 316 KiB RAM ceiling for A:\NOVAUI.BIN v4 (Futura WM font + M43 crest + 13 canisters!) */
+#define NOVAUI_MAX_SZ    321536u     /* 314 KiB RAM ceiling for A:\NOVAUI.BIN v4 (Futura WM font + M43 crest + 13 canisters!) */
 
 enum {
-    UI_PAGE_HOME      = 0u, /* 大主菜单 */
-    UI_PAGE_SHELF     = 1u, /* 左侧分类 + 右侧 4x3 胶卷架 */
-    UI_PAGE_FINETUNE  = 2u, /* 胶卷微调 */
-    UI_PAGE_ADJUST    = 3u, /* 专业调整 */
-    UI_PAGE_HSL       = 4u, /* 8色段 HSL 分色 */
-    UI_PAGE_INTERFACE = 5u, /* 界面设置 */
-    UI_PAGE_WATERMARK = 6u, /* 相机直出水印 */
-    UI_PAGE_TOOLS     = 7u, /* 实用工具箱 */
+    UI_PAGE_HOME      = 0u,  /* 大主菜单 */
+    UI_PAGE_SHELF     = 1u,  /* 左侧分类 + 右侧 4x3 胶卷架 */
+    UI_PAGE_FINETUNE  = 2u,  /* 胶卷微调 */
+    UI_PAGE_ADJUST    = 3u,  /* 专业调整 */
+    UI_PAGE_HSL       = 4u,  /* 8色段 HSL 分色 */
+    UI_PAGE_INTERFACE = 5u,  /* 显示设置 */
+    UI_PAGE_WATERMARK = 6u,  /* 相机直出水印 */
+    UI_PAGE_TOOLS     = 7u,  /* 实用工具箱 */
+    UI_PAGE_CAL       = 8u,  /* 屏显校色 */
+    UI_PAGE_RENAME    = 9u,  /* 重命名自定义 LUT */
+    UI_PAGE_LUT_MGR   = 10u, /* LUT 管理 */
+    UI_PAGE_PERSONAL  = 11u, /* 个性化 (主题颜色/直出水印/水印编辑) */
 };
+
+#define RENAME_KEYS "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- "
+#define RENAME_MAX  20u
+
+typedef struct {
+    u8   cube_idx;      /* 0..23 index into g_cube_paths */
+    u8   key;           /* 0..39 keyboard cursor */
+    char edit[22];      /* edited name (max 20 chars) */
+    const char *orig;   /* original display name */
+} gx9_rename_t;
 
 enum {
     HOME_FOCUS_FILM      = 0u,
     HOME_FOCUS_FINETUNE  = 1u,
-    HOME_FOCUS_STRENGTH  = 2u,
-    HOME_FOCUS_INTERFACE = 3u,
-    HOME_FOCUS_ADJUST    = 4u,
-    HOME_FOCUS_TOOLS     = 5u,
-    HOME_FOCUS_COUNT     = 6u,
+    HOME_FOCUS_SHELF     = 2u,
+    HOME_FOCUS_PERSONAL  = 3u,
+    HOME_FOCUS_INTERFACE = 4u,
+    HOME_FOCUS_ADJUST    = 5u,
+    HOME_FOCUS_TOOLS     = 6u,
+    HOME_FOCUS_COUNT     = 7u,
 };
 
 enum {
@@ -104,6 +122,9 @@ enum {
     UI_HIT_PEEK         = 13u, /* toggle live view peek */
     UI_HIT_FAV_TOGGLE   = 14u, /* toggle active film favorite star */
     UI_HIT_THEME_SWATCH = 15u, /* param = 0..7 direct theme swatch tap */
+    UI_HIT_PEEK_ITEM    = 16u, /* param = 0..PEEK_VISIBLE-1 item tap in vertical peek list */
+    UI_HIT_PEEK_CAT     = 17u, /* cycle category in peek list */
+    UI_HIT_PEEK_FT      = 18u, /* open Fine-Tune from peek */
 };
 
 typedef struct {
@@ -184,11 +205,35 @@ typedef struct {
     u32 iface_scroll;
     u32 wm_row;
     u32 wm_scroll;
+    u8 logo;
+    gx9_rename_t rename;
+    gx9_cal_t cal;
     u32 tools_row;
     u32 tools_bak_op;
+    u32 personal_row;
+
+    /* Vertical Preview List (g_ui.peek) snapshot */
+    const char *peek_names[PEEK_VISIBLE];
+    u16 peek_slots[PEEK_VISIBLE];
+    u32 peek_count;
+    u32 peek_sel_vis;
+    u32 peek_scroll;
+
+    /* SD Card LUT Manager (UI_PAGE_LUT_MGR) snapshot */
+    u32 lmgr_row;
+    u32 lmgr_scroll;
+    u32 lmgr_count;
+    u32 lmgr_enabled_cnt;
+    u32 lmgr_en_mask;
+    u8  lmgr_target_n;    /* Target convert grid: 17 or 9 (0 defaults to 17) */
+    u32 lmgr_hi_cnt;      /* Count of SD cubes with size > target */
+    u8  lmgr_sizes[24];   /* Parsed LUT_3D_SIZE per SD cube (e.g. 33, 17, 9) */
+    const char *lmgr_names[24];
 
     /* Active settings & diagnostics */
     u32 cube_count;
+    u32 cube_enabled_count;
+    int native_count;
     u32 total_luts;
     u32 grain_shots;
     u32 wm_shots;
@@ -238,6 +283,10 @@ static inline void gx9_ui_render_band(const gx9_ui_state_t *st, u32 band_y, u32 
 
 void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_720xlh);
 void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_720x52);
+
+/* Direct zero-scratch-RAM pure-black LUT conversion progress screen (zero flicker during CPU compute!) */
+void gx9_ui_draw_cvt_fb(u32 *fb, u32 w, u32 h, u32 stride_px, u32 theme, int is_en,
+                        u32 tgt_n, u32 cur_idx, u32 total, u32 permille);
 
 void gx9_osd_blit_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, const u32 *src, u32 src_stride_px);
 void gx9_osd_blit_scaled_cached(u32 fb_cached, u32 disp_stride_b,

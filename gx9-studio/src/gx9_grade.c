@@ -95,10 +95,13 @@ void gx9_recipe_reset(gx9_recipe_t *r)
 void gx9_recipe_reset_finetune(gx9_recipe_t *r)
 {
     if (!r) return;
+    r->strength      = 100u;
     r->ft_contrast   = 0;
     r->ft_saturation = 0;
     r->warmth        = 0;
     r->tint          = 0;
+    r->grain_level   = 0u;
+    r->halation      = 0u;
     r->film_wb_off   = 0u;
 }
 
@@ -120,7 +123,8 @@ int gx9_recipe_is_modified(const gx9_recipe_t *r)
 {
     if (r->strength != 100u || r->saturation != 0 || r->ft_saturation != 0 ||
         r->warmth != 0 || r->tint != 0 || r->vignette != 0 ||
-        r->tone_preset != 0u || r->film_wb_off != 0u || r->grain_level != 0u) return 1;
+        r->tone_preset != 0u || r->film_wb_off != 0u || r->grain_level != 0u ||
+        r->halation != 0u) return 1;
     return (gx9_recipe_curve_active(r) || gx9_recipe_hsl_active(r)) ? 1 : 0;
 }
 
@@ -543,7 +547,7 @@ void gx9_eval_vectorscope(const u32 *graded_hw_nodes, int wb_ab, int wb_gm,
     gx9_eval_vectorscope_live(graded_hw_nodes, (const gx9_recipe_t *)0, wb_ab, wb_gm, out_pts);
 }
 
-static const u8 g_cc24_rgb[24][3] = {
+const u8 g_cc24_rgb[24][3] = {
     {115, 82, 68}, {194,150,130}, { 98,122,157}, { 87,108, 67}, {133,128,177}, {103,189,170},
     {214,126, 44}, { 80, 91,166}, {193, 90, 99}, { 94, 60,108}, {157,188, 64}, {224,163, 46},
     { 56, 61,150}, { 70,148, 73}, {175, 54, 60}, {231,199, 31}, {187, 86,149}, {  8,133,161},

@@ -24,6 +24,7 @@
 #include "gx9_grade.h"
 #include "gx9_post.h"
 #include "gx9_ui.h"
+#include "gx9_lcd.h"
 #include "gx9_float.h"
 
 #define FS_QUIET_MS     3000u
@@ -219,6 +220,7 @@ static gx9_cfg_t      g_cfg_io;
 /* Shared 54.0 KiB band/scratch buffer (also serves .cube work, peek slices & diag!) */
 static gx9_ui_state_t g_ui;
 static gx9_strength_hold_t g_strength_hold;
+static gx9_strength_hold_t g_cal_lr_hold;
 static u32            g_band_buf[UI_BAND_H][UI_SCR_W];        /*  55,296 B (54.0 KiB) */
 static u32            g_zero_row[UI_CLEAR_CHUNK];
 static u8             g_nvui_mem[NOVAUI_MAX_SZ];              /* 319,488 B (312 KiB) */
@@ -410,6 +412,7 @@ static void init_default_prefs(void)
     g_prefs.touch_on    = 1u;
     g_prefs.lang          = UI_LANG_CN;
     g_prefs.custom_hud_on = 0u;
+    g_ui.logo = 0u;
 
     g_wm.enabled = 0u;
     g_wm.style   = WM_STYLE_WHITE_BAR;
@@ -958,7 +961,7 @@ static int gx9_save_cfg_path(const char *path)
     io->active_slot = (u16)g_ldr.active_slot;
     io->active_cat  = (u16)g_ldr.active_cat;
     io->lut_enabled  = (u8)(g_ldr.lut_enabled ? 1u : 0u);
-    io->reserved_ovl = 0u;
+    io->reserved_ovl = g_ui.logo ? 0x4c : 0u;
     io->fav_count    = (u16)g_ldr.fav_count;
     io->prefs       = g_prefs;
     io->wm          = g_wm;
@@ -1019,6 +1022,7 @@ static int gx9_load_cfg_path(const char *path)
         if (g_prefs.lang >= UI_LANG_COUNT) g_prefs.lang = UI_LANG_CN;
         g_prefs.custom_hud_on = (g_prefs.custom_hud_on == 1u) ? 1u : 0u;
         g_wm = io->wm;
+        g_ui.logo = (io->version == CFG_VER && io->reserved_ovl == 0x4c) ? 1u : 0u;
         if (migrated_v9) {
             if (g_wm.ap_idx == 0u && g_wm.tv_idx == 0u && g_wm.iso_idx == 0u) {
                 g_wm.ap_idx  = WM_EXIF_AUTO;
@@ -1074,6 +1078,8 @@ static void gx9_ui_refresh_state(void)
     g_ui.active_cat  = cid;
     g_ui.fav_count   = g_ldr.fav_count;
     g_ui.cube_count  = g_ldr.cube_count;
+    g_ui.cube_enabled_count = g_ldr.cube_count;
+    g_ui.native_count       = (int)g_ldr.cube_count;
     g_ui.total_luts  = g_ldr.lut_count;
     g_ui.grain_shots = g_ldr.grain_shots;
     g_ui.wm_shots    = g_ldr.wm_shots;
@@ -2430,6 +2436,7 @@ static inline int gx9_post_any_active(void)
     if (g_ldr.disabled_session) return 0;
     if (g_wm.enabled) return 1;
     if (g_cur_rec.vignette != 0) return 1; /* Vignette works reliably whether or not a film LUT is toggled! */
+    if (g_cur_rec.halation > 0u) return 1; /* Cinema Film Halation glow */
     if (g_ldr.lut_enabled && g_cur_rec.grain_level >= 1u) return 1;
     return 0;
 }
@@ -2682,6 +2689,21 @@ int gx9_grain_blend_hook(u32 *rq)
         if (ay != dy) fw_memcpy(dy, ay, y_bytes);
     }
 
+    /* 0b. Cinema Film Halation (warm crimson-orange highlight bloom BEFORE grain & watermark!) */
+    if (!is_thumb && g_cur_rec.halation > 0u) {
+        if (did_gallery && geom.active) {
+            u32 y0 = (cur_y < geom.pad_t) ? geom.pad_t : cur_y;
+            u32 y1 = (cur_y + h > geom.pad_t + geom.inner_h) ? (geom.pad_t + geom.inner_h) : (cur_y + h);
+            if (y0 < y1) {
+                u8 *sub_y = dy + (y0 - cur_y) * stride + geom.pad_x;
+                u8 *sub_c = dc ? (dc + ((fmt == 0u) ? (y0 - cur_y) : ((y0 - cur_y) >> 1)) * stride + (geom.pad_x & ~1u)) : (u8 *)0;
+                gx9_post_apply_halation_yuv(sub_y, sub_c, fmt, geom.inner_w, y1 - y0, stride, (int)g_cur_rec.halation);
+            }
+        } else {
+            gx9_post_apply_halation_yuv(dy, dc, fmt, w, h, stride, (int)g_cur_rec.halation);
+        }
+    }
+
     /* 1. Organic G9 Film Grain (full-res JPEG only; confined to inner photo if gallery frame active!) */
     u32 lvl = g_ldr.lut_enabled ? (u32)g_cur_rec.grain_level : 0u;
     if (!is_thumb && lvl >= 1u && lvl < GX9_GRAIN_COUNT) {
@@ -2722,13 +2744,15 @@ int gx9_grain_blend_hook(u32 *rq)
     /* 3. Real-Time Camera Direct-Out Watermark (M43 Crest + Hasselblad Font + Adaptive Portrait!) */
     if (g_wm.enabled) {
         const char *fname = (g_ldr.lut_count > 0u && g_ldr.active_slot < g_ldr.lut_count)
-            ? g_lut_meta[g_ldr.active_slot].name : "STANDARD";
+            ? g_lut_meta[g_ldr.active_slot].name : "";
         gx9_live_exif_t shot_ex = g_shot_exif;
         if (!shot_ex.av_ok && !shot_ex.tv_ok && !shot_ex.iso_ok) {
             gx9_sample_live_exif(&shot_ex, (const u8 *)0);
         }
+        gx9_wm_cfg_t shot_wm = g_wm;
+        if (shot_wm.style == WM_STYLE_HASSY_WHITE) shot_wm.pos = g_ui.logo ? WM_POS_BL : WM_POS_BR;
         gx9_post_apply_watermark_orient(dy, dc, fmt, w, h, stride, cur_y, trk->full_h,
-                                        &g_wm, did_gallery ? &geom : (const gx9_gallery_geom_t *)0,
+                                        &shot_wm, did_gallery ? &geom : (const gx9_gallery_geom_t *)0,
                                         fname, g_ui.date_str, &shot_ex, orient);
         if (!is_thumb && cur_y == 0u) g_ldr.wm_shots++;
     }
@@ -2819,6 +2843,7 @@ static void gx9_step_category(int delta)
 
 static void gx9_mark_recipe_edited(void)
 {
+    g_cal_lr_hold.direction = 0;
     g_ldr.lut_enabled = 1u;
     gx9_build_graded_lut();
     recipe_save_slot(g_ldr.active_slot);
@@ -3053,10 +3078,30 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
     if (!gx9_ui_hit_test(&g_ui, tx, ty, &hit)) return 0;
 
     /* Continuous drag only updates sliders */
-    if (st == 3 && hit.kind != UI_HIT_SLIDER) return 0;
+    if (st == 3 && hit.kind != UI_HIT_SLIDER && !(g_ui.page == UI_PAGE_CAL && hit.kind == UI_HIT_ROW && hit.param >= 100u)) return 0;
+
+    if (g_ui.page == UI_PAGE_CAL) {
+        gx9_cal_t *c = &g_ui.cal;
+        if (hit.kind == UI_HIT_BACK) g_ui.page = UI_PAGE_TOOLS;
+        else if (hit.kind == UI_HIT_ROW && hit.param >= 100u && hit.param <= 109u) {
+            c->scroll = (u8)(hit.param - 100u);
+            if (c->row < c->scroll) c->row = c->scroll;
+            else if (c->row >= c->scroll + 6u) c->row = (u8)(c->scroll + 5u);
+        } else if (hit.kind == UI_HIT_ROW && hit.param < 24u) {
+            if (!c->zoom) c->patch = (u8)hit.param;
+            c->zoom ^= 1u;
+        } else if (hit.kind == UI_HIT_SLIDER && hit.param < CAL_ITEM_COUNT) {
+            c->row = (u8)hit.param; c->original = 0;
+            if (c->row < c->scroll) c->scroll = c->row;
+            else if (c->row >= c->scroll + 6u) c->scroll = (u8)(c->row - 5u);
+            c->v[c->row] = (signed char)((hit.val_pct * (2 * CAL_LIM) + 50) / 100 - CAL_LIM);
+            if (!lcd_control(c, 0)) set_toast_bi("LCD 未开启", "LCD unavailable");
+        } else return 0;
+        *dirty_out = DIRTY_FULL; return 1;
+    }
 
     if (hit.kind == UI_HIT_BACK) {
-        if (g_ui.page == UI_PAGE_WATERMARK) g_ui.page = UI_PAGE_INTERFACE;
+        if (g_ui.page == UI_PAGE_WATERMARK) g_ui.page = UI_PAGE_PERSONAL;
         else if (g_ui.page == UI_PAGE_HSL)  g_ui.page = UI_PAGE_ADJUST;
         else                                g_ui.page = UI_PAGE_HOME;
         if (g_ui.peek) { g_ui.peek = 0u; *force_clear_out = 1; }
@@ -3136,18 +3181,19 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
     if (hit.kind == UI_HIT_SLIDER) {
         g_touch_drag_slider = 1u; g_touch_drag_param = hit.param;
         int pct = hit.val_pct;
-        if (g_ui.page == UI_PAGE_HOME) {
-            g_ui.home_focus = HOME_FOCUS_STRENGTH;
-            g_cur_rec.strength = (u8)(((pct + 2) / 5) * 5);
-            gx9_mark_recipe_edited();
-            *dirty_out = DIRTY_HOME_STR;
-        } else if (g_ui.page == UI_PAGE_FINETUNE) {
+        if (g_ui.page == UI_PAGE_FINETUNE) {
             g_ui.ft_row = hit.param;
-            int v = clamp_i(((pct * 18 + 50) / 100) - 9, -9, 9);
-            if      (hit.param == 0u) g_cur_rec.ft_contrast   = (i8)v;
-            else if (hit.param == 1u) g_cur_rec.ft_saturation = (i8)v;
-            else if (hit.param == 2u) g_cur_rec.warmth        = (i8)v;
-            else if (hit.param == 3u) g_cur_rec.tint          = (i8)v;
+            if (hit.param == 0u) {
+                g_cur_rec.strength = (u8)(((pct + 2) / 5) * 5);
+            } else if (hit.param == 1u) {
+                g_cur_rec.ft_contrast = (i8)clamp_i(((pct * 18 + 50) / 100) - 9, -9, 9);
+            } else if (hit.param == 2u) {
+                g_cur_rec.ft_saturation = (i8)clamp_i(((pct * 18 + 50) / 100) - 9, -9, 9);
+            } else if (hit.param == 3u) {
+                g_cur_rec.grain_level = (u8)clamp_i((pct * ((int)GX9_GRAIN_COUNT - 1) + 50) / 100, 0, (int)GX9_GRAIN_COUNT - 1);
+            } else if (hit.param == 4u) {
+                g_cur_rec.halation = (u8)clamp_i((pct * 9 + 50) / 100, 0, 9);
+            }
             gx9_mark_recipe_edited();
             *dirty_out = DIRTY_FT_EDIT;
         } else if (g_ui.page == UI_PAGE_ADJUST) {
@@ -3183,12 +3229,12 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
 
     if (hit.kind == UI_HIT_FT_BTN) {
         if (hit.param == 0u) {
-            g_ui.ft_row = 5u;
+            g_ui.ft_row = 6u;
             recipe_save_slot(g_ldr.active_slot);
             if (gx9_save_cfg_path(CFG_PATH_SD) == 0) set_toast_bi("✓ 微调已保存", "✓ Saved");
             else set_toast_bi("保存失败 (SD忙)", "Save Failed (SD Busy)");
         } else {
-            g_ui.ft_row = 6u;
+            g_ui.ft_row = 7u;
             gx9_recipe_reset_finetune(&g_cur_rec);
             gx9_mark_recipe_edited();
             set_toast_bi("已重置微调", "Fine-Tune Reset");
@@ -3209,8 +3255,8 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
     }
 
     if (hit.kind == UI_HIT_ROW) {
-        if (g_ui.page == UI_PAGE_FINETUNE && hit.param == 4u) {
-            g_ui.ft_row = 4u; g_cur_rec.film_wb_off ^= 1u; gx9_mark_recipe_edited();
+        if (g_ui.page == UI_PAGE_FINETUNE && hit.param == 5u) {
+            g_ui.ft_row = 5u; g_cur_rec.film_wb_off ^= 1u; gx9_mark_recipe_edited();
             *dirty_out = DIRTY_FT_EDIT; return 1;
         }
         if (g_ui.page == UI_PAGE_ADJUST) {
@@ -3224,18 +3270,23 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
         }
         if (g_ui.page == UI_PAGE_INTERFACE) {
             g_ui.iface_row = hit.param;
-            if (g_ui.iface_row < g_ui.iface_scroll) g_ui.iface_scroll = g_ui.iface_row;
-            if (g_ui.iface_row >= g_ui.iface_scroll + 7u) g_ui.iface_scroll = g_ui.iface_row - 6u;
             switch (hit.param) {
                 case 0u: g_prefs.lang     = (u8)((g_prefs.lang     + 1u) % UI_LANG_COUNT); break;
-                case 1u: g_prefs.theme    = (u8)((g_prefs.theme    + 1u) % UI_THEME_COUNT); break;
-                case 2u: g_prefs.ui_scale = (u8)((g_prefs.ui_scale + 1u) % UI_SCALE_COUNT); break;
-                case 3u: g_prefs.nav_mode = (u8)((g_prefs.nav_mode + 1u) % UI_NAV_COUNT); break;
-                case 4u: g_prefs.lv_badge_on   ^= 1u; break;
-                case 5u: g_prefs.custom_hud_on ^= 1u; break;
-                case 6u: g_prefs.anim_on       ^= 1u; break;
-                case 7u: g_wm.enabled        ^= 1u; break;
-                case 8u: g_ui.page = UI_PAGE_WATERMARK; break;
+                case 1u: g_prefs.ui_scale = (u8)((g_prefs.ui_scale + 1u) % UI_SCALE_COUNT); break;
+                case 2u: g_prefs.nav_mode = (u8)((g_prefs.nav_mode + 1u) % UI_NAV_COUNT); break;
+                case 3u: g_prefs.lv_badge_on   ^= 1u; break;
+                case 4u: g_prefs.custom_hud_on ^= 1u; break;
+                case 5u: g_prefs.anim_on       ^= 1u; break;
+            }
+            g_cfg_dirty = 1u; g_cfg_wait_ticks = 0u;
+            *dirty_out = DIRTY_FULL; return 1;
+        }
+        if (g_ui.page == UI_PAGE_PERSONAL) {
+            g_ui.personal_row = hit.param;
+            switch (hit.param) {
+                case 0u: g_prefs.theme = (u8)((g_prefs.theme + 1u) % UI_THEME_COUNT); break;
+                case 1u: g_wm.enabled ^= 1u; break;
+                case 2u: g_ui.page = UI_PAGE_WATERMARK; break;
             }
             g_cfg_dirty = 1u; g_cfg_wait_ticks = 0u;
             *dirty_out = DIRTY_FULL; return 1;
@@ -3248,7 +3299,10 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
             else {
                 g_wm.enabled = 1u;
                 if (hit.param == 1u) g_wm.style   = (u8)((g_wm.style   + 1u) % WM_STYLE_COUNT);
-                if (hit.param == 2u) g_wm.pos     = (u8)((g_wm.pos     + 1u) % WM_POS_COUNT);
+                if (hit.param == 2u) {
+                    if (g_wm.style == WM_STYLE_HASSY_WHITE) g_ui.logo ^= 1u;
+                    else g_wm.pos = (u8)((g_wm.pos + 1u) % WM_POS_COUNT);
+                }
                 if (hit.param == 3u) g_wm.content = (u8)((g_wm.content + 1u) % WM_CONTENT_COUNT);
                 if (hit.param == 4u) g_wm.size    = (u8)((g_wm.size    + 1u) % WM_SIZE_COUNT);
                 if (hit.param == 5u) g_wm.ap_idx  = (u8)((g_wm.ap_idx  + 1u) % WM_AP_COUNT);
@@ -3270,8 +3324,7 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
                     g_ui.shelf_focus_cat = 0u;
                 } else set_toast_bi("未发现 LUT (LUTS\\1.S5L)", "No LUT in LUTS\\1.S5L");
             } else if (hit.param == 1u) {
-                g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
-                gx9_mark_recipe_edited();
+                g_ui.page = UI_PAGE_CAL;
             } else if (hit.param == 2u) {
                 g_ldr.assist_mode = (g_ldr.assist_mode + 1u) % ASSIST_COUNT;
                 gx9_build_graded_lut();
@@ -3450,7 +3503,7 @@ static int gx9_ldr_step(void)
     u32 dirty = DIRTY_NONE;
     int force_clear = 0;
     int lr = 0, ud = 0, fdial = 0, rdial = 0;
-    int btn_set = 0, btn_del = 0, btn_disp = 0, btn_afae = 0, btn_fn2 = 0;
+    int btn_set = 0, btn_del = 0, btn_disp = 0, btn_afae = 0, btn_fn2 = 0, btn_fn1 = 0;
     int do_open = 0, do_close = 0, do_open_float = 0, do_close_float = 0;
 
     /* Coalesce queued dial ticks, directional inputs & touch packets for butter-smooth GX9 response */
@@ -3475,6 +3528,7 @@ static int gx9_ldr_step(void)
         else if (ev & (GX9_K_DELETE | GX9_K_Q_MENU | GX9_K_PLAY)) btn_del = 1;
         else if (ev & GX9_K_AF_AE_LOCK)      btn_afae = 1;
         else if (ev & GX9_K_FN2)             btn_fn2  = 1;
+        else if (ev & GX9_K_FN1)             btn_fn1  = 1;
         else if (ev & GX9_K_RIGHT)           lr++;
         else if (ev & GX9_K_LEFT)            lr--;
         else if (ev & GX9_K_DOWN)            ud++;
@@ -3485,11 +3539,34 @@ static int gx9_ldr_step(void)
     static u32 last_repeat_scan;
     u32 scan = g_ldr.scans;
     int repeat_ok = g_ldr.open && g_ui.peek && !do_close && !do_open &&
-        !btn_disp && !btn_del && !btn_afae && !btn_set && !touch_seen && !lr && !rdial;
+        !btn_fn1 && !btn_disp && !btn_del && !btn_afae && !btn_set && !touch_seen && !lr && !rdial;
     if (!repeat_ok || ud || scan != last_repeat_scan) {
         last_repeat_scan = scan;
         int extra = gx9_strength_repeat(&g_strength_hold, now, g_ldr.raw_keys, ud, repeat_ok);
         ud += extra;
+    }
+    static u32 last_cal_scan;
+    int cal_repeat_ok = g_ldr.open && !g_ui.peek && g_ui.page == UI_PAGE_CAL && !g_ui.cal.zoom &&
+        !do_close && !do_open && !btn_fn1 && !btn_disp && !btn_del && !btn_afae && !btn_set &&
+        !touch_seen && !ud && !fdial && !rdial;
+    if (!cal_repeat_ok || lr || scan != last_cal_scan) {
+        last_cal_scan = scan;
+        u32 hk = g_ldr.raw_keys & (GX9_K_LEFT | GX9_K_RIGHT);
+        int hdir = (hk == GX9_K_LEFT) ? -1 : (hk == GX9_K_RIGHT) ? 1 : 0;
+        if (!cal_repeat_ok || !hdir || (g_ldr.raw_keys & (GX9_K_SHUTTER_HALF | GX9_K_SHUTTER_FULL | GX9_K_UP | GX9_K_DOWN))) {
+            g_cal_lr_hold.direction = 0;
+        } else if (lr) {
+            g_cal_lr_hold.direction = (hdir == lr) ? hdir : 0;
+            g_cal_lr_hold.since = g_cal_lr_hold.last = now;
+        } else if (g_cal_lr_hold.direction != hdir) {
+            g_cal_lr_hold.direction = 0;
+        } else {
+            u32 el = now - g_cal_lr_hold.since;
+            if (el >= 350u && now - g_cal_lr_hold.last >= (el < 950u ? 90u : 45u)) {
+                g_cal_lr_hold.last = now;
+                lr += (el >= 950u) ? (hdir * 3) : hdir;
+            }
+        }
     }
 
     if (do_close) {
@@ -3571,13 +3648,13 @@ static int gx9_ldr_step(void)
                 }
             }
 
-        /* === Page 0: HOME (大主菜单 — 2D Focus Grid) === */
+        /* === Page 0: HOME (大主菜单 — 7 焦点 2D 网格: DISP/Fn1=胶卷架) === */
         } else if (g_ui.page == UI_PAGE_HOME) {
             if (btn_del) {
                 gx9_close_menu_cleanly();
                 return 1;
             }
-            if (btn_disp) {
+            if (btn_disp || btn_fn1) {
                 g_ui.page = UI_PAGE_SHELF;
                 g_ui.shelf_focus_cat = 0u;
                 dirty = DIRTY_FULL;
@@ -3585,45 +3662,35 @@ static int gx9_ldr_step(void)
                 fav_toggle(g_ldr.active_slot);
                 dirty = DIRTY_FULL;
             } else {
-                /* Dial on Home: adjusts strength when on Strength, otherwise switches film live! */
+                /* Dial on Home: switches LUT live */
                 if (dial != 0) {
-                    if (g_ui.home_focus == HOME_FOCUS_STRENGTH) {
-                        g_cur_rec.strength = (u8)clamp_i((int)g_cur_rec.strength + dial * 5, 0, 100);
-                        gx9_mark_recipe_edited();
-                        dirty = DIRTY_HOME_STR;
-                    } else {
-                        gx9_step_film(dial);
-                        dirty = DIRTY_FULL;
-                    }
+                    gx9_step_film(dial);
+                    dirty = DIRTY_FULL;
                 }
-                /* 2D Directional Navigation ONLY (NEVER conflicts with Strength slider! Dial adjusts Strength!) */
+                /* 2D Directional Navigation across 7 Home items */
                 if (ud != 0) {
-                    if (g_ui.home_focus == HOME_FOCUS_FILM)           g_ui.home_focus = HOME_FOCUS_FINETUNE;
-                    else if (g_ui.home_focus == HOME_FOCUS_FINETUNE)  g_ui.home_focus = HOME_FOCUS_FILM;
-                    else if (g_ui.home_focus == HOME_FOCUS_STRENGTH)  g_ui.home_focus = (ud > 0) ? HOME_FOCUS_ADJUST : HOME_FOCUS_FILM;
-                    else                                              g_ui.home_focus = HOME_FOCUS_STRENGTH;
+                    switch (g_ui.home_focus) {
+                        case HOME_FOCUS_FILM:      g_ui.home_focus = HOME_FOCUS_FINETUNE; break;
+                        case HOME_FOCUS_FINETUNE:  g_ui.home_focus = HOME_FOCUS_FILM; break;
+                        case HOME_FOCUS_SHELF:     g_ui.home_focus = HOME_FOCUS_INTERFACE; break;
+                        case HOME_FOCUS_PERSONAL:  g_ui.home_focus = HOME_FOCUS_TOOLS; break;
+                        case HOME_FOCUS_INTERFACE: g_ui.home_focus = HOME_FOCUS_SHELF; break;
+                        case HOME_FOCUS_ADJUST:    g_ui.home_focus = HOME_FOCUS_SHELF; break;
+                        case HOME_FOCUS_TOOLS:     g_ui.home_focus = HOME_FOCUS_PERSONAL; break;
+                    }
                     dirty = DIRTY_FULL;
                 }
                 if (lr != 0) {
-                    if (g_ui.home_focus == HOME_FOCUS_STRENGTH) {
-                        g_ui.home_focus = HOME_FOCUS_FILM;
-                        dirty = DIRTY_FULL;
-                    } else if (g_ui.home_focus == HOME_FOCUS_FILM) {
-                        g_ui.home_focus = HOME_FOCUS_STRENGTH;
-                        dirty = DIRTY_FULL;
-                    } else if (g_ui.home_focus == HOME_FOCUS_FINETUNE) {
-                        g_ui.home_focus = (lr > 0) ? HOME_FOCUS_INTERFACE : HOME_FOCUS_TOOLS;
-                        dirty = DIRTY_FULL;
-                    } else if (g_ui.home_focus == HOME_FOCUS_INTERFACE) {
-                        g_ui.home_focus = (lr > 0) ? HOME_FOCUS_ADJUST : HOME_FOCUS_FINETUNE;
-                        dirty = DIRTY_FULL;
-                    } else if (g_ui.home_focus == HOME_FOCUS_ADJUST) {
-                        g_ui.home_focus = (lr > 0) ? HOME_FOCUS_TOOLS : HOME_FOCUS_INTERFACE;
-                        dirty = DIRTY_FULL;
-                    } else if (g_ui.home_focus == HOME_FOCUS_TOOLS) {
-                        g_ui.home_focus = (lr > 0) ? HOME_FOCUS_FINETUNE : HOME_FOCUS_ADJUST;
-                        dirty = DIRTY_FULL;
+                    switch (g_ui.home_focus) {
+                        case HOME_FOCUS_FILM:      g_ui.home_focus = (lr > 0) ? HOME_FOCUS_SHELF     : HOME_FOCUS_PERSONAL; break;
+                        case HOME_FOCUS_SHELF:     g_ui.home_focus = (lr > 0) ? HOME_FOCUS_PERSONAL  : HOME_FOCUS_FILM; break;
+                        case HOME_FOCUS_PERSONAL:  g_ui.home_focus = (lr > 0) ? HOME_FOCUS_FILM      : HOME_FOCUS_SHELF; break;
+                        case HOME_FOCUS_FINETUNE:  g_ui.home_focus = (lr > 0) ? HOME_FOCUS_INTERFACE : HOME_FOCUS_TOOLS; break;
+                        case HOME_FOCUS_INTERFACE: g_ui.home_focus = (lr > 0) ? HOME_FOCUS_ADJUST    : HOME_FOCUS_FINETUNE; break;
+                        case HOME_FOCUS_ADJUST:    g_ui.home_focus = (lr > 0) ? HOME_FOCUS_TOOLS     : HOME_FOCUS_INTERFACE; break;
+                        case HOME_FOCUS_TOOLS:     g_ui.home_focus = (lr > 0) ? HOME_FOCUS_FINETUNE  : HOME_FOCUS_ADJUST; break;
                     }
+                    dirty = DIRTY_FULL;
                 }
                 if (btn_set) {
                     if (g_ui.home_focus == HOME_FOCUS_FILM) {
@@ -3631,9 +3698,10 @@ static int gx9_ldr_step(void)
                         else gx9_apply_lut_slot(g_ldr.active_slot, (g_ldr.active_cat == CAT_FAV_ID || g_ldr.active_cat == CAT_MYLUT_ID) ? 1u : 0u);
                     } else if (g_ui.home_focus == HOME_FOCUS_FINETUNE) {
                         g_ui.page = UI_PAGE_FINETUNE;
-                    } else if (g_ui.home_focus == HOME_FOCUS_STRENGTH) {
-                        g_cur_rec.strength = (g_cur_rec.strength == 100u) ? 50u : 100u;
-                        gx9_mark_recipe_edited();
+                    } else if (g_ui.home_focus == HOME_FOCUS_SHELF) {
+                        g_ui.page = UI_PAGE_SHELF; g_ui.shelf_focus_cat = 0u;
+                    } else if (g_ui.home_focus == HOME_FOCUS_PERSONAL) {
+                        g_ui.page = UI_PAGE_PERSONAL;
                     } else if (g_ui.home_focus == HOME_FOCUS_INTERFACE) {
                         g_ui.page = UI_PAGE_INTERFACE;
                     } else if (g_ui.home_focus == HOME_FOCUS_ADJUST) {
@@ -3700,7 +3768,7 @@ static int gx9_ldr_step(void)
                 dirty = DIRTY_FULL;
             }
 
-        /* === Page 2: FILM FINE-TUNE (胶卷微调) === */
+        /* === Page 2: LUT FINE-TUNE (胶卷微调: 浓度/对比/饱和/颗粒/光晕/白平衡 + 保存/重置) === */
         } else if (g_ui.page == UI_PAGE_FINETUNE) {
             if (btn_disp) {
                 g_ui.peek ^= 1u; force_clear = 1; dirty = DIRTY_FULL;
@@ -3709,42 +3777,51 @@ static int gx9_ldr_step(void)
                 g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
             } else {
                 if (ud != 0) {
-                    int nr = ((int)g_ui.ft_row + ud) % 7; if (nr < 0) nr += 7;
+                    int nr = ((int)g_ui.ft_row + ud) % 8; if (nr < 0) nr += 8;
                     g_ui.ft_row = (u32)nr;
                     dirty = DIRTY_FT_EDIT;
                 }
                 if (adj != 0) {
                     if (g_ui.ft_row == 0u) {
-                        g_cur_rec.ft_contrast = (i8)clamp_i((int)g_cur_rec.ft_contrast + adj, -9, 9);
+                        g_cur_rec.strength = (u8)clamp_i((int)g_cur_rec.strength + adj * 5, 0, 100);
                         gx9_mark_recipe_edited();
                     } else if (g_ui.ft_row == 1u) {
-                        g_cur_rec.ft_saturation = (i8)clamp_i((int)g_cur_rec.ft_saturation + adj, -9, 9);
+                        g_cur_rec.ft_contrast = (i8)clamp_i((int)g_cur_rec.ft_contrast + adj, -9, 9);
                         gx9_mark_recipe_edited();
                     } else if (g_ui.ft_row == 2u) {
-                        g_cur_rec.warmth = (i8)clamp_i((int)g_cur_rec.warmth + adj, -9, 9);
+                        g_cur_rec.ft_saturation = (i8)clamp_i((int)g_cur_rec.ft_saturation + adj, -9, 9);
                         gx9_mark_recipe_edited();
                     } else if (g_ui.ft_row == 3u) {
-                        g_cur_rec.tint = (i8)clamp_i((int)g_cur_rec.tint + adj, -9, 9);
+                        int ng = ((int)g_cur_rec.grain_level + adj) % (int)GX9_GRAIN_COUNT;
+                        if (ng < 0) ng += (int)GX9_GRAIN_COUNT;
+                        g_cur_rec.grain_level = (u8)ng;
                         gx9_mark_recipe_edited();
                     } else if (g_ui.ft_row == 4u) {
+                        g_cur_rec.halation = (u8)clamp_i((int)g_cur_rec.halation + adj, 0, 9);
+                        gx9_mark_recipe_edited();
+                    } else if (g_ui.ft_row == 5u) {
                         g_cur_rec.film_wb_off ^= 1u;
                         gx9_mark_recipe_edited();
                     } else {
-                        g_ui.ft_row = (g_ui.ft_row == 5u) ? 6u : 5u;
+                        g_ui.ft_row = (g_ui.ft_row == 6u) ? 7u : 6u;
                     }
                     dirty = DIRTY_FT_EDIT;
                 }
                 if (btn_set) {
-                    if (g_ui.ft_row == 4u) {
-                        g_cur_rec.film_wb_off ^= 1u;
+                    if (g_ui.ft_row == 3u) {
+                        g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
                         gx9_mark_recipe_edited();
                         dirty = DIRTY_FT_EDIT;
                     } else if (g_ui.ft_row == 5u) {
+                        g_cur_rec.film_wb_off ^= 1u;
+                        gx9_mark_recipe_edited();
+                        dirty = DIRTY_FT_EDIT;
+                    } else if (g_ui.ft_row == 6u) {
                         recipe_save_slot(g_ldr.active_slot);
                         if (gx9_save_cfg_path(CFG_PATH_SD) == 0) set_toast_bi("✓ 微调已保存", "✓ Saved");
                         else set_toast_bi("保存失败 (SD忙)", "Save Failed (SD Busy)");
                         dirty = DIRTY_FULL;
-                    } else if (g_ui.ft_row == 6u) {
+                    } else if (g_ui.ft_row == 7u) {
                         gx9_recipe_reset_finetune(&g_cur_rec);
                         gx9_mark_recipe_edited();
                         set_toast_bi("已重置微调", "Fine-Tune Reset");
@@ -3861,16 +3938,14 @@ static int gx9_ldr_step(void)
                 }
             }
 
-        /* === Page 5: DISPLAY SETTINGS (显示设置: 9项滚动 + MF对焦风格 黄斑/裂像!) === */
+        /* === Page 5: DISPLAY SETTINGS (6 项免滚动: 语言/大小/导航/HUD图标/极简HUD/动画) === */
         } else if (g_ui.page == UI_PAGE_INTERFACE) {
             if (btn_del) {
                 g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
             } else {
                 if (ud != 0) {
-                    int nr = ((int)g_ui.iface_row + ud) % 9; if (nr < 0) nr += 9;
+                    int nr = ((int)g_ui.iface_row + ud) % 6; if (nr < 0) nr += 6;
                     g_ui.iface_row = (u32)nr;
-                    if (g_ui.iface_row < g_ui.iface_scroll) g_ui.iface_scroll = g_ui.iface_row;
-                    if (g_ui.iface_row >= g_ui.iface_scroll + 7u) g_ui.iface_scroll = g_ui.iface_row - 6u;
                     dirty = DIRTY_FULL;
                 }
                 if (adj != 0 || btn_set) {
@@ -3883,30 +3958,47 @@ static int gx9_ldr_step(void)
                             break;
                         }
                         case 1u: {
-                            int t = ((int)g_prefs.theme + step) % (int)UI_THEME_COUNT;
-                            if (t < 0) t += (int)UI_THEME_COUNT;
-                            g_prefs.theme = (u8)t;
+                            int scv = ((int)g_prefs.ui_scale + step) % (int)UI_SCALE_COUNT;
+                            if (scv < 0) scv += (int)UI_SCALE_COUNT;
+                            g_prefs.ui_scale = (u8)scv;
                             break;
                         }
                         case 2u: {
-                            int s = ((int)g_prefs.ui_scale + step) % (int)UI_SCALE_COUNT;
-                            if (s < 0) s += (int)UI_SCALE_COUNT;
-                            g_prefs.ui_scale = (u8)s;
-                            break;
-                        }
-                        case 3u: {
                             int n = ((int)g_prefs.nav_mode + step) % (int)UI_NAV_COUNT;
                             if (n < 0) n += (int)UI_NAV_COUNT;
                             g_prefs.nav_mode = (u8)n;
                             break;
                         }
-                        case 4u: g_prefs.lv_badge_on   ^= 1u; break;
-                        case 5u: g_prefs.custom_hud_on ^= 1u; break;
-                        case 6u: g_prefs.anim_on       ^= 1u; break;
-                        case 7u: g_wm.enabled        ^= 1u; break;
-                        case 8u:
-                            if (btn_set || adj > 0) g_ui.page = UI_PAGE_WATERMARK;
-                            break;
+                        case 3u: g_prefs.lv_badge_on   ^= 1u; break;
+                        case 4u: g_prefs.custom_hud_on ^= 1u; break;
+                        case 5u: g_prefs.anim_on       ^= 1u; break;
+                    }
+                    g_cfg_dirty = 1u;
+                    g_cfg_wait_ticks = 0u;
+                    dirty = DIRTY_FULL;
+                }
+            }
+
+        /* === Page 11: PERSONALIZATION (个性化: 主题颜色 / 直出水印 / 水印编辑) === */
+        } else if (g_ui.page == UI_PAGE_PERSONAL) {
+            if (btn_del) {
+                g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
+            } else {
+                if (ud != 0) {
+                    int nr = ((int)g_ui.personal_row + ud) % 3; if (nr < 0) nr += 3;
+                    g_ui.personal_row = (u32)nr;
+                    dirty = DIRTY_FULL;
+                }
+                if (adj != 0 || btn_set) {
+                    int step = (adj != 0) ? adj : 1;
+                    if (g_ui.personal_row == 0u) {
+                        int t = ((int)g_prefs.theme + step) % (int)UI_THEME_COUNT;
+                        if (t < 0) t += (int)UI_THEME_COUNT;
+                        g_prefs.theme = (u8)t;
+                    } else if (g_ui.personal_row == 1u) {
+                        g_wm.enabled ^= 1u;
+                    } else if (btn_set || adj > 0) {
+                        g_ui.page = UI_PAGE_WATERMARK;
                     }
                     g_cfg_dirty = 1u;
                     g_cfg_wait_ticks = 0u;
@@ -3917,7 +4009,7 @@ static int gx9_ldr_step(void)
         /* === Page 6: WATERMARK EDITOR (相机直出水印编辑: 含光圈 / 快门 / ISO 参数!) === */
         } else if (g_ui.page == UI_PAGE_WATERMARK) {
             if (btn_del) {
-                g_ui.page = UI_PAGE_INTERFACE; dirty = DIRTY_FULL;
+                g_ui.page = UI_PAGE_PERSONAL; dirty = DIRTY_FULL;
             } else {
                 if (ud != 0) {
                     int nr = ((int)g_ui.wm_row + ud) % 8; if (nr < 0) nr += 8;
@@ -3939,7 +4031,8 @@ static int gx9_ldr_step(void)
                         } else if (g_ui.wm_row == 2u) {
                             int v = ((int)g_wm.pos + step) % (int)WM_POS_COUNT;
                             if (v < 0) v += (int)WM_POS_COUNT;
-                            g_wm.pos = (u8)v;
+                            if (g_wm.style == WM_STYLE_HASSY_WHITE) g_ui.logo ^= 1u;
+                            else g_wm.pos = (u8)v;
                         } else if (g_ui.wm_row == 3u) {
                             int v = ((int)g_wm.content + step) % (int)WM_CONTENT_COUNT;
                             if (v < 0) v += (int)WM_CONTENT_COUNT;
@@ -3968,6 +4061,31 @@ static int gx9_ldr_step(void)
                 }
             }
 
+        /* === Page 8: LCD CAL (屏显校色: 24 色卡 + 15 轴 + LCD/RAM 实时) === */
+        } else if (g_ui.page == UI_PAGE_CAL) {
+            gx9_cal_t *c = &g_ui.cal;
+            if (btn_fn1) {
+                if (!lcd_control(c, 1)) set_toast_bi("LCD 未开启", "LCD unavailable");
+                dirty = DIRTY_FULL;
+            } else if (btn_del) {
+                if (c->zoom) c->zoom = 0;
+                else g_ui.page = UI_PAGE_TOOLS;
+            } else if (btn_set) c->original ^= 1;
+            else if (btn_disp) c->zoom ^= 1;
+            else if (btn_afae) cal_reset(c);
+            else if (c->zoom && lr) c->patch = (u8)cal_limit((int)c->patch + lr, 0, 23);
+            else if (ud) {
+                c->row = (u8)cal_limit((int)c->row + ud, 0, CAL_ITEM_COUNT - 1);
+                if (c->row < c->scroll) c->scroll = c->row;
+                else if (c->row >= c->scroll + 6u) c->scroll = (u8)(c->row - 5u);
+            } else if (adj) {
+                c->original = 0;
+                c->v[c->row] = (signed char)cal_limit((int)c->v[c->row] + adj, -CAL_LIM, CAL_LIM);
+            }
+            if (!btn_fn1 && (btn_set || btn_afae || adj) && !lcd_control(c, 0))
+                set_toast_bi("LCD 未开启", "LCD unavailable");
+            if (btn_del || btn_set || btn_disp || btn_afae || ud || adj) dirty = DIRTY_FULL;
+
         /* === Page 7: TOOLS (实用工具箱: 5项精简，已彻底移除水平仪!) === */
         } else if (g_ui.page == UI_PAGE_TOOLS) {
             if (btn_del) {
@@ -3979,12 +4097,7 @@ static int gx9_ldr_step(void)
                     dirty = DIRTY_FULL;
                 }
                 if (adj != 0) {
-                    if (g_ui.tools_row == 1u) {
-                        int ng = ((int)g_cur_rec.grain_level + adj) % (int)GX9_GRAIN_COUNT;
-                        if (ng < 0) ng += (int)GX9_GRAIN_COUNT;
-                        g_cur_rec.grain_level = (u8)ng;
-                        gx9_mark_recipe_edited();
-                    } else if (g_ui.tools_row == 2u) {
+                    if (g_ui.tools_row == 2u) {
                         int na = ((int)g_ldr.assist_mode + adj) % (int)ASSIST_COUNT;
                         if (na < 0) na += (int)ASSIST_COUNT;
                         g_ldr.assist_mode = (u32)na;
@@ -4009,8 +4122,7 @@ static int gx9_ldr_step(void)
                             set_toast_bi("未发现 LUT (LUTS\\1.S5L)", "No LUT in LUTS\\1.S5L");
                         }
                     } else if (g_ui.tools_row == 1u) {
-                        g_cur_rec.grain_level = (u8)((g_cur_rec.grain_level + 1u) % GX9_GRAIN_COUNT);
-                        gx9_mark_recipe_edited();
+                        g_ui.page = UI_PAGE_CAL;
                     } else if (g_ui.tools_row == 2u) {
                         g_ldr.assist_mode = (g_ldr.assist_mode + 1u) % ASSIST_COUNT;
                         gx9_build_graded_lut();

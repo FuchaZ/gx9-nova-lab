@@ -136,6 +136,10 @@ void gx9_post_apply_vignette_yuv(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 h, u32 stri
 void gx9_post_apply_vignette(u8 *dy, u32 w, u32 h, u32 stride,
                              u32 band_y, u32 full_h, int vig);
 
+/* Apply physically-inspired warm red-orange Cinema Film Halation (Zero-FPU, 2.6 KiB ring buffer, fast block-skip).
+ * level: 0=OFF, 1..9 intensity. */
+void gx9_post_apply_halation_yuv(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 h, u32 stride, int level);
+
 /* Render real-time direct-out watermark into YUV band (supports Landscape + Portrait CW/CCW!) */
 void gx9_post_apply_watermark_orient(u8 *dy, u8 *dc, u32 fmt, u32 w, u32 h, u32 stride,
                                      u32 band_y, u32 full_h,

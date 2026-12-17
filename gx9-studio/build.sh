@@ -16,7 +16,11 @@ SIZE="$TC_BIN/arm-none-eabi-size"
 
 mkdir -p "$ROOT/out"
 
-CFLAGS_BASE="-mcpu=cortex-a7 -mthumb -mfloat-abi=soft -ffreestanding -nostdlib -fno-builtin -fno-common -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-function -I$ROOT/sdk -I$ROOT/src"
+EXP_DEF=""
+if [ "${GX9_EXPERIMENT:-1}" != "0" ]; then
+    EXP_DEF="-DGX9_EXPERIMENT"
+fi
+CFLAGS_BASE="-mcpu=cortex-a7 -mthumb -mfloat-abi=soft -ffreestanding -nostdlib -fno-builtin -fno-common -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-function $EXP_DEF -I$ROOT/sdk -I$ROOT/src"
 CFLAGS_SZ="$CFLAGS_BASE -Os"
 CFLAGS_HOT="$CFLAGS_BASE -O2"
 LDFLAGS="-T $ROOT/src/novax9_ldr.ld -nostdlib -Wl,--gc-sections -Wl,-Map=$ROOT/out/GX9LDR.map"

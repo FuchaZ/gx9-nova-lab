@@ -34,7 +34,8 @@ typedef struct {
     u8  used;            /* 1 = customized by user */
     i8  ft_contrast;     /* -9..+9 (Independent Film Fine-Tune contrast; reuses pad[0] -> 100% CFG compat!) */
     i8  ft_saturation;   /* -9..+9 (Independent Film Fine-Tune saturation; reuses pad[1] -> 100% CFG compat!) */
-    u8  pad[3];
+    u8  halation;        /* 0..9: Film Halation glow intensity (reuses pad[2] -> 100% CFG compat!) */
+    u8  pad[2];
 } gx9_recipe_t;          /* 44 bytes exact */
 
 typedef struct {
