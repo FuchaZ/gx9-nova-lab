@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -606,6 +606,7 @@ namespace NovaGx9
     class HeaderBar : Control
     {
         public string Version;
+        public LinkButton LutButton;
         public LinkButton ToolsButton;
         public LinkButton HelpButton;
         bool layoutLocked;
@@ -640,6 +641,19 @@ namespace NovaGx9
             HelpButton.Underline = false;
             HelpButton.Size = new Size(92, 34);
 
+            LutButton = new LinkButton();
+            LutButton.Text = "LUT 转换";
+            LutButton.Font = T.FBodyBold;
+            LutButton.ForeColor = Color.White;
+            LutButton.LinkColor = Color.White;
+            LutButton.HoverText = Color.White;
+            LutButton.FillColor = Color.FromArgb(20, 154, 141);
+            LutButton.HoverFill = Color.FromArgb(30, 178, 163);
+            LutButton.Pill = true;
+            LutButton.Underline = false;
+            LutButton.Size = new Size(92, 34);
+
+            Controls.Add(LutButton);
             Controls.Add(ToolsButton);
             Controls.Add(HelpButton);
         }
@@ -665,6 +679,8 @@ namespace NovaGx9
                 HelpButton.Location = new Point(Width - T.Q(108), T.Q(17));
                 ToolsButton.Size = new Size(T.Q(78), h);
                 ToolsButton.Location = new Point(Width - T.Q(200), T.Q(17));
+                LutButton.Size = new Size(T.Q(92), h);
+                LutButton.Location = new Point(Width - T.Q(300), T.Q(17));
             }
         }
 

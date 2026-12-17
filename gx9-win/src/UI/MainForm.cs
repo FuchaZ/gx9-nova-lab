@@ -85,6 +85,7 @@ namespace NovaGx9
                 TextViewDialog.Show(this, "使用说明", text);
             };
             header.ToolsButton.Click += delegate { using (ToolsDialog d = new ToolsDialog(this)) d.ShowDialog(this); };
+            header.LutButton.Click += delegate { using (LutBatchForm f = new LutBatchForm()) f.ShowDialog(this); };
 
             footer.Prev.Click += delegate { Go(index - 1); };
             footer.Next.Click += delegate { NextClicked(); };

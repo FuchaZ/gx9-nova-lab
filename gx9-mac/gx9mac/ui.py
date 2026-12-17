@@ -155,10 +155,12 @@ class AssistantApp(tk.Tk):
 
         right = tk.Frame(header, bg=HEADER_TOP)
         right.pack(side="right", padx=20, pady=14)
+        RoundedButton(right, "LUT 转换", self.show_lut_convert, kind="primary", height=34, width=104,
+                      font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(0, 0))
         RoundedButton(right, "工具箱", self.show_tools, kind="dark", height=34, width=96,
                       font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(8, 0))
         RoundedButton(right, "使用说明", self.show_help, kind="dark", height=34, width=104,
-                      font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right")
+                      font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(8, 0))
 
         footer = tk.Frame(self, bg=CARD)
         footer.pack(side="bottom", fill="x")
@@ -305,6 +307,10 @@ class AssistantApp(tk.Tk):
     def show_tools(self):
         from .dialogs import ToolsDialog
         ToolsDialog(self).show_modal()
+
+    def show_lut_convert(self):
+        from .dialogs import LutBatchDialog
+        LutBatchDialog(self, self).show_modal()
 
     def show_help(self):
         try:
