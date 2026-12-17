@@ -378,7 +378,7 @@ namespace NovaGx9
             if (sel >= 0 && sel < grid.Items.Count) grid.Items[sel].Selected = true;
             syncing = false;
             occupancy.ForeColor = T.Text2;
-            startSlot.Enabled = entries.Count == 0;
+            startSlot.Enabled = true;
             LoadSelectedEditor();
         }
 
@@ -625,7 +625,7 @@ namespace NovaGx9
                     "2. 是否真的冷启动：拔电池约 30 秒，不是只关电源开关。\r\n" +
                     "3. 卡根是否残留旧版本文件（NOVAHOLD.CFG、NOVAUI.CFG、GX9BOOT.RUN 等）。\r\n" +
                     "4. 两个文件的 SHA-256 是否和本工具显示的一致。\r\n" +
-                    "5. 换一张卡试试，或重新格式化卡后只放这两个文件。\r\n" +
+                    "5. 换一张卡试试；或者在相机里重新格式化卡（会清空整张卡，请先备份照片）后只放这两个文件。\r\n" +
                     "6. 如果相机开机时按住 DISP 约 1 秒，本次会跳过 NOVA 加载，先确认没有按住 DISP。");
             });
 
@@ -695,7 +695,7 @@ namespace NovaGx9
             row.Controls.Add(openCard);
             RButton openBackup = Secondary("打开备份文件夹", 160);
             openBackup.Location = new Point(324, 0);
-            openBackup.Click += delegate { if (S.BackupDir != "") Fs.OpenFolder(S.BackupDir); };
+            openBackup.Click += delegate { if (S.BackupDir != "") Fs.OpenFolder(S.BackupDir); else MessageBox.Show(this, "这次没有备份旧文件（卡上没有旧版 NOVA 文件）。", "没有备份文件夹", MessageBoxButtons.OK, MessageBoxIcon.Information); };
             row.Controls.Add(openBackup);
             RButton rollback = Secondary("回滚方法", 110);
             rollback.Location = new Point(496, 0);
@@ -719,7 +719,7 @@ namespace NovaGx9
         string SummaryText()
         {
             List<string> lines = new List<string>();
-            lines.Add("安装方式：" + (S.Mode == InstallMode.FirstInstall ? "首次安装（已解锁机身）" : (S.Mode == InstallMode.Probe ? "安全探测（按已解锁处理）" : "已解锁机身升级")));
+            lines.Add("安装方式：" + (S.Mode == InstallMode.FirstInstall ? "首次安装（原厂未解锁机身）" : (S.Mode == InstallMode.Probe ? "安全探测（按已解锁处理）" : "已解锁机身升级")));
             lines.Add("SD 卡：" + (S.Card == null ? "未选择" : S.Card.Root + "  " + S.Card.Label));
             if (S.Written.Count > 0)
             {
@@ -740,7 +740,11 @@ namespace NovaGx9
                 lines.Add("policy 解锁：" + (S.PolicyRemoved ? "已完成（0x0001）" : (S.PolicyOnCard ? "卡上三件套已写入，等待相机写回" : "未完成")));
                 lines.Add("引导固件：" + (S.FirmwareFlashed ? "已刷写，卡根已清理" : "未完成"));
             }
-            lines.Add("相机验收：" + (S.VerifyMenu ? "NOVA 菜单正常 " : "") + (S.VerifyLut ? "LUT 浮窗正常 " : "") + (S.VerifyHud ? "HUD 正常" : ""));
+            string verifyText = "";
+            if (S.VerifyMenu) verifyText += "NOVA 菜单正常  ";
+            if (S.VerifyLut) verifyText += "LUT 浮窗正常  ";
+            if (S.VerifyHud) verifyText += "HUD 正常";
+            lines.Add("相机验收：" + (verifyText.Trim() == "" ? "未标记（可回到验收页勾选）" : verifyText.Trim()));
             lines.Add("备份位置：" + (S.BackupDir == "" ? "无（卡上没有旧文件）" : S.BackupDir));
             return string.Join("\r\n", lines.ToArray());
         }
@@ -805,7 +809,7 @@ namespace NovaGx9
 
         public EepromPage(MainForm m) : base(m)
         {
-            PageTitle = "第 1 步：备份相机 EEPROM";
+            PageTitle = "首次安装 1/3：备份相机 EEPROM";
             PageSubtitle = "在相机工程菜单里导出你自己这台相机的 EEPROM 母版。只会读取，不会修改相机。";
             Hint = "只能使用你自己相机导出的备份，绝对不能用别人的。";
             Build();
@@ -813,7 +817,7 @@ namespace NovaGx9
 
         void Build()
         {
-            Warn("这一步在相机上手动完成。请确保：机身是 DC-GX9（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（卡上照片先备份）。");
+            Warn("这一步在相机上手动完成。请确保：机身是 DC-GX9（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（格式化会清空整张卡，请先把卡里的照片备份到电脑）。");
 
             AddStepCard("1", "关机，插卡，模式转盘拨到 P。");
             AddStepCard("2", "同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机。开机后松开按键。");
@@ -833,7 +837,7 @@ namespace NovaGx9
             resultCard.Controls.Add(result);
             AddRaw(resultCard, 140, 8);
 
-            confirm = Check("我已经把 GX9F.TXT、GX9A.TXT、GX9U.TXT 复制到电脑母版目录。", false);
+            confirm = Check("我确认 GX9F.TXT、GX9A.TXT、GX9U.TXT 已保存到电脑母版目录（以后恢复原厂只用这份）。", false);
             confirm.CheckedChanged += delegate { UpdateNav(); };
 
             Info("卡根的三个文件导出完成后，请先复制到电脑永久保存（工具会自动复制到「文档\\NOVA-GX9 备份\\EEPROM母版-时间」）。这三个文件是你以后恢复原厂的唯一依据。");
@@ -958,7 +962,7 @@ namespace NovaGx9
 
         public PolicyPage(MainForm m) : base(m)
         {
-            PageTitle = "第 2 步：解锁安全策略";
+            PageTitle = "首次安装 2/3：解锁安全策略";
             PageSubtitle = "把 policy 从 0x0000 改成 0x0001，让相机接受未签名的引导固件。只改 1 个字节。";
             Hint = "三件套必须同时存在，缺一不可。";
             Build();
@@ -1022,7 +1026,7 @@ namespace NovaGx9
 
         void VerifyOriginal()
         {
-            if (S.MasterDir == "") { Show("请先完成第 1 步的 EEPROM 备份。", false); return; }
+            if (S.MasterDir == "") { Show("请先完成上一页「备份相机 EEPROM」。", false); return; }
             string src = Path.Combine(S.MasterDir, Consts.EepromFFile);
             if (!File.Exists(src)) { Show("找不到母版目录里的 GX9F.TXT。", false); return; }
             Cursor = Cursors.WaitCursor;
@@ -1043,7 +1047,7 @@ namespace NovaGx9
                 b1.Enabled = false;
                 if (loc.PolicyByte == 1)
                 {
-                    Show("这份备份的 policy 已经是 0x0001（之前已经解锁过）。可以直接跳到第 ③ 步写入卡根。", true);
+                    Show("这份备份的 policy 已经是 0x0001（机身之前解锁过）。点第 ② 步会原样生成解锁版（改动 0 字节），然后继续第 ③ 步写入卡根。", true);
                     step1.Text = "✓ policy 已经是 0x0001（机身之前解锁过）";
                 }
                 else
@@ -1069,7 +1073,8 @@ namespace NovaGx9
                 PolicyTool.VerifyResult v = PolicyTool.Verify(dst);
                 emitted = true;
                 S.PolicyEmitted = true;
-                step2.Text = "✓ 已生成：" + Fs.FormatSize(new FileInfo(dst).Length) + "，policy 0x0000 → 0x0001，改动 " + r.ChangedBytes + " 字节";
+                string changeText = r.ChangedBytes == 0 ? "policy 已是 0x0001（未改动）" : ("policy 0x" + r.OldValue.ToString("x4") + " → 0x0001，改动 " + r.ChangedBytes + " 字节");
+                step2.Text = "✓ 已生成：" + Fs.FormatSize(new FileInfo(dst).Length) + "，" + changeText;
                 step2.ForeColor = T.Success;
                 b2.Enabled = false;
                 Show("解锁版已生成：\r\n" + dst + "\r\n\r\npolicy word[0x" + r.WordIndex.ToString("x") + "]：0x" +
@@ -1202,7 +1207,7 @@ namespace NovaGx9
 
         public FirmwarePage(MainForm m) : base(m)
         {
-            PageTitle = "第 3 步：刷写修改版引导固件";
+            PageTitle = "首次安装 3/3：刷写修改版引导固件";
             PageSubtitle = "这是风险最高的一步。满电、插卡、只按回放键开机，约 2 分钟不能断电。";
             Hint = "刷写期间严禁断电、关机、拔卡或按键。";
             Build();
@@ -1228,13 +1233,13 @@ namespace NovaGx9
             AddRaw(row, 44, 8);
 
             fullBattery = Check("电池已经满电，并且明白刷写期间不能断电。", false);
-            noOther = Check("卡根没有其他固件文件，只有 GX9__V15.bin。", false);
+            noOther = Check("我确认卡根没有其他固件文件（运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 除外）。", false);
             fullBattery.CheckedChanged += delegate { UpdateNav(); };
             noOther.CheckedChanged += delegate { UpdateNav(); };
 
             Info("复制完成后，按下面 5 步在相机上刷写。刷写完成后，相机菜单「设置 → 版本显示」仍然显示 Ver. 1.5 是正常现象，不是失败。");
 
-            AddStepCard("1", "确认相机电池满电。把 SD 卡插回相机前，先删除卡根其他固件文件（卡根只能有 GX9__V15.bin 一个固件文件）。");
+            AddStepCard("1", "确认相机电池满电。插回相机前，确认卡根没有其他 .bin 固件文件（例如别的 GX9__V15.bin 副本）；运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 可以保留。");
             AddStepCard("2", "安全弹出 SD 卡，插回相机，关机。");
             AddStepCard("3", "只按住 回放键（▶） 不放，再拨电源开关开机。出现 Ver. 1.6 更新提示时按确认。");
             AddStepCard("4", "等待约 2 分钟。期间不要碰任何按键，不要断电、关机或拔卡。相机会自动重启。");
@@ -1297,7 +1302,7 @@ namespace NovaGx9
                 if (p != "") S.BootFirmwarePath = p;
                 else if (showMessage)
                 {
-                    MessageBox.Show(this, note + "\r\n\r\n请把它放到程序旁边的「素材」目录，或在第 3 步手动选择。",
+                    MessageBox.Show(this, note + "\r\n\r\n请把它放到程序旁边的「素材\\引导固件-修改版」目录，或在「检查文件」页手动选择。",
                         "没有找到引导固件", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }

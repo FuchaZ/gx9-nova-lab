@@ -16,7 +16,7 @@ class InstallMode:
     LABELS = {
         UNSET: "未选择",
         UPGRADE: "已解锁机身升级",
-        FIRST_INSTALL: "首次安装（已解锁机身）",
+        FIRST_INSTALL: "首次安装（原厂未解锁机身）",
         PROBE: "安全探测（按已解锁处理）",
     }
 

@@ -17,7 +17,7 @@ namespace NovaGx9
         {
             PageTitle = "把 NOVA GX9 装进你的相机";
             PageSubtitle = "适用 Panasonic Lumix DC-GX9 / GX7 Mark III（MC282）· 官方固件必须为 Ver. 1.5";
-            Hint = "首次安装有风险。建议先完整读完第 1 步的风险告知再决定。";
+            Hint = "首次安装有风险。请先读完本页的风险告知，确认理解后再继续。";
             Build();
         }
 
@@ -147,8 +147,8 @@ namespace NovaGx9
                     "可以按下面的顺序检查：\r\n\r\n" +
                     "1. 读卡器是否插紧，换一个 USB 口试试。\r\n" +
                     "2. 点「刷新磁盘列表」。\r\n" +
-                    "3. 有些读卡器会显示成「硬盘分区」，勾选「显示硬盘分区（不推荐）」后再找。\r\n" +
-                    "4. 换一个读卡器或换一台电脑。\r\n\r\n" +
+                    "3. 本工具只列出 FAT32 / exFAT 的可移动磁盘；有些读卡器会把它显示成固定盘，这时列表里不会出现，请换一个读卡器再试。\r\n" +
+                    "4. 换一台电脑试试。\r\n\r\n" +
                     "注意：不要选择 C: 系统盘，也不要在资源管理器里格式化这张卡。");
             });
         }
@@ -227,18 +227,18 @@ namespace NovaGx9
 
             List<CardOps.Existing> old = CardOps.ScanPayload(c.Root);
             int luts = CardOps.CountLuts(c.Root);
-            string[] lines = new string[]
-            {
-                "盘符：" + c.Root + "      卷标：" + (string.IsNullOrEmpty(c.Label) ? "（无）" : c.Label),
-                "文件系统：" + (string.IsNullOrEmpty(c.Format) ? "未知" : c.Format) + "      总容量：" + Fs.FormatSize(c.Total) + "      可用：" + Fs.FormatSize(c.Free),
-                writable ? "写入测试：通过" : "写入测试：失败（" + writeError + "）",
-                old.Count > 0 ? ("卡根已有：" + string.Join("、", Names(old)) + (luts > 0 ? "，LUTS " + luts + " 个" : "")) : "卡根尚未发现 NOVA 文件"
-            };
-            detail.Text = string.Join("\r\n", lines);
-            detail.ForeColor = writable ? T.Text2 : T.Danger;
+            bool spaceOk = c.Free > 5L * 1024 * 1024;
+            List<string> lines = new List<string>();
+            lines.Add("盘符：" + c.Root + "      卷标：" + (string.IsNullOrEmpty(c.Label) ? "（无）" : c.Label));
+            lines.Add("文件系统：" + (string.IsNullOrEmpty(c.Format) ? "未知" : c.Format) + "      总容量：" + Fs.FormatSize(c.Total) + "      可用：" + Fs.FormatSize(c.Free));
+            lines.Add(writable ? "写入前检查：通过（只读检查，未向卡写入任何文件）" : "写入前检查：未通过（" + writeError + "）");
+            lines.Add(old.Count > 0 ? ("卡根已有：" + string.Join("、", Names(old)) + (luts > 0 ? "，LUTS " + luts + " 个" : "")) : "卡根尚未发现 NOVA 文件");
+            if (writable && !spaceOk) lines.Add("可用空间不足 5 MB，无法继续。请先清理卡上文件或换一张卡。");
+            detail.Text = string.Join("\r\n", lines.ToArray());
+            detail.ForeColor = (writable && spaceOk) ? T.Text2 : T.Danger;
 
             confirm.Checked = false;
-            confirm.Enabled = writable && c.Free > 5L * 1024 * 1024;
+            confirm.Enabled = writable && spaceOk;
             UpdateNav();
         }
 
@@ -311,7 +311,7 @@ namespace NovaGx9
             noteLabel = Label("", T.FSmall, T.Text2);
             AddRaw(noteLabel, 44, 4);
 
-            Info("内置文件的 SHA-256 会在每次启动时核对。引导固件不会被写进 exe，因为它有 102 MB；请把它放在本程序所在文件夹的「素材」目录，或点「手动选择引导固件」。");
+            Info("内置文件的 SHA-256 会在每次启动时核对。引导固件有 102 MB，不会打包进 exe；请把它放在本程序旁的「素材\\引导固件-修改版」文件夹，或点「手动选择引导固件…」。");
 
             Link("打开项目主页（需要联网）", delegate
             {
@@ -418,7 +418,7 @@ namespace NovaGx9
                         bootRow.Sha.Text = "—";
                         bootRow.Desc.Text = "修改版引导固件 · 未找到（首次安装必需）";
                         SetPill(bootRow, "需要提供", false);
-                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到分享包的「03-首次安装/1-修改版引导层」文件夹，或点「手动选择引导固件…」。";
+                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到本程序旁的「素材\\引导固件-修改版」文件夹（分享包则是「03-首次安装（仅未解锁机身）」里的引导固件文件夹），或点「手动选择引导固件…」。";
                         noteLabel.ForeColor = T.Danger;
                     }
                 }
@@ -528,7 +528,7 @@ namespace NovaGx9
 
         public override bool CanNext
         {
-            get { return embeddedOk; }
+            get { return embeddedOk && (S.Mode != InstallMode.FirstInstall || bootOk); }
         }
     }
 
@@ -697,6 +697,7 @@ namespace NovaGx9
         ProgressBar bar;
         Label status;
         Label backupState;
+        RButton backupButton;
         Label result;
         CardPanel resultCard;
         Panel backupRow;
@@ -726,10 +727,10 @@ namespace NovaGx9
             backupState = Label("", T.FSmall, T.WarnText);
             backupState.SetBounds(0, 12, 480, 40);
             backupRow.Controls.Add(backupState);
-            RButton b = Secondary("先备份卡上旧文件", 160);
-            b.Location = new Point(500, 0);
-            b.Click += delegate { BackupInline(); };
-            backupRow.Controls.Add(b);
+            backupButton = Secondary("先备份卡上旧文件", 160);
+            backupButton.Location = new Point(500, 0);
+            backupButton.Click += delegate { BackupInline(); };
+            backupRow.Controls.Add(backupButton);
             AddRaw(backupRow, 44, 6);
 
             confirm = Check("我确认卡里的照片已经备份，现在把运行文件写入这张卡。", false);
@@ -806,6 +807,7 @@ namespace NovaGx9
             }
             if (S.Card == null)
             {
+                rootLabel.Text = "即将写入 SD 卡根目录（尚未选择 SD 卡）：";
                 backupState.Text = "还没有选择 SD 卡，请回到第 2 步选择。";
                 backupState.ForeColor = T.Danger;
                 backupRow.Visible = false;
@@ -835,15 +837,17 @@ namespace NovaGx9
             }
             else if (S.BackupDone)
             {
-                backupState.Text = "卡上旧文件已备份：" + S.BackupDir;
+                backupState.Text = "卡上旧文件已备份：" + (S.BackupDir == "" ? "（已备份）" : S.BackupDir);
                 backupState.ForeColor = T.Success;
                 backupRow.Visible = true;
+                backupButton.Visible = false;
             }
             else
             {
                 backupState.Text = "卡根已有 " + old.Count + " 个旧文件，写入前建议先备份。";
                 backupState.ForeColor = T.WarnText;
                 backupRow.Visible = true;
+                backupButton.Visible = true;
             }
             if (S.RuntimeWritten)
             {
@@ -866,6 +870,7 @@ namespace NovaGx9
                 S.BackupDone = true;
                 backupState.Text = "已备份到：" + S.BackupDir;
                 backupState.ForeColor = T.Success;
+                backupButton.Visible = false;
                 UpdateNav();
             }
             catch (Exception ex)
