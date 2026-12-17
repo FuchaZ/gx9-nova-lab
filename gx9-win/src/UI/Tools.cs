@@ -574,7 +574,7 @@ namespace NovaGx9
                 "安装内容：" + Consts.NovaVersion + "\r\n" +
                 "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\r\n\r\n" +
                 "本工具把 gx9-nova-lab 的安装流程做成了向导，并集成：\r\n" +
-                "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v14.1 与本项目修改）\r\n" +
+                "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v15.0 与本项目修改）\r\n" +
                 "· gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\r\n" +
                 "· bake_s5l_gx9.py（AGPL-3.0，gx9-nova-lab）\r\n\r\n" +
                 "首次安装涉及 EEPROM 修改和修改版引导固件刷写，风险由使用者自行承担。";

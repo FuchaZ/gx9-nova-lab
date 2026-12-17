@@ -4,6 +4,31 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-17
+
+### 移植上游 NOVA GX9 v15.0（第一批 + 第二批）并发布 v15.0
+
+- **第一批（基座/画质/界面）**：移植胶片光晕 0–9（JPEG 后处理带、颗粒前，复用配方 pad 字节）、
+  屏显校色（24 色 sRGB 色卡 + 15 轴 + LCD/RAM 实时，会话级）、个性化页面（8 主题、水印开关、水印编辑）、
+  LUMIX 红色 L 徽标（白框中可切换 M43 / LUMIX）、水印 EXIF/焦距处理与中文回退优化；
+  NOVAUI_M 字库扩充到 621 汉字（`261,146 B / 1d4d341d…`）。
+- **第二批（HUD/直方图/浏览/快捷入口）**：升级 v15 HUD（2-bit+UTF-8、两行 A/WB、去焦段、10000K 修复、
+  原厂直方图图层，HUD 不再自绘直方图）；原厂直方图压缩 RAM 补丁（20 处半字站点，指纹不匹配回退）；
+  胶卷架无感浏览（主页 `DISP` / `Fn1` 进入，浏览/切分类/翻页不改当前 LUT，`SET` 或再次点选才应用）；
+  AF/AE 浮窗内按 `DISP` 进入当前 LUT 的微调页，微调页 `DEL` / 触摸返回回到浮窗。
+- **删除 DISP peek 菜单**：移除长按 DISP 拦截、`EV_OPEN_PEEK`、peek 按键分支与 `g_peek_*` 状态；
+  DISP 在取景页交还原厂相机；渲染器保留但不再启用。
+- **构建与验证**：`GX9LDR.BIN` **120,676 B / `2658e807…`**（`feat/custom-lut-only`：`d182622` + `ce16a4f`）；
+  `__image=0x04758000..0x04775764`、`__bss=0x04775764..0x047dc4e4`（距上限 11,036 B）；
+  `test_host` / `test_float` / `sim_ui` / `test_lcd` / `test_catalog` / `test_index` / `test_hist` 全 PASS；
+  分阶段真机验证通过 2026-12-17（最终版：测试完毕符合预期）。
+- **发布 [`gx9-nova-v15.0`](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0)**：
+  附 `GX9LDR.BIN`、`NOVAUI.BIN`、`gx9-nova-card.zip`、`SHA256SUMS.txt`、`LICENSE`、`NOTICE`、
+  Windows 助手 v1.3.0（647,680 B / `f098050a…`，内置本版载荷）、`gx9-lut-converter.exe` 与未改动的 macOS 助手 v1.2.0 zip。
+- **分享包目录优化**：`gx9nova所需文件分享` 重组为 `01-安装工具/`、`02-运行文件（复制到SD卡根目录）/`、
+  `03-首次安装（仅未解锁机身）/`、`04-自定义LUT（可选）/`；Windows 助手支持递归定位引导固件与 LUT，
+  文档/教程/使用说明同步更新。
+
 ## 2026-12-16
 
 ### macOS 安装助手（gx9-mac v1.2.0）

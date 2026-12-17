@@ -161,8 +161,8 @@ namespace NovaGx9
             List<string> candidates = new List<string>();
             CollectCandidates(Fs.ExeDir, 3, candidates);
             string parent = Path.GetDirectoryName(Fs.ExeDir.TrimEnd('\\'));
-            if (!string.IsNullOrEmpty(parent)) CollectCandidates(parent, 2, candidates);
-            CollectCandidates(Environment.CurrentDirectory, 2, candidates);
+            if (!string.IsNullOrEmpty(parent)) CollectCandidates(parent, 3, candidates);
+            CollectCandidates(Environment.CurrentDirectory, 3, candidates);
 
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool sawOfficial = false;
@@ -229,7 +229,7 @@ namespace NovaGx9
             return kind;
         }
 
-        /// <summary>在 exe 同目录附近查找分享包里的 .cube 文件夹（例如「★精选胶片模拟Lut…」）。</summary>
+        /// <summary>在 exe 同目录及上级目录附近递归查找分享包里的 .cube 文件夹（取 .cube 最多的目录，最多向下一层）。</summary>
         public static string FindLutFolder()
         {
             string best = "";
@@ -245,27 +245,41 @@ namespace NovaGx9
             foreach (string root in roots)
             {
                 if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
-                try
-                {
-                    foreach (string dir in Directory.GetDirectories(root))
-                    {
-                        string name = Path.GetFileName(dir);
-                        if (name.StartsWith(".") || name.Equals("out", StringComparison.OrdinalIgnoreCase) ||
-                            name.Equals("更新", StringComparison.OrdinalIgnoreCase)) continue;
-                        int count = 0;
-                        try { count = Directory.GetFiles(dir, "*.cube").Length; }
-                        catch { count = 0; }
-                        if (count > bestCount)
-                        {
-                            bestCount = count;
-                            best = dir;
-                        }
-                    }
-                }
-                catch { }
-                if (bestCount > 0) break;
+                int budget = 200;
+                ScanLutDirs(root, 2, ref best, ref bestCount, ref budget);
             }
             return best;
+        }
+
+        static void ScanLutDirs(string root, int depth, ref string best, ref int bestCount, ref int budget)
+        {
+            if (string.IsNullOrEmpty(root) || !Directory.Exists(root) || budget <= 0) return;
+            try
+            {
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    if (budget <= 0) break;
+                    string name = Path.GetFileName(dir);
+                    if (string.IsNullOrEmpty(name) || name.StartsWith(".") ||
+                        name.Equals("out", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("更新", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("node_modules", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("build", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("dist", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("res", StringComparison.OrdinalIgnoreCase) ||
+                        name.Equals("images", StringComparison.OrdinalIgnoreCase)) continue;
+                    budget--;
+                    int count = 0;
+                    try { count = Directory.GetFiles(dir, "*.cube").Length; } catch { count = 0; }
+                    if (count > bestCount)
+                    {
+                        bestCount = count;
+                        best = dir;
+                    }
+                    if (depth > 0) ScanLutDirs(dir, depth - 1, ref best, ref bestCount, ref budget);
+                }
+            }
+            catch { }
         }
 
         public static string FindOfficialFirmware(out string path)

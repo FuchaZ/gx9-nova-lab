@@ -41,7 +41,7 @@
 ### 自动更新（`src/Core/Update.cs`）
 
 - 工具箱新增「自动更新」页，可检查 `FuchaZ/gx9-nova-lab` 的最新 GitHub Release。
-- **已核实**：GitHub Release API（`/releases/latest`）提供资产名、大小、`digest`（SHA-256）和下载地址；当前最新 `gx9-nova-v14.1` 含 `GX9LDR.BIN`、`NOVAUI.BIN`、`gx9-nova-card.zip`、`SHA256SUMS.txt` 等，**不包含** 102 MB 引导固件（上游 GPLv3，需自备）。
+- **已核实**：GitHub Release API（`/releases/latest`）提供资产名、大小、`digest`（SHA-256）和下载地址；当前最新 `gx9-nova-v15.0` 含 `GX9LDR.BIN`、`NOVAUI.BIN`、`gx9-nova-card.zip`、`SHA256SUMS.txt` 等，**不包含** 102 MB 引导固件（上游 GPLv3，需自备）。
 - 点击「下载并校验最新运行文件」会下载 `GX9LDR.BIN` 与 `NOVAUI.BIN`，用 Release `digest`（或 `SHA256SUMS.txt`）核对 SHA-256；校验通过后保存到 exe 同目录 `更新\payload\` 并写入 `active.txt`，之后写卡自动使用新载荷（`Payload` 优先外置更新，失败/不匹配自动回退内置资源）。
 - 可勾选「启动时自动检查并下载最新运行卡载荷」；只更新运行卡载荷，不替换本程序 exe，也不修改 102 MB 引导固件。
 - 更新状态/当前载荷会同步显示在「检查安装文件」页和「写入运行文件」页。

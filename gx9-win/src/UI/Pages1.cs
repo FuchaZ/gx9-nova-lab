@@ -418,7 +418,7 @@ namespace NovaGx9
                         bootRow.Sha.Text = "—";
                         bootRow.Desc.Text = "修改版引导固件 · 未找到（首次安装必需）";
                         SetPill(bootRow, "需要提供", false);
-                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到程序旁边的「素材」文件夹，或点「手动选择引导固件…」。";
+                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到分享包的「03-首次安装/1-修改版引导层」文件夹，或点「手动选择引导固件…」。";
                         noteLabel.ForeColor = T.Danger;
                     }
                 }

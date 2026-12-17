@@ -1,7 +1,7 @@
 ﻿# 安装、升级与用卡（现行）
 
 > 状态：**现行**。本文是现行 nova-gx9 基座上部署流程的技术速查；
-> **面向小白 / 普通用户的官方安装工具**见 [`gx9-win/`](../../gx9-win/README.md)（「NOVA GX9 固件刷入助手」v1.2.0，Windows 原生向导）；
+> **面向小白 / 普通用户的官方安装工具**见 [`gx9-win/`](../../gx9-win/README.md)（「NOVA GX9 固件刷入助手」v1.3.0，Windows 原生向导）；
 > 带完整操作说明与 AI Agent 提示词的面向用户版见根目录 [`README.md`](../../README.md)
 > 的 [部署方式总览](../../README.md#deploy-overview)、[升级/更新](../../README.md#upgrade)、
 > [首次安装](../../README.md#first-install) 与 [AI 提示词](../../README.md#ai-deploy)。
@@ -20,8 +20,8 @@
 
 | 文件 | 来源 | 校验 |
 |---|---|---|
-| `GX9LDR.BIN` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v14.1) 的 `gx9-nova-card.zip` / `GX9LDR.BIN`；也可按 [`build.md`](build.md) 从 `feat/custom-lut-only` 分支构建 | 109,884 B / `355bb137…` |
-| `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 254,326 B / `fbc83da5…` |
+| `GX9LDR.BIN` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0) 的 `gx9-nova-card.zip` / `GX9LDR.BIN`；也可按 [`build.md`](build.md) 从 `feat/custom-lut-only` 分支构建 | 120,676 B / `2658e807…` |
+| `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 261,146 B / `1d4d341d…` |
 | `GX9__V15.bin`（仅首次安装） | 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载（本仓库不重新分发 GPLv3 引导层） | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（仅首次安装） | 同上 | 15,743 B / `0b182759…` |
 | `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --start 1 --size 17`（仅 3D `.cube`；`.vlt` 需先导出为 `.cube`；已有 LUT 先列出占用槽位、用 `--start <连续空闲槽号>`，不覆盖已有 LUT）；上限 64，不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
@@ -33,8 +33,8 @@
 
 ```
 <SD 卡根>/
-├─ GX9LDR.BIN      # 主程序（v14.1 移植版 109,884 B / 355bb137…）
-├─ NOVAUI.BIN      # UI 字库与资源（254,326 B / fbc83da5…）
+├─ GX9LDR.BIN      # 主程序（v15.0 移植版 120,676 B / 2658e807…）
+├─ NOVAUI.BIN      # UI 字库与资源（261,146 B / 1d4d341d…）
 ├─ LUTS/           # 可选：1.S5L .. 64.S5L（总数 ≤ 64）
 └─ GX9CFG.BIN      # 相机首次运行自动生成，不要手工创建
 ```
@@ -46,14 +46,14 @@
 
 ## 4. 验收
 
-取景约 1 秒后：**长按 `MENU/SET` ≥ 0.5 秒**进 NOVA GX9 菜单；**长按 `AF/AE` ≥ 0.6 秒**唤出 LUT 浮窗；
-「显示 → 极简取景 HUD」打开 HUD。失败时按根 README FAQ 排查，不要盲目重刷。
+取景约 1 秒后：**长按 `MENU/SET` ≥ 0.5 秒**进 NOVA GX9 菜单；**长按 `AF/AE` ≥ 0.6 秒**唤出 LUT 浮窗（浮窗内 `DISP` 进 LUT 微调页，`DEL` 回浮窗）；
+主页 `DISP` / `Fn1` 进胶卷架（浏览不应用，`SET` 才应用）；「显示 → 极简取景 HUD」打开 HUD（直方图需在原厂菜单开启）。失败时按根 README FAQ 排查，不要盲目重刷。
 
 ## 5. 写卡与回滚
 
 - 手动：先备份卡上将被覆盖的文件 → 复制到卡根（不能套文件夹）→ 安全弹出 → 插回相机 → 冷启动。
-- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.2.0**（C# WinForms，Windows 10/11）与 **`gx9-mac/`「NOVA GX9 固件刷入助手」v1.2.0**（纯 Python 标准库 + Tkinter，macOS 12+，Apple Silicon / Intel）：
-  - 首次安装 10 步 / 已解锁升级向导，内置 `GX9LDR.BIN`、`NOVAUI.BIN`、解锁脚本与 LUT 烘焙；引导固件从 exe 附近（`素材\` 或分享包目录）自动查找或手动选择；
+- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.3.0**（C# WinForms，Windows 10/11）与 **`gx9-mac/`「NOVA GX9 固件刷入助手」v1.2.0**（纯 Python 标准库 + Tkinter，macOS 12+，Apple Silicon / Intel）：
+  - 首次安装 10 步 / 已解锁升级向导，内置 `GX9LDR.BIN` v15.0、`NOVAUI.BIN`、解锁脚本与 LUT 烘焙；引导固件从 exe 附近（分享包 `03-首次安装（仅未解锁机身）/1-修改版引导层（必须先刷）` 等，递归深度 3）自动查找或手动选择；
   - 只读选卡护栏（FAT32/exFAT 可移动盘，不写探测文件）、卷身份绑定、写前自动备份、写后读回校验、失败自动回滚；工具箱可恢复到任意一次写卡前；
   - 集成独立 LUT 转换工具功能（拖拽、改名、照片格调、批次 `S5L.TXT`/`MAP.TXT`）；
   - 工具箱可从 GitHub Release 检查/下载/校验最新 `GX9LDR.BIN`/`NOVAUI.BIN`（SHA-256 校验后启用，可启动时自动检查）；
