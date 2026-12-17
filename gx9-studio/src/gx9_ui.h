@@ -24,10 +24,11 @@
 /* Live View Lumix LUT icon: empty black pillarbox under [A] (zero native icon overlap!) */
 
 /* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
-#define PEEK_X          72u
-#define PEEK_Y         414u
-#define PEEK_W         720u
-#define PEEK_H          52u
+/* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
+#define PEEK_X          16u
+#define PEEK_Y          24u
+#define PEEK_W         248u
+#define PEEK_H         432u
 #define PEEK_VISIBLE     7u
 
 /* Hardware OSD Alpha=0x00 transparent Live View window inside UI_PAGE_ADJUST (bottom-left 1/4) */

@@ -392,8 +392,11 @@ int main(int argc, char **argv)
     st.page = UI_PAGE_TOOLS;
     if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
     st.peek = 1u;
-    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 40,  (int)PEEK_Y + 26, &hit) || hit.kind != UI_HIT_FILM_PREV) { fprintf(stderr, "Touch FAIL: peek prev\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 340, (int)PEEK_Y + 26, &hit) || hit.kind != UI_HIT_FILM_NEXT) { fprintf(stderr, "Touch FAIL: peek next\n"); return 2; }
+    st.peek_count = 2u;
+    st.peek_sel_vis = 0u;
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60, (int)PEEK_Y + 20, &hit) || hit.kind != UI_HIT_PEEK_CAT) { fprintf(stderr, "Touch FAIL: peek category\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60, (int)PEEK_Y + 52 + 48 + 20, &hit) || hit.kind != UI_HIT_PEEK_ITEM || hit.param != 1u) { fprintf(stderr, "Touch FAIL: peek item 1\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60, (int)PEEK_Y + 405, &hit) || hit.kind != UI_HIT_PEEK_FT) { fprintf(stderr, "Touch FAIL: peek fine-tune\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 400, 200, &hit) || hit.kind != UI_HIT_PEEK) { fprintf(stderr, "Touch FAIL: peek return\n"); return 2; }
     st.peek = 0u;
     printf("  [PASS] v14.1 Full-screen touch hit-test verified (Display + Tools + Fn1 Peek bar)!\n");
@@ -423,7 +426,6 @@ int main(int argc, char **argv)
     hst.ev_valid      = 1u;
     hst.ev_thirds     = -2; /* -0.7 EV */
     hst.show_lut_badge = 1;
-    hst.hist_valid    = 1u;
     hst.mode_kind     = HUD_MODE_A;
     hst.qual_mode     = HUD_QUAL_JPG;
     hst.flash_mode    = HUD_FLASH_OFF;
@@ -442,25 +444,7 @@ int main(int argc, char **argv)
     hst.exif.fl100      = 2000u; /* 20mm */
     hst.exif.av_ok = hst.exif.tv_ok = hst.exif.iso_ok = hst.exif.fl_ok = 1u;
 
-    /* Compute REAL 48-bin luminance histogram directly from the uncropped 4:3 scenic Live View (x=48..815)! */
-    u32 raw_h[HUD_HIST_BINS]; memset(raw_h, 0, sizeof(raw_h));
-    for (u32 y = 0; y < UI_SCR_H; y += 2u) {
-        for (u32 x = 48u; x < 816u; x += 2u) {
-            u32 p = live_bg[y * UI_SCR_W + x];
-            u32 r = (p >> 24) & 255u, g = (p >> 16) & 255u, b = (p >> 8) & 255u;
-            u32 lum = (77u * r + 150u * g + 29u * b) >> 8;
-            u32 bi = (lum * HUD_HIST_BINS) >> 8;
-            if (bi >= HUD_HIST_BINS) bi = HUD_HIST_BINS - 1u;
-            raw_h[bi]++;
-        }
-    }
-    u32 hmax = 1u;
-    for (u32 i = 0; i < HUD_HIST_BINS; i++) if (raw_h[i] > hmax) hmax = raw_h[i];
-    for (u32 i = 0; i < HUD_HIST_BINS; i++) {
-        u32 sm = raw_h[i] * 2u + (i > 0u ? raw_h[i - 1u] : raw_h[i]) + (i + 1u < HUD_HIST_BINS ? raw_h[i + 1u] : raw_h[i]);
-        u32 v = (sm * 240u) / (hmax * 4u);
-        hst.hist[i] = (u8)((v > 255u) ? 255u : v);
-    }
+    /* v15 HUD: native histogram layer preserved (no self-drawn HUD histogram) */
     render_hud_preview("out/v14_hud_normal.ppm", live_bg, &hst);
 
     /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV */
@@ -576,6 +560,12 @@ int main(int argc, char **argv)
         pst.peek = 1u;
         pst.lut_enabled = 1u;
         pst.film_name = "My LUT 01";
+        pst.cat_name_en = "MYLUTS";
+        pst.pos_in_cat = 3u; pst.total_in_cat = 8u;
+        pst.peek_count = 7u; pst.peek_sel_vis = 2u;
+        pst.peek_names[0] = "My LUT 01"; pst.peek_names[1] = "My LUT 02"; pst.peek_names[2] = "My LUT 03";
+        pst.peek_names[3] = "My LUT 04"; pst.peek_names[4] = "My LUT 05"; pst.peek_names[5] = "My LUT 06";
+        pst.peek_names[6] = "My LUT 07";
         pst.rec.strength = 85u;
         pst.prefs.lang = UI_LANG_CN;
         gx9_ui_render_peek_bar(&pst, peek_bar);

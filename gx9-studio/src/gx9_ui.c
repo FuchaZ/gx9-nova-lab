@@ -1507,7 +1507,7 @@ static void render_page_home(cv_t *cv, const gx9_ui_state_t *st)
 /* ---- 9. Page 1: SPLIT FILM SHELF (Left Category Column w/ 收藏 & 我的 LUT <-> Right 4x3 Canisters!) ---- */
 static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
 {
-    draw_header(cv, st, L(st, "我的 LUT", "My LUTs"), 0);
+    draw_header(cv, st, L(st, "胶卷架", "Film Shelf"), 0);
     int sc      = ui_scale_val(st);
     int big     = (sc >= 1) ? 1 : 0;
     int foc_cat = st->shelf_focus_cat ? 1 : 0;
@@ -1572,15 +1572,23 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
 
     int is_empty_fav   = (st->active_cat == 0xffu && st->shelf_tile_count == 0u);
     int is_empty_mylut = (st->active_cat == 0xfeu && st->shelf_tile_count == 0u);
-    if (is_empty_fav) {
+    if (st->active_cat==0xfeu) {
+        draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 24,
+                       is_empty_mylut ? L(st, "我的 LUT", "My LUTs")
+                                      : (st->film_name ? st->film_name : L(st, "未加载", "None")), C_TXT);
+        if (!is_empty_mylut) {
+            const char *desc = gx9_ui_film_desc(st->cat_name_en, st->film_name, (int)st->is_custom_cube, ui_is_en(st));
+            draw_text_wrap(cv, 0u, dx + 12, dy + 38, dw - 24, 22, 4, desc, C_TXT_SUB);
+        } else {
+            draw_text_wrap(cv, 0u, dx + 12, dy + 42, dw - 24, 22, 3,
+                           L(st, "将 .S5L 或 .cube 放入 SD 卡 LUTS 目录 (1..64)，按 SET 扫描。",
+                                 "Place .S5L or .cube in SD LUTS\\1..64, press SET to scan."),
+                           C_TXT_SUB);
+        }
+    } else if (is_empty_fav) {
         draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 24, L(st, "★ 收藏", "★ Favorites"), C_AMBER);
         draw_text_wrap(cv, 0u, dx + 12, dy + 38, dw - 24, 22, 4,
                        L(st, "在任意 LUT 按 AE/AF 锁即可加入或取消收藏。", "Press AE/AF Lock on any LUT to add or remove favorites."),
-                       C_TXT_SUB);
-    } else if (is_empty_mylut) {
-        draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 24, L(st, "我的 LUT", "My LUTs"), cv->accent);
-        draw_text_wrap(cv, 0u, dx + 12, dy + 38, dw - 24, 22, 4,
-                       L(st, "将 .S5L 或 .cube 放入 SD 卡 LUTS 目录 (1..64)，按 SET 扫描。", "Place .S5L or .cube in SD LUTS\\1..64, press SET to scan."),
                        C_TXT_SUB);
     } else {
         draw_text_clip(cv, f_sm, dx + 12, dy + 8, dw - 36,
@@ -1607,7 +1615,7 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
         } else {
             draw_text_center(cv, 2u, gx0 + 304, gy0 + 126, 560, L(st, "暂无收藏 LUT", "No Favorite LUTs Yet"), C_TXT);
             draw_text_center(cv, 1u, gx0 + 304, gy0 + 176, 560,
-                             L(st, "浏览 LUT，按 AE/AF 锁即可 ★ 收藏", "Browse LUTs and press AE/AF Lock to ★ Favorite"),
+                             L(st, "浏览其他分类，按 AE/AF 锁即可 ★ 收藏", "Browse LUTs and press AE/AF Lock to ★ Favorite"),
                              C_TXT_SUB);
         }
     } else {
@@ -1669,16 +1677,16 @@ static void render_page_shelf(cv_t *cv, const gx9_ui_state_t *st)
 
     if (foc_cat) {
         draw_nav_bar(cv, st,
-                     "↑↓",    L(st, "切换", "List"),
+                     "↑↓",    L(st, "切分类", "Category"),
                      "→/SET", is_empty_mylut ? L(st, "扫描 LUT", "Scan LUTs") : L(st, "选 LUT", "Browse"),
                      "AE锁",  L(st, "收藏 ★", "Fav ★"),
                      "DEL",   L(st, "返回", "Back"));
     } else {
         draw_nav_bar(cv, st,
-                     "↑↓←→",  L(st, "选 LUT", "Navigate"),
-                     L(st, "波轮", "Dial"), L(st, "切换", "List"),
-                     "SET",   L(st, "装载", "Load"),
-                     "AE锁",  L(st, "收藏 ★", "Fav ★"));
+                     "↑↓←→",  L(st, "浏览 LUT", "Browse"),
+                     "SET",   L(st, "应用选中", "Apply"),
+                     "AE锁",  L(st, "收藏 ★", "Fav ★"),
+                     "DEL",   L(st, "返回", "Back"));
     }
 }
 
@@ -1760,7 +1768,7 @@ static void render_page_finetune(cv_t *cv, const gx9_ui_state_t *st)
     draw_nav_bar(cv, st,
                  "↑↓",    L(st, "选择", "Select"),
                  L(st, "←→/波轮", "←→/Dial"), L(st, "调节", "Adjust"),
-                 "DISP",  L(st, "预览", "Preview"),
+                 "AE锁",  L(st, "重置", "Reset"),
                  "DEL",   L(st, "返回", "Back"));
 }
 
@@ -1863,7 +1871,7 @@ static void render_page_adjust(cv_t *cv, const gx9_ui_state_t *st)
                  "↑↓",    L(st, "选择", "Select"),
                  L(st, "←→/波轮", "←→/Dial"), L(st, "调节", "Adjust"),
                  L(st, "AE锁", "AEL"), L(st, "归零", "Reset"),
-                 "DISP",  L(st, "预览", "Peek"));
+                 "SET",   L(st, "HSL", "HSL"));
 }
 
 /* ---- 12. Page 4: 8-BAND HSL ADJUST (HSL 调整 + 实时联动 24 色卡 + 广播级矢量图!) ---- */
@@ -2762,15 +2770,25 @@ int gx9_ui_hit_test(const gx9_ui_state_t *st, int tx, int ty, gx9_ui_hit_t *out)
     if (!st || tx < 0 || ty < 0 || tx >= (int)UI_SCR_W || ty >= (int)UI_SCR_H) return 0;
 
     if (st->peek) {
-        if (ty >= (int)PEEK_Y && ty < (int)(PEEK_Y + PEEK_H)) {
-            if (tx >= (int)PEEK_X && tx < (int)(PEEK_X + 130)) {
-                out->kind = UI_HIT_FILM_PREV;
+        if (in_rect(tx, ty, (int)PEEK_X, (int)PEEK_Y, (int)PEEK_W, (int)PEEK_H)) {
+            int ly = ty - (int)PEEK_Y;
+            if (ly < 48) {
+                out->kind = UI_HIT_PEEK_CAT;
                 return 1;
             }
-            if (tx >= (int)(PEEK_X + 310) && tx < (int)(PEEK_X + 440)) {
-                out->kind = UI_HIT_FILM_NEXT;
+            if (ly >= 52 && ly < 52 + (int)PEEK_VISIBLE * 48) {
+                u32 idx = (u32)((ly - 52) / 48);
+                if (idx < st->peek_count) {
+                    out->kind = UI_HIT_PEEK_ITEM;
+                    out->param = idx;
+                    return 1;
+                }
+            }
+            if (ly >= 390) {
+                out->kind = UI_HIT_PEEK_FT;
                 return 1;
             }
+            return 0;
         }
         out->kind = UI_HIT_PEEK;
         return 1;
@@ -3017,54 +3035,91 @@ void gx9_ui_render_rect(const gx9_ui_state_t *st, u32 rx, u32 ry, u32 rw, u32 rh
 }
 
 /* Minimalist Semi-Transparent Left Vertical LUT Selection List (248x432, rendered in <=16px slices!) */
-void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_720xlh)
+void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_wxlh)
 {
-    for (u32 i = 0u; i < PEEK_W * lh; i++) buf_720xlh[i] = 0u;
+    for (u32 i = 0u; i < PEEK_W * lh; i++) buf_wxlh[i] = 0u;
     cv_t cv;
-    cv.buf = buf_720xlh; cv.rx = 0; cv.ry = (int)ly;
+    cv.buf = buf_wxlh; cv.rx = 0; cv.ry = (int)ly;
     cv.rw = (int)PEEK_W; cv.rh = (int)lh;
     cv.y_slide = 0;
     cv.accent = g_theme_colors[st->prefs.theme % UI_THEME_COUNT];
 
-    fill_rrect(&cv, 0, 0, (int)PEEK_W, (int)PEEK_H, 14, RGBA(12, 14, 20, 232));
-    stroke_rrect(&cv, 0, 0, (int)PEEK_W, (int)PEEK_H, 14, 2, cv.accent);
+    /* Frosted minimalist semi-transparent obsidian glass card (post-pass sets true OSD alpha!) */
+    fill_rrect(&cv, 0, 0, (int)PEEK_W, (int)PEEK_H, 14, RGBA(12, 15, 20, 255));
+    stroke_rrect(&cv, 0, 0, (int)PEEK_W, (int)PEEK_H, 14, 1, RGBA(255, 255, 255, 48));
 
-    /* Left section: glowing dot + film switch chevrons + bold film name (generous width!) */
-    fill_circle(&cv, 20, 26, 9, (cv.accent & 0xffffff00u) | 46u);
-    fill_circle(&cv, 20, 26, 5, cv.accent);
-    int y_ch = ((int)PEEK_H - font_lh(0u)) / 2;
-    draw_text(&cv, 0u, 36, y_ch, "◀", C_TXT_SUB);
+    /* Top Minimal Category Header (y = 0..46) */
+    const char *cat_lbl = gx9_ui_cat_name(st->cat_name_en, ui_is_en(st));
+    draw_text_clip(&cv, 1u, 14, 10, 164, cat_lbl, cv.accent);
+    char cnt_s[16]; char *cp = cnt_s;
+    cp = append_int(cp, (int)st->pos_in_cat, 0, cnt_s + 14);
+    cp = append_str(cp, "/", cnt_s + 14);
+    cp = append_int(cp, (int)st->total_in_cat, 0, cnt_s + 14);
+    *cp = '\0';
+    draw_text_right(&cv, 0u, (int)PEEK_W - 14, 14, cnt_s, RGBA(190, 198, 212, 220));
+    fill_rect(&cv, 12, 46, (int)PEEK_W - 24, 1, RGBA(255, 255, 255, 30));
 
-    char fname[48];
-    char *fp = append_str(fname, st->film_name ? st->film_name : "", fname + 40);
-    if (!st->lut_enabled) fp = append_str(fp, L(st, " (关)", " (OFF)"), fname + 47);
-    *fp = '\0';
-    int y_fn = ((int)PEEK_H - font_lh(1u)) / 2;
-    draw_text_clip(&cv, 1u, 56, y_fn, 352, fname, st->lut_enabled ? C_TXT : C_TXT_DIM);
-    draw_text(&cv, 0u, 416, y_ch, "▶", C_TXT_SUB);
+    /* Vertical LUT Selection List (7 visible rows, y = 52..386) */
+    if (st->peek_count == 0u) {
+        draw_text_center(&cv, 0u, (int)PEEK_W / 2, 196, (int)PEEK_W - 24,
+                         L(st, "暂无胶卷", "No Films"), RGBA(190, 198, 212, 210));
+    } else {
+        for (u32 i = 0u; i < st->peek_count && i < PEEK_VISIBLE; i++) {
+            int ry = 52 + (int)i * 48;
+            int is_sel = (i == st->peek_sel_vis);
+            if (is_sel) {
+                fill_rrect(&cv, 8, ry, (int)PEEK_W - 22, 44, 9, RGBA(255, 255, 255, 28));
+                fill_rrect(&cv, 8, ry + 8, 3, 28, 1, st->lut_enabled ? cv.accent : C_TXT_DIM);
+            }
+            const char *nm = st->peek_names[i] ? st->peek_names[i] : "";
+            u32 col = is_sel ? (st->lut_enabled ? C_TXT : C_TXT_SUB) : RGBA(205, 212, 224, 210);
+            draw_text_clip(&cv, is_sel ? 1u : 0u, 20, ry + (44 - font_lh(is_sel ? 1u : 0u)) / 2,
+                           (int)PEEK_W - 56, nm, col);
+            if (is_sel) {
+                draw_text_right(&cv, 0u, (int)PEEK_W - 20, ry + (44 - font_lh(0u)) / 2, "▶",
+                                st->lut_enabled ? cv.accent : C_TXT_DIM);
+            }
+        }
+        /* Subtle translucent scrollbar on right edge */
+        if (st->total_in_cat > PEEK_VISIBLE) {
+            int sb_x = (int)PEEK_W - 8, sb_y = 54, sb_h = (int)PEEK_VISIBLE * 48 - 6;
+            fill_rrect(&cv, sb_x, sb_y, 2, sb_h, 1, RGBA(255, 255, 255, 26));
+            int th = (sb_h * (int)PEEK_VISIBLE) / (int)st->total_in_cat;
+            if (th < 22) th = 22;
+            u32 max_sc = st->total_in_cat - PEEK_VISIBLE;
+            u32 sc_clamped = (st->peek_scroll > max_sc) ? max_sc : st->peek_scroll;
+            int ty = sb_y + ((sb_h - th) * (int)sc_clamped) / (int)max_sc;
+            fill_rrect(&cv, sb_x, ty, 2, th, 1, cv.accent);
+        }
+    }
 
-    /* Center-right Minimal Percentage-Only Intensity Pill (NO "浓度" / "STR" text — clean % + bar!) */
-    fill_rrect(&cv, 446, 9, 106, 34, 9, RGBA(24, 28, 38, 235));
-    stroke_rrect(&cv, 446, 9, 106, 34, 9, 1, RGBA(72, 80, 98, 220));
-    int str = (int)st->rec.strength;
-    if (str < 0) str = 0;
-    if (str > 100) str = 100;
-    int fw = (86 * str) / 100;
-    fill_rrect(&cv, 456, 37, 86, 3, 1, RGBA(44, 50, 64, 220));
-    if (fw > 0) fill_rrect(&cv, 456, 37, fw, 3, 1, cv.accent);
+    /* Bottom Minimal Action Hint (y = 390..432) */
+    fill_rect(&cv, 12, 390, (int)PEEK_W - 24, 1, RGBA(255, 255, 255, 30));
+    draw_text_center(&cv, 0u, (int)PEEK_W / 2, 398, (int)PEEK_W - 16,
+                     L(st, "↑↓ 切换  ·  → 微调", "↑↓ Film  ·  → Tune"),
+                     RGBA(224, 230, 240, 240));
 
-    char spct[10];
-    char *pp = append_int(spct, str, 0, spct + 7);
-    *pp++ = '%'; *pp = '\0';
-    draw_text_center(&cv, 1u, 499, 9, 96, spct, cv.accent);
-
-    /* Far-right compact return hint */
-    draw_text_right(&cv, 0u, (int)PEEK_W - 16, y_ch, L(st, "DISP 返回", "DISP Back"), C_TXT_SUB);
+    /* Convert rendered dark card to genuine frosted semi-transparent OSD alpha (glass ~56%, pill ~74%, text ~96%) */
+    for (u32 i = 0u; i < PEEK_W * lh; i++) {
+        u32 p = buf_wxlh[i];
+        if (p == 0u) continue;
+        u32 r = (p >> 24) & 0xffu;
+        u32 g = (p >> 16) & 0xffu;
+        u32 b = (p >>  8) & 0xffu;
+        u32 mx = (r > g) ? r : g;
+        if (b > mx) mx = b;
+        u32 a;
+        if (mx <= 22u)      a = 142u;
+        else if (mx <= 68u) a = 142u + ((mx - 22u) * 70u) / 46u;
+        else                a = 212u + ((mx - 68u) * 43u) / 187u;
+        if (a > 255u) a = 255u;
+        buf_wxlh[i] = (p & 0xffffff00u) | a;
+    }
 }
 
-void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_720x52)
+void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_wxh)
 {
-    gx9_ui_render_peek_slice(st, 0u, PEEK_H, buf_720x52);
+    gx9_ui_render_peek_slice(st, 0u, PEEK_H, buf_wxh);
 }
 
 void gx9_osd_blit_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, const u32 *src, u32 src_stride_px)

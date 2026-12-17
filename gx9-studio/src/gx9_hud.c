@@ -1,10 +1,9 @@
-/* NOVA GX9 v11.0 — Custom 3:2 Minimalist Hasselblad Live View HUD Renderer (Zero-FPU!)
- *   - 100% matches finalized v3 3:2 design board (864x480 GX9 OSD -> 720x480 physical 3:2 LCD)
- *   - Left Black Bar (x=0..50): [A], [LUT], AFS, RAW, AWB, [IS], Metering, 20mm
- *   - Right Black Bar (x=814..864): Apple Circular Battery Ring (Green >20%, Red <=20%, rounded caps, centered %),
- *     Remaining Shots, Vertical Mini EV Scale (+ .. 0 .. - + orange dot), Lowered Color Filter & Fn buttons, Clock
- *   - Center Uncropped 4:3 Live View (x=50..814): Top-left subtle Film Whisper, Zero-Box Floating Optical Bottom
- *     Readout (1/125 · F2.0 · ISO 400 · Equal-Height 48-Bin Real Luminance Histogram) + Optional Live Vignette!
+/* NOVA GX9 v15 — Custom 3:2 Minimalist Hasselblad Live View HUD Renderer (Zero-FPU!)
+ *   - 864x480 GX9 OSD -> 720x480 physical 3:2 LCD (48px left bar + uncropped 4:3 center + 48px right bar)
+ *   - Left Black Bar (x=0..47): Enlarged [A], [LUT], AF, Quality, 2-line A/WB (and all WB modes), [IS], Flash, Metering
+ *   - Right Black Bar (x=816..863): Apple Circular Battery Ring (Green >20%, Red <=20%), Vertical EV Scale, Clock
+ *   - Preserves Panasonic's 3 native right-edge touch tabs (x=800..863, y=200..439), expanded Fn drawer (x=708..863),
+ *     and Hardware Overlay Plane A (native histogram, spirit level, AF frame) in Live View
  */
 #include "gx9_hud.h"
 
@@ -37,12 +36,22 @@ static inline u32 hud_blend_over(u32 dst, u32 src)
     if (sa == 255u) return src;
     u32 da = dst & 0xffu;
     if (da == 0u) return src;
-    u32 inv = 255u - sa;
-    u32 r = (((src >> 24) & 0xffu) * sa + ((dst >> 24) & 0xffu) * inv + 127u) / 255u;
-    u32 g = (((src >> 16) & 0xffu) * sa + ((dst >> 16) & 0xffu) * inv + 127u) / 255u;
-    u32 b = (((src >>  8) & 0xffu) * sa + ((dst >>  8) & 0xffu) * inv + 127u) / 255u;
-    u32 a = sa + ((da * inv + 127u) / 255u);
+    if (da == 255u) {
+        u32 inv = 255u - sa;
+        u32 r = (((src >> 24) & 0xffu) * sa + ((dst >> 24) & 0xffu) * inv + 127u) / 255u;
+        u32 g = (((src >> 16) & 0xffu) * sa + ((dst >> 16) & 0xffu) * inv + 127u) / 255u;
+        u32 b = (((src >>  8) & 0xffu) * sa + ((dst >>  8) & 0xffu) * inv + 127u) / 255u;
+        return (r << 24) | (g << 16) | (b << 8) | 255u;
+    }
+    u32 w_src = sa * 255u;
+    u32 w_dst = da * (255u - sa);
+    u32 w_tot = w_src + w_dst;
+    if (w_tot == 0u) return 0u;
+    u32 a = (w_tot + 127u) / 255u;
     if (a > 255u) a = 255u;
+    u32 r = (((src >> 24) & 0xffu) * w_src + ((dst >> 24) & 0xffu) * w_dst + (w_tot >> 1)) / w_tot;
+    u32 g = (((src >> 16) & 0xffu) * w_src + ((dst >> 16) & 0xffu) * w_dst + (w_tot >> 1)) / w_tot;
+    u32 b = (((src >>  8) & 0xffu) * w_src + ((dst >>  8) & 0xffu) * w_dst + (w_tot >> 1)) / w_tot;
     return (r << 24) | (g << 16) | (b << 8) | a;
 }
 
@@ -307,6 +316,61 @@ static int hud_measure_text(const u8 *fb, const char *s, int scale_q8, int track
     return w;
 }
 
+/* Sample glyph alpha with exact area-box integration when downscaling (<256)
+ * and pixel-centered bilinear interpolation when upscaling (>256). */
+static u32 hud_sample_glyph_a(const hud_gl_t *g, const u8 *blob, int px, int py, int scale_q8, int inv_s_q8)
+{
+    if (scale_q8 == 256) return hud_gl_a(g, blob, px, py);
+    if (scale_q8 < 256) {
+        int sx0_q8 = px * inv_s_q8, sx1_q8 = sx0_q8 + inv_s_q8;
+        int sy0_q8 = py * inv_s_q8, sy1_q8 = sy0_q8 + inv_s_q8;
+        int ix0 = sx0_q8 >> 8, ix1 = (sx1_q8 - 1) >> 8;
+        int iy0 = sy0_q8 >> 8, iy1 = (sy1_q8 - 1) >> 8;
+        if (ix0 < 0) ix0 = 0;
+        if (iy0 < 0) iy0 = 0;
+        if (ix1 >= (int)g->w) ix1 = (int)g->w - 1;
+        if (iy1 >= (int)g->h) iy1 = (int)g->h - 1;
+        u32 total_w = (u32)(sx1_q8 - sx0_q8) * (u32)(sy1_q8 - sy0_q8);
+        if (ix0 > ix1 || iy0 > iy1 || total_w == 0u) return 0u;
+        u32 sum = 0u;
+        for (int iy = iy0; iy <= iy1; iy++) {
+            int y_lo = iy << 8;       if (y_lo < sy0_q8) y_lo = sy0_q8;
+            int y_hi = (iy + 1) << 8; if (y_hi > sy1_q8) y_hi = sy1_q8;
+            u32 wy = (u32)(y_hi - y_lo);
+            u32 row_sum = 0u;
+            for (int ix = ix0; ix <= ix1; ix++) {
+                int x_lo = ix << 8;       if (x_lo < sx0_q8) x_lo = sx0_q8;
+                int x_hi = (ix + 1) << 8; if (x_hi > sx1_q8) x_hi = sx1_q8;
+                row_sum += hud_gl_a(g, blob, ix, iy) * (u32)(x_hi - x_lo);
+            }
+            sum += row_sum * wy;
+        }
+        return (sum + (total_w >> 1)) / total_w;
+    }
+    int sx_q8 = ((px * 2 + 1) * inv_s_q8 - 256) >> 1;
+    int sy_q8 = ((py * 2 + 1) * inv_s_q8 - 256) >> 1;
+    int sx0 = (sx_q8 < 0) ? -1 : (sx_q8 >> 8);
+    int sy0 = (sy_q8 < 0) ? -1 : (sy_q8 >> 8);
+    u32 fx = (u32)(sx_q8 - (sx0 << 8));
+    u32 fy = (u32)(sy_q8 - (sy0 << 8));
+    u32 a00 = hud_gl_a(g, blob, sx0,     sy0);
+    u32 a10 = hud_gl_a(g, blob, sx0 + 1, sy0);
+    u32 a01 = hud_gl_a(g, blob, sx0,     sy0 + 1);
+    u32 a11 = hud_gl_a(g, blob, sx0 + 1, sy0 + 1);
+    u32 top = (a00 * (256u - fx) + a10 * fx + 128u) >> 8;
+    u32 bot = (a01 * (256u - fx) + a11 * fx + 128u) >> 8;
+    return (top * (256u - fy) + bot * fy + 128u) >> 8;
+}
+
+static int hud_fit_scale(const u8 *fb, const char *s, int target_sc, int max_w)
+{
+    int w = hud_measure_text(fb, s, target_sc, 0);
+    if (w <= max_w || w <= 0) return target_sc;
+    int sc = (target_sc * max_w) / w;
+    while (sc > 88 && hud_measure_text(fb, s, sc, 0) > max_w) sc -= 2;
+    return (sc < 88) ? 88 : sc;
+}
+
 /* Draw crisp AA ASCII text (align: 0=left, 1=center, 2=right; shadow: 1=optical drop shadow, NO box!) */
 static void hud_draw_text(const hud_cv_t *c, const u8 *fb, const char *s, int x, int y,
                           int scale_q8, int track_px, u32 col, int align, int shadow)
@@ -321,7 +385,7 @@ static void hud_draw_text(const hud_cv_t *c, const u8 *fb, const char *s, int x,
     else if (align == 2) cx = x - hud_measure_text(fb, s, scale_q8, track_px);
 
     u32 cr = (col >> 24) & 0xffu, cg = (col >> 16) & 0xffu, cb = (col >> 8) & 0xffu, ca = col & 0xffu;
-    int inv_s_q8 = 65536 / scale_q8;
+    int inv_s_q8 = (65536 + (scale_q8 >> 1)) / scale_q8;
 
     while (*s) {
         u16 cp = hud_utf8_next(&s);
@@ -335,36 +399,25 @@ static void hud_draw_text(const hud_cv_t *c, const u8 *fb, const char *s, int x,
             int dy0 = y  + (((int)g.by * scale_q8 + 128) >> 8);
             int dw  = (scale_q8 == 256) ? (int)g.w : (((int)g.w * scale_q8 + 255) >> 8);
             int dh  = (scale_q8 == 256) ? (int)g.h : (((int)g.h * scale_q8 + 255) >> 8);
-            int yy0 = dy0; if (yy0 < c->ry) yy0 = c->ry;
-            int yy1 = dy0 + dh; if (yy1 > c->ry + c->rh) yy1 = c->ry + c->rh;
+            int pass_start = shadow ? 0 : 1;
 
-            for (int yy = yy0; yy < yy1; yy++) {
-                int sy_q8 = (scale_q8 == 256) ? ((yy - dy0) << 8) : ((yy - dy0) * inv_s_q8);
-                int sy0 = sy_q8 >> 8, fy = sy_q8 & 255;
-                for (int px = 0; px < dw; px++) {
-                    u32 a;
-                    if (scale_q8 == 256) {
-                        a = hud_gl_a(&g, blob, px, sy0);
-                    } else {
-                        int sx_q8 = px * inv_s_q8;
-                        int sx0 = sx_q8 >> 8, fx = sx_q8 & 255;
-                        u32 a00 = hud_gl_a(&g, blob, sx0,     sy0);
-                        u32 a10 = hud_gl_a(&g, blob, sx0 + 1, sy0);
-                        u32 a01 = hud_gl_a(&g, blob, sx0,     sy0 + 1);
-                        u32 a11 = hud_gl_a(&g, blob, sx0 + 1, sy0 + 1);
-                        u32 top = (a00 * (256u - (u32)fx) + a10 * (u32)fx) >> 8;
-                        u32 bot = (a01 * (256u - (u32)fx) + a11 * (u32)fx) >> 8;
-                        a = (top * (256u - (u32)fy) + bot * (u32)fy) >> 8;
+            for (int pass = pass_start; pass < 2; pass++) {
+                int ox = (pass == 0) ? 1 : 0;
+                int oy = (pass == 0) ? 1 : 0;
+                int yy0 = dy0 + oy; if (yy0 < c->ry) yy0 = c->ry;
+                int yy1 = dy0 + oy + dh; if (yy1 > c->ry + c->rh) yy1 = c->ry + c->rh;
+
+                for (int yy = yy0; yy < yy1; yy++) {
+                    int py = yy - (dy0 + oy);
+                    for (int px = 0; px < dw; px++) {
+                        u32 a = hud_sample_glyph_a(&g, blob, px, py, scale_q8, inv_s_q8);
+                        if (a < 4u) continue;
+                        u32 fa = (a * ca + 127u) / 255u;
+                        u32 pcol = (pass == 0)
+                                 ? HUD_RGBA(0, 0, 0, (fa * 188u + 127u) / 255u)
+                                 : HUD_RGBA(cr, cg, cb, fa);
+                        hud_put(c, dx0 + ox + px, yy, pcol);
                     }
-                    if (a < 14u) continue;
-                    u32 fa = (a * ca) / 255u;
-                    int xx = dx0 + px;
-                    if (shadow) {
-                        u32 sha = (fa * 196u) / 255u;
-                        hud_put(c, xx + 1, yy + 1, HUD_RGBA(0, 0, 0, sha));
-                        hud_put(c, xx,     yy + 2, HUD_RGBA(0, 0, 0, (sha * 140u) >> 8));
-                    }
-                    hud_put(c, xx, yy, HUD_RGBA(cr, cg, cb, fa));
                 }
             }
         }
@@ -468,7 +521,7 @@ static void hud_draw_apple_battery(const hud_cv_t *c, int cx, int cy, int pct)
 /* ---- 4b. Aspect-Corrected Circular Mode Badge (Perfect Circle on 3:2 Physical LCD!) ---- */
 static void hud_draw_mode_circle(const hud_cv_t *c, int cx, int cy, const char *mode_str, u32 col_ring, u32 col_txt)
 {
-    int rx = 19, ry = 16; /* Matches Apple Battery Ring (rx=19, ry=16 -> 1:1 circle on 864->720 3:2 LCD!) */
+    int rx = 20, ry = 17; /* Aspect-corrected 3:2 circle inside 48px left bar (x=4..44) */
     int y0 = cy - ry - 3; if (y0 < c->ry) y0 = c->ry;
     int y1 = cy + ry + 3; if (y1 >= c->ry + c->rh) y1 = c->ry + c->rh - 1;
     if (y0 > y1) return;
@@ -503,114 +556,99 @@ static void hud_draw_mode_circle(const hud_cv_t *c, int cx, int cy, const char *
 
     const u8 *fn = g_hud_fwm ? g_hud_fwm : g_hud_f1;
     const char *ms = (mode_str && mode_str[0]) ? mode_str : "A";
-    int sc_q8 = (ms[1] != '\0') ? 142 : 184;
+    int sc_q8 = (ms[1] != '\0' && ms[2] != '\0') ? 128 : ((ms[1] != '\0') ? 152 : 196);
     u16 lh = fn ? hud_rd16(fn) : 20u;
     int th = ((int)lh * sc_q8 + 128) >> 8;
     hud_draw_text(c, fn, ms, cx, cy - th / 2 - 1, sc_q8, 0, col_txt, 1, 0);
 }
 
-/* ---- 4c. Crisp Minimalist Flash Mode Vector Icon (OFF / AUTO / ON / SLOW) ---- */
+/* ---- 4c. Enlarged Minimalist Flash Mode Vector Icon (OFF / AUTO / ON / SLOW) ---- */
 static void hud_draw_flash_icon(const hud_cv_t *c, int cx, int cy, u8 flash_mode, u32 c_white, u32 c_amber, u32 c_dim)
 {
-    if (cy + 14 <= c->ry || cy - 14 >= c->ry + c->rh) return;
+    if (cy + 18 <= c->ry || cy - 18 >= c->ry + c->rh) return;
     u32 col = (flash_mode == HUD_FLASH_OFF) ? c_dim :
               (flash_mode == HUD_FLASH_ON)  ? c_amber : c_white;
 
-    /* Clean minimalist lightning bolt centered slightly left if A/S suffix is present */
-    int bx = (flash_mode == HUD_FLASH_AUTO || flash_mode == HUD_FLASH_SLOW) ? (cx - 4) : cx;
-    hud_line(c, bx + 2, cy - 8, bx - 4, cy + 0, col);
-    hud_line(c, bx + 3, cy - 8, bx - 3, cy + 0, col);
-    hud_fill_rect(c, bx - 4, cy + 0, 9, 2, col);
-    hud_line(c, bx + 4, cy + 1, bx - 2, cy + 9, col);
-    hud_line(c, bx + 3, cy + 1, bx - 3, cy + 9, col);
+    int bx = (flash_mode == HUD_FLASH_AUTO || flash_mode == HUD_FLASH_SLOW) ? (cx - 6) : cx;
+    hud_line(c, bx + 3, cy - 12, bx - 6, cy + 0, col);
+    hud_line(c, bx + 4, cy - 12, bx - 5, cy + 0, col);
+    hud_line(c, bx + 5, cy - 12, bx - 4, cy + 0, col);
+    hud_fill_rect(c, bx - 6, cy - 1, 13, 3, col);
+    hud_line(c, bx + 6, cy + 1, bx - 3, cy + 13, col);
+    hud_line(c, bx + 5, cy + 1, bx - 4, cy + 13, col);
+    hud_line(c, bx + 4, cy + 1, bx - 5, cy + 13, col);
 
     if (flash_mode == HUD_FLASH_OFF) {
-        /* Crisp diagonal slash across bolt for Flash OFF */
-        u32 sl = HUD_RGBA(150, 156, 168, 224);
-        hud_line(c, bx - 7, cy - 7, bx + 7, cy + 7, sl);
-        hud_line(c, bx - 7, cy - 6, bx + 6, cy + 7, sl);
+        u32 sl = HUD_RGBA(158, 164, 176, 232);
+        hud_line(c, bx - 10, cy - 10, bx + 10, cy + 10, sl);
+        hud_line(c, bx - 10, cy -  9, bx +  9, cy + 10, sl);
     } else if (flash_mode == HUD_FLASH_AUTO || flash_mode == HUD_FLASH_SLOW) {
         const u8 *fn = g_hud_fwm ? g_hud_fwm : g_hud_f0;
         const char *tag = (flash_mode == HUD_FLASH_AUTO) ? "A" : "S";
-        hud_draw_text(c, fn, tag, bx + 9, cy - 2, 92, 0, c_white, 1, 0);
+        hud_draw_text(c, fn, tag, bx + 11, cy - 6, 132, 0, c_white, 1, 0);
     }
 }
 
-/* ---- 4d. Crisp Minimalist Metering Mode Vector Icon (Multi / Center / Spot) ---- */
+/* ---- 4d. Enlarged Minimalist Metering Mode Vector Icon (Multi / Center / Spot) ---- */
 static void hud_draw_metering_icon(const hud_cv_t *c, int cx, int cy, u8 meter_mode, u32 col)
 {
-    if (cy + 12 <= c->ry || cy - 12 >= c->ry + c->rh) return;
-    /* Outer rounded viewfinder frame (24x16 aspect-corrected) */
-    hud_stroke_rrect(c, cx - 12, cy - 8, 24, 16, 3, col);
+    if (cy + 16 <= c->ry || cy - 16 >= c->ry + c->rh) return;
+    /* Bold 2px outer rounded viewfinder frame (34x24 inside 48px bar) */
+    hud_stroke_rrect(c, cx - 17, cy - 12, 34, 24, 4, col);
+    hud_stroke_rrect(c, cx - 16, cy - 11, 32, 22, 3, col);
 
     if (meter_mode == HUD_METER_SPOT) {
-        /* Spot: crisp solid pinpoint dot only */
-        hud_fill_ellipse(c, cx, cy, 3, 2, col);
+        hud_fill_ellipse(c, cx, cy, 5, 4, col);
     } else if (meter_mode == HUD_METER_CENTER) {
-        /* Center-weighted: centered hollow circle inside frame */
-        for (int a = 0; a < 360; a += 18) {
+        for (int a = 0; a < 360; a += 10) {
             int s, co; hud_cw_sincos(a, &s, &co);
-            hud_put(c, cx + ((6 * s) >> 8), cy - ((4 * co) >> 8), col);
+            hud_put(c, cx + ((9 * s + 128) >> 8), cy - ((7 * co + 128) >> 8), col);
+            hud_put(c, cx + ((8 * s + 128) >> 8), cy - ((6 * co + 128) >> 8), col);
         }
     } else {
-        /* Multi-pattern: center dot + 4 inner evaluative corner arcs */
-        hud_fill_ellipse(c, cx, cy, 3, 2, col);
-        hud_fill_rect(c, cx - 8, cy - 5, 3, 1, col);
-        hud_fill_rect(c, cx - 8, cy - 5, 1, 3, col);
-        hud_fill_rect(c, cx + 6, cy - 5, 3, 1, col);
-        hud_fill_rect(c, cx + 8, cy - 5, 1, 3, col);
-        hud_fill_rect(c, cx - 8, cy + 5, 3, 1, col);
-        hud_fill_rect(c, cx - 8, cy + 3, 1, 3, col);
-        hud_fill_rect(c, cx + 6, cy + 5, 3, 1, col);
-        hud_fill_rect(c, cx + 8, cy + 3, 1, 3, col);
+        hud_fill_ellipse(c, cx, cy, 4, 3, col);
+        hud_fill_rect(c, cx - 12, cy - 7, 5, 2, col);
+        hud_fill_rect(c, cx - 12, cy - 7, 2, 5, col);
+        hud_fill_rect(c, cx +  7, cy - 7, 5, 2, col);
+        hud_fill_rect(c, cx + 10, cy - 7, 2, 5, col);
+        hud_fill_rect(c, cx - 12, cy + 6, 5, 2, col);
+        hud_fill_rect(c, cx - 12, cy + 3, 2, 5, col);
+        hud_fill_rect(c, cx +  7, cy + 6, 5, 2, col);
+        hud_fill_rect(c, cx + 10, cy + 3, 2, 5, col);
     }
 }
 
-/* ---- 6. Equal-Height Real Live Luminance Histogram (Zero Box, Floating White Mountain!) ---- */
-static void hud_draw_histogram(const hud_cv_t *c, int x0, int y_top, int width, int height,
-                               const u8 bins[HUD_HIST_BINS], int valid)
+/* ---- 4e. White Balance Stack in 48px Left Bar (AWB -> 2 lines A/WB; handles AWBc, Kelvin, DAY..WB4) ---- */
+static void hud_draw_wb_stack(const hud_cv_t *c, const u8 *fb, int lx, int y_top, int slot_h, const char *wbs, u32 col)
 {
-    int y_bot = y_top + height;
-    if (y_bot + 3 <= c->ry || y_top - 2 >= c->ry + c->rh) return;
-
-    u32 col_sh   = HUD_RGBA(  0,   0,   0, 120);
-    u32 col_fill = HUD_RGBA(248, 250, 255, 148);
-    u32 col_top  = HUD_RGBA(255, 255, 255, 248);
-    u32 col_base = HUD_RGBA(255, 255, 255, 212);
-    u32 col_tick = HUD_RGBA(255, 255, 255, 132);
-
-    int prev_y = y_bot;
-    for (int px = 0; px < width; px++) {
-        int b_q8 = (px * (int)(HUD_HIST_BINS - 1u) * 256) / (width - 1);
-        int bi   = b_q8 >> 8;
-        int bf   = b_q8 & 255;
-        int v = 0;
-        if (valid) {
-            int v0 = (int)bins[bi];
-            int v1 = (bi + 1 < (int)HUD_HIST_BINS) ? (int)bins[bi + 1] : v0;
-            v = (v0 * (256 - bf) + v1 * bf) >> 8;
-        }
-        int bh = (v * (height - 2) + 128) >> 8;
-        int ry = y_bot - bh;
-
-        if (bh > 0) {
-            /* Subtle optical shadow behind peak + translucent pure-white fill */
-            hud_fill_rect(c, x0 + px + 1, ry + 1, 1, bh, col_sh);
-            hud_fill_rect(c, x0 + px,     ry + 1, 1, bh - 1, col_fill);
-        }
-        /* Crisp 1.5px white ridge line connecting neighboring bins cleanly */
-        int lo = (px > 0 && prev_y < ry) ? prev_y : ry;
-        int hi = (px > 0 && prev_y > ry) ? prev_y : ry;
-        hud_fill_rect(c, x0 + px, lo, 1, hi - lo + 1, col_top);
-        prev_y = ry;
+    if (!fb || !wbs || !wbs[0]) return;
+    if (wbs[0] == 'A' && wbs[1] == 'W' && wbs[2] == 'B' && wbs[3] == '\0') {
+        hud_draw_text(c, fb, "A",  lx, y_top,      192, 0, col, 1, 0);
+        hud_draw_text(c, fb, "WB", lx, y_top + 22, 192, 0, col, 1, 0);
+        return;
     }
-
-    /* Razor-clean baseline + 1/4, 1/2, 3/4 faint exposure ticks (NO enclosing rectangle box!) */
-    hud_fill_rect(c, x0, y_bot + 1, width, 1, HUD_RGBA(0, 0, 0, 175));
-    hud_fill_rect(c, x0, y_bot,     width, 1, col_base);
-    hud_fill_rect(c, x0 + width / 4,     y_bot - 3, 1, 3, col_tick);
-    hud_fill_rect(c, x0 + width / 2,     y_bot - 4, 1, 4, col_tick);
-    hud_fill_rect(c, x0 + (width * 3)/4, y_bot - 3, 1, 3, col_tick);
+    if (wbs[0] == 'A' && wbs[1] == 'W' && wbs[2] == 'B' && wbs[3] == 'c' && wbs[4] == '\0') {
+        int sc2 = hud_fit_scale(fb, "WBc", 180, 44);
+        hud_draw_text(c, fb, "A",   lx, y_top,      188, 0, col, 1, 0);
+        hud_draw_text(c, fb, "WBc", lx, y_top + 22, sc2, 0, col, 1, 0);
+        return;
+    }
+    int len = 0;
+    while (wbs[len] && len < 7) len++;
+    if (len >= 4 && wbs[len - 1] == 'K') {
+        char knum[8];
+        for (int i = 0; i < len - 1; i++) knum[i] = wbs[i];
+        knum[len - 1] = '\0';
+        int sc1 = hud_fit_scale(fb, knum, 172, 44);
+        hud_draw_text(c, fb, knum, lx, y_top + 2,  sc1, 0, col, 1, 0);
+        hud_draw_text(c, fb, "K",  lx, y_top + 22, 156, 0, col, 1, 0);
+        return;
+    }
+    int sc = hud_fit_scale(fb, wbs, 184, 44);
+    u16 lh = hud_rd16(fb);
+    int out_lh = ((int)lh * sc + 128) >> 8;
+    int wy = y_top + (slot_h - out_lh) / 2;
+    hud_draw_text(c, fb, wbs, lx, wy, sc, 0, col, 1, 0);
 }
 
 /* ---- 7. Main Band Renderer for v12.0 Authentic Hardware-Bound 3:2 Minimalist HUD ---- */
@@ -652,50 +690,38 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
     /* 1) Aspect-Corrected Perfect CIRCLE Exposure Mode Badge (y=12..44, mirrors right Apple Battery Ring!) */
     hud_draw_mode_circle(&cv, lx, 28, st->mode_str, c_orange, c_white);
 
-    /* 2) LUT Active Badge [LUT] (y=54..76) */
+    /* 2) LUT Active Badge [LUT] (y=54..80) */
     if (st->show_lut_badge && st->lut_enabled) {
-        hud_fill_rrect(&cv, 4, 54, 40, 22, 5, HUD_RGBA(232, 194, 102, 42));
-        hud_stroke_rrect(&cv, 4, 54, 40, 22, 5, c_gold);
-        hud_draw_text(&cv, fwm, "LUT", lx, 57, 118, 1, c_gold, 1, 0);
+        hud_fill_rrect(&cv, 2, 54, 44, 26, 6, HUD_RGBA(232, 194, 102, 42));
+        hud_stroke_rrect(&cv, 2, 54, 44, 26, 6, c_gold);
+        hud_draw_text(&cv, fwm, "LUT", lx, 56, 164, 0, c_gold, 1, 0);
     } else if (st->show_lut_badge) {
-        hud_stroke_rrect(&cv, 4, 54, 40, 22, 5, HUD_RGBA(110, 116, 128, 128));
-        hud_draw_text(&cv, fwm, "LUT", lx, 57, 118, 1, c_dim, 1, 0);
+        hud_stroke_rrect(&cv, 2, 54, 44, 26, 6, HUD_RGBA(110, 116, 128, 128));
+        hud_draw_text(&cv, fwm, "LUT", lx, 56, 164, 0, c_dim, 1, 0);
     }
 
-    /* 3) Minimalist Pure-Code Status Stack (AF / Quality / WB / IS — 100% live hardware bound!) */
-    hud_draw_text(&cv, fwm, st->af_str[0] ? st->af_str : "AFS", lx, 102, 128, 1,
+    /* 3) Enlarged Pure-Code Status Stack inside 48px bar (AF / Quality / 2-line A-WB / IS) */
+    const char *afs = st->af_str[0] ? st->af_str : "AFS";
+    hud_draw_text(&cv, fwm, afs, lx, 92, hud_fit_scale(fwm, afs, 192, 44), 0,
                   st->is_mf ? c_yellow : c_white, 1, 0);
 
     const char *qs = (st->qual_mode == HUD_QUAL_RAW)  ? "RAW" :
                      (st->qual_mode == HUD_QUAL_RAWJ) ? "R+J" : "JPG";
-    hud_draw_text(&cv, fwm, qs, lx, 134, 118, 1, c_sub, 1, 0);
+    hud_draw_text(&cv, fwm, qs, lx, 126, hud_fit_scale(fwm, qs, 180, 44), 0, c_sub, 1, 0);
 
     const char *wbs = st->wb_str[0] ? st->wb_str : "AWB";
-    int wb_sc = (wbs[3] != '\0' && wbs[4] != '\0') ? 96 : 114; /* fit "5200K" cleanly in 48px bar */
-    hud_draw_text(&cv, fwm, wbs, lx, 166, wb_sc, 0, c_sub, 1, 0);
+    hud_draw_wb_stack(&cv, fwm, lx, 160, 48, wbs, c_sub);
 
     /* Compact [IS] stabilization badge (only when stabilizer is ON) */
     if (st->is_stabilized) {
-        hud_stroke_rrect(&cv, 9, 198, 30, 18, 4, HUD_RGBA(255, 255, 255, 86));
-        hud_draw_text(&cv, fwm, "IS", lx, 200, 108, 1, c_sub, 1, 0);
+        hud_stroke_rrect(&cv, 4, 220, 40, 24, 5, HUD_RGBA(255, 255, 255, 96));
+        hud_draw_text(&cv, fwm, "IS", lx, 222, 164, 0, c_sub, 1, 0);
     }
 
-    /* 4) Flash Mode Vector Icon (y=344) & Metering Mode Vector Icon (y=390) */
-    hud_draw_flash_icon(&cv, lx, 344, st->flash_mode, c_white, c_yellow, c_dim);
-    hud_draw_metering_icon(&cv, lx, 390, st->meter_mode, c_sub);
+    /* 4) Enlarged Flash Mode Vector Icon (y=304) & Metering Mode Vector Icon (y=368) */
+    hud_draw_flash_icon(&cv, lx, 304, st->flash_mode, c_white, c_yellow, c_dim);
+    hud_draw_metering_icon(&cv, lx, 368, st->meter_mode, c_sub);
 
-    /* 5) Focal Length at Bottom-Left (y=436..466) */
-    if (st->exif.fl_ok && st->exif.fl100 >= 500u) {
-        char flb[10];
-        u32 mm = (st->exif.fl100 + 50u) / 100u;
-        char *fp = flb;
-        if (mm >= 100u) *fp++ = (char)('0' + (mm / 100u) % 10u);
-        if (mm >= 10u)  *fp++ = (char)('0' + (mm / 10u) % 10u);
-        *fp++ = (char)('0' + (mm % 10u));
-        *fp = '\0';
-        hud_draw_text(&cv, fwm, flb,  lx, 436, 142, 0, c_white, 1, 0);
-        hud_draw_text(&cv, fwm, "mm", lx, 454,  92, 0, c_dim,   1, 0);
-    }
 
     /* === B. RIGHT BLACK PILLARBOX (x = 816..863, center rx = 840) — hidden when native Fn drawer expanded! === */
     if (!fn_open) {
@@ -789,7 +815,7 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
         iso_s[4] = 'A'; iso_s[5] = '\0';
     }
 
-    int y_num = 439, tx = fn_open ? 134 : 154, ax = fn_open ? 248 : 282;
+    int y_num = 439, tx = fn_open ? 136 : 154, ax = fn_open ? 264 : 296;
     /* 1) Shutter Speed + Yellow Active Underline ONLY in S or M mode! */
     hud_draw_text(&cv, fwm, tv_s, tx, y_num, 232, 1, c_white, 1, 1);
     if (st->mode_kind == HUD_MODE_S || st->mode_kind == HUD_MODE_M) {
@@ -811,9 +837,9 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
     }
 
     /* 3) Live Real-Time ISO (shifts gently left if native Fn drawer expanded so zero overlap!) */
-    hud_draw_text(&cv, fwm, iso_s, fn_open ? 372 : 418, y_num + 2, 198, 1, c_white, 1, 1);
+    hud_draw_text(&cv, fwm, iso_s, fn_open ? 430 : 484, y_num + 2, 198, 1, c_white, 1, 1);
 
-    hud_draw_histogram(&cv, fn_open ? 474 : 532, 442, fn_open ? 104 : 120, 24, st->hist, (int)st->hist_valid);
+    /* 4) Remaining Shots (rebalanced bottom row; OEM Plane A provides native live histogram) */
     char shb[10];
     if (st->shots_left >= 9999u) {
         shb[0] = '9'; shb[1] = '9'; shb[2] = '9'; shb[3] = '9'; shb[4] = '+'; shb[5] = '\0';
@@ -824,7 +850,7 @@ void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf
         int k = 0; while (n > 0) shb[k++] = tmp[--n];
         shb[k] = '\0';
     }
-    hud_draw_text(&cv, fwm, shb, fn_open ? 644 : 730, y_num + 3, fn_open ? 172 : 184, 0, c_sub, 1, 1);
+    hud_draw_text(&cv, fwm, shb, fn_open ? 632 : 700, y_num + 3, fn_open ? 176 : 188, 0, c_sub, 1, 1);
 }
 
 void gx9_hud_render_full(const gx9_hud_state_t *st, u32 *out_864x480)
@@ -833,333 +859,4 @@ void gx9_hud_render_full(const gx9_hud_state_t *st, u32 *out_864x480)
     for (u32 y = 0u; y < HUD_H; y += 16u) {
         gx9_hud_render_band(st, y, 16u, out_864x480 + y * HUD_W);
     }
-}
-
-/* ---- 8. Real-Time Live View Y-Plane Reader (LCD Display Object @ 0x05ec4648) & 48-Bin Histogram Sampler ---- */
-static gx9_hist_diag_t g_hist_diag;
-static u8 s_prev_hist[HUD_HIST_BINS];
-static u8 s_prev_hist_valid;
-static u8 s_win_src_p1;
-static u8 s_win_alias_p1;
-
-const gx9_hist_diag_t *gx9_hud_get_hist_diag(void)
-{
-    return &g_hist_diag;
-}
-
-#ifndef GX9_HOST_TEST
-static inline int hud_va_readable(u32 va)
-{
-    u32 par = 1u;
-    __asm__ volatile(
-        "mcr p15, 0, %1, c7, c8, 0\n"
-        "isb\n"
-        "mrc p15, 0, %0, c7, c4, 0\n"
-        : "=r"(par) : "r"(va) : "memory");
-    return (par & 1u) == 0u;
-}
-
-typedef struct {
-    u32 ptr_addr;
-    u32 y_off;
-    u32 sb_off;
-    u32 dim_off;
-} hud_disp_src_t;
-
-static const hud_disp_src_t g_disp_srcs[4] = {
-    { GX9_LCD_DISPOBJ_PTR, 0x30u, 0x3cu, 0x44u },
-    { GX9_LCD_DISPOBJ_PTR, 0x74u, 0x80u, 0x88u },
-    { GX9_TV_DISPOBJ_PTR,  0x30u, 0x3cu, 0x44u },
-    { GX9_TV_DISPOBJ_PTR,  0x74u, 0x80u, 0x88u },
-};
-
-static int hud_read_dispobj_layer(const hud_disp_src_t *src, u32 *y_out, u32 *stride_out,
-                                  u32 *w_out, u32 *h_out, u32 *obj_out)
-{
-    if (!hud_va_readable(src->ptr_addr)) return 0;
-    u32 obj = *(const volatile u32 *)src->ptr_addr;
-    if (obj < 0x05d00000u || obj >= 0x08000000u || (obj & 3u) != 0u) return 0;
-    if (!hud_va_readable(obj) || !hud_va_readable(obj + src->dim_off + 4u)) return 0;
-
-    u32 y_addr = *(const volatile u32 *)(obj + src->y_off);
-    u32 sb     = *(const volatile u32 *)(obj + src->sb_off);
-    u32 dim    = *(const volatile u32 *)(obj + src->dim_off);
-    u32 pw     = dim & 0xffffu;
-    u32 ph     = dim >> 16;
-
-    int ok_r1 = (y_addr >= 0x90000000u && y_addr < 0xa0000000u);
-    int ok_ga = (y_addr >= 0x10000000u && y_addr < 0x20000000u);
-    if ((!ok_r1 && !ok_ga) || (y_addr & 0x3fu) != 0u) return 0;
-    if (pw < 320u || pw > 1920u || ph < 200u || ph > 1080u) return 0;
-    if (sb < pw || sb > 4096u) return 0;
-
-    *y_out      = y_addr;
-    *stride_out = sb;
-    *w_out      = pw;
-    *h_out      = ph;
-    *obj_out    = obj;
-    return 1;
-}
-
-typedef struct {
-    u32 va;
-    u8  cached;
-} hist_cand_t;
-
-static u32 hud_build_y_candidates(u32 raw_y, hist_cand_t out[4])
-{
-    u32 n = 0u;
-    if (raw_y >= 0x90000000u && raw_y < 0xa0000000u) {
-        u32 off = raw_y & 0x0fffffffu;
-        u32 vas[4]  = { off | 0xd0000000u, off | 0x10000000u, raw_y, off | 0xc0000000u };
-        u8  cach[4] = { 0u, 0u, 0u, 1u };
-        for (u32 i = 0u; i < 4u; i++) {
-            int dup = 0;
-            for (u32 j = 0u; j < n; j++) {
-                if (out[j].va == vas[i]) { dup = 1; break; }
-            }
-            if (!dup) {
-                out[n].va = vas[i];
-                out[n].cached = cach[i];
-                n++;
-            }
-        }
-    } else if (raw_y >= 0x10000000u && raw_y < 0x20000000u) {
-        out[0].va = raw_y;
-        out[0].cached = 0u;
-        n = 1u;
-    }
-    return n;
-}
-
-static int hud_probe_y_coherence(u32 va, u32 sb, u32 pw, u32 ph, int cached,
-                                 u32 *out_mad, u32 *out_min, u32 *out_max, u32 *out_mean)
-{
-    u32 y_end = va + (ph - 1u) * sb + (pw - 1u);
-    if (y_end <= va || !hud_va_readable(va) || !hud_va_readable(y_end)) return 0;
-
-    u32 mad_sum = 0u, sum = 0u, mn = 255u, mx = 0u;
-    for (u32 r = 0u; r < 6u; r++) {
-        u32 ry = (ph * (r + 1u)) / 7u;
-        u32 row_va = va + ry * sb;
-        if (!hud_va_readable(row_va) || !hud_va_readable(row_va + pw - 1u)) return 0;
-        if (cached) {
-            u32 lo = (row_va + 16u) & ~31u;
-            u32 hi = (row_va + pw + 31u) & ~31u;
-            dcache_clean_invalidate((void *)lo, hi - lo);
-            __asm__ volatile("dsb sy" ::: "memory");
-        }
-        const volatile u8 *row = (const volatile u8 *)row_va;
-        for (u32 c = 0u; c < 16u; c++) {
-            u32 px = 16u + ((pw - 34u) * c) / 15u;
-            u32 a = (u32)row[px];
-            u32 b = (u32)row[px + 1u];
-            u32 d = (a >= b) ? (a - b) : (b - a);
-            mad_sum += d;
-            sum += a;
-            if (a < mn) mn = a;
-            if (a > mx) mx = a;
-            if (b < mn) mn = b;
-            if (b > mx) mx = b;
-        }
-    }
-    u32 mad  = mad_sum / 96u;
-    u32 mean = sum / 96u;
-    if (out_mad)  *out_mad  = mad;
-    if (out_min)  *out_min  = mn;
-    if (out_max)  *out_max  = mx;
-    if (out_mean) *out_mean = mean;
-
-    if (mx == 0u || mn == 255u) return 0;
-    if (mx == mn && (mn == 0u || mn == 0x55u || mn == 0xaau || mn == 0xffu)) return 0;
-    if (mad > 36u) return 0;
-    return 1;
-}
-#endif
-
-int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32 *out_pic1_desc)
-{
-#ifndef GX9_HOST_TEST
-    u32 raw_y = 0u, sb = 0u, pw = 0u, ph = 0u, disp_obj = 0u;
-    u32 win_va = 0u;
-    int win_cached = 0;
-    int win_ok = 0;
-
-    if (s_win_src_p1 >= 1u && s_win_src_p1 <= 4u && s_win_alias_p1 >= 1u && s_win_alias_p1 <= 4u) {
-        u32 si = (u32)(s_win_src_p1 - 1u);
-        u32 ci = (u32)(s_win_alias_p1 - 1u);
-        if (hud_read_dispobj_layer(&g_disp_srcs[si], &raw_y, &sb, &pw, &ph, &disp_obj)) {
-            hist_cand_t cands[4];
-            u32 nc = hud_build_y_candidates(raw_y, cands);
-            if (ci < nc) {
-                u32 mad = 0u, mn = 0u, mx = 0u, mean = 0u;
-                if (hud_probe_y_coherence(cands[ci].va, sb, pw, ph, cands[ci].cached, &mad, &mn, &mx, &mean)) {
-                    win_va = cands[ci].va;
-                    win_cached = (int)cands[ci].cached;
-                    win_ok = 1;
-                    g_hist_diag.raw_y = raw_y;
-                    g_hist_diag.win_va = win_va;
-                    g_hist_diag.sb = (u16)sb;
-                    g_hist_diag.pw = (u16)pw;
-                    g_hist_diag.ph = (u16)ph;
-                    g_hist_diag.win_alias = (i8)ci;
-                }
-            }
-        }
-        if (!win_ok) {
-            s_win_src_p1 = 0u;
-            s_win_alias_p1 = 0u;
-        }
-    }
-
-    if (!win_ok) {
-        int diag_captured = 0;
-        g_hist_diag.raw_y = 0u;
-        g_hist_diag.win_va = 0u;
-        g_hist_diag.sb = 0u;
-        g_hist_diag.pw = 0u;
-        g_hist_diag.ph = 0u;
-        g_hist_diag.win_alias = -1;
-        g_hist_diag.cand_count = 0u;
-
-        for (u32 si = 0u; si < 4u && !win_ok; si++) {
-            u32 s_raw = 0u, s_sb = 0u, s_pw = 0u, s_ph = 0u, s_obj = 0u;
-            if (!hud_read_dispobj_layer(&g_disp_srcs[si], &s_raw, &s_sb, &s_pw, &s_ph, &s_obj)) continue;
-
-            hist_cand_t cands[4];
-            u32 nc = hud_build_y_candidates(s_raw, cands);
-            gx9_hist_diag_t cur_d;
-            cur_d.raw_y = s_raw;
-            cur_d.win_va = 0u;
-            cur_d.sb = (u16)s_sb;
-            cur_d.pw = (u16)s_pw;
-            cur_d.ph = (u16)s_ph;
-            cur_d.win_alias = -1;
-            cur_d.cand_count = (u8)nc;
-
-            for (u32 ci = 0u; ci < nc; ci++) {
-                gx9_hist_cand_diag_t *cd = &cur_d.cands[ci];
-                cd->va = cands[ci].va;
-                cd->first4 = 0u;
-                cd->readable = 0u;
-                cd->ok = 0u;
-                cd->mad = 0u;
-                cd->min = 0u;
-                cd->mean = 0u;
-                cd->max = 0u;
-                cd->pad[0] = 0u;
-                cd->pad[1] = 0u;
-
-                u32 y_end = cands[ci].va + (s_ph - 1u) * s_sb + (s_pw - 1u);
-                if (y_end > cands[ci].va && hud_va_readable(cands[ci].va) && hud_va_readable(y_end)) {
-                    cd->readable = 1u;
-                    if (cands[ci].cached) {
-                        dcache_clean_invalidate((void *)(cands[ci].va & ~31u), 32u);
-                        __asm__ volatile("dsb sy" ::: "memory");
-                    }
-                    cd->first4 = *(const volatile u32 *)cands[ci].va;
-                    u32 mad = 0u, mn = 0u, mx = 0u, mean = 0u;
-                    int ok = hud_probe_y_coherence(cands[ci].va, s_sb, s_pw, s_ph, cands[ci].cached,
-                                                   &mad, &mn, &mx, &mean);
-                    cd->mad  = (u8)((mad > 255u) ? 255u : mad);
-                    cd->min  = (u8)mn;
-                    cd->mean = (u8)mean;
-                    cd->max  = (u8)mx;
-                    cd->ok   = (u8)(ok ? 1u : 0u);
-                    if (ok && !win_ok) {
-                        win_ok = 1;
-                        win_va = cands[ci].va;
-                        win_cached = (int)cands[ci].cached;
-                        raw_y = s_raw;
-                        sb = s_sb;
-                        pw = s_pw;
-                        ph = s_ph;
-                        disp_obj = s_obj;
-                        cur_d.win_va = win_va;
-                        cur_d.win_alias = (i8)ci;
-                        s_win_src_p1 = (u8)(si + 1u);
-                        s_win_alias_p1 = (u8)(ci + 1u);
-                    }
-                }
-            }
-            if (win_ok || !diag_captured) {
-                u8 *dst = (u8 *)&g_hist_diag;
-                const u8 *src = (const u8 *)&cur_d;
-                for (u32 k = 0u; k < (u32)sizeof(cur_d); k++) dst[k] = src[k];
-                diag_captured = 1;
-            }
-        }
-    }
-
-    if (out_pic1_addr) *out_pic1_addr = win_ok ? win_va : 0u;
-    if (out_pic1_desc) *out_pic1_desc = win_ok ? disp_obj : 0u;
-    if (!win_ok) {
-        s_prev_hist_valid = 0u;
-        return 0;
-    }
-
-    /* Fast 48x24 = 1,152 sample grid directly from validated Live View Y plane (<0.08ms!) */
-    u16 cnt[HUD_HIST_BINS];
-    for (u32 i = 0u; i < HUD_HIST_BINS; i++) cnt[i] = 0u;
-
-    u32 step_x = pw / 48u; if (step_x < 1u) step_x = 1u;
-    u32 step_y = ph / 24u; if (step_y < 1u) step_y = 1u;
-    u32 x0 = (pw - step_x * 48u) >> 1;
-    u32 y0 = (ph - step_y * 24u) >> 1;
-
-    u32 nonzero = 0u;
-    for (u32 gy = 0u; gy < 24u; gy++) {
-        u32 row_va = win_va + (y0 + gy * step_y) * sb + x0;
-        if (win_cached) {
-            u32 lo = row_va & ~31u;
-            u32 hi = (row_va + step_x * 48u + 31u) & ~31u;
-            dcache_clean_invalidate((void *)lo, hi - lo);
-            __asm__ volatile("dsb sy" ::: "memory");
-        }
-        const volatile u8 *row = (const volatile u8 *)row_va;
-        for (u32 gx = 0u; gx < 48u; gx++) {
-            u32 lv = (u32)row[gx * step_x];
-            if (lv > 1u) nonzero++;
-            u32 bi = (lv * HUD_HIST_BINS) >> 8;
-            if (bi >= HUD_HIST_BINS) bi = HUD_HIST_BINS - 1u;
-            cnt[bi]++;
-        }
-    }
-    if (nonzero < 8u) {
-        s_prev_hist_valid = 0u;
-        return 0;
-    }
-
-    /* 3-tap smooth + robust peak normalization (95th-percentile-like cap so single spike doesn't crush curve) */
-    u32 sm[HUD_HIST_BINS];
-    u32 mx = 1u, mx2 = 1u;
-    for (u32 i = 0u; i < HUD_HIST_BINS; i++) {
-        u32 a = cnt[(i > 0u) ? (i - 1u) : 0u];
-        u32 b = cnt[i];
-        u32 d = cnt[(i + 1u < HUD_HIST_BINS) ? (i + 1u) : (HUD_HIST_BINS - 1u)];
-        u32 s = (a + b * 2u + d) >> 2;
-        sm[i] = s;
-        if (s > mx)       { mx2 = mx; mx = s; }
-        else if (s > mx2) { mx2 = s; }
-    }
-    u32 norm = (mx2 > 4u && mx > mx2 * 2u) ? ((mx2 * 5u) >> 2) : mx;
-    if (norm < 4u) norm = 4u;
-    for (u32 i = 0u; i < HUD_HIST_BINS; i++) {
-        u32 v = (sm[i] * 255u) / norm;
-        if (v > 255u) v = 255u;
-        if (s_prev_hist_valid) {
-            v = ((u32)s_prev_hist[i] * 3u + v * 5u + 4u) >> 3;
-            if (v > 255u) v = 255u;
-        }
-        out_bins[i] = (u8)v;
-        s_prev_hist[i] = (u8)v;
-    }
-    s_prev_hist_valid = 1u;
-    return 1;
-#else
-    (void)out_bins;
-    if (out_pic1_addr) *out_pic1_addr = 0u;
-    if (out_pic1_desc) *out_pic1_desc = 0u;
-    return 0;
-#endif
 }

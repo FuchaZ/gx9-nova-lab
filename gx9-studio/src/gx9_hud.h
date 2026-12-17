@@ -1,15 +1,14 @@
-/* NOVA GX9 v12.0 — Authentic Hardware-Bound 3:2 Minimalist Hasselblad Live View HUD (Zero-FPU!)
+/* NOVA GX9 v15 — Authentic Hardware-Bound 3:2 Minimalist Hasselblad Live View HUD (Zero-FPU!)
  *   - Exact 3:2 GX9 LCD layout (48px left bar + uncropped 4:3 center + 48px right bar)
  *   - Circular Mode Badge (aspect-corrected perfect circle on 3:2 LCD) + Mode-aware active underline (A/S/M)
  *   - Preserves Panasonic's 3 native right-edge touch tabs (Color Filter / < / Fn at x=800..863, y=200..439)
+ *   - Preserves OEM Hardware Plane A (native histogram, AF box, spirit level) in Live View
  *   - Apple-style Circular Battery Ring (Green >20%, Red <=20%, rounded caps, centered %) + Vertical Mini EV above native tabs
- *   - Live vector Flash & Metering icons + Live AF/Quality/WB/ISO/Shutter/Aperture/Focal + Equal-Height Live Histogram
+ *   - Enlarged left-bar typography & vector icons, 2-line A/WB readout, and Fn-drawer yield
  */
 #pragma once
 #include "../sdk/gx9.h"
 #include "gx9_post.h"
-
-#define HUD_HIST_BINS 48u
 
 /* Protected rectangle on rear 864x480 LCD where Panasonic's 3 native right-edge Fn touch tabs live */
 #define HUD_NATIVE_FN_X0 800u
@@ -54,7 +53,6 @@ typedef struct {
     u8  ev_valid;
     i8  ev_thirds;      /* -15..+15 in 1/3 EV steps (0 = 0.0, +1 = +0.3, -2 = -0.7) */
     u8  show_lut_badge; /* Custom HUD only. */
-    u8  hist_valid;     /* 1 = live YUV luminance histogram sampled from camera Live View buffer */
     u8  mode_kind;      /* HUD_MODE_* (drives bottom active underline: A=Av, S=Tv, M=Both, P/iA=None) */
     u8  is_mf;          /* 0 = AF, 1 = MF (highlights MF badge) */
     u8  qual_mode;      /* HUD_QUAL_JPG / HUD_QUAL_RAW / HUD_QUAL_RAWJ */
@@ -67,46 +65,17 @@ typedef struct {
     u32 shots_left;     /* remaining shots (9999 = "9999+") */
     char mode_str[4];   /* "A", "M", "S", "P", "C", "iA" */
     char af_str[6];     /* "AFS", "AFF", "AFC", "MF" */
-    char wb_str[6];     /* "AWB", "AWBc", "DAY", "CLD", "SHD", "INC", "5200K" */
+    char wb_str[8];     /* "AWB", "AWBc", "DAY", "CLD", "SHD", "INC", "FLS", "WB1..4", "5200K", "10000K" */
     char film_name[28]; /* active film name (e.g., "Classic Chrome") */
     char clock_str[8];  /* "20:16" */
     gx9_live_exif_t exif;
-    u8  hist[HUD_HIST_BINS]; /* 0..255 normalized 48-bin live luminance histogram */
 } gx9_hud_state_t;
 
-/* Bind 4-bit AA fonts from NOVAUI.BIN v4 (f0=16pt, f1=20pt, f_wm=Futura-Medium 26pt) */
+/* Bind 4-bit AA fonts from NOVAUI.BIN v4 (f0=16pt, f1=20pt, f_wm=Futura-Medium 30pt) */
 void gx9_hud_set_fonts(const u8 *f0, const u8 *f1, const u8 *f_wm);
 
-/* Render one horizontal band [ry .. ry+rh) of the v3 Custom 3:2 Minimalist HUD (864x480 RGBA8888) */
+/* Render one horizontal band [ry .. ry+rh) of the Custom 3:2 Minimalist HUD (864x480 RGBA8888) */
 void gx9_hud_render_band(const gx9_hud_state_t *st, u32 ry, u32 rh, u32 *out_buf);
 
 /* Full-frame render convenience wrapper (used by host simulator & tests) */
 void gx9_hud_render_full(const gx9_hud_state_t *st, u32 *out_864x480);
-
-typedef struct {
-    u32 va;
-    u32 first4;
-    u8  readable;
-    u8  ok;
-    u8  mad;
-    u8  min;
-    u8  mean;
-    u8  max;
-    u8  pad[2];
-} gx9_hist_cand_diag_t;
-
-typedef struct {
-    u32 raw_y;
-    u32 win_va;
-    u16 sb;
-    u16 pw;
-    u16 ph;
-    i8  win_alias;
-    u8  cand_count;
-    gx9_hist_cand_diag_t cands[4];
-} gx9_hist_diag_t;
-
-/* Auto-discover Venus Engine Live View PIC1 Y-plane descriptor near 0x05f8d8a0 and compute
- * a real-time 48-bin luminance histogram in <0.08ms! Returns 1 on valid live sample, 0 otherwise. */
-int gx9_hud_sample_live_hist(u8 out_bins[HUD_HIST_BINS], u32 *out_pic1_addr, u32 *out_pic1_desc);
-const gx9_hist_diag_t *gx9_hud_get_hist_diag(void);
