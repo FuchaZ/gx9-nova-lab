@@ -4,6 +4,26 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-18
+
+### 安装助手文案与交互优化
+
+- 选卡页 Windows 文案由「写入测试」改为「写入前检查（只读检查，未向卡写入任何文件）」，并修正帮助中不存在的“显示硬盘分区”开关说明；空间不足 5 MB 时明确提示。
+- 首次安装第 3 步（检查文件）未找到修改版引导固件时禁用“下一步”，避免先做完 EEPROM/解锁才发现缺文件。
+- 首次安装三个子步骤标题改为 `首次安装 1/3 / 2/3 / 3/3`，消除与全局 STEP 编号冲突；跨页引用改用页面名。
+- 修正“首次安装（已解锁机身）”错误标签为“原厂未解锁机身”；完成页空验收显示“未标记”；空备份文件夹点击给出说明；备份完成后隐藏重复的备份按钮。
+- LUT 起始槽位在有文件后仍可调整；格式化提示明确“会清空整张卡、先备份照片”；排查清单补充同类提醒。
+- 顶栏新增醒目的独立「LUT 转换」按钮（Windows / macOS），可直接打开本地批量转换工具。
+
+### 支持日版 DC-GX7MK3（issue #4）
+
+- 固件：`gx9-studio/src/gx9_model.h` 精确白名单只接受 `DC-GX9` 与 `DC-GX7MK3`（同为 MC282），拒绝 GX85/GX80/GX7MK2 等其他机型；`gx9_fw_identity_ok()` 改用该判断。
+- 重建 `GX9LDR.BIN`：**120,736 B / `97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff`**（`__bss_end=0x047dc520`，距上限 10,976 B）；host `test_host` 新增 15 个机型串断言全部通过，`sim_ui` PASS。
+- 助手 v1.3.1（Windows `gx9-win` + macOS `gx9-mac` 对齐 v15.0 载荷）：首次安装刷写页可选择相机机型，DC-GX9 写 `GX9__V15.bin`，日版 DC-GX7MK3 写 `GX7M3V15.bin`（无下划线，内容/哈希不变）；定位、白名单、卡根检查均同时支持两个文件名；macOS 助手升级为 v15.0 载荷（`GX9LDR.BIN 97a8f208…`、`NOVAUI.BIN 1d4d341d…`）。
+- 自动更新增加标签版本比较，避免旧标签（v15.0）载荷覆盖新版内置载荷。
+- 自测：Windows `/selftest`、`/uitest` 与 macOS `--selftest`、`--uitest` 全通过。
+- 文档/使用说明更新：首次安装按机型列引导固件文件名，根 README / `docs/operations/{install,build,recovery}.md` / `docs/status.md` / 助手使用说明同步新 hash 与下载说明。`gx9-nova-v15.1` Release 需另行发布。
+
 ## 2026-12-17
 
 ### 移植上游 NOVA GX9 v15.0（第一批 + 第二批）并发布 v15.0

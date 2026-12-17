@@ -1,6 +1,7 @@
 ﻿# 架构：固件、加载链与卡载荷
 
-> 状态：**现行**（2026-12-16 更新：基座合并到 NOVA GX9 v14.1，保留纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退）。
+> 状态：**现行**（2026-12-18 更新：基座 NOVA GX9 v15.0 + 纯自定义 LUT + 浮窗/HUD 字体修复 + 水印中文回退；
+> 加载器机型白名单同时接受 `DC-GX9` 与日版 `DC-GX7MK3`）。
 > 本文只描述结构；当前值见 [`status.md`](status.md)，地址的字节级证据见
 > [`analysis/addresses.md`](analysis/addresses.md)。旧 navv 路线已归档，见 §8。
 
@@ -8,7 +9,7 @@
 
 ```
 相机固件（flash，一次性刷入）
-  官方 GX9 1.5 明文 → 修改版持久化引导固件 GX9__V15.bin
+  官方 GX9 1.5 明文 → 修改版持久化引导固件（DC-GX9 用 GX9__V15.bin；日版 DC-GX7MK3 用同内容改名的 GX7M3V15.bin）
   包头 0x0160 / Ver 1.6（e74d9bc9…；源自 hoangphi01/novax9）
   EEPROM policy 0x0001（gx9_setpolicy.py 解锁 1 字节）
         │
@@ -20,7 +21,7 @@
         │
 卡载荷（RAM only；固定链接 0x04758000；feat/custom-lut-only）
   gx9-studio：gx9_ldr.c / gx9_ui.c / gx9_hud.c / gx9_float.c / gx9_s5l.c …
-  资源：NOVAUI.BIN（M 版 601 汉字）/ LUTS/1..64.S5L / GX9CFG.BIN
+  资源：NOVAUI.BIN（M 版 621 汉字）/ LUTS/1..64.S5L / GX9CFG.BIN
 ```
 
 载荷**只改 RAM，不改固件**；拔卡或开机按住 `DISP` 1 秒 = 100% 原厂 GX9；卡上 `GX9BOOT.RUN`
@@ -32,7 +33,7 @@
 |---|---|---|
 | 官方底包 | `firmware/GX9__V15.bin` | 官方 1.5（`c08354c9…`）；本地自备，不进库 |
 | EEPROM policy | `GX9F.TXT`（`ROM BACKUP` 导出） | `gx9_setpolicy.py` 把 `0xc00d` policy word 由 `0x0000` 改 `0x0001`；三件套 `GX9F/GX9A/GX9U.TXT` 齐全才能 `SD→DSC` 写回 |
-| 引导固件 | `GX9__V15.bin`（`0x0160` / `e74d9bc9…`） | 按住回放键 ▶ 开机触发更新；菜单版本仍显示 1.5；与 novax9 v0.1.0 同名资产同 hash |
+| 引导固件 | DC-GX9 用 `GX9__V15.bin`，日版 DC-GX7MK3 用 `GX7M3V15.bin`（同内容、仅文件名不同；`0x0160` / `e74d9bc9…`） | 按住回放键 ▶ 开机触发更新；菜单版本仍显示 1.5；与 novax9 v0.1.0 同名资产同 hash |
 | loader | `0x047e0000`（352 B） | 读 `A:\GX9LDR.BIN` → `0x04758000`；校验 GXLD 头；跳 `0x0475800c \| 1` |
 | 卡载荷 | `GX9LDR.BIN`（固定链接 `0x04758000`） | `novax9_entry.S` → `gx9_ldr.c` 主循环；无自搬运 |
 | 资源 | 卡根 `NOVAUI.BIN` / `LUTS/` | UI 字库与资源（M 版 / C / 原版）/ 自定义 LUT `1..64.S5L`（`.cube` 回退） |
@@ -41,8 +42,8 @@
 关键约束：
 
 - `__image_end - __image_start ≤ 0x38000`（224 KiB）；`__bss_end ≤ 0x047df000`（不碰 loader 与
-  postboot1）。当前 v14.1 移植构建 `355bb137…`：`__bss_end=0x047d9b44`，距 `0x047df000` 余 **21,692 B**
-  （上一验证版 `c55b8ddd…` 为 `0x047dc708` / 余 10,488 B）。
+  postboot1）。当前 v15.0 移植构建 + GX7MK3 兼容修复 `97a8f208…`：`__image=0x04758000..0x047757a0`，
+  `__bss=0x047757a0..0x047dc520`，距 `0x047df000` 余 **10,976 B**（距 `0x047e0000` 余 15,072 B）。
 - 显示钩子里不做卡 I/O；0 VFP/NEON（`-mfloat-abi=soft`）。
 - 冷启动：换 `GX9LDR.BIN` / `NOVAUI.BIN` 后必须拔电池约 30 s（电源开关不断 DRAM 供电）；
   进 NOVA 菜单长按 `MENU/SET` ≥ 0.5 s，浮窗长按 `AF/AE` ≥ 0.6 s。
@@ -51,7 +52,7 @@
 
 | 层 | 文件 | 职责 |
 |---|---|---|
-| 入口 / 链接 | `novax9_entry.S`、`novax9_ldr.ld`、`gx9_tramp.S`、`gx9_ldr.c`、`gx9_live.h`、`gx9_level.h` | 12 B GXLD 头、入口、钩子 trampoline、主循环与键扫描、FN1 预览 / 拨轮 / 测光（v14.1 `gx9_live.h`）、水平仪 RAM 补丁（v14.1 `gx9_level.h`） |
+| 入口 / 链接 | `novax9_entry.S`、`novax9_ldr.ld`、`gx9_tramp.S`、`gx9_ldr.c`、`gx9_model.h`、`gx9_live.h`、`gx9_level.h` | 12 B GXLD 头、入口、钩子 trampoline、主循环与键扫描、FN1 预览 / 拨轮 / 测光（v15.0 `gx9_live.h`）、水平仪 RAM 补丁（v15.0 `gx9_level.h`） |
 | UI / HUD | `gx9_ui.c`、`gx9_hud.c`、`gx9_ovl.c`、`gx9_font.h` | 全屏菜单（含 720×52 预览条，由 DISP 进入；上游 Fn1 首页预览入口未移植）、3:2 HUD（v14.1 极简布局 / 测光 / 闪光灯图标 / 直方图诊断）、OSD 叠加、字体（`NOVAUI.BIN`） |
 | 调色 / LUT | `gx9_cube.c`、`gx9_s5l.c/.h`、`gx9_grade.c`、`gx9_isp.c`、`gx9_post.c`、`gx9_grain.c`、`gx9_shelf.c` | `.cube`/S5L 解析与子集、LUT 应用、色调/白平衡、水印/颗粒（水印中文回退） |
 | LUT 浮窗（增量） | `gx9_float.c/.h` + `gx9_ldr.c` 接入 | 8 行 × 34 px 玻璃卡片、长按 AF/AE、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 收起 |
@@ -66,7 +67,8 @@
 |---|---|---|
 | `README.md` | 用户门面：安装、AI 提示词、使用、FAQ | ✅ |
 | `docs/` | 现行文档（入口 [`docs/README.md`](README.md)） | ✅ |
-| `gx9-win/` | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.2.0（源码、资源、构建脚本；面小白/普通用户的唯一推荐安装入口） | ✅ |
+| `gx9-win/` | **项目官方安装工具**：C# WinForms「NOVA GX9 固件刷入助手」v1.3.1（源码、资源、构建脚本；面向小白/普通用户的 Windows 推荐入口） | ✅ |
+| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手 macOS 版 v1.3.1（Tkinter 向导、安全事务与恢复、集成 LUT） | ✅ |
 | `gx9-tool/` | 旧版实验性 Python 工具（GUI+CLI；已被 `gx9-win/` 取代，仅保留参考） | ✅ |
 | `tools/` | 离线工具：造包/验包/解包/烘焙/重打包/NOVAUI 字库/文档检查 | ✅ |
 | `usb/` | service mode 工具（会连相机，慎用） | ✅ |
@@ -79,8 +81,8 @@
 
 ```
 SD 卡根
-  GX9LDR.BIN      主程序（12 B GXLD 头 + 固定链接 0x04758000；v14.1 移植版 109,884 B / 355bb137…；已验证旧版 106,592 B / c55b8ddd…）
-  NOVAUI.BIN      UI 资源/字体（M 版 254,326 B / fbc83da5…）
+  GX9LDR.BIN      主程序（12 B GXLD 头 + 固定链接 0x04758000；v15.0 移植版 + GX7MK3 兼容 120,736 B / 97a8f208…；基座旧版 120,676 B / 2658e807…）
+  NOVAUI.BIN      UI 资源/字体（M 版 261,146 B / 1d4d341d…）
   LUTS/           1..64.S5L（总数上限 64，22,660 B/张；.CUB 回退）
   GX9CFG.BIN      运行时持久配置（自动保存）
         │

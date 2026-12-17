@@ -1,6 +1,6 @@
 ﻿# 路线与下一步
 
-> 状态：**现行**（2026-12-16）。本文只排顺序；问题细节与判据见
+> 状态：**现行**（2026-12-18）。本文只排顺序；问题细节与判据见
 > [`open-issues.md`](open-issues.md)，现状见 [`status.md`](status.md)。
 > 旧 navv 路线（2026-12-15 前）的详细待办与飞行清单已归档，不再执行。
 
@@ -13,7 +13,8 @@
 | LUT 浮窗 v2 | 长按 AF/AE 唤起、8×34 玻璃卡片、选择即生效、±10% 强度、Fn2/DEL/Q.MENU 退出、SET 收起；真机通过 2026-12-15 |
 | 纯自定义 SD LUT | 移除内置 56 款/分类与 `NOVALUTS.BIN` 回退；`A:\LUTS\1..64.S5L` 上限 64；真机通过 2026-12-16 |
 | 中文 LUT 名全链路 | 浮窗/HUD 2-bit + UTF-8 修复；水印 f0/f1 中文回退；NOVAUI_M 601 汉字；真机通过 2026-12-16 |
-| 发布与部署方式 | GitHub Release `gx9-nova-v14.1`（卡包 + LICENSE/NOTICE；上一版 `card-20261216`）；**官方安装工具为 `gx9-win/`「NOVA GX9 固件刷入助手」v1.2.0**（Windows 原生向导：安全写卡事务/恢复、集成 LUT 工具、GitHub Release 自动更新）；旧 `gx9-tool/` 已被取代，README 手动流程与 AI 提示词保留为备用 |
+| 发布与部署方式 | GitHub Release `gx9-nova-v15.0`（2026-12-17，Windows 助手 v1.3.0）；**官方安装工具为 `gx9-win/` / `gx9-mac/`「NOVA GX9 固件刷入助手」v1.3.1**（安全写卡事务/恢复、顶栏独立 LUT 转换、GitHub Release 自动更新；支持 DC-GX9 / 日版 DC-GX7MK3）；旧 `gx9-tool/` 已被取代 |
+| 日版 DC-GX7MK3 兼容（issue #4） | 加载器机型精确白名单 + 首次安装按机型写 `GX9__V15.bin` / `GX7M3V15.bin`；host 测试通过，待新载荷真机复测并发布 `gx9-nova-v15.1`（2026-12-18） |
 
 ## 2. 下一步
 

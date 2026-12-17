@@ -30,7 +30,7 @@
 它住在 SD 卡上：插卡开机，相机在 RAM 里加载 NOVA GX9，带来胶片模拟、实时 3D LUT、3:2 极简取景 HUD、
 零拉伸 M43 水印和 LUT 浮窗；**拔掉卡（或开机时按住 `DISP` 1 秒），相机就是完全原厂。**
 
-- **机型**：DC-GX9 / GX7 Mark III（内部代号 `MC282`）——仅此机型
+- **机型**：DC-GX9 / 日版 DC-GX7MK3（GX7 Mark III，内部代号 `MC282`）——仅此机型
 - **官方固件**：v1.5 / `0x0151`（本地单台国行 GX9 验证；不保证其他区域或批次）
 - **引导层**：`hoangphi01/novax9` 的 `GX9__V15.bin`（Ver 1.6 / `0x0160`）+ `0x047e0000` loader
 - **应用层基座**：`xwx-maker/nova` 的 `nova-gx9` v15.0
@@ -38,7 +38,7 @@
 
 > [!WARNING]
 > **仅限 DC-GX9 / GX7 Mark III（`MC282`）官方固件 v1.5（`0x0151`）！** 切勿用于 GX80 / GX85 / GX7 Mark II（`MC262`）或其他机型。
-> 首次安装需要解锁 EEPROM 签名策略并刷写一次修改版引导固件 `GX9__V15.bin`（**两道下划线**）；刷写第三方引导固件有变砖、保修失效和数据丢失风险。动手前请读完[首次安装](#first-install)、[安全与恢复](#safety)与[免责声明与风险告知](#disclaimer)。
+> 首次安装需要解锁 EEPROM 签名策略并刷写一次修改版引导固件：DC-GX9 用 `GX9__V15.bin`（**两道下划线**），日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线）。刷写第三方引导固件有变砖、保修失效和数据丢失风险。动手前请读完[首次安装](#first-install)、[安全与恢复](#safety)与[免责声明与风险告知](#disclaimer)。
 
 <a id="look"></a>
 ## 界面一瞥
@@ -89,7 +89,7 @@
   移除屏幕暗角模拟（JPEG 直出暗角仍有效）；LUT 角标只在极简 HUD 显示；调整 Q.MENU 识别，减少调光圈 / 快门 / ISO / EV 时误切原厂界面及菜单内拨轮误改参数。
 - **实时 9×9×9 硬件 3D LUT**：实时取景（LCD/EVF）与机内直出 JPEG 同步生效；支持 0–100% 强度与
   96 个独立胶卷配方记忆（自动保存到 `GX9CFG.BIN`）。
-- **最多 64 个自定义 LUT（纯自定义 LUT 构建）**：`feat/custom-lut-only` 分支构建（v15.0 移植版 `2658e807…`，120,676 B，浮窗/HUD 2-bit+UTF-8 + 水印中文回退；**真机验证通过 2026-12-17**；上一版 v14.1 移植版 `355bb137…`，109,884 B）
+- **最多 64 个自定义 LUT（纯自定义 LUT 构建）**：`feat/custom-lut-only` 分支构建（v15.0 移植版 + GX7MK3 兼容修复 `97a8f208…`，120,736 B，浮窗/HUD 2-bit+UTF-8 + 水印中文回退；基座真机验证通过 2026-12-17，GX7MK3 兼容修复 host 测试通过、待日版真机复测；上一版 v14.1 移植版 `355bb137…`，109,884 B）
   不再内置 56 款胶卷与 7 大分类；`A:\LUTS\1..64.S5L`（22.6 KB/张；`.cube` 兼容回退）全部是你自己的 LUT，
   UI 只剩 `★ 收藏` 与 `我的 LUT`，使用代码绘制的 LUT 图标（不依赖 `NOVAUI.BIN` 胶卷罐精灵）。
 - **独立胶卷微调 + 专业调整 + 8 色段 HSL**：13-bit 线性 RGB 白平衡、8 套 28 段 Tone Curve、
@@ -123,9 +123,9 @@
 
 | 文件 | 大小 | 用途 | SHA-256（前 16 位） | 获取方式 |
 |---|---:|---|---|---|
-| `GX9__V15.bin` | 97.8 MiB | 修改版持久化引导固件（`0x0160` / Ver 1.6，仅首次刷写一次） | `e74d9bc906cd3903…` | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) |
+| `GX9__V15.bin` | 97.8 MiB | 修改版持久化引导固件（`0x0160` / Ver 1.6，仅首次刷写一次）；DC-GX9 用此名，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线） | `e74d9bc906cd3903…` | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) |
 | `gx9_setpolicy.py` | 15 KB | EEPROM policy 解锁脚本 | `0b182759bd1b5629…` | 同上（novax9 v0.1.0 release） |
-| **`GX9LDR.BIN`** | 117.8 KiB | **NOVA GX9 v15.0 + LUT 浮窗 v2 + 纯自定义 SD LUT**（上限 64；2-bit/UTF-8 浮窗与 HUD；水印中文回退；**真机验证通过 2026-12-17**） | `2658e807c7f693f2…` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0) 的 `gx9-nova-card.zip` / `GX9LDR.BIN`；或[从源码构建](#build-from-source) |
+| **`GX9LDR.BIN`** | 117.9 KiB | **NOVA GX9 v15.0 + LUT 浮窗 v2 + 纯自定义 SD LUT**（上限 64；支持 DC-GX9 / 日版 DC-GX7MK3；基座真机验证 2026-12-17，GX7MK3 兼容修复 host 测试通过） | `97a8f208774b23c1…` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest)（v15.1 发布后）的 `gx9-nova-card.zip` / `GX9LDR.BIN`；或[从源码构建](#build-from-source) |
 | **`NOVAUI.BIN`** | 255 KiB | 双语字库 / UI 资源（精简版 M：MiSans-Medium 621 汉字；261,146 B） | `1d4d341d181baa08…` | Release 的 `NOVAUI.BIN`，或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名；备选 C `6b6ae414…` / 原版 `209808f1…` |
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
 
@@ -149,12 +149,12 @@
 | **原厂 GX9 v1.5，从未安装过** | [首次安装（全新 NOVA GX9 用户）](#first-install)：6 步，需备份 EEPROM 并刷一次引导固件 |
 | **想自己构建 / 研究源码** | [从源码构建](#build-from-source) |
 
-> **推荐给小白 / 普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.3.0**（分享包位于 `01-安装工具/`，内置本版载荷）：
+> **推荐给小白 / 普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.3.1**（分享包位于 `01-安装工具/`，内置本版载荷，支持 DC-GX9 / 日版 DC-GX7MK3）：
 > 自动校验内置文件、只读选卡检查、写前自动备份/失败自动回滚、恢复任意一次写卡前、集成 LUT 转换（拖拽/改名/格调/MAP.TXT）、
 > 以及从 GitHub Release 自动更新运行卡载荷。构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1`
 > → `gx9-win\out\NOVA GX9 固件刷入助手.exe`（已支持递归定位分享包中的 `03-首次安装/1-修改版引导层` 引导固件与 `04-自定义LUT` 目录，也可手动选择）。
-> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.2.0**（本次未重建，分享包内附使用提示；放在分享包根目录可自动定位新目录，也可通过自动更新获取 v15.0 载荷）（Tkinter 分步向导，功能对齐 Windows 版：
-> 只读选卡、事务备份/回滚/恢复、集成 LUT 转换、自动更新；由 GitHub Actions 在 macOS 上构建 `.app`，Release 附 `arm64` / `x64` zip）。
+> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（Tkinter 分步向导，功能对齐 Windows 版，同样内置 v15.0 载荷并支持 DC-GX9 / 日版 DC-GX7MK3：
+> 只读选卡、事务备份/回滚/恢复、顶栏独立「LUT 转换」入口、自动更新；由 GitHub Actions 在 macOS 上构建 `.app`，Release 附 `arm64` / `x64` zip）。
 > 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，仅保留作参考；下面的手动步骤与 AI 提示词继续作为备用方案。
 
 > **最省事**：到本仓库 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 下载 `gx9-nova-card.zip`（已包含已核验的 `GX9LDR.BIN` 与 `NOVAUI.BIN`），解压到 SD 卡根目录即可；已解锁机身不需要编译，也不需要再刷机。首次安装还需要从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 取 `GX9__V15.bin` 与 `gx9_setpolicy.py`，按[首次安装](#first-install)操作。
@@ -177,9 +177,9 @@
 
 | 需要的文件 | 从哪来 | 校验（大小 / SHA-256 前 16 位） |
 |---|---|---|
-| `GX9LDR.BIN` | **优先**：从本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0) 下载 `GX9LDR.BIN` 或 `gx9-nova-card.zip`；也可按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 120,676 B / `2658e807…` |
+| `GX9LDR.BIN` | **优先**：从本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.1) 下载 `GX9LDR.BIN` 或 `gx9-nova-card.zip`；也可按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 120,736 B / `97a8f208…` |
 | `NOVAUI.BIN` | **优先**：本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `NOVAUI.BIN`（M 版）；或同 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 复制到卡根并改名为 `NOVAUI.BIN`；备选同目录 `NOVAUI_C.BIN`（137,190 B / `6b6ae414…`）或上游原版 `NOVAUI.BIN`（321,924 B / `209808f1…`） | M 版：261,146 B / `1d4d341d…` |
-| `GX9__V15.bin`（修改版引导固件，仅首次安装） | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) | 102,538,240 B / `e74d9bc9…` |
+| `GX9__V15.bin`（修改版引导固件，仅首次安装；DC-GX9 用此名，日版 DC-GX7MK3 改名 `GX7M3V15.bin`） | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（policy 解锁脚本，仅首次安装） | 同一 release，或 `feat/custom-lut-only` 分支 `gx9-studio/` | 15,743 B / `0b182759…` |
 | `LUTS/1..64.S5L`（可选） | 用 `tools/bake_s5l_gx9.py` 从自己的 `.cube` 烘焙；最多 64 个；纯自定义 LUT 构建不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
 
@@ -195,7 +195,7 @@
 
 **写卡方式**
 
-- **推荐：图形化安装向导（小白 / 普通用户）**：Windows 10/11 使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手**（v1.3.0），macOS 12+（Apple Silicon / Intel）使用 [`gx9-mac/`](gx9-mac/README.md) 的同名 `.app`（v1.2.0，可自动更新载荷）。两者都把首次安装 10 步和已解锁升级流程做成向导：只读选卡、写卡前自动备份、写后读回校验、失败自动回滚、支持恢复到写卡前，并内置 LUT 转换与 GitHub Release 自动更新；macOS 版通过 GitHub Actions 构建并随 Release 提供 `arm64` / `x64` zip。首次真机使用建议先备份卡并用备用卡验证。
+- **推荐：图形化安装向导（小白 / 普通用户）**：Windows 10/11 使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手**（v1.3.1），macOS 12+（Apple Silicon / Intel）使用 [`gx9-mac/`](gx9-mac/README.md) 的同名 `.app`（v1.3.1，可自动更新载荷）。两者都把首次安装 10 步和已解锁升级流程做成向导：只读选卡、写卡前自动备份、写后读回校验、失败自动回滚、支持恢复到写卡前，并内置 LUT 转换与 GitHub Release 自动更新；macOS 版通过 GitHub Actions 构建并随 Release 提供 `arm64` / `x64` zip。首次真机使用建议先备份卡并用备用卡验证。
 - **手动（所有系统 / 备用与高级用户）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）；也可继续使用下方 AI 提示词。
 - 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，不再作为推荐安装入口。
 
@@ -223,14 +223,14 @@
 - 可构建源码分支（feat/custom-lut-only）：https://github.com/FuchaZ/gx9-nova-lab/tree/feat/custom-lut-only
 - 克隆主仓库：`git clone https://github.com/FuchaZ/gx9-nova-lab.git`
 - 克隆源码分支：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`
-- 当前 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0
+- 当前 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.1
 - 最新 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/latest
-- 卡包直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/gx9-nova-card.zip
-- GX9LDR.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/GX9LDR.BIN
-- NOVAUI.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/NOVAUI.BIN
-- SHA256SUMS.txt 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/SHA256SUMS.txt
-- LICENSE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/LICENSE
-- NOTICE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/NOTICE
+- 卡包直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/gx9-nova-card.zip
+- GX9LDR.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/GX9LDR.BIN
+- NOVAUI.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/NOVAUI.BIN
+- SHA256SUMS.txt 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/SHA256SUMS.txt
+- LICENSE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/LICENSE
+- NOTICE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/NOTICE
 - README 在线版：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md
 - 部署概览：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#deploy-overview
 - 首次安装：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#first-install
@@ -266,11 +266,11 @@
 【阶段 1：获取或构建并核验资产】
 1. 定位我的 gx9-nova-lab 仓库（我给你的目录或 clone 来的目录；不要假设固定路径）。如果还没有主仓库，请克隆 `https://github.com/FuchaZ/gx9-nova-lab.git`；需要源码构建时，请克隆分支 `feat/custom-lut-only`：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`。
 2. 获取当前版本的 GX9LDR.BIN（优先下载 Release，失败再源码构建）：
-   - **优先**：从本仓库的 GitHub Releases（当前页面 https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0 ，最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `gx9-nova-v15.0`）下载 `gx9-nova-card.zip`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/gx9-nova-card.zip ）和/或 `GX9LDR.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/GX9LDR.BIN ）、`NOVAUI.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0/NOVAUI.BIN ）。有 `gh` CLI 时可用 `gh release download gx9-nova-v15.0 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
-   - 下载后核对：`GX9LDR.BIN` 必须为 120,676 B，SHA-256 = 2658e807c7f693f24a2848e600a213887c5042953af9b40665bf82c95eb3debd。若 release 不可用、下载失败或哈希不符，再改用下面的源码构建：
+   - **优先**：从本仓库的 GitHub Releases（当前页面 https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.1 ，最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `gx9-nova-v15.1`）下载 `gx9-nova-card.zip`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/gx9-nova-card.zip ）和/或 `GX9LDR.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/GX9LDR.BIN ）、`NOVAUI.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/NOVAUI.BIN ）。有 `gh` CLI 时可用 `gh release download gx9-nova-v15.1 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
+   - 下载后核对：`GX9LDR.BIN` 必须为 120,736 B，SHA-256 = 97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff。若 release 不可用、下载失败或哈希不符，再改用下面的源码构建：
      - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`（在线分支页：https://github.com/FuchaZ/gx9-nova-lab/tree/feat/custom-lut-only ）。
      - 在它的 `gx9-studio/` 目录运行 `sh ./build.sh`。如果当前系统不能直接运行，根据我的系统选择 WSL / Git Bash / MSYS2 或说明如何安装 `arm-none-eabi-gcc` 后在可用的类 Unix shell 里构建；不要伪造二进制。
-     - 产物应在 `gx9-studio/out/GX9LDR.BIN`。预期：120,676 B，SHA-256 = 2658e807c7f693f24a2848e600a213887c5042953af9b40665bf82c95eb3debd。若构建失败或哈希不符：停下来报告完整报错，不要继续。
+     - 产物应在 `gx9-studio/out/GX9LDR.BIN`。预期：120,736 B，SHA-256 = 97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff。若构建失败或哈希不符：停下来报告完整报错，不要继续。
 3. 准备 NOVAUI.BIN：
    - **优先**使用 Release 中的 `NOVAUI.BIN`，或主仓库 `out/novaui-opt/NOVAUI_M.BIN` 复制到资产目录时改名为 `NOVAUI.BIN`（261,146 B，SHA-256 = 1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6）。
    - 如果该文件不存在，备选：`feat/custom-lut-only` 分支的 `gx9-studio/dist/NOVAUI.BIN`（321,924 B，SHA-256 = 209808f15dab64291e34d51b4118f3987b35646f75873556fa4a70497a7849eb）或 `out/novaui-opt/NOVAUI_C.BIN`（137,190 B，SHA-256 = 6b6ae4149633706681987ae6697e17cd16f44bc750451806a50c2af6d2c58e23）；在线获取 NOVAUI_M 可用 https://raw.githubusercontent.com/FuchaZ/gx9-nova-lab/main/out/novaui-opt/NOVAUI_M.BIN ；选备选时告诉我中文显示可能不如 M 版完整。
@@ -293,7 +293,7 @@
 2. 备份本机 EEPROM：关机插卡，模式转盘拨到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（这是进入 service mode 的组合）；开机后松开；立即同时按 AF/AE LOCK + MENU/SET + 左方向键进入工程菜单。选择 ROM BACKUP → DSC→SD。关机取卡，卡根应出现 GX9F.TXT、GX9A.TXT、GX9U.TXT；把这三个文件复制到电脑上的永久母版目录，并记录大小和 SHA-256（不要显示文件内容）。
 3. 生成解锁版三件套：用 `gx9_setpolicy.py` 对我备份的原始 GX9F.TXT 依次执行：`--verify`（应为 policy 0x0000）→ `--emit-edited` 生成候选 GX9F_policy1.txt → 对候选 `--verify`（应为 policy 0x0001）→ `--locate-policy`（确认只改 1 字节且定位为 0x01）。把解锁版重命名为 `GX9F.TXT`，和我原版的 `GX9A.TXT`、`GX9U.TXT` 一起复制到 SD 卡根目录；三个文件必须同时存在、缺一不可。写卡前先备份卡根已有文件。
 4. 写回解锁状态：满电插卡，再次进入工程菜单（同第 2 步按键），选择 ROM BACKUP → SD→DSC；等待写回完成，关机取卡。确认完成后，删除 SD 卡根的三件套（电脑母版永久保留）。如果相机提示“读取错误请检查此卡”，先检查三件套是否齐全、文件名是否正确，不要反复尝试。
-5. 刷写修改版引导固件：确认 `GX9__V15.bin` 已核对哈希并放在 SD 卡根（文件名两条下划线；卡根不要有其他固件文件）。关机、满电插卡，只按住回放键（▶）不放再拨电源开关开机（刷机不是 service mode 的按键组合）；出现 Ver. 1.6 更新提示时按确认。等待约 2 分钟，期间严禁断电、关机、拔卡或按键；相机会自动重启。明确告诉我：更新完成后菜单「版本显示」仍显示 Ver. 1.5 是正常现象，不是失败。之后关机取卡，立刻删除卡根 `GX9__V15.bin`。
+5. 刷写修改版引导固件：确认 `GX9__V15.bin` 已核对哈希并放在 SD 卡根（DC-GX9 文件名两条下划线；日版 DC-GX7MK3 须把同一文件原样改名为 `GX7M3V15.bin`（无下划线），二进制与哈希不变；卡根不要有其他固件文件）。关机、满电插卡，只按住回放键（▶）不放再拨电源开关开机（刷机不是 service mode 的按键组合）；出现 Ver. 1.6 更新提示时按确认。等待约 2 分钟，期间严禁断电、关机、拔卡或按键；相机会自动重启。明确告诉我：更新完成后菜单「版本显示」仍显示 Ver. 1.5 是正常现象，不是失败。之后关机取卡，立刻删除卡根对应的引导固件文件（`GX9__V15.bin` 或日版 `GX7M3V15.bin`）。
 6. 继续到阶段 4 写运行卡。
 
 【阶段 4：写运行卡（升级 / 首次安装第 6 步）】
@@ -323,7 +323,7 @@
 
 1. 备份卡根现有的 `GX9LDR.BIN`、`NOVAUI.BIN`、`GX9CFG.BIN` 与 `LUTS/`（旧 `NOVALUTS.BIN` 如有也一并备份）。
 2. 把以下文件复制到 **SD 卡根目录**（不要放进文件夹）：
-   - `GX9LDR.BIN`：当前 v15.0 移植构建（`2658e807…`，120,676 B，**真机验证通过 2026-12-17**）；上一版 `c55b8ddd…`（106,592 B）；旧构建见 [`docs/status.md`](docs/status.md) / [`CHANGELOG.md`](CHANGELOG.md)
+   - `GX9LDR.BIN`：当前 v15.0 移植构建（`97a8f208…`，120,736 B，**真机验证通过 2026-12-17**）；上一版 `c55b8ddd…`（106,592 B）；旧构建见 [`docs/status.md`](docs/status.md) / [`CHANGELOG.md`](CHANGELOG.md)
    - `NOVAUI.BIN`：精简版 M（`1d4d341d…`，261,146 B，MiSans 621 汉字）；备选 C（`6b6ae414…`，137,190 B）或原版（`209808f1…`，321,924 B）
    - `LUTS/`：放你自己的自定义 LUT（`1.S5L..64.S5L`，最多 **64** 个；`.cube` 放 `1.CUB..64.CUB` 或卡根 `CUSTOM1..8.CUB` 也可直接识别）；不需要 `NOVALUTS.BIN`；以前的 56 个内置 S5L 不用再拷，拷了也会当作普通自定义 LUT 显示
    - **配置兼容**：旧 `GX9CFG.BIN` 升级到纯自定义构建时只保留界面/水印设置；旧内置槽位的收藏与 LUT 配方会被重置（新版本会自动写回 `GX9CFG.BIN`）
@@ -335,7 +335,7 @@
 <a id="first-install"></a>
 ### 首次安装（全新 NOVA GX9 用户）
 
-适用于**原厂 DC-GX9（`MC282`）官方固件 v1.5**。需要：满电电池、SD 卡（建议先在相机内格式化）、一台电脑。
+适用于**原厂 DC-GX9 / 日版 DC-GX7MK3（`MC282`）官方固件 v1.5**。需要：满电电池、SD 卡（建议先在相机内格式化）、一台电脑。
 
 > [!CAUTION]
 > 首次安装会写入 EEPROM policy（1 字节）并刷写一次修改版引导固件——这是整个流程中**唯一有风险**的阶段。
@@ -377,21 +377,21 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 2. 选择 **`ROM BACKUP` → `SD → DSC`**，等待写回完成，关机取卡。
 3. 删除卡根的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`（电脑母版永久保留）。
 
-#### 第 5 步：刷写引导固件 `GX9__V15.bin`（仅需一次）
+#### 第 5 步：刷写引导固件 `GX9__V15.bin`（日版改名 `GX7M3V15.bin`）（仅需一次）
 
 > [!CAUTION]
 > **必须先完成第 4 步策略解锁，才能执行本步骤！** 刷写约 2 分钟，全程禁止断电、关机、拔卡或碰任何按键。
 
 1. 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载 `GX9__V15.bin`，
    核对 SHA-256：`e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918`。
-2. 确认文件名严格为 **`GX9__V15.bin`**（`GX9` 与 `V15` 之间是**两条下划线**），复制到 SD 卡根目录。
+2. 确认文件名按机型区分：DC-GX9 必须是 **`GX9__V15.bin`**（`GX9` 与 `V15` 之间是**两条下划线**）；日版 DC-GX7MK3 必须是 **`GX7M3V15.bin`**（无下划线，把同一个文件原样改名即可，内容与哈希不变）。复制到 SD 卡根目录。
 3. **进入刷机（固件更新）**：关机、满电插卡，**只按住回放键（▶）不放，再拨动电源开关开机**（不是 service mode 的组合键）；屏幕提示 **Ver. 1.6 更新**，确认。
 4. 等进度条走完、相机自动重启。**更新完成后，相机菜单「版本显示」仍然显示 `Ver. 1.5`——这是正常现象，不是刷机失败。**
-5. 关机取卡，**立刻删除卡根的 `GX9__V15.bin`**（避免以后误触发更新提示）。
+5. 关机取卡，**立刻删除卡根对应的引导固件文件**（`GX9__V15.bin` 或 `GX7M3V15.bin`，避免以后误触发更新提示）。
 
 #### 第 6 步：拷入卡运行时文件并冷启动
 
-1. 把 `GX9LDR.BIN`（v15.0 移植版 `2658e807…`，120,676 B，真机验证通过 2026-12-17）、`NOVAUI.BIN`（精简版 M `1d4d341d…`，261,146 B）复制到 SD 卡根目录，
+1. 把 `GX9LDR.BIN`（v15.0 移植版 `97a8f208…`，120,736 B，真机验证通过 2026-12-17）、`NOVAUI.BIN`（精简版 M `1d4d341d…`，261,146 B）复制到 SD 卡根目录，
    并把你的自定义 LUT（`1.S5L..64.S5L`，最多 64 个）放进卡根 `LUTS/`（不需要 `NOVALUTS.BIN`；旧版 v2 可回退使用 `8448c9ae…` + `NOVALUTS.BIN`）。
 2. 插回 SD 卡，**拔掉电池等约 30 秒**再装回电池开机（彻底冷启动）。
 3. 取景约 1 秒后，**长按 `MENU/SET` ≥ 0.5 秒**进入 NOVA GX9；如需极简 HUD，到 **显示 → 极简取景 HUD** 打开。
@@ -408,12 +408,12 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9
 cd gx9-nova-gx9/gx9-studio
 ./build.sh
-# → out/GX9LDR.BIN（120,676 B，SHA-256 2658e807…）
+# → out/GX9LDR.BIN（120,736 B，SHA-256 97a8f208…）
 ```
 
 - 依赖：`arm-none-eabi-gcc`（本机或 `gx9-studio/toolchain/`）与 `python3` / `python`；
   构建末尾自动运行 `tools/verify_gxld.py`（GXLD 头 / 内存上限 / 零 FPU）。
-- 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（当前 v15.0 移植构建 `__image=0x04758000..0x04775764`、`__bss=0x04775764..0x047dc4e4`，距 `0x047df000` 余 11,036 B、距 `0x047e0000` 余 15,132 B）。详细步骤与 host 测试见 [`docs/operations/build.md`](docs/operations/build.md)。
+- 约束：image ≤ 224 KiB（`0x38000`）；`__bss_end ≤ 0x047df000`（当前 v15.0 移植构建 `__image=0x04758000..0x047757a0`、`__bss=0x047757a0..0x047dc520`，距 `0x047df000` 余 10,976 B、距 `0x047e0000` 余 15,072 B）。详细步骤与 host 测试见 [`docs/operations/build.md`](docs/operations/build.md)。
 - 只构建 `GX9LDR.BIN`；`NOVAUI.BIN` 用 Release 的 M 版（`1d4d341d…`，261,146 B）或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名即可；LUT 用 `tools/bake_s5l_gx9.py` 从 `.cube` 烘焙。
 
 <a id="usage"></a>
@@ -546,7 +546,7 @@ cd gx9-nova-gx9/gx9-studio
 <details>
 <summary><b>LUT 浮窗怎么没显示？</b></summary>
 
-- 确认卡上的 `GX9LDR.BIN` 是**当前 v15.0 移植构建**（`2658e807…`，120,676 B），不是上游基础 v15.0（`4a424c4d…`）或旧版 v12.0（`e3e71b60…`）；
+- 确认卡上的 `GX9LDR.BIN` 是**当前 v15.0 移植构建**（`97a8f208…`，120,736 B），不是上游基础 v15.0（`4a424c4d…`）或旧版 v12.0（`e3e71b60…`）；
 - 在取景页**长按 `AF/AE` 约 0.6 秒**才唤出（不是短按，短按仍是相机的 AE 锁）；
 - 在 EVF / HDMI 非 1:1 视图下浮窗不绘制（回到 LCD 取景或 1:1 视图即可）。
 </details>
@@ -578,7 +578,7 @@ cd gx9-nova-gx9/gx9-studio
 ## 已知限制（v15.0 基座 + LUT 浮窗 v2）
 
 - **基座 v15.0**：水平仪 RAM 补丁、M 档测光偏差、闪光灯 / 测光图标等新增功能经上游主机测试 / ARM 模拟（水平仪 240 组对照），仍需更多实机反馈；Fn1 首页预览未移植；自定义 HUD 实时直方图仍可能为空；横拍画框水印为实现 0% 拉伸会轻微裁切上下边缘（可用「角标文字」或「复古日期」，RAW 不动）；EVF 下自定义 HUD 按视口缩放，原生 Fn 抽屉避让仅 3:2 背屏生效。
-- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，自定义 LUT 单槽缓存（A→B→A 会重读约 22.6 KB）；v15.0 移植构建 `2658e807…` 真机验证通过 2026-12-17；单台国行 GX9 验证。
+- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，自定义 LUT 单槽缓存（A→B→A 会重读约 22.6 KB）；v15.0 移植构建 `97a8f208…` 真机验证通过 2026-12-17；单台国行 GX9 验证。
 - 完整清单与判据：[`docs/open-issues.md`](docs/open-issues.md)（现行路线 N1–N6）；历史构建与证据见 [`docs/status.md`](docs/status.md) / [`CHANGELOG.md`](CHANGELOG.md)。
 
 <a id="developers"></a>
@@ -605,12 +605,12 @@ cd gx9-nova-gx9/gx9-studio
 | 位置 | 内容 |
 |---|---|
 | `main` | 文档 / 工具 / 知识库基线（本 README 所在分支） |
-| `feat/custom-lut-only` | **现行可构建源码**（v15.0 基座 + 纯自定义 LUT + 浮窗 v2 + 中文修复；`2658e807…`，120,676 B，真机验证 2026-12-17）；含 `gx9-studio/`、`build.sh` |
+| `feat/custom-lut-only` | **现行可构建源码**（v15.0 基座 + 纯自定义 LUT + 浮窗 v2 + 中文修复 + GX7MK3 机型白名单；`97a8f208…`，120,736 B）；含 `gx9-studio/`、`build.sh` |
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `docs/` · `archive/` | 现行文档（[`docs/README.md`](docs/README.md)）/ 历史文档与旧源码（[`archive/README.md`](archive/README.md)） |
-| `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.3.0（内置 v15.0 载荷，递归定位新分享包目录；原生 Windows 向导；写卡安全事务/自动回滚/恢复写卡前/集成 LUT/自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
-| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.2.0（纯 Python 标准库 + Tkinter；`/Volumes` + `diskutil` 卷探测、同样的安全事务/恢复/LUT/自动更新；`build-mac.sh` + GitHub Actions `.github/workflows/build-mac.yml` 构建 `.app`） |
+| `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.3.1（内置 v15.0 + GX7MK3 兼容载荷、顶栏独立「LUT 转换」入口，递归定位新分享包目录；原生 Windows 向导；写卡安全事务/自动回滚/恢复写卡前/集成 LUT/自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
+| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.3.1（纯 Python 标准库 + Tkinter；`/Volumes` + `diskutil` 卷探测、同样的安全事务/恢复/LUT/自动更新；`build-mac.sh` + GitHub Actions `.github/workflows/build-mac.yml` 构建 `.app`） |
 | `gx9-tool/` · `tools/` · `usb/` | 旧版实验性 Python 工具（已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考）/ 离线工具 / service-mode 工具（慎用） |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁、探针与早期研究脚本（历史参考） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |

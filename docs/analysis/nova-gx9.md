@@ -77,4 +77,4 @@ loader + `gx9_setpolicy.py` + `NOVALUTS.BIN`）。卡上运行的 `GX9LDR.BIN` �
   `NOVAUI.BIN` 与 `NOVALUTS.BIN` 与 v12.0 相同（`209808f1…` / `bd14acf9…`）；
   `NOVAX9-Studio-v14.1-SDCard.zip` `0707ece4…`；许可同步为 **AGPL-3.0**。
 - 合并到 `feat/custom-lut-only` 并保留 LUT 浮窗 v2 / 纯自定义 SD LUT / 2-bit+UTF-8 字库 / 水印中文回退；
-  当前自行构建 `GX9LDR.BIN` **109,884 B / `355bb137…`**（真机验证通过 2026-12-16；上游 Fn1 首页全屏预览不移植，保留本项目 LUT 浮窗 v2）。
+  （历史）v14.1 自建 `GX9LDR.BIN` 109,884 B / `355bb137…`；当前 v15.0 移植 + GX7MK3 兼容构建为 **120,736 B / `97a8f208…`**（基座真机 2026-12-17；上游 Fn1 首页全屏预览不移植，保留本项目 LUT 浮窗 v2）。
