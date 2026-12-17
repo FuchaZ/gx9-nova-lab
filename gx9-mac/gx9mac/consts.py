@@ -1,30 +1,43 @@
 # -*- coding: utf-8 -*-
-"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.2.0 保持一致）。"""
+"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.3.1 保持一致）。"""
 
 APP_NAME = "NOVA GX9 固件刷入助手"
-APP_VERSION = "1.2.0"
-EMBEDDED_RELEASE_TAG = "gx9-nova-v14.1"
-NOVA_VERSION = "NOVA GX9 v14.1 + LUT 浮窗 v2"
+APP_VERSION = "1.3.1"
+EMBEDDED_RELEASE_TAG = "gx9-nova-v15.1"
+NOVA_VERSION = "NOVA GX9 v15.0 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
 PROJECT_URL = "https://github.com/FuchaZ/gx9-nova-lab"
 
 LDR_NAME = "GX9LDR.BIN"
 UI_NAME = "NOVAUI.BIN"
 BOOT_NAME = "GX9__V15.bin"
+BOOT_NAME_JAPAN = "GX7M3V15.bin"
 BAKE_SCRIPT_NAME = "bake_s5l_gx9.py"
 
-LDR_SHA = "355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45"
-UI_SHA = "fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427"
+LDR_SHA = "97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff"
+UI_SHA = "1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6"
 BOOT_SHA = "e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918"
 OFFICIAL_SHA = "c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801"
 
-LDR_SIZE = 109884
-UI_SIZE = 254326
+LDR_SIZE = 120736
+UI_SIZE = 261146
 BOOT_SIZE = 102538240
 S5L17_SIZE = 22660
 
 EEPROM_F_FILE = "GX9F.TXT"
 EEPROM_A_FILE = "GX9A.TXT"
 EEPROM_U_FILE = "GX9U.TXT"
+
+
+def boot_name(japan_model: bool) -> str:
+    """DC-GX7MK3（日版）刷写引导固件时卡根需使用无下划线的 GX7M3V15.bin；DC-GX9 用 GX9__V15.bin。"""
+    return BOOT_NAME_JAPAN if japan_model else BOOT_NAME
+
+
+def is_boot_filename(name: str) -> bool:
+    nm = (name or "").lower()
+    if not nm.endswith(".bin"):
+        return False
+    return "gx9__v15" in nm or "gx7m3v15" in nm
 
 # 旧版遗留、备份后可安全清理的文件
 LEGACY_FILES = [
@@ -39,7 +52,7 @@ DISCLAIMER = (
     "本项目是非官方社区项目，与 Panasonic Corporation 没有任何隶属、合作、授权或背书关系。\n"
     "\n"
     "首次安装会修改相机的 EEPROM 安全策略（policy 0x0000 → 0x0001），并刷写修改版引导固件 "
-    "GX9__V15.bin（来自 hoangphi01/novax9，GPLv3）。这些操作存在风险，可能导致：\n"
+    "GX9__V15.bin（日版 DC-GX7MK3 使用相同内容的 GX7M3V15.bin；来自 hoangphi01/novax9，GPLv3）。这些操作存在风险，可能导致：\n"
     "  · 相机无法开机、启动循环、黑屏或反复重启；\n"
     "  · 相机硬件损坏、保修失效；\n"
     "  · SD 卡数据丢失。\n"

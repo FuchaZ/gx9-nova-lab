@@ -294,7 +294,7 @@ namespace NovaGx9
             uiRow = Row(Consts.UiName, "界面与中文字库 · 内置", Consts.UiSize, "？");
             policyRow = Row("gx9_setpolicy.py", "EEPROM 解锁脚本 · 内置", 0, "—");
             bakeRow = Row("bake_s5l_gx9.py", "LUT 烘焙脚本 · 内置", 0, "—");
-            bootRow = Row(Consts.BootName, "修改版引导固件 · 需自备（首次安装用）", 0, "？");
+            bootRow = Row(Consts.BootName, "修改版引导固件 · 需自备（首次安装用；日版机身用 GX7M3V15.bin）", 0, "？");
 
             Panel btns = new Panel();
             btns.BackColor = Color.Transparent;
@@ -311,7 +311,7 @@ namespace NovaGx9
             noteLabel = Label("", T.FSmall, T.Text2);
             AddRaw(noteLabel, 44, 4);
 
-            Info("内置文件的 SHA-256 会在每次启动时核对。引导固件有 102 MB，不会打包进 exe；请把它放在本程序旁的「素材\\引导固件-修改版」文件夹，或点「手动选择引导固件…」。");
+            Info("内置文件的 SHA-256 会在每次启动时核对。引导固件有 102 MB，不会打包进 exe；请把它放在本程序旁的「素材\\引导固件-修改版」文件夹（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin，两者内容相同、仅文件名不同），或点「手动选择引导固件…」。");
 
             Link("打开项目主页（需要联网）", delegate
             {
@@ -418,17 +418,17 @@ namespace NovaGx9
                         bootRow.Sha.Text = "—";
                         bootRow.Desc.Text = "修改版引导固件 · 未找到（首次安装必需）";
                         SetPill(bootRow, "需要提供", false);
-                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到本程序旁的「素材\\引导固件-修改版」文件夹（分享包则是「03-首次安装（仅未解锁机身）」里的引导固件文件夹），或点「手动选择引导固件…」。";
+                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到本程序旁的「素材\\引导固件-修改版」文件夹（日版机身可改名为 GX7M3V15.bin，内容相同；分享包则是「03-首次安装（仅未解锁机身）」里的引导固件文件夹），或点「手动选择引导固件…」。";
                         noteLabel.ForeColor = T.Danger;
                     }
                 }
                 if (bootOk) noteLabel.Text = "引导固件已通过 SHA-256 校验，可以继续。";
-                else if (noteLabel.Text == "") noteLabel.Text = "首次安装还需要修改版引导固件 GX9__V15.bin（102,538,240 B）。";
+                else if (noteLabel.Text == "") noteLabel.Text = "首次安装还需要修改版引导固件（DC-GX9 用 GX9__V15.bin，日版用 GX7M3V15.bin，内容相同；102,538,240 B）。";
                 if (!bootOk && S.Mode != InstallMode.FirstInstall)
                 {
                     SetPill(bootRow, "可选", true);
                     bootRow.Pill.Set("可选", Color.FromArgb(241, 245, 249), T.Text2);
-                    noteLabel.Text = "已解锁机身升级不需要引导固件；只有「首次安装」才需要 GX9__V15.bin。";
+                    noteLabel.Text = "已解锁机身升级不需要引导固件；只有「首次安装」才需要引导固件（GX9__V15.bin 或日版 GX7M3V15.bin）。";
                     noteLabel.ForeColor = T.Text2;
                 }
                 else if (bootOk) noteLabel.ForeColor = T.Success;
@@ -500,7 +500,7 @@ namespace NovaGx9
         {
             using (OpenFileDialog d = new OpenFileDialog())
             {
-                d.Title = "选择修改版引导固件 GX9__V15.bin";
+                d.Title = "选择修改版引导固件（GX9__V15.bin / 日版 GX7M3V15.bin）";
                 d.Filter = "固件文件 (*.bin)|*.bin|所有文件 (*.*)|*.*";
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 string kind = Locator.Classify(d.FileName);
@@ -514,7 +514,7 @@ namespace NovaGx9
                     MessageBox.Show(this,
                         "你选的是官方原厂 v1.5 固件（哈希 " + Fs.ShortHash(Consts.OfficialSha) + "）。\r\n\r\n" +
                         "它只能用于“相机低于 1.5 时升级到 1.5”，不能当作引导固件刷写，否则安装不会生效。\r\n" +
-                        "请选择来自 novax9 v0.1.0 的修改版 GX9__V15.bin。",
+                        "请选择来自 novax9 v0.1.0 的修改版引导固件（DC-GX9 为 GX9__V15.bin，日版 GX7 Mark III 为 GX7M3V15.bin，内容相同）。",
                         "文件不对", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 else

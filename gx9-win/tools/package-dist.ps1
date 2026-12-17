@@ -76,7 +76,7 @@ foreach ($m in $docMap) {
 }
 
 $lines = @()
-$lines += "NOVA GX9 固件刷入助手 1.2.0 · 文件校验"
+$lines += "NOVA GX9 固件刷入助手 1.3.1 · 文件校验"
 $lines += ("生成时间：" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 $lines += ""
 foreach ($item in @(
@@ -94,8 +94,8 @@ foreach ($item in @(
 }
 $lines += ""
 $lines += "内置文件校验（程序内自动核对）："
-$lines += "355bb137cf51589a68ec117d344a132dc36b2bb1b8147436dadae279d38f2a45  GX9LDR.BIN (109884 B)"
-$lines += "fbc83da59640c3ea04a3b99011102b31090c277ae18793c301a2a39fe6277427  NOVAUI.BIN (254326 B)"
+$lines += "97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff  GX9LDR.BIN (120736 B)"
+$lines += "1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6  NOVAUI.BIN (261146 B)"
 $lines += "0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72  gx9_setpolicy.py"
 $lines += "06d1a4b1fcec86b01d51e30c0ff772954081ffc82276b3a03982fa58b8f7e73c  bake_s5l_gx9.py"
 $utf8bom = New-Object System.Text.UTF8Encoding($true)

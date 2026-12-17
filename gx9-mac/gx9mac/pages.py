@@ -286,7 +286,7 @@ class AssetsPage(PageBase):
         self.ui_row = AssetRow(self, consts.UI_NAME, "界面与中文字库 · 内置", _fmt(consts.UI_SIZE), "？")
         self.policy_row = AssetRow(self, assets.policy_script_name(), "EEPROM 解锁脚本 · 内置", "—", "—")
         self.bake_row = AssetRow(self, consts.BAKE_SCRIPT_NAME, "LUT 烘焙脚本 · 内置", "—", "—")
-        self.boot_row = AssetRow(self, consts.BOOT_NAME, "修改版引导固件 · 需自备（首次安装用）", "—", "—")
+        self.boot_row = AssetRow(self, consts.BOOT_NAME, "修改版引导固件 · 需自备（首次安装用；日版机身用 GX7M3V15.bin）", "—", "—")
 
         row = tk.Frame(self.body, bg=BG)
         row.pack(fill="x", pady=(0, 8))
@@ -299,7 +299,7 @@ class AssetsPage(PageBase):
         self.bind_wrap(self.note_label, 740)
         self.callout("info",
                      "内置文件的 SHA-256 会在每次启动时核对。引导固件有 102 MB，不会打包进应用；请把它放在应用所在文件夹附近"
-                     "（例如分享包的「首次安装-引导层」目录），或点「手动选择引导固件」。")
+                     "（例如分享包的「首次安装-引导层」目录；DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同、仅文件名不同），或点「手动选择引导固件…」。")
         self.link(self.body, "打开项目主页（需要联网）", lambda: fsutil.open_url(consts.PROJECT_URL))
 
     def on_enter(self):
@@ -349,12 +349,12 @@ class AssetsPage(PageBase):
                 self.boot_row.desc.configure(text="修改版引导固件 · 未找到（首次安装必需）")
                 self.boot_row.pill.set("需要提供", False)
                 self.note_label.configure(
-                    text=note + " 请把 GX9__V15.bin 放到应用旁边的文件夹（例如分享包的「首次安装-引导层」），或点「手动选择引导固件…」。",
+                    text=note + " 请把 GX9__V15.bin 放到应用旁边的文件夹（例如分享包的「首次安装-引导层」；日版机身可改名为 GX7M3V15.bin，内容相同），或点「手动选择引导固件…」。",
                     fg=DANGER)
 
         if not self.boot_ok and self.S.mode != InstallMode.FIRST_INSTALL:
             self.boot_row.pill.set("可选", True, neutral=True)
-            self.note_label.configure(text="已解锁机身升级不需要引导固件；只有「首次安装」才需要 GX9__V15.bin。", fg=TEXT2)
+            self.note_label.configure(text="已解锁机身升级不需要引导固件；只有「首次安装」才需要引导固件（GX9__V15.bin 或日版 GX7M3V15.bin）。", fg=TEXT2)
         elif self.boot_ok:
             self.note_label.configure(text="引导固件已通过 SHA-256 校验，可以继续。", fg=SUCCESS)
         self.update_nav()
@@ -400,7 +400,7 @@ class AssetsPage(PageBase):
 
     def pick_boot(self):
         fn = filedialog.askopenfilename(
-            title="选择修改版引导固件 GX9__V15.bin", parent=self,
+            title="选择修改版引导固件（GX9__V15.bin / 日版 GX7M3V15.bin）", parent=self,
             filetypes=[("固件文件 (*.bin)", "*.bin"), ("所有文件", "*.*")])
         if not fn:
             return
@@ -413,7 +413,7 @@ class AssetsPage(PageBase):
                 "文件不对",
                 "你选的是官方原厂 v1.5 固件（哈希 %s）。\n\n"
                 "它只能用于“相机低于 1.5 时升级到 1.5”，不能当作引导固件刷写，否则安装不会生效。\n"
-                "请选择来自 novax9 v0.1.0 的修改版 GX9__V15.bin。" % _short_hash(consts.OFFICIAL_SHA),
+                "请选择来自 novax9 v0.1.0 的修改版引导固件（DC-GX9 为 GX9__V15.bin，日版 GX7 Mark III 为 GX7M3V15.bin，内容相同）。" % _short_hash(consts.OFFICIAL_SHA),
                 parent=self)
         else:
             messagebox.showwarning(
@@ -704,7 +704,7 @@ class EepromPage(PageBase):
     def build(self):
         self.copied = False
         self.callout("warn",
-                     "这一步在相机上手动完成。请确保：机身是 DC-GX9（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（格式化会清空整张卡，请先把卡里的照片备份到电脑）。")
+                     "这一步在相机上手动完成。请确保：机身是 DC-GX9 或 DC-GX7MK3（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（格式化会清空整张卡，请先把卡里的照片备份到电脑）。")
         self.step_card("1", "关机，插卡，模式转盘拨到 P。")
         self.step_card("2", "同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机。开机后松开按键。")
         self.step_card("3", "立即同时按 AF/AE LOCK + MENU/SET + 左方向键，进入工程菜单。")
@@ -1001,6 +1001,15 @@ class FirmwarePage(PageBase):
         self._timer_job = None
         self.callout("danger",
                      "刷写修改版引导固件会让相机接受未签名固件。断电或拔卡可能导致相机变砖。确认电池满电，并且你已经接受这个风险。")
+        model_row = tk.Frame(self.body, bg=BG)
+        model_row.pack(fill="x", pady=(0, 6))
+        tk.Label(model_row, text="相机机型（设置 → 版本显示）", font=F_SMALL, fg=TEXT2, bg=BG).pack(side="left")
+        self.model_box = ttk.Combobox(
+            model_row, values=["DC-GX9（默认，非日版）", "DC-GX7MK3（日版 GX7 Mark III）"],
+            state="readonly", width=30, font=F_SMALL)
+        self.model_box.current(0)
+        self.model_box.pack(side="left", padx=(8, 0))
+        self.model_box.bind("<<ComboboxSelected>>", self._on_model_change)
         self.firmware_state = tk.Label(self.body, text="", font=F_SMALL, fg=TEXT2, bg=BG,
                                        anchor="w", justify="left")
         self.firmware_state.pack(fill="x", pady=(0, 6))
@@ -1018,7 +1027,7 @@ class FirmwarePage(PageBase):
         self.check(self.body, "我确认卡根没有其他固件文件（运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 除外）。", self.no_other_var).pack(fill="x", pady=(0, 8))
         self.callout("info",
                      "复制完成后，按下面 5 步在相机上刷写。刷写完成后，相机菜单「设置 → 版本显示」仍然显示 Ver. 1.5 是正常现象，不是失败。")
-        self.step_card("1", "确认相机电池满电。插回相机前，确认卡根没有其他 .bin 固件文件（例如别的 GX9__V15.bin 副本）；运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 可以保留。")
+        self.step_card("1", "确认相机电池满电。本工具会按所选机型写入正确文件名（DC-GX9 → GX9__V15.bin，日版 DC-GX7MK3 → GX7M3V15.bin）。插回相机前，确认卡根没有其他 .bin 固件文件；运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 可以保留。")
         self.step_card("2", "在访达里推出 SD 卡，插回相机，关机。")
         self.step_card("3", "只按住 回放键（▶） 不放，再拨电源开关开机。出现 Ver. 1.6 更新提示时按确认。")
         self.step_card("4", "等待约 2 分钟。期间不要碰任何按键，不要断电、关机或拔卡。相机会自动重启。")
@@ -1035,11 +1044,19 @@ class FirmwarePage(PageBase):
         self.no_other_var.set(False)
         self.done = bool(self.S.firmware_flashed)
         self.copied = bool(self.S.firmware_copied)
+        self.model_box.current(1 if self.S.japan_model else 0)
+        self.model_box.configure(state="disabled" if self.done else "readonly")
         if self.done:
             self.firmware_state.configure(text="✓ 引导固件已刷写，卡根已清理。", fg=SUCCESS)
             self.done_btn.configure(state="disabled")
         else:
             self.done_btn.configure(state="normal")
+            self.find_firmware(False)
+        self.update_nav()
+
+    def _on_model_change(self, _e=None):
+        self.S.japan_model = (self.model_box.current() == 1)
+        if not self.done:
             self.find_firmware(False)
         self.update_nav()
 
@@ -1053,16 +1070,20 @@ class FirmwarePage(PageBase):
             elif show_message:
                 messagebox.showwarning(
                     "没有找到引导固件",
-                    note + "\n\n请把它放到应用旁边的文件夹（例如分享包的「首次安装-引导层」），或在「检查文件」页手动选择。",
+                    note + "\n\n请把它放到应用旁边的文件夹（例如分享包的「首次安装-引导层」；DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同），或在「检查文件」页手动选择。",
                     parent=self)
+        target = consts.boot_name(self.S.japan_model)
         if path and Path(path).is_file():
             size = Path(path).stat().st_size
             self.firmware_state.configure(
-                text="引导固件：%s\n大小 %s，SHA-256 %s" % (path, _fmt(size), _short_hash(consts.BOOT_SHA)),
+                text="引导固件：%s\n写入卡根文件名：%s%s\n大小 %s，SHA-256 %s" % (
+                    path, target, "（日版机型，由工具自动改名）" if self.S.japan_model else "",
+                    _fmt(size), _short_hash(consts.BOOT_SHA)),
                 fg=TEXT2)
             self.copy_btn.configure(state="normal")
         else:
-            self.firmware_state.configure(text="没有找到修改版引导固件 GX9__V15.bin。", fg=DANGER)
+            self.firmware_state.configure(
+                text="没有找到修改版引导固件（GX9__V15.bin；日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同）。", fg=DANGER)
             self.copy_btn.configure(state="disabled")
 
     def copy_firmware(self):
@@ -1074,6 +1095,7 @@ class FirmwarePage(PageBase):
         boot = self.S.boot_firmware_path
         if not boot or not Path(boot).is_file():
             return
+        target = consts.boot_name(self.S.japan_model)
         self.copy_btn.configure(state="disabled")
         try:
             others = []
@@ -1086,24 +1108,24 @@ class FirmwarePage(PageBase):
                     continue
                 if name.startswith("._"):  # macOS AppleDouble 元数据文件
                     continue
-                if name.lower() in (consts.BOOT_NAME.lower(), consts.LDR_NAME.lower(), consts.UI_NAME.lower(),
+                if name.lower() in (target.lower(), consts.LDR_NAME.lower(), consts.UI_NAME.lower(),
                                     "novaluts.bin", "gx9cfg.bin"):
                     continue
                 others.append(name)
             if others:
                 messagebox.showwarning(
                     "卡根不干净",
-                    "卡根还有其他固件文件：\n%s\n\n请先备份并删除它们，卡根只能保留 GX9__V15.bin 一个固件文件。"
-                    % "、".join(others), parent=self)
+                    "卡根还有其他固件文件：\n%s\n\n请先备份并删除它们，卡根只能保留 %s 一个固件文件。"
+                    % ("、".join(others), target), parent=self)
                 return
             if assets.classify_file(boot) != "boot":
                 messagebox.showwarning("文件不对", "这个文件的哈希不是修改版引导固件，已停止。", parent=self)
                 return
-            dst = root_p / consts.BOOT_NAME
+            dst = root_p / target
             tx = None
             try:
                 tx = CardTx.begin(self.S.card_root, "写入修改版引导固件")
-                tx.write_file(consts.BOOT_NAME, boot)
+                tx.write_file(target, boot)
                 tx.commit()
                 self.S.last_tx_dir = tx.dir
             except Exception as tex:  # noqa: BLE001
@@ -1111,15 +1133,17 @@ class FirmwarePage(PageBase):
                 raise fsutil.ToolError(str(tex) + ("（已自动回滚）" if not errs else "（回滚问题：" + "；".join(errs) + "）"))
             self.copied = True
             self.S.firmware_copied = True
+            self.S.firmware_target_name = target
             sha = fsutil.sha256_file(dst)
             self.firmware_state.configure(
-                text="✓ 已复制到 %s\nSHA-256 %s（读回校验通过）\n写入前自动备份：%s" % (dst, _short_hash(sha), tx.dir),
+                text="✓ 已复制到 %s\n文件名：%s\nSHA-256 %s（读回校验通过）；写入前自动备份：%s"
+                     % (dst, target, _short_hash(sha), tx.dir),
                 fg=SUCCESS)
             messagebox.showinfo(
                 "下一步在相机上操作",
-                "引导固件已写入卡根并校验通过。\n\n"
+                "引导固件已写入卡根（文件名：%s）并校验通过。\n\n"
                 "现在：在访达里推出 SD 卡 → 插回相机 → 关机 → 只按住回放键（▶）再拨电源开关 → "
-                "出现 Ver.1.6 更新提示时按确认 → 等待约 2 分钟。", parent=self)
+                "出现 Ver.1.6 更新提示时按确认 → 等待约 2 分钟。" % target, parent=self)
         except Exception as ex:  # noqa: BLE001
             messagebox.showerror("错误", "复制失败：" + str(ex), parent=self)
         finally:
@@ -1149,20 +1173,22 @@ class FirmwarePage(PageBase):
         if not self.copied:
             messagebox.showinfo("请先复制", "还没有把引导固件复制到卡根。", parent=self)
             return
+        target = self.S.firmware_target_name or consts.boot_name(self.S.japan_model)
         if not messagebox.askyesno(
                 "确认刷写完成",
                 "请确认：相机已经自动重启，屏幕回到取景界面，并且你已经把 SD 卡插回电脑。\n\n"
-                "现在会删除卡根目录的 GX9__V15.bin，避免下次开机重复刷写。\n\n确定已完成刷写吗？", parent=self):
+                "现在会删除卡根目录的 %s，避免下次开机重复刷写。\n\n确定已完成刷写吗？" % target, parent=self):
             return
         tx = None
         try:
             tx = CardTx.begin(self.S.card_root, "删除引导固件")
-            tx.delete(consts.BOOT_NAME)
+            tx.delete(target)
             tx.commit()
             self.S.last_tx_dir = tx.dir
             self.done = True
             self.S.firmware_flashed = True
-            self.firmware_state.configure(text="✓ 刷写完成，卡根固件已删除。版本显示仍为 1.5 是正常的。", fg=SUCCESS)
+            self.firmware_state.configure(
+                text="✓ 刷写完成，卡根固件 %s 已删除。版本显示仍为 1.5 是正常的。" % target, fg=SUCCESS)
             if self._timer_job is not None:
                 try:
                     self.after_cancel(self._timer_job)
@@ -1170,6 +1196,7 @@ class FirmwarePage(PageBase):
                     pass
                 self._timer_job = None
             self.done_btn.configure(state="disabled")
+            self.model_box.configure(state="disabled")
             messagebox.showinfo("刷写完成", "完成。接下来继续写运行卡（GX9LDR.BIN / NOVAUI.BIN）。", parent=self)
             self.update_nav()
         except Exception as ex:  # noqa: BLE001

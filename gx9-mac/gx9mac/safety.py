@@ -24,7 +24,7 @@ from .fsutil import (
 )
 
 _WHITELIST_ROOT = {
-    "GX9LDR.BIN", "NOVAUI.BIN", "NOVALUTS.BIN", "GX9__V15.BIN",
+    "GX9LDR.BIN", "NOVAUI.BIN", "NOVALUTS.BIN", "GX9__V15.BIN", "GX7M3V15.BIN",
     "GX9F.TXT", "GX9A.TXT", "GX9U.TXT", "GX9CFG.BIN",
 }
 _WHITELIST_ROOT |= {x.upper() for x in consts.LEGACY_FILES}

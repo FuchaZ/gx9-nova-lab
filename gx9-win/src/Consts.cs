@@ -7,21 +7,22 @@ namespace NovaGx9
     static class Consts
     {
         public const string AppName = "NOVA GX9 固件刷入助手";
-        public const string AppVersion = "1.3.0";
-        public const string EmbeddedReleaseTag = "gx9-nova-v15.0";
-        public const string NovaVersion = "NOVA GX9 v15.0 移植版 + LUT 浮窗 v2";
+        public const string AppVersion = "1.3.1";
+        public const string EmbeddedReleaseTag = "gx9-nova-v15.1";
+        public const string NovaVersion = "NOVA GX9 v15.0 移植版（GX7MK3 兼容） + LUT 浮窗 v2";
         public const string ProjectUrl = "https://github.com/FuchaZ/gx9-nova-lab";
 
         public const string LdrName = "GX9LDR.BIN";
         public const string UiName = "NOVAUI.BIN";
         public const string BootName = "GX9__V15.bin";
+        public const string BootNameJapan = "GX7M3V15.bin";
 
-        public const string LdrSha = "2658e807c7f693f24a2848e600a213887c5042953af9b40665bf82c95eb3debd";
+        public const string LdrSha = "97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff";
         public const string UiSha = "1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6";
         public const string BootSha = "e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918";
         public const string OfficialSha = "c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801";
 
-        public const long LdrSize = 120676;
+        public const long LdrSize = 120736;
         public const long UiSize = 261146;
         public const long BootSize = 102538240;
         public const int S5L17Size = 22660;
@@ -29,6 +30,20 @@ namespace NovaGx9
         public const string EepromFFile = "GX9F.TXT";
         public const string EepromAFile = "GX9A.TXT";
         public const string EepromUFile = "GX9U.TXT";
+
+        /// <summary>DC-GX7MK3（日版 GX7 Mark III）刷写引导固件时卡根需使用无下划线的 GX7M3V15.bin；DC-GX9 用 GX9__V15.bin。</summary>
+        public static string BootNameFor(bool japanModel)
+        {
+            return japanModel ? BootNameJapan : BootName;
+        }
+
+        public static bool IsBootFilename(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            if (!name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase)) return false;
+            return name.IndexOf("GX9__V15", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("GX7M3V15", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
 
         // Files that older builds left behind and that are safe to remove after a backup.
         public static readonly string[] LegacyFiles = new string[]
@@ -47,7 +62,7 @@ namespace NovaGx9
             "本项目是非官方社区项目，与 Panasonic Corporation 没有任何隶属、合作、授权或背书关系。\r\n" +
             "\r\n" +
             "首次安装会修改相机的 EEPROM 安全策略（policy 0x0000 → 0x0001），并刷写修改版引导固件 " +
-            "GX9__V15.bin（来自 hoangphi01/novax9，GPLv3）。这些操作存在风险，可能导致：\r\n" +
+            "GX9__V15.bin（日版 DC-GX7MK3 使用相同内容的 GX7M3V15.bin；来自 hoangphi01/novax9，GPLv3）。这些操作存在风险，可能导致：\r\n" +
             "  · 相机无法开机、启动循环、黑屏或反复重启；\r\n" +
             "  · 相机硬件损坏、保修失效；\r\n" +
             "  · SD 卡数据丢失。\r\n" +

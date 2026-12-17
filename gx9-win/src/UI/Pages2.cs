@@ -817,7 +817,7 @@ namespace NovaGx9
 
         void Build()
         {
-            Warn("这一步在相机上手动完成。请确保：机身是 DC-GX9（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（格式化会清空整张卡，请先把卡里的照片备份到电脑）。");
+            Warn("这一步在相机上手动完成。请确保：机身是 DC-GX9 或 DC-GX7MK3（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（格式化会清空整张卡，请先把卡里的照片备份到电脑）。");
 
             AddStepCard("1", "关机，插卡，模式转盘拨到 P。");
             AddStepCard("2", "同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机。开机后松开按键。");
@@ -1199,6 +1199,8 @@ namespace NovaGx9
         RButton doneButton;
         CheckBox fullBattery;
         CheckBox noOther;
+        ComboBox modelBox;
+        bool syncModel;
         Label timerLabel;
         Timer timer;
         int secondsLeft;
@@ -1217,8 +1219,29 @@ namespace NovaGx9
         {
             Danger("刷写修改版引导固件会让相机接受未签名固件。断电或拔卡可能导致相机变砖。确认电池满电，并且你已经接受这个风险。");
 
+            Panel modelRow = new Panel();
+            modelRow.BackColor = Color.Transparent;
+            Label modelLabel = Label("相机机型（看「设置 → 版本显示」）", T.FSmall, T.Text2);
+            modelLabel.SetBounds(0, 10, 220, 20);
+            modelRow.Controls.Add(modelLabel);
+            modelBox = new ComboBox();
+            modelBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            modelBox.Font = T.FSmall;
+            modelBox.Items.Add("DC-GX9（默认，非日版）");
+            modelBox.Items.Add("DC-GX7MK3（日版 GX7 Mark III）");
+            modelBox.SetBounds(224, 6, 320, 26);
+            modelBox.SelectedIndexChanged += delegate
+            {
+                if (syncModel) return;
+                S.JapanModel = modelBox.SelectedIndex == 1;
+                if (!done) FindFirmware(false);
+                UpdateNav();
+            };
+            modelRow.Controls.Add(modelBox);
+            AddRaw(modelRow, 40, 6);
+
             firmwareState = Label("", T.FSmall, T.Text2);
-            AddRaw(firmwareState, 40, 6);
+            AddRaw(firmwareState, 56, 6);
 
             Panel row = new Panel();
             row.BackColor = Color.Transparent;
@@ -1239,7 +1262,7 @@ namespace NovaGx9
 
             Info("复制完成后，按下面 5 步在相机上刷写。刷写完成后，相机菜单「设置 → 版本显示」仍然显示 Ver. 1.5 是正常现象，不是失败。");
 
-            AddStepCard("1", "确认相机电池满电。插回相机前，确认卡根没有其他 .bin 固件文件（例如别的 GX9__V15.bin 副本）；运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 可以保留。");
+            AddStepCard("1", "确认相机电池满电。本工具会按所选机型写入正确文件名（DC-GX9 → GX9__V15.bin，日版 DC-GX7MK3 → GX7M3V15.bin）。插回相机前，确认卡根没有其他 .bin 固件文件；运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 可以保留。");
             AddStepCard("2", "安全弹出 SD 卡，插回相机，关机。");
             AddStepCard("3", "只按住 回放键（▶） 不放，再拨电源开关开机。出现 Ver. 1.6 更新提示时按确认。");
             AddStepCard("4", "等待约 2 分钟。期间不要碰任何按键，不要断电、关机或拔卡。相机会自动重启。");
@@ -1281,6 +1304,10 @@ namespace NovaGx9
             noOther.Checked = false;
             done = S.FirmwareFlashed;
             copied = S.FirmwareCopied;
+            syncModel = true;
+            modelBox.SelectedIndex = S.JapanModel ? 1 : 0;
+            syncModel = false;
+            modelBox.Enabled = !done;
             if (done)
             {
                 firmwareState.Text = "✓ 引导固件已刷写，卡根已清理。";
@@ -1302,21 +1329,23 @@ namespace NovaGx9
                 if (p != "") S.BootFirmwarePath = p;
                 else if (showMessage)
                 {
-                    MessageBox.Show(this, note + "\r\n\r\n请把它放到程序旁边的「素材\\引导固件-修改版」目录，或在「检查文件」页手动选择。",
+                    MessageBox.Show(this, note + "\r\n\r\n请把它放到程序旁边的「素材\\引导固件-修改版」目录（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同），或在「检查文件」页手动选择。",
                         "没有找到引导固件", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
             if (!string.IsNullOrEmpty(S.BootFirmwarePath) && File.Exists(S.BootFirmwarePath))
             {
-                firmwareState.Text = "引导固件：" + S.BootFirmwarePath + "\r\n大小 " +
+                string target = Consts.BootNameFor(S.JapanModel);
+                firmwareState.Text = "引导固件：" + S.BootFirmwarePath + "\r\n写入卡根文件名：" + target +
+                    (S.JapanModel ? "（日版机型，由工具自动改名）" : "") + "\r\n大小 " +
                     Fs.FormatSize(new FileInfo(S.BootFirmwarePath).Length) + "，SHA-256 " + Fs.ShortHash(Consts.BootSha);
                 firmwareState.ForeColor = T.Text2;
-                firmwareState.Height = T.U(40);
+                firmwareState.Height = T.U(56);
                 copyButton.Enabled = true;
             }
             else
             {
-                firmwareState.Text = "没有找到修改版引导固件 GX9__V15.bin。";
+                firmwareState.Text = "没有找到修改版引导固件（GX9__V15.bin；日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同）。";
                 firmwareState.ForeColor = T.Danger;
                 copyButton.Enabled = false;
             }
@@ -1335,12 +1364,12 @@ namespace NovaGx9
             copyButton.Enabled = false;
             try
             {
-                // card root must not contain other firmware files
+                string target = Consts.BootNameFor(S.JapanModel);
                 List<string> others = new List<string>();
                 foreach (string p in Directory.GetFiles(S.CardRoot, "*.bin"))
                 {
                     string name = Path.GetFileName(p);
-                    if (string.Equals(name, Consts.BootName, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(name, target, StringComparison.OrdinalIgnoreCase)) continue;
                     if (string.Equals(name, Consts.LdrName, StringComparison.OrdinalIgnoreCase)) continue;
                     if (string.Equals(name, Consts.UiName, StringComparison.OrdinalIgnoreCase)) continue;
                     if (string.Equals(name, "NOVALUTS.BIN", StringComparison.OrdinalIgnoreCase)) continue;
@@ -1350,7 +1379,7 @@ namespace NovaGx9
                 if (others.Count > 0)
                 {
                     MessageBox.Show(this, "卡根还有其他固件文件：\r\n" + string.Join("、", others.ToArray()) +
-                        "\r\n\r\n请先备份并删除它们，卡根只能保留 GX9__V15.bin 一个固件文件。",
+                        "\r\n\r\n请先备份并删除它们，卡根只能保留 " + target + " 一个固件文件。",
                         "卡根不干净", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
@@ -1361,11 +1390,11 @@ namespace NovaGx9
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                string dst = Path.Combine(S.CardRoot, Consts.BootName);
+                string dst = Path.Combine(S.CardRoot, target);
                 CardTx tx = CardTx.Begin(S.CardRoot, "写入修改版引导固件", false);
                 try
                 {
-                    tx.WriteFile(Consts.BootName, S.BootFirmwarePath, null);
+                    tx.WriteFile(target, S.BootFirmwarePath, null);
                     tx.Commit();
                     S.LastTxDir = tx.Dir;
                 }
@@ -1376,11 +1405,12 @@ namespace NovaGx9
                 }
                 copied = true;
                 S.FirmwareCopied = true;
-                firmwareState.Text = "✓ 已复制到 " + dst + "\r\nSHA-256 " + Fs.ShortHash(Fs.Sha256File(dst)) + "（读回校验通过）\r\n写入前自动备份：" + tx.Dir;
+                S.FirmwareTargetName = target;
+                firmwareState.Text = "✓ 已复制到 " + dst + "\r\n文件名：" + target + "\r\nSHA-256 " + Fs.ShortHash(Fs.Sha256File(dst)) + "（读回校验通过）；写入前自动备份：" + tx.Dir;
                 firmwareState.ForeColor = T.Success;
-                firmwareState.Height = T.U(40);
+                firmwareState.Height = T.U(56);
                 MessageBox.Show(this,
-                    "引导固件已写入卡根并校验通过。\r\n\r\n" +
+                    "引导固件已写入卡根（文件名：" + target + "）并校验通过。\r\n\r\n" +
                     "现在：安全弹出 SD 卡 → 插回相机 → 关机 → 只按住回放键（▶）再拨电源开关 → 出现 Ver.1.6 更新提示时按确认 → 等待约 2 分钟。",
                     "下一步在相机上操作", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
@@ -1425,23 +1455,25 @@ namespace NovaGx9
                 MessageBox.Show(this, "还没有把引导固件复制到卡根。", "请先复制", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            string target = string.IsNullOrEmpty(S.FirmwareTargetName) ? Consts.BootNameFor(S.JapanModel) : S.FirmwareTargetName;
             if (MessageBox.Show(this,
                 "请确认：相机已经自动重启，屏幕回到取景界面，并且你已经把 SD 卡插回电脑。\r\n\r\n" +
-                "现在会删除卡根目录的 GX9__V15.bin，避免下次开机重复刷写。\r\n\r\n确定已完成刷写吗？",
+                "现在会删除卡根目录的 " + target + "，避免下次开机重复刷写。\r\n\r\n确定已完成刷写吗？",
                 "确认刷写完成", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             CardTx tx = null;
             try
             {
                 tx = CardTx.Begin(S.CardRoot, "删除引导固件", false);
-                tx.Delete(Consts.BootName);
+                tx.Delete(target);
                 tx.Commit();
                 S.LastTxDir = tx.Dir;
                 done = true;
                 S.FirmwareFlashed = true;
-                firmwareState.Text = "✓ 刷写完成，卡根固件已删除。版本显示仍为 1.5 是正常的。";
+                firmwareState.Text = "✓ 刷写完成，卡根固件 " + target + " 已删除。版本显示仍为 1.5 是正常的。";
                 firmwareState.ForeColor = T.Success;
                 timer.Stop();
                 doneButton.Enabled = false;
+                modelBox.Enabled = false;
                 MessageBox.Show(this, "完成。接下来继续写运行卡（GX9LDR.BIN / NOVAUI.BIN）。", "刷写完成",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 UpdateNav();

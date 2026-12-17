@@ -62,6 +62,8 @@ namespace NovaGx9
         public bool FirmwareCopied;
         public bool FirmwareFlashed;
         public string BootFirmwarePath = "";
+        public bool JapanModel;
+        public string FirmwareTargetName = "";
 
         public List<LutBaker.LutFile> Luts = new List<LutBaker.LutFile>();
 
@@ -179,7 +181,7 @@ namespace NovaGx9
             }
             else
             {
-                note = "未找到 GX9__V15.bin（修改版引导固件）。";
+                note = "未找到 GX9__V15.bin 或 GX7M3V15.bin（修改版引导固件，内容相同，按机型选用文件名）。";
             }
             return "";
         }
@@ -192,8 +194,7 @@ namespace NovaGx9
                 foreach (string file in Directory.GetFiles(root))
                 {
                     string name = Path.GetFileName(file);
-                    if (name.IndexOf("GX9__V15", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                        name.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))
+                    if (Consts.IsBootFilename(name))
                     {
                         list.Add(file);
                     }

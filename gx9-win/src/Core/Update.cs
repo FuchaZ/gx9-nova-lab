@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -378,6 +378,13 @@ namespace NovaGx9
             }
             PayloadInfo curLdr = Payload.GetLdrInfo();
             PayloadInfo curUi = Payload.GetUiInfo();
+            int[] relVer = ParseTagVersion(rel.Tag);
+            int[] curVer = ParseTagVersion(curLdr.Tag);
+            if (relVer != null && curVer != null && CompareVersion(relVer, curVer) <= 0)
+            {
+                detail = "当前运行文件已是最新标签 " + curLdr.Tag + "（" + curLdr.Source + "），无需更新。";
+                return false;
+            }
             bool ldrKnown = !string.IsNullOrEmpty(ldr.Sha);
             bool uiKnown = !string.IsNullOrEmpty(ui.Sha);
             bool different = false;
@@ -391,6 +398,41 @@ namespace NovaGx9
             }
             detail = "发现新版本 " + rel.Tag + "：" + rel.Name;
             return true;
+        }
+
+        static int[] ParseTagVersion(string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return null;
+            int i = tag.LastIndexOf('v');
+            if (i < 0) i = tag.LastIndexOf('V');
+            if (i < 0 || i + 1 >= tag.Length) return null;
+            string rest = tag.Substring(i + 1);
+            List<int> parts = new List<int>();
+            int pos = 0;
+            while (pos < rest.Length && char.IsDigit(rest[pos]))
+            {
+                int start = pos;
+                while (pos < rest.Length && char.IsDigit(rest[pos])) pos++;
+                int n;
+                if (!int.TryParse(rest.Substring(start, pos - start), out n)) return null;
+                parts.Add(n);
+                if (pos < rest.Length && rest[pos] == '.') { pos++; continue; }
+                break;
+            }
+            if (parts.Count == 0) return null;
+            return parts.ToArray();
+        }
+
+        static int CompareVersion(int[] a, int[] b)
+        {
+            int len = Math.Max(a.Length, b.Length);
+            for (int i = 0; i < len; i++)
+            {
+                int x = i < a.Length ? a[i] : 0;
+                int y = i < b.Length ? b[i] : 0;
+                if (x != y) return x < y ? -1 : 1;
+            }
+            return 0;
         }
 
         public static string DownloadPayload(ReleaseInfo rel, Action<string> status)

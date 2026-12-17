@@ -79,6 +79,21 @@ def run(args=None) -> int:
                assets.has_asset(consts.UI_NAME)
                and equals_hash(sha256_bytes(assets.asset_bytes(consts.UI_NAME)), consts.UI_SHA)
                and len(assets.asset_bytes(consts.UI_NAME)) == consts.UI_SIZE)
+        _check("JP boot filename helpers",
+               consts.boot_name(False) == "GX9__V15.bin"
+               and consts.boot_name(True) == "GX7M3V15.bin"
+               and consts.is_boot_filename("GX9__V15.bin")
+               and consts.is_boot_filename("GX7M3V15.bin")
+               and not consts.is_boot_filename("GX9__V16.bin")
+               and not consts.is_boot_filename("GX9LDR.BIN"))
+        cand_dir = out_dir / "boot-candidates"
+        fsutil.ensure_dir(cand_dir)
+        for nm in ("GX9__V15.bin", "GX7M3V15.bin", "GX9__V16.bin"):
+            (cand_dir / nm).write_bytes(b"x")
+        candidates = []
+        assets._collect_bin_candidates(cand_dir, 0, candidates)
+        cand_names = sorted(p.name for p in candidates)
+        _check("JP boot candidate discovery", cand_names == ["GX7M3V15.bin", "GX9__V15.bin"], str(cand_names))
         _check("embedded policy script",
                assets.has_asset(assets.policy_script_name()) and len(assets.policy_script_bytes()) == 15743,
                assets.policy_script_name())
@@ -215,7 +230,15 @@ def run(args=None) -> int:
                    not CardTx.is_whitelisted("..\\evil.txt")
                    and not CardTx.is_whitelisted("GX9CFG.TXT")
                    and CardTx.is_whitelisted("LUTS/64.S5L")
-                   and CardTx.is_whitelisted("GX9LDR.BIN"))
+                   and CardTx.is_whitelisted("GX9LDR.BIN")
+                   and CardTx.is_whitelisted("GX9__V15.bin")
+                   and CardTx.is_whitelisted("GX7M3V15.bin"))
+            jp_tx = CardTx.begin(card, "selftest JP boot write")
+            jp_tx.write_bytes("GX7M3V15.bin", b"GXLD")
+            jp_tx.commit()
+            _check("JP boot firmware write target",
+                   (card / "GX7M3V15.bin").is_file()
+                   and (card / "GX9LDR.BIN").read_text(encoding="utf-8") == "before-tx")
             _check("payload fallback is embedded when no update installed",
                    assets.get_ldr_info().data is not None and bool(assets.get_ldr_info().source),
                    assets.get_ldr_info().source)
@@ -293,6 +316,11 @@ def run(args=None) -> int:
                               {"name": consts.UI_NAME, "size": 1, "url": "y", "sha": "1" * 64}]}
         avail_new, detail_new = update.is_update_available(rel_new)
         _check("update check detects newer payload", avail_new, detail_new)
+        rel_old = {"tag": "gx9-nova-v15.0", "name": "old",
+                   "assets": [{"name": consts.LDR_NAME, "size": 1, "url": "x", "sha": "2" * 64},
+                              {"name": consts.UI_NAME, "size": 1, "url": "y", "sha": "3" * 64}]}
+        avail_old, detail_old = update.is_update_available(rel_old)
+        _check("update check ignores older tag", not avail_old, detail_old)
 
         # ---- 引导固件（存在时） ----
         boot, note = assets.find_boot_firmware()

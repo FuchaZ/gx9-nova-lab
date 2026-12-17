@@ -188,7 +188,7 @@ class ToolsDialog(_ToplevelBase):
             elif fsutil.equals_hash(sha, consts.UI_SHA):
                 info += "✓ 这是 NOVAUI.BIN 界面文件。"
             elif fsutil.equals_hash(sha, consts.BOOT_SHA):
-                info += "✓ 这是修改版引导固件 GX9__V15.bin。"
+                info += "✓ 这是修改版引导固件（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin）。"
             elif fsutil.equals_hash(sha, consts.OFFICIAL_SHA):
                 info += "✓ 这是官方原厂 v1.5 固件（不能当引导固件用）。"
             else:
@@ -495,7 +495,7 @@ class ToolsDialog(_ToplevelBase):
             "安装内容：%s\n"
             "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\n\n"
             "本工具把 gx9-nova-lab 的安装流程做成了向导，并集成：\n"
-            "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v14.1 与本项目修改）\n"
+            "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v15.0 与本项目修改）\n"
             "· %s（GPLv3，来自 hoangphi01/novax9 v0.1.0）\n"
             "· bake_s5l_gx9.py（AGPL-3.0，gx9-nova-lab）\n\n"
             "首次安装涉及 EEPROM 修改和修改版引导固件刷写，风险由使用者自行承担。"

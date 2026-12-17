@@ -261,7 +261,7 @@ def _collect_bin_candidates(root: Path, depth: int, out: list[Path]) -> None:
             try:
                 if p.is_file():
                     nm = p.name.lower()
-                    if "gx9__v15" in nm and nm.endswith(".bin"):
+                    if consts.is_boot_filename(p.name):
                         out.append(p)
             except OSError:
                 continue
@@ -348,7 +348,7 @@ def find_boot_firmware() -> tuple[str, str]:
             saw_official = True
     if saw_official:
         return "", "找到的是官方原厂 v1.5 固件（哈希 %s），它不能当作引导固件使用。" % short_hash(consts.OFFICIAL_SHA)
-    return "", "未找到 GX9__V15.bin（修改版引导固件）。"
+    return "", "未找到 GX9__V15.bin 或 GX7M3V15.bin（修改版引导固件，内容相同，按机型选用文件名）。"
 
 
 def find_official_firmware() -> str:

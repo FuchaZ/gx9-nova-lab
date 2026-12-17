@@ -172,7 +172,7 @@ namespace NovaGx9
             {
                 string u = parts[0].ToUpperInvariant();
                 if (u == "GX9LDR.BIN" || u == "NOVAUI.BIN" || u == "NOVALUTS.BIN" ||
-                    u == "GX9__V15.BIN" || u == "GX9F.TXT" || u == "GX9A.TXT" || u == "GX9U.TXT" ||
+                    u == "GX9__V15.BIN" || u == "GX7M3V15.BIN" || u == "GX9F.TXT" || u == "GX9A.TXT" || u == "GX9U.TXT" ||
                     u == "GX9CFG.BIN") return true;
                 foreach (string legacy in Consts.LegacyFiles)
                     if (u == legacy.ToUpperInvariant()) return true;

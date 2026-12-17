@@ -37,6 +37,13 @@ namespace NovaGx9
                 Check("embedded NOVAUI.BIN", Assets.Has(Assets.ResUi) &&
                     Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResUi)), Consts.UiSha) &&
                     Assets.Get(Assets.ResUi).Length == Consts.UiSize, "");
+                Check("model boot filenames",
+                    Consts.BootNameFor(false) == "GX9__V15.bin" &&
+                    Consts.BootNameFor(true) == "GX7M3V15.bin" &&
+                    Consts.IsBootFilename("GX9__V15.bin") &&
+                    Consts.IsBootFilename("GX7M3V15.bin") &&
+                    !Consts.IsBootFilename("GX9__V16.bin") &&
+                    !Consts.IsBootFilename("GX9LDR.BIN"), "");
                 Check("embedded policy script", Assets.Has(Assets.ResPolicy) && Assets.Get(Assets.ResPolicy).Length == 15743, "");
                 Check("embedded bake script", Assets.Has(Assets.ResBake) && Assets.Get(Assets.ResBake).Length == 15388, "");
                 Check("embedded usage text", Assets.Has(Assets.ResHelp), "");
@@ -145,6 +152,16 @@ namespace NovaGx9
                         !CardTx.IsWhitelisted("GX9CFG.TXT") &&
                         CardTx.IsWhitelisted("LUTS/64.S5L") &&
                         CardTx.IsWhitelisted("GX9LDR.BIN"), "");
+                    Check("JP boot filenames whitelisted",
+                        CardTx.IsWhitelisted("GX9__V15.bin") &&
+                        CardTx.IsWhitelisted("GX7M3V15.bin") &&
+                        !CardTx.IsWhitelisted("GX9__V16.bin"), "");
+                    CardTx jpTx = CardTx.Begin(card, "selftest JP 引导固件写入", true);
+                    jpTx.WriteBytes("GX7M3V15.bin", new byte[] { (byte)'G', (byte)'X', (byte)'L', (byte)'D' });
+                    jpTx.Commit();
+                    Check("JP boot firmware write target",
+                        File.Exists(Path.Combine(card, "GX7M3V15.bin")) &&
+                        File.ReadAllText(Path.Combine(card, "GX9LDR.BIN")) == "before-tx", "");
                     Check("payload fallback is embedded when no update installed",
                         Payload.GetLdrInfo().Data != null &&
                         Payload.GetLdrInfo().Source.Length > 0, Payload.GetLdrInfo().Source);

@@ -282,7 +282,7 @@ namespace NovaGx9
                     string info = "文件：" + src.Text + "\r\n大小：" + size + " 字节（" + Fs.FormatSize(size) + "）\r\n\r\nSHA-256：\r\n" + sha + "\r\n\r\n";
                     if (Fs.EqualsHash(sha, Consts.LdrSha)) info += "✓ 这是 GX9LDR.BIN 运行引导。";
                     else if (Fs.EqualsHash(sha, Consts.UiSha)) info += "✓ 这是 NOVAUI.BIN 界面文件。";
-                    else if (Fs.EqualsHash(sha, Consts.BootSha)) info += "✓ 这是修改版引导固件 GX9__V15.bin。";
+                    else if (Fs.EqualsHash(sha, Consts.BootSha)) info += "✓ 这是修改版引导固件（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin）。";
                     else if (Fs.EqualsHash(sha, Consts.OfficialSha)) info += "✓ 这是官方原厂 v1.5 固件（不能当引导固件用）。";
                     else info += "未匹配已知文件。";
                     result.Text = info;

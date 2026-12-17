@@ -1,6 +1,6 @@
 # NOVA GX9 固件刷入助手 · macOS 版（`gx9-mac/`）
 
-版本：1.2.0（与 `gx9-win/` 1.2.0 功能对齐）
+版本：1.3.1（与 `gx9-win/` 1.3.1 功能对齐；内置 NOVA GX9 v15.0 载荷并支持日版 DC-GX7MK3）
 适用：macOS 12 及以上（Apple Silicon `arm64` / Intel `x64` 分别构建）
 产物：`NOVA GX9 固件刷入助手.app`（PyInstaller 打包，内置 Python 3.12 + Tcl/Tk 8.6，无外部依赖）
 
@@ -8,7 +8,7 @@
 
 ---
 
-## 功能（与 `gx9-win` 1.2.0 对齐）
+## 功能（与 `gx9-win` 1.3.1 对齐）
 
 - **分步向导**：开始 → 选择 SD 卡 → 检查文件 →（已解锁升级：备份旧文件 / 首次安装：备份 EEPROM → 解锁安全策略 → 刷写引导固件）→ 写入运行卡 → 自定义 LUT → 相机验收 → 完成。
 - **macOS 原生 SD 卡探测**（`gx9mac/volumes.py`）：
@@ -16,10 +16,13 @@
   - 只读写入前检查（`CardGuard`）不向卡写任何探测文件；拒绝内置盘、系统盘、只读挂载和其它文件系统；
   - 卷身份绑定（`VolumeUUID`/`DiskUUID` + 文件系统 + 容量 + 可移动标记）。
 - **写卡安全事务**（`gx9mac/safety.py`）：写入/删除前自动备份到 `文稿/NOVA-GX9 备份/自动备份/<时间戳>-用途/`，逐文件读回 SHA-256 校验，失败自动回滚；路径白名单；工具箱「备份 / 恢复」可恢复到某次写卡前（只能恢复到同一张卷身份的卡，恢复前再自动备份）。
-- **内置载荷与自动更新**（`gx9mac/assets.py` / `update.py`）：内置 `GX9LDR.BIN`、`NOVAUI.BIN`、EEPROM 解锁脚本、`bake_s5l_gx9.py`；支持从 GitHub Release 下载并校验最新载荷（Release `digest` 或 `SHA256SUMS.txt`，校验不过不启用）；启动时自动检查可在工具箱开关。更新目录格式与 Windows 版一致（App 放在分享包文件夹时共用其中的 `更新/`）。
+- **内置载荷与自动更新**（`gx9mac/assets.py` / `update.py`）：内置 v15.0 `GX9LDR.BIN`（120,736 B / `97a8f208…`）、`NOVAUI.BIN`（261,146 B / `1d4d341d…`）、EEPROM 解锁脚本、`bake_s5l_gx9.py`；支持从 GitHub Release 下载并校验最新载荷（Release `digest` 或 `SHA256SUMS.txt`，校验不过不启用）；启动时自动检查可在工具箱开关。更新目录格式与 Windows 版一致（App 放在分享包文件夹时共用其中的 `更新/`）。
 - **EEPROM 解锁与引导固件**：`policy.py` / `gx9mac/pages.py` 完整移植 GX9F.TXT 结构校验、policy word 定位、只改 4 个 ASCII 字符生成解锁版、三件套事务写入/删除、引导固件复制/清理与 2 分钟计时。
+- **日版 DC-GX7MK3 支持**：内置 `GX9LDR.BIN` 加载器按精确白名单接受 `DC-GX9` 与 `DC-GX7MK3`；首次安装页可选择相机机型，DC-GX9 写入 `GX9__V15.bin`、日版写入 `GX7M3V15.bin`（内容相同、自动改名）；自动定位与写卡白名单同时支持两个文件名。
+- **醒目的 LUT 转换入口**：顶栏新增独立「LUT 转换」按钮，一键打开本地批量转换工具。
+- **自动更新防降级**：只接受比当前载荷标签更新的 Release，避免旧标签载荷覆盖新版内置载荷。
 - **LUT 转换**（`gx9mac/lut.py` / `pages.py` / `dialogs.py`）：`.cube` → 17³ S5L（22,660 B）；机内名称 23 UTF-8 字节截断、重名 `-2/-3`、清除/指定 16 种照片格调；向导内写卡 + 工具箱独立批量转换（`S5L_日期_时间/N.S5L` + `S5L.TXT` + `MAP.TXT`）。
-- **自动发现分享包**：把 `.app` 放在「gx9nova所需文件分享」文件夹里时，自动定位 `首次安装-引导层/GX9__V15.bin`（SHA-256 校验，区分官方原厂 v1.5），并自动把分享包 `.cube` 文件夹加入 LUT 列表；也可手动选择。
+- **自动发现分享包**：把 `.app` 放在「gx9nova所需文件分享」文件夹里时，自动定位 `首次安装-引导层/GX9__V15.bin` 或 `GX7M3V15.bin`（SHA-256 校验，区分官方原厂 v1.5），并自动把分享包 `.cube` 文件夹加入 LUT 列表；也可手动选择。
 
 ## 与 Windows 版的差异
 

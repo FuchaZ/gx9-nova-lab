@@ -45,6 +45,8 @@ class AppState:
         self.firmware_copied = False
         self.firmware_flashed = False
         self.boot_firmware_path = ""
+        self.japan_model = False
+        self.firmware_target_name = ""
 
         self.luts: list[dict] = []
 

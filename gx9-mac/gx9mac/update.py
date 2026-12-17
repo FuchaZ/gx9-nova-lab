@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 import ssl
 import time
 import urllib.error
@@ -130,6 +131,28 @@ def _expected_sha(rel: dict, asset: dict, sums_text: str) -> str:
     return parse_sum_file(sums_text, asset["name"])
 
 
+def _tag_version(tag: str):
+    if not tag:
+        return None
+    m = re.search(r"[vV](\d+(?:\.\d+)*)", str(tag))
+    if not m:
+        return None
+    try:
+        return tuple(int(x) for x in m.group(1).split("."))
+    except ValueError:
+        return None
+
+
+def _version_cmp(a, b) -> int:
+    n = max(len(a), len(b))
+    for i in range(n):
+        x = a[i] if i < len(a) else 0
+        y = b[i] if i < len(b) else 0
+        if x != y:
+            return -1 if x < y else 1
+    return 0
+
+
 def is_update_available(rel: dict) -> tuple[bool, str]:
     ldr = find_asset(rel, consts.LDR_NAME)
     ui = find_asset(rel, consts.UI_NAME)
@@ -137,6 +160,10 @@ def is_update_available(rel: dict) -> tuple[bool, str]:
         return False, "最新 Release 里没有同时找到 GX9LDR.BIN 和 NOVAUI.BIN，无法自动更新运行文件。"
     cur_ldr = assets.get_ldr_info()
     cur_ui = assets.get_ui_info()
+    rel_v = _tag_version(rel.get("tag", ""))
+    cur_v = _tag_version(cur_ldr.tag or cur_ui.tag)
+    if rel_v is not None and cur_v is not None and _version_cmp(rel_v, cur_v) <= 0:
+        return False, "当前运行文件已是最新标签 %s（%s），无需更新。" % (cur_ldr.tag, cur_ldr.source)
     ldr_known = bool(ldr.get("sha"))
     ui_known = bool(ui.get("sha"))
     different = False
