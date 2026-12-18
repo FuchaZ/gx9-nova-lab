@@ -29,7 +29,7 @@
   `1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6` / 261,146 B；已随 v15.0 真机验证。
 - **发布**：上一版 [`gx9-nova-v15.0`](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0)
   （Windows 助手 v1.3.0、macOS 助手 v1.2.0；`GX9LDR.BIN` 120,736 B / `97a8f208…`）。
-  下一版 `gx9-nova-v15.0.1` 载荷与助手 v1.3.1 已在本地构建/提交，**待上传 GitHub Release**；
+  下一版 `gx9-nova-v15.0.1` 载荷与助手 v1.3.1（Windows + macOS arm64/x64 zip）已构建，**待上传 GitHub Release**；
   首次安装所需引导层文件仍从上游 `hoangphi01/novax9` v0.1.0 release 下载。
 - **本地分享包**：`D:\1Agents\LUMIX\gx9nova所需文件分享` 已按使用场景重组为
   `01-安装工具/`、`02-运行文件（复制到SD卡根目录）/`、`03-首次安装（仅未解锁机身）/`、`04-自定义LUT（可选）/`；
