@@ -13,6 +13,9 @@ cd gx9-nova-gx9/gx9-studio
 ./build.sh
 ```
 
+> 说明：`main` 分支自 2026-12-18 起也已合并同一份源码（仓库根 `gx9-studio/`、`developer/` 等），可直接使用；
+> 后续源码开发仍以 `feat/custom-lut-only` 为源分支。
+
 需要：
 
 - `arm-none-eabi-gcc` 工具链（`arm-none-eabi-gcc` / `objcopy` / `nm` / `objdump` / `size`），

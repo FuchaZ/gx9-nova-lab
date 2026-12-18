@@ -604,7 +604,7 @@ cd gx9-nova-gx9/gx9-studio
 
 | 位置 | 内容 |
 |---|---|
-| `main` | 文档 / 工具 / 知识库基线（本 README 所在分支） |
+| `main` | 文档 / 工具 / 知识库基线（本 README 所在分支）；2026-12-18 起也已合并 `feat/custom-lut-only` 的源码树（`gx9-studio/` 等，含 DC-GX7MK3 兼容修复） |
 | `feat/custom-lut-only` | **现行可构建源码**（v15.0 基座 + 纯自定义 LUT + 浮窗 v2 + 中文修复 + GX7MK3 机型白名单；`97a8f208…`，120,736 B）；含 `gx9-studio/`、`build.sh` |
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
