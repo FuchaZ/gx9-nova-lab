@@ -14,7 +14,7 @@
 | 纯自定义 SD LUT | 移除内置 56 款/分类与 `NOVALUTS.BIN` 回退；`A:\LUTS\1..64.S5L` 上限 64；真机通过 2026-12-16 |
 | 中文 LUT 名全链路 | 浮窗/HUD 2-bit + UTF-8 修复；水印 f0/f1 中文回退；NOVAUI_M 601 汉字；真机通过 2026-12-16 |
 | 发布与部署方式 | GitHub Release `gx9-nova-v15.0`（2026-12-17，Windows 助手 v1.3.0）；**官方安装工具为 `gx9-win/` / `gx9-mac/`「NOVA GX9 固件刷入助手」v1.3.1**（安全写卡事务/恢复、顶栏独立 LUT 转换、GitHub Release 自动更新；支持 DC-GX9 / 日版 DC-GX7MK3）；旧 `gx9-tool/` 已被取代 |
-| 日版 DC-GX7MK3 兼容（issue #4） | 加载器机型精确白名单 + 首次安装按机型写 `GX9__V15.bin` / `GX7M3V15.bin`；host 测试通过，待新载荷真机复测并发布 `gx9-nova-v15.1`（2026-12-18） |
+| 日版 DC-GX7MK3 兼容（issue #4） | 加载器机型精确白名单 + 首次安装按机型写 `GX9__V15.bin` / `GX7M3V15.bin`；host 测试通过，待新载荷真机复测并发布 `gx9-nova-v15.0.1`（2026-12-18） |
 
 ## 2. 下一步
 

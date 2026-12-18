@@ -125,7 +125,7 @@
 |---|---:|---|---|---|
 | `GX9__V15.bin` | 97.8 MiB | 修改版持久化引导固件（`0x0160` / Ver 1.6，仅首次刷写一次）；DC-GX9 用此名，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线） | `e74d9bc906cd3903…` | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) |
 | `gx9_setpolicy.py` | 15 KB | EEPROM policy 解锁脚本 | `0b182759bd1b5629…` | 同上（novax9 v0.1.0 release） |
-| **`GX9LDR.BIN`** | 117.9 KiB | **NOVA GX9 v15.0 + LUT 浮窗 v2 + 纯自定义 SD LUT**（上限 64；支持 DC-GX9 / 日版 DC-GX7MK3；基座真机验证 2026-12-17，GX7MK3 兼容修复 host 测试通过） | `97a8f208774b23c1…` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest)（v15.1 发布后）的 `gx9-nova-card.zip` / `GX9LDR.BIN`；或[从源码构建](#build-from-source) |
+| **`GX9LDR.BIN`** | 117.9 KiB | **NOVA GX9 v15.0 + LUT 浮窗 v2 + 纯自定义 SD LUT**（上限 64；支持 DC-GX9 / 日版 DC-GX7MK3；基座真机验证 2026-12-17，GX7MK3 兼容修复 host 测试通过） | `97a8f208774b23c1…` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest)（v15.0.1 发布后）的 `gx9-nova-card.zip` / `GX9LDR.BIN`；或[从源码构建](#build-from-source) |
 | **`NOVAUI.BIN`** | 255 KiB | 双语字库 / UI 资源（精简版 M：MiSans-Medium 621 汉字；261,146 B） | `1d4d341d181baa08…` | Release 的 `NOVAUI.BIN`，或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名；备选 C `6b6ae414…` / 原版 `209808f1…` |
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
 
@@ -177,7 +177,7 @@
 
 | 需要的文件 | 从哪来 | 校验（大小 / SHA-256 前 16 位） |
 |---|---|---|
-| `GX9LDR.BIN` | **优先**：从本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.1) 下载 `GX9LDR.BIN` 或 `gx9-nova-card.zip`；也可按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 120,736 B / `97a8f208…` |
+| `GX9LDR.BIN` | **优先**：从本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0.1) 下载 `GX9LDR.BIN` 或 `gx9-nova-card.zip`；也可按[从源码构建](#build-from-source)从 `feat/custom-lut-only` 分支的 `gx9-studio/build.sh` 构建 | 120,736 B / `97a8f208…` |
 | `NOVAUI.BIN` | **优先**：本仓库 [Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 的 `NOVAUI.BIN`（M 版）；或同 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 复制到卡根并改名为 `NOVAUI.BIN`；备选同目录 `NOVAUI_C.BIN`（137,190 B / `6b6ae414…`）或上游原版 `NOVAUI.BIN`（321,924 B / `209808f1…`） | M 版：261,146 B / `1d4d341d…` |
 | `GX9__V15.bin`（修改版引导固件，仅首次安装；DC-GX9 用此名，日版 DC-GX7MK3 改名 `GX7M3V15.bin`） | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（policy 解锁脚本，仅首次安装） | 同一 release，或 `feat/custom-lut-only` 分支 `gx9-studio/` | 15,743 B / `0b182759…` |
@@ -223,14 +223,14 @@
 - 可构建源码分支（feat/custom-lut-only）：https://github.com/FuchaZ/gx9-nova-lab/tree/feat/custom-lut-only
 - 克隆主仓库：`git clone https://github.com/FuchaZ/gx9-nova-lab.git`
 - 克隆源码分支：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`
-- 当前 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.1
+- 当前 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0.1
 - 最新 Release 页面：https://github.com/FuchaZ/gx9-nova-lab/releases/latest
-- 卡包直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/gx9-nova-card.zip
-- GX9LDR.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/GX9LDR.BIN
-- NOVAUI.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/NOVAUI.BIN
-- SHA256SUMS.txt 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/SHA256SUMS.txt
-- LICENSE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/LICENSE
-- NOTICE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/NOTICE
+- 卡包直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/gx9-nova-card.zip
+- GX9LDR.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/GX9LDR.BIN
+- NOVAUI.BIN 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/NOVAUI.BIN
+- SHA256SUMS.txt 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/SHA256SUMS.txt
+- LICENSE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/LICENSE
+- NOTICE 直链：https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/NOTICE
 - README 在线版：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md
 - 部署概览：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#deploy-overview
 - 首次安装：https://github.com/FuchaZ/gx9-nova-lab/blob/main/README.md#first-install
@@ -266,7 +266,7 @@
 【阶段 1：获取或构建并核验资产】
 1. 定位我的 gx9-nova-lab 仓库（我给你的目录或 clone 来的目录；不要假设固定路径）。如果还没有主仓库，请克隆 `https://github.com/FuchaZ/gx9-nova-lab.git`；需要源码构建时，请克隆分支 `feat/custom-lut-only`：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`。
 2. 获取当前版本的 GX9LDR.BIN（优先下载 Release，失败再源码构建）：
-   - **优先**：从本仓库的 GitHub Releases（当前页面 https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.1 ，最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `gx9-nova-v15.1`）下载 `gx9-nova-card.zip`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/gx9-nova-card.zip ）和/或 `GX9LDR.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/GX9LDR.BIN ）、`NOVAUI.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.1/NOVAUI.BIN ）。有 `gh` CLI 时可用 `gh release download gx9-nova-v15.1 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
+   - **优先**：从本仓库的 GitHub Releases（当前页面 https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0.1 ，最新页 https://github.com/FuchaZ/gx9-nova-lab/releases/latest ，当前 tag `gx9-nova-v15.0.1`）下载 `gx9-nova-card.zip`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/gx9-nova-card.zip ）和/或 `GX9LDR.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/GX9LDR.BIN ）、`NOVAUI.BIN`（直链 https://github.com/FuchaZ/gx9-nova-lab/releases/download/gx9-nova-v15.0.1/NOVAUI.BIN ）。有 `gh` CLI 时可用 `gh release download gx9-nova-v15.0.1 -R FuchaZ/gx9-nova-lab`；否则用浏览器或 curl 从 release 页面下载。
    - 下载后核对：`GX9LDR.BIN` 必须为 120,736 B，SHA-256 = 97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff。若 release 不可用、下载失败或哈希不符，再改用下面的源码构建：
      - clone 分支 `feat/custom-lut-only` 到单独的代码目录（例如与主仓库同级的 `gx9-nova-gx9`，但以实际探测为准）：`git clone -b feat/custom-lut-only https://github.com/FuchaZ/gx9-nova-lab.git gx9-nova-gx9`（在线分支页：https://github.com/FuchaZ/gx9-nova-lab/tree/feat/custom-lut-only ）。
      - 在它的 `gx9-studio/` 目录运行 `sh ./build.sh`。如果当前系统不能直接运行，根据我的系统选择 WSL / Git Bash / MSYS2 或说明如何安装 `arm-none-eabi-gcc` 后在可用的类 Unix shell 里构建；不要伪造二进制。

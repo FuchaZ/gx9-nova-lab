@@ -2,7 +2,7 @@
 
 > 状态：**现行**（2026-12-18 更新：新增日版 DC-GX7MK3 兼容（加载器机型精确白名单 + 首次安装按机型写 `GX9__V15.bin` / `GX7M3V15.bin`），
 > 助手 v1.3.1 内置新载荷、顶栏独立「LUT 转换」入口。基座 v15.0 移植于 2026-12-17 在国行 DC-GX9 真机验证通过；
-> GX7MK3 兼容修复 host 测试通过、待本仓库新载荷真机复测；载荷发布 `gx9-nova-v15.1` 待上传 GitHub Release）。
+> GX7MK3 兼容修复 host 测试通过、待本仓库新载荷真机复测；载荷发布 `gx9-nova-v15.0.1` 待上传 GitHub Release）。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
 > 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
@@ -24,12 +24,12 @@
   当前构建 `GX9LDR.BIN` **120,736 B / `97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff`**
   （基座 `97a8f208…` / 120,736 B 于 2026-12-17 在国行 DC-GX9 真机验证通过；本构建仅新增机型白名单，
   host 测试通过，待日版/国行真机复测）。本地卡快照：`out/card-v15.0-port-20261217/`（上一版）；
-  新载荷待发布 `out/card-v15.1-port-20261218/`。
+  新载荷待发布 `out/card-v15.0.1-port-20261218/`。
 - **配套 UI**：`NOVAUI_M.BIN`（MiSans 中文字库 **621 汉字**；卡片改名 `NOVAUI.BIN`）
   `1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6` / 261,146 B；已随 v15.0 真机验证。
 - **发布**：上一版 [`gx9-nova-v15.0`](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0)
   （Windows 助手 v1.3.0、macOS 助手 v1.2.0；`GX9LDR.BIN` 120,736 B / `97a8f208…`）。
-  下一版 `gx9-nova-v15.1` 载荷与助手 v1.3.1 已在本地构建/提交，**待上传 GitHub Release**；
+  下一版 `gx9-nova-v15.0.1` 载荷与助手 v1.3.1 已在本地构建/提交，**待上传 GitHub Release**；
   首次安装所需引导层文件仍从上游 `hoangphi01/novax9` v0.1.0 release 下载。
 - **本地分享包**：`D:\1Agents\LUMIX\gx9nova所需文件分享` 已按使用场景重组为
   `01-安装工具/`、`02-运行文件（复制到SD卡根目录）/`、`03-首次安装（仅未解锁机身）/`、`04-自定义LUT（可选）/`；

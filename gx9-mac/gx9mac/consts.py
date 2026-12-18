@@ -3,8 +3,8 @@
 
 APP_NAME = "NOVA GX9 固件刷入助手"
 APP_VERSION = "1.3.1"
-EMBEDDED_RELEASE_TAG = "gx9-nova-v15.1"
-NOVA_VERSION = "NOVA GX9 v15.0 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
+EMBEDDED_RELEASE_TAG = "gx9-nova-v15.0.1"
+NOVA_VERSION = "NOVA GX9 v15.0.1 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
 PROJECT_URL = "https://github.com/FuchaZ/gx9-nova-lab"
 
 LDR_NAME = "GX9LDR.BIN"

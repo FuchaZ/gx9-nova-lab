@@ -22,7 +22,7 @@
 - 助手 v1.3.1（Windows `gx9-win` + macOS `gx9-mac` 对齐 v15.0 载荷）：首次安装刷写页可选择相机机型，DC-GX9 写 `GX9__V15.bin`，日版 DC-GX7MK3 写 `GX7M3V15.bin`（无下划线，内容/哈希不变）；定位、白名单、卡根检查均同时支持两个文件名；macOS 助手升级为 v15.0 载荷（`GX9LDR.BIN 97a8f208…`、`NOVAUI.BIN 1d4d341d…`）。
 - 自动更新增加标签版本比较，避免旧标签（v15.0）载荷覆盖新版内置载荷。
 - 自测：Windows `/selftest`、`/uitest` 与 macOS `--selftest`、`--uitest` 全通过。
-- 文档/使用说明更新：首次安装按机型列引导固件文件名，根 README / `docs/operations/{install,build,recovery}.md` / `docs/status.md` / 助手使用说明同步新 hash 与下载说明。`gx9-nova-v15.1` Release 需另行发布。
+- 文档/使用说明更新：首次安装按机型列引导固件文件名，根 README / `docs/operations/{install,build,recovery}.md` / `docs/status.md` / 助手使用说明同步新 hash 与下载说明。`gx9-nova-v15.0.1` Release 需另行发布。
 
 ## 2026-12-17
 

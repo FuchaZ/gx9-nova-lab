@@ -48,7 +48,7 @@ namespace NovaGx9
             header = new HeaderBar();
             header.Dock = DockStyle.Top;
             header.Height = 66;
-            header.Version = "v" + Consts.AppVersion + " · NOVA GX9 v15.0";
+            header.Version = "v" + Consts.AppVersion + " · NOVA GX9 v15.0.1";
 
             Panel side = new Panel();
             side.Dock = DockStyle.Left;

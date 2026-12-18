@@ -1,7 +1,7 @@
 NOVA GX9 固件刷入助手 · macOS 使用说明
 ======================================================
 版本：1.3.1（2026-12-18）
-安装内容：NOVA GX9 v15.0 移植版（DC-GX9 / 日版 DC-GX7MK3 兼容）+ LUT 浮窗 v2（纯自定义 LUT 构建）
+安装内容：NOVA GX9 v15.0.1 移植版（DC-GX9 / 日版 DC-GX7MK3 兼容）+ LUT 浮窗 v2（纯自定义 LUT 构建）
 适用机型：Panasonic Lumix DC-GX9（非日版）/ DC-GX7MK3（日版 GX7 Mark III），内部型号 MC282
 官方固件：必须为 Ver. 1.5（0x0151）
 项目主页：https://github.com/FuchaZ/gx9-nova-lab
