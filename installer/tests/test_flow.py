@@ -1,0 +1,662 @@
+"""The guided installation against a SIMULATED camera: both firmware versions, dry-run, confirmations, every
+'idiot-proof' situation (unplugged cable, closed window, second window, already installed, low battery, refused
+camera, failed preparation, unexpected update result), resume, the RAM-key step, and the one-line result."""
+import json
+import os
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from helpers import (REPO, P12, P13, T, MemCamera, RecordingRunner, fresh, have, isolate_state, quiet_ui, tree)
+from gx80inst import (EXIT_ABORTED, EXIT_OK, EXIT_REFUSED, EXIT_START, EXIT_VERIFY, EXIT_WRITE, InstallerError)
+from gx80inst import camera as cammod
+from gx80inst.camera import FakeCamera
+from gx80inst.flow import Flow
+from gx80inst.state import Lock, Progress, state_dir
+from gx80inst.targets import sha
+
+isolate_state()
+
+
+class FlowBase(unittest.TestCase):
+    def setUp(self):
+        isolate_state()
+        p = mock.patch.object(Flow, "preflight", lambda self, prof, route: None)   # packages are tested elsewhere
+        p.start()
+        self.addCleanup(p.stop)
+
+    def real_flow(self, cam, answers, rc=0, **kw):
+        """Not a dry run: fake camera, recording runner (nothing executed), card steps stubbed."""
+        ui = quiet_ui(answers)
+        runner = RecordingRunner(ui, dry_run=False, rc=rc)
+        flow = Flow(T, ui, cam, runner, dry_run=False, skip_backup=True, **kw)
+        flow.prepare_card = lambda prof, purpose: ui.say(f"(test: card {purpose})")
+        return flow, ui, runner
+
+    @staticmethod
+    def happy(cam, order=None, extra=None):
+        order = [] if order is None else order
+
+        def answers(prompt):
+            if extra:
+                r = extra(prompt)
+                if r is not None:
+                    return r
+            if "continue" in prompt or "ask whether to update" in prompt or "Try again" in prompt:
+                return "y"
+            if "Type UPDATE" in prompt:
+                order.append("UPDATE")
+                return "UPDATE"
+            if "progress bar" in prompt:
+                cam.simulate_flash("keyed" if order.count("UPDATE") == 1 and cam.f.blocks["key"] ==
+                                   cam.prof["blocks"]["key"]["official"] else "installed")
+                return ""
+            return ""
+        return answers
+
+
+class TestDryRun(FlowBase):
+    def test_dry_run_both_versions_write_nothing(self):
+        if not (REPO / "candidates/gx80_v12_key_v121_signed.bin").exists():
+            self.skipTest("flashed candidate packages are not in this checkout")
+        for scen in ("stock", "stock,fw=v1.3", "stock,area=0x001,model=DMC-GX85,retail"):
+            cam = FakeCamera(T, scen)
+            ui = quiet_ui([])                                    # dry-run must not ask anything
+            runner = RecordingRunner(ui, dry_run=True)
+            work = fresh("dry")
+            card = work / "CARD"
+            (card / "DCIM").mkdir(parents=True)
+            (card / "OLD.BIN").write_bytes(b"x")
+            before = tree(card)
+            with mock.patch.object(Flow, "preflight", lambda *a: None), \
+                    mock.patch("gx80inst.card.verify_package", lambda *a: {}):
+                code = Flow(T, ui, cam, runner, dry_run=True, card=str(card)).install()
+            self.assertEqual(code, EXIT_OK, (scen, ui.out.getvalue()[-1500:]))
+            self.assertEqual(cam.writes, [])
+            self.assertEqual(tree(card), before, "dry-run changed the card")
+            self.assertEqual(ui.out.getvalue().count("would ask you to type UPDATE"), 2, scen)
+            self.assertFalse((state_dir() / "progress.json").exists(), "dry-run saved progress")
+
+    def test_dry_run_v13_uses_builtin_ram_key_and_v13_card_name(self):
+        ui = quiet_ui([])
+        runner = RecordingRunner(ui, dry_run=True)
+        Flow(T, ui, FakeCamera(T, "stock,fw=v1.3"), runner, dry_run=True).install()
+        out = ui.out.getvalue()
+        self.assertIn("built-in", out)
+        self.assertIn("GX80_V13.bin", out)
+        self.assertNotIn("pubkey", [c[0] for c in runner.history])
+
+    def test_dry_run_from_keyed_does_only_the_loader_update(self):
+        ui = quiet_ui([])
+        self.assertEqual(Flow(T, ui, FakeCamera(T, "keyed"), RecordingRunner(ui, True), dry_run=True).install(),
+                         EXIT_OK)
+        self.assertEqual(ui.out.getvalue().count("would ask you to type UPDATE"), 1)
+
+    def test_remaining_routes(self):
+        for prof in (P12, P13):
+            r = prof["routes"]
+            self.assertEqual(Flow.remaining(prof, r["tested"]["packages"], "stock"), ["key", "loader6"])
+            self.assertEqual(Flow.remaining(prof, r["tested"]["packages"], "keyed"), ["loader6"])
+            self.assertEqual(Flow.remaining(prof, r["tested"]["packages"], "installed"), [])
+
+
+class TestRealFlowSimulated(FlowBase):
+    def test_full_install_v12_and_v13(self):
+        for scen in ("stock", "stock,fw=v1.3"):
+            isolate_state()
+            cam = FakeCamera(T, scen)
+            keys = []
+            order = []
+            flow, ui, runner = self.real_flow(cam, self.happy(cam, order),
+                                              ram_key_fn=lambda prof: (keys.append(prof["id"]), 0)[1])
+            self.assertEqual(flow.install(), EXIT_OK, ui.out.getvalue()[-2500:])
+            self.assertEqual(order, ["UPDATE", "UPDATE"])
+            self.assertEqual(keys, [cam.prof["id"]])          # RAM key exactly once, only after the confirmation
+            self.assertTrue(flow.result_line.startswith("DONE"))
+            self.assertTrue(Progress().last()["done"])
+
+    def test_already_installed_is_never_flashed_again(self):
+        cam = FakeCamera(T, "installed")
+        flow, ui, runner = self.real_flow(cam, lambda p: "y", ram_key_fn=lambda prof: self.fail("RAM key"))
+        self.assertEqual(flow.install(), EXIT_OK)
+        self.assertNotIn("UPDATE", ui.out.getvalue().split("already installed")[1])
+        self.assertIn("already installed", ui.out.getvalue())
+        self.assertTrue(flow.result_line.startswith("DONE"))
+
+    def test_wrong_confirmation_word_writes_nothing(self):
+        cam = FakeCamera(T, "stock")
+        called = []
+        flow, ui, _ = self.real_flow(cam, self.happy(cam, extra=lambda p: "update" if "Type UPDATE" in p else None),
+                                     ram_key_fn=lambda prof: called.append(1) or 0)
+        with self.assertRaises(InstallerError) as cm:
+            flow.install()
+        self.assertEqual(cm.exception.code, EXIT_ABORTED)
+        self.assertEqual(called, [])
+
+    def test_low_battery_stops_before_any_write(self):
+        cam = FakeCamera(T, "lowbatt")
+        called = []
+        flow, ui, _ = self.real_flow(cam, self.happy(cam), ram_key_fn=lambda prof: called.append(1) or 0)
+        with self.assertRaises(InstallerError) as cm:
+            flow.install()
+        self.assertEqual(cm.exception.code, EXIT_REFUSED)
+        self.assertIn("Charge it completely", ui.out.getvalue())
+        self.assertEqual(called, [])
+
+    def test_refused_camera_says_why_and_changes_nothing(self):
+        for scen, word in (("version=0x0110", "official firmware 1.3"), ("badmodel", "DMC-GX9"),
+                           ("stock,area=0x10d", "region code")):
+            cam = FakeCamera(T, scen)
+            flow, ui, _ = self.real_flow(cam, self.happy(cam), ram_key_fn=lambda prof: self.fail("write"))
+            self.assertEqual(flow.install(), EXIT_REFUSED, scen)
+            self.assertIn(word, ui.out.getvalue())
+            self.assertTrue(flow.result_line.startswith("NOT DONE"))
+
+    def test_unplugged_cable_mid_way_retries(self):
+        cam = FakeCamera(T, "stock")
+        state = {"n": 0}
+
+        def extra(prompt):
+            if "progress bar" in prompt and state["n"] == 0:
+                state["n"] = 1
+                cam.unplugged = 2          # the next two connection attempts fail (cable out)
+            return None
+        flow, ui, _ = self.real_flow(cam, self.happy(cam, extra=extra), ram_key_fn=lambda prof: 0)
+        self.assertEqual(flow.install(), EXIT_OK, ui.out.getvalue()[-2000:])
+        self.assertIn("cable unplugged", ui.out.getvalue())
+        self.assertIn("PLAYBACK, AF/AE LOCK and the RIGHT arrow", ui.out.getvalue())   # service-mode hint
+
+    def test_camera_never_found_gives_up_cleanly(self):
+        cam = FakeCamera(T, "stock")
+        cam.unplugged = 99
+        flow, ui, _ = self.real_flow(cam, lambda p: "y" if "continue" in p or "Try again" in p else "")
+        with self.assertRaises(InstallerError) as cm:
+            flow.install()
+        self.assertEqual(cm.exception.code, EXIT_START)
+
+    def test_failed_ram_key_stops_before_the_update(self):
+        cam = FakeCamera(T, "stock")
+        flow, ui, _ = self.real_flow(cam, self.happy(cam), ram_key_fn=lambda prof: 3)
+        with self.assertRaises(InstallerError) as cm:
+            flow.install()
+        self.assertEqual(cm.exception.code, EXIT_VERIFY)
+        self.assertNotIn("choose Yes on the camera", ui.out.getvalue())
+
+    def test_unexpected_update_result_stops(self):
+        cam = FakeCamera(T, "keyed")
+        flow, ui, _ = self.real_flow(cam, self.happy(cam, extra=lambda p: "error message, bar stopped"
+                                                     if "progress bar" in p else None))
+        with self.assertRaises(InstallerError) as cm:
+            flow.install()
+        self.assertEqual(cm.exception.code, EXIT_VERIFY)
+
+    def test_camera_not_offering_update_stops_safely(self):
+        cam = FakeCamera(T, "stock")
+        flow, ui, _ = self.real_flow(cam, self.happy(cam, extra=lambda p: "n" if "ask whether to update" in p else None),
+                                     ram_key_fn=lambda prof: self.fail("write"))
+        with self.assertRaises(InstallerError):
+            flow.install()
+
+    def test_closed_window_then_resume(self):
+        """Window closed (Ctrl+C) after the first update; the next run says where it stopped and continues."""
+        cam = FakeCamera(T, "stock")
+        order = []
+
+        def extra(prompt):
+            if "Do not press PLAYBACK" in prompt or ("When the camera is on" in prompt and order == ["UPDATE"]
+                                                      and cam.f.blocks["key"] != cam.prof["blocks"]["key"]["official"]):
+                raise KeyboardInterrupt
+            return None
+        flow, ui, _ = self.real_flow(cam, self.happy(cam, order, extra=extra), ram_key_fn=lambda prof: 0)
+        with self.assertRaises(KeyboardInterrupt):
+            flow.install()
+        last = Progress().last()
+        self.assertFalse(last["done"])
+        flow2, ui2, _ = self.real_flow(cam, self.happy(cam), ram_key_fn=lambda prof: self.fail("second RAM key"))
+        self.assertEqual(flow2.install(), EXIT_OK, ui2.out.getvalue()[-2000:])
+        self.assertIn("Last time the installer stopped at", ui2.out.getvalue())
+
+    def test_region_step_reported_never_automated(self):
+        cam = FakeCamera(T, "stock,area=0x109,retail")
+        flow, ui, _ = self.real_flow(cam, self.happy(cam), ram_key_fn=lambda prof: 0)
+        self.assertEqual(flow.install(), EXIT_OK, ui.out.getvalue()[-1500:])
+        self.assertIn("REGION-UNLOCK.md", ui.out.getvalue())
+        self.assertIn("REGION-UNLOCK.md", flow.result_line)
+        self.assertIn("not been tested", ui.out.getvalue())          # EB is not tested yet
+        cam2 = FakeCamera(T, "stock")
+        flow2, ui2, _ = self.real_flow(cam2, self.happy(cam2), ram_key_fn=lambda prof: 0)
+        flow2.install()
+        self.assertNotIn("REGION-UNLOCK", flow2.result_line)
+
+    def test_verify_reports_restriction(self):
+        for scen, word in (("installed", "no regional video restrictions"),
+                           ("installed,area=0x109,retail", "still has its regional")):
+            flow, ui, _ = self.real_flow(FakeCamera(T, scen), [])
+            self.assertEqual(flow.verify(), EXIT_OK)
+            self.assertIn(word, flow.result_line)
+        flow, ui, _ = self.real_flow(FakeCamera(T, "keyed"), [])
+        self.assertEqual(flow.verify(), EXIT_VERIFY)
+
+
+class TestLock(unittest.TestCase):
+    def test_second_window_blocked(self):
+        isolate_state()
+        with Lock():
+            with self.assertRaises(InstallerError) as cm:
+                Lock().acquire()
+            self.assertIn("already running", str(cm.exception))
+        Lock().acquire()
+
+    def test_stale_lock_from_closed_window_taken_over(self):
+        isolate_state()
+        l = Lock()
+        l.path.parent.mkdir(parents=True, exist_ok=True)
+        import socket
+        l.path.write_text(json.dumps({"pid": 999999999, "host": socket.gethostname()}))
+        l.acquire()
+        self.assertTrue(l.held)
+        l.release()
+
+
+class TestRamKeyBuiltin(unittest.TestCase):
+    """The v1.3 RAM key step (same guards as gx80_pubkey_patch.py) against a stand-in transport."""
+
+    def run_with_block(self, block_kind):
+        prof = P13
+        blk = prof["blocks"]["key"]
+        base, key_addr = int(blk["addr"], 16), int(prof["ram_key"]["key_addr"], 16)
+        if not have("decrypted_v13/program.plaintext.bin"):
+            self.skipTest("decrypted v1.3 missing")
+        img = bytearray((Path(T.source).parents[3] / "decrypted_v13/program.plaintext.bin").read_bytes()
+                        [base - 0x20000:base - 0x20000 + 1024])
+        if block_kind == "custom":
+            img[key_addr - base:key_addr - base + 64] = bytes.fromhex(T.public_key_le)
+        if block_kind == "other":
+            img[0] ^= 1
+        writes = []
+
+        class Cam:
+            usb = object()
+            def open(self): pass
+            def close(self): pass
+            def read(self, addr, n):
+                return bytes(img[addr - base:addr - base + n])
+
+        def write_word(usb, addr, value):
+            writes.append(addr)
+            o = addr - 0x80000000 - base
+            img[o:o + 2] = value.to_bytes(2, "little")
+        import types
+        fake = types.SimpleNamespace(write_word=write_word)
+        with mock.patch.dict("sys.modules", {"gx80_policy_probe": fake}):
+            rc = cammod.ram_key_apply_builtin(Cam(), T, prof, quiet_ui())
+        return rc, writes, img
+
+    def test_official_block_patched_and_verified(self):
+        rc, writes, img = self.run_with_block("official")
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(writes), 32)
+        self.assertEqual(sha(bytes(img)), P13["blocks"]["key"]["custom"])
+
+    def test_already_custom_writes_nothing(self):
+        rc, writes, _ = self.run_with_block("custom")
+        self.assertEqual((rc, writes), (0, []))
+
+    def test_unexpected_block_writes_nothing(self):
+        rc, writes, _ = self.run_with_block("other")
+        self.assertEqual((rc, writes), (3, []))
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+@unittest.skipUnless(have("decrypted_v12/program.plaintext.bin", "decrypted_v13/program.plaintext.bin",
+                          "dumps/gx80_mem_22m.bin", "dumps/live_data_1d00000.bin"), "images/dumps missing")
+class TestEndToEndReplay(FlowBase):
+    """SIMULATION: the whole guided installation where every camera read is answered from the recorded memory of
+    the owner's camera (v1.2) or its synthetic v1.3 equivalent, through the real collect_facts() address logic.
+    The 'flash' is simulated by swapping in the memory image of the installed firmware."""
+
+    class ReplayCam:
+        def __init__(self, fw):
+            self.fw = fw
+            self.mem = MemCamera(fw)
+            self.prof = T.profile_by_id(fw)
+            self.f = None
+            self.flashes = 0
+
+        def facts(self):
+            from gx80inst.camera import collect_facts
+            return collect_facts(self.mem, T)
+
+        def simulate_flash(self, state):
+            self.flashes += 1
+            if state == "installed":
+                self.mem = MemCamera(self.fw, installed=True)
+            else:                                # keyed: official program + project key only
+                m = MemCamera(self.fw)
+                prog = bytearray(m.prog)
+                off = int(self.prof["packages"]["key"]["recipe"][0]["offset"], 16)
+                prog[off:off + 64] = bytes.fromhex(T.public_key_le)
+                m.prog = bytes(prog)
+                self.mem = m
+
+    def test_replayed_install_both_versions(self):
+        for fw in ("v1.2", "v1.3"):
+            isolate_state()
+            cam = self.ReplayCam(fw)
+            order = []
+
+            def answers(prompt):
+                if "continue" in prompt or "ask whether to update" in prompt:
+                    return "y"
+                if "Type UPDATE" in prompt:
+                    order.append(1)
+                    return "UPDATE"
+                if "progress bar" in prompt:
+                    cam.simulate_flash("keyed" if len(order) == 1 else "installed")
+                return ""
+            flow, ui, _ = self.real_flow(cam, answers, ram_key_fn=lambda prof: 0)
+            self.assertEqual(flow.install(), EXIT_OK, (fw, ui.out.getvalue()[-2500:]))
+            self.assertEqual(cam.flashes, 2)
+            self.assertIn("region: EG", ui.out.getvalue())
+            self.assertTrue(flow.result_line.startswith("DONE"))
+
+
+class RamCamera:
+    """Replays the owner's RAM dump for the quick calibration copy (SIMULATION: dumps/gx80_mem_22m.bin)."""
+
+    def __init__(self, fail=False, garbage=False):
+        self.low = (Path(helpers_repo()) / "dumps/gx80_mem_22m.bin").read_bytes()
+        self.fail, self.garbage, self.opened = fail, garbage, 0
+
+    def open(self):
+        self.opened += 1
+
+    def close(self):
+        pass
+
+    def read(self, addr, n):
+        if self.fail:
+            raise InstallerError("USB timeout", EXIT_START)
+        return bytes(n) if self.garbage else self.low[addr:addr + n]
+
+
+def helpers_repo():
+    from helpers import REPO
+    return REPO
+
+
+@unittest.skipUnless(have("dumps/gx80_mem_22m.bin"), "RAM dump missing")
+class TestQuickBackup(FlowBase):
+    def run_backup(self, cam):
+        return self.run_backup_for(P12, cam)
+
+    def run_backup_for(self, prof, cam):
+        work = fresh("quickbackup")
+        ui = quiet_ui([])
+
+        class SlowCopyRunner(RecordingRunner):
+            """Stands in for gx80_backup_area.py: writes what the slow copy would have saved."""
+            def run(self, name, args, env_extra=None):
+                rc = super().run(name, args, env_extra)
+                if name == "backup":
+                    Path(args[3]).parent.mkdir(parents=True, exist_ok=True)
+                    Path(args[3]).write_bytes(RamCamera().low[0x49000:0x49000 + 49152])
+                return rc
+
+        runner = SlowCopyRunner(ui, dry_run=False)
+        flow = Flow(T, ui, cam, runner, dry_run=False)
+        flow.serial = "TESTCAM"
+        with mock.patch.dict(os.environ, {"GX80_BACKUPDIR": str(work)}):
+            flow.backup(prof)
+        return flow, ui, runner, work / "TESTCAM"
+
+    def test_quick_copy_matches_the_word_by_word_copy(self):
+        flow, ui, runner, out = self.run_backup(RamCamera())
+        data = (out / "eep_area20.bin").read_bytes()
+        self.assertEqual(len(data), 49152)
+        self.assertEqual(runner.history, [], "the slow script must not run when the quick copy works")
+        # the 2026-11-18 word-by-word copy of the same camera (one run-time byte, 0x9f52, may differ)
+        old = (helpers_repo() / "backups/eep_area20.bin")
+        if old.exists():
+            diff = [i for i, (a, b) in enumerate(zip(data, old.read_bytes())) if a != b]
+            self.assertLessEqual(len(diff), 4, diff[:10])
+        meta = json.loads((out / "eep_area20.bin.json").read_text())
+        self.assertEqual(meta["bytes"], 49152)
+        self.assertIn("RAM copy", meta["source"])
+
+    def test_falls_back_to_the_slow_copy_when_the_read_fails(self):
+        flow, ui, runner, out = self.run_backup(RamCamera(fail=True))
+        self.assertIn("using the slow method", ui.out.getvalue())
+        self.assertEqual([c[0] for c in runner.history], ["backup"], runner.history)
+
+    def test_falls_back_when_the_data_is_not_a_calibration(self):
+        flow, ui, runner, out = self.run_backup(RamCamera(garbage=True))
+        self.assertIn("does not look like the camera's calibration", ui.out.getvalue())
+        self.assertTrue(runner.history)
+
+    def test_v13_uses_the_same_address_and_is_guarded_by_the_identity_check(self):
+        self.assertEqual(P13["calibration_ram"]["addr"], P12["calibration_ram"]["addr"])
+        self.assertEqual(P13["calibration_ram"]["len"], 49152)
+        # not yet read on a 1.3 camera: bytes that are not a calibration must fall back to the slow copy
+        flow, ui, runner, out = self.run_backup_for(P13, RamCamera(garbage=True))
+        self.assertIn("does not look like the camera's calibration", ui.out.getvalue())
+        self.assertEqual([c[0] for c in runner.history], ["backup"])
+
+
+class PickingUI:
+    """A native-app style UI for the card question: scripted answers to `screen` and `select`."""
+
+    def __init__(self, picks):
+        self.picks, self.selects, self.said, self.screens = list(picks), [], [], []
+        from gx80inst.ui import UI
+        self.base = UI(None, out=__import__("io").StringIO())
+
+    def screen(self, **kw):
+        self.screens.append(kw.get("key"))
+        return "primary"
+
+    def select(self, **kw):
+        self.selects.append(kw)
+        return self.picks.pop(0)
+
+    def working(self, *a, **k):
+        pass
+
+    def say(self, msg=""):
+        self.said.append(msg)
+
+    def log(self, *a):
+        pass
+
+    def __getattr__(self, name):
+        return getattr(self.base, name)
+
+
+class TestCardPick(FlowBase):
+    def make(self, name):
+        base = fresh("cardpick") / name
+        (base / "DCIM").mkdir(parents=True)
+        (base / "DCIM" / "P1000001.JPG").write_bytes(b"x")
+        return base
+
+    def flow(self, ui, finder):
+        return Flow(T, ui, FakeCamera(T, "stock"), RecordingRunner(ui, dry_run=False), dry_run=False,
+                    card_finder=finder)
+
+    def test_a_single_card_is_still_chosen_by_the_user(self):
+        sd = self.make("LUMIX")
+        ui = PickingUI([0])
+        got = self.flow(ui, lambda: [sd])._find_card()
+        self.assertEqual(got, sd)
+        self.assertEqual(len(ui.selects), 1, "even one card must be picked from the list")
+        self.assertEqual(len(ui.selects[0]["options"]), 1)
+        self.assertEqual(ui.selects[0]["button"], "Use this card")
+
+    def test_the_chosen_entry_is_the_one_returned(self):
+        a, b = self.make("A"), self.make("B")
+        ui = PickingUI([1])
+        self.assertEqual(self.flow(ui, lambda: [a, b])._find_card(), b)
+
+    def test_refresh_reads_the_list_again(self):
+        a, b = self.make("A"), self.make("B")
+        calls = []
+
+        def finder():
+            calls.append(1)
+            return [a] if len(calls) == 1 else [a, b]
+
+        ui = PickingUI([None, 1])            # first "Refresh the list", then the second entry of the new list
+        self.assertEqual(self.flow(ui, finder)._find_card(), b)
+        self.assertEqual([len(x["options"]) for x in ui.selects], [1, 2])
+
+    def test_nothing_suitable_shows_the_missing_card_screen(self):
+        ui = PickingUI([])
+        f = self.flow(ui, lambda: [])
+        with self.assertRaises(InstallerError):
+            f._find_card()
+        self.assertIn("card-missing", ui.screens)
+        self.assertEqual(ui.selects, [])
+
+
+class TestLoaderRepair(FlowBase):
+    """The camera's SD loader test fails although the firmware is installed (the file on the card was not really
+    there): the installer repairs the card and tests again, instead of stopping."""
+    BROKEN = (0x8000000F, 0, 0, 1, 0)
+
+    def setUp(self):
+        super().setUp()
+        self.calls = []
+
+    def flow_for(self, cam, answers=None):
+        order = []
+        flow, ui, runner = self.real_flow(cam, answers or self.happy(cam, order), ram_key_fn=lambda prof: 0)
+
+        def card(prof, purpose):
+            self.calls.append(purpose)
+            if purpose == "loader-test" and not self.repair_fails:
+                cam.f.loader_status = self.good
+        flow.prepare_card = card
+        return flow, ui
+
+    repair_fails = False
+
+    def make_cam(self, scenario):
+        cam = FakeCamera(T, scenario)
+        e = cam.prof["test_payload"]["expect"]
+        self.good = (e["open_rc"], e["bytes_read"], int(e["ret"], 16), e["min_tries"], int(e["cell"], 16))
+        return cam
+
+    def test_a_failed_loader_test_after_update_2_is_repaired_not_fatal(self):
+        cam = self.make_cam("stock")
+        real = cam.simulate_flash
+
+        def flash(target):
+            real(target)
+            if target == "installed":
+                cam.f.loader_status = self.BROKEN
+        cam.simulate_flash = flash
+        flow, ui = self.flow_for(cam)
+        self.assertEqual(flow.install(), EXIT_OK, ui.out.getvalue()[-1800:])
+        self.assertEqual(self.calls.count("loader-test"), 1)
+        self.assertLess(self.calls.index("loader-test"), self.calls.index("final"))
+        self.assertIn("loader test has not passed yet", ui.out.getvalue())
+        self.assertTrue(flow.result_line.startswith("DONE"))
+
+    def test_an_installed_camera_with_a_broken_loader_is_repaired(self):
+        cam = self.make_cam("installed")
+        cam.f.loader_status = self.BROKEN
+        flow, ui = self.flow_for(cam, lambda p: "y")
+        self.assertEqual(flow.install(), EXIT_OK, ui.out.getvalue()[-1800:])
+        self.assertEqual(self.calls, ["loader-test", "final"])
+        self.assertIn("Switch the camera off", ui.out.getvalue(), "the camera is restarted to test again")
+
+    def test_an_installed_camera_that_is_fine_only_gets_the_final_card_step(self):
+        cam = self.make_cam("installed")
+        flow, ui = self.flow_for(cam, lambda p: "y")
+        self.assertEqual(flow.install(), EXIT_OK, ui.out.getvalue()[-1800:])
+        self.assertEqual(self.calls, ["final"], "nothing to repair, nothing to flash")
+        self.assertNotIn("Switch the camera off", ui.out.getvalue(), "no restart is needed")
+        self.assertNotIn("UPDATE", ui.out.getvalue().split("already installed")[1])
+
+    def test_when_the_repair_does_not_help_the_installation_stops_with_a_reason(self):
+        cam = self.make_cam("installed")
+        cam.f.loader_status = self.BROKEN
+        self.repair_fails = True
+        flow, ui = self.flow_for(cam, lambda p: "y")
+        with self.assertRaises(InstallerError) as cm:
+            flow.install()
+        self.assertEqual(cm.exception.code, EXIT_VERIFY)
+        self.assertEqual(self.calls, ["loader-test"], "the final card step must not run on a failed check")
+
+
+class TestUninstall(FlowBase):
+    """Remove NOVA / back to Panasonic firmware. One flash of the project-signed 'identical' package (the project
+    key is already in flash, so no RAM key), then the camera reads as stock."""
+
+    def answers(self, cam, order):
+        def a(prompt):
+            if "Remove NOVA and go back" in prompt or "ask whether to update" in prompt or "Try again" in prompt:
+                return "y"
+            if "what you see" in prompt.lower():         # after the bar: report the camera restarted
+                cam.simulate_flash("stock"); order.append("flash"); return "ok"
+            return ""
+        return a
+
+    def flow_for(self, cam, answers=None):
+        ui = quiet_ui(answers or (lambda p: "y"))
+        runner = RecordingRunner(ui, dry_run=False, rc=0)
+        flow = Flow(T, ui, cam, runner, dry_run=False, skip_backup=True, mode="uninstall")
+        self.prep = []
+        flow.prepare_card = lambda prof, purpose: (self.prep.append(purpose), ui.say(f"(card {purpose})"))[1]
+        return flow, ui
+
+    def test_removes_nova_from_an_installed_camera(self):
+        cam = FakeCamera(T, "installed")
+        order = []
+        flow, ui = self.flow_for(cam, lambda p: self.answers(cam, order)(p))
+        code = flow.uninstall()
+        self.assertEqual(code, EXIT_OK, ui.out.getvalue()[-1200:])
+        self.assertEqual(self.prep, ["restore"], "exactly one card step, the restore package")
+        self.assertIn("back to Panasonic firmware", flow.result_line)
+        self.assertEqual(cam.f.blocks["key"], cam.prof["blocks"]["key"]["official"], "official key back in flash")
+
+    def test_removing_on_a_stock_camera_is_a_no_op(self):
+        cam = FakeCamera(T, "stock")
+        flow, ui = self.flow_for(cam)
+        flow.uninstall()
+        self.assertEqual(self.prep, [], "nothing is written to a stock camera")
+        self.assertIn("already has Panasonic", flow.result_line)
+
+    def test_an_unusable_camera_is_refused(self):
+        cam = FakeCamera(T, "modified")          # a camera the installer cannot positively identify
+        flow, ui = self.flow_for(cam)
+        code = flow.uninstall()
+        self.assertNotEqual(code, EXIT_OK)
+        self.assertEqual(self.prep, [], "nothing is written to a camera that is not a known NOVA state")
+
+    def test_run_wizard_dispatches_on_mode(self):
+        cam = FakeCamera(T, "stock")
+        ui = quiet_ui([])
+        flow = Flow(T, ui, cam, RecordingRunner(ui, dry_run=False), dry_run=False, mode="uninstall")
+        seen = []
+        flow.uninstall = lambda: seen.append("uninstall") or EXIT_OK
+        flow.install = lambda: seen.append("install") or EXIT_OK
+        flow.run_wizard()
+        self.assertEqual(seen, ["uninstall"])
+        flow.mode = "install"
+        flow.run_wizard()
+        self.assertEqual(seen, ["uninstall", "install"])
+
+
+class TestMissingPackage(FlowBase):
+    def test_missing_package_on_a_computer_that_cannot_build(self):
+        from gx80inst import flow as flowmod, package as pkg
+        cam = FakeCamera(T, "stock,fw=v1.3")
+        flow, ui, _ = self.real_flow(cam, [])
+        with mock.patch.object(pkg, "rebuild_prerequisites", lambda: ["a Linux computer"]):
+            with self.assertRaises(InstallerError) as cm:
+                flow.build_missing(P13, "key")
+        self.assertIn("download the complete installer", str(cm.exception))

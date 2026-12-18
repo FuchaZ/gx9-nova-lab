@@ -135,3 +135,49 @@ gx9-mac/test-ui/
 gx9-mac/app.icns
 gx9-mac/**/__pycache__/
 gx9-mac/**/*.pyc
+
+# ---- from feat/custom-lut-only (gx9-studio / upstream NOVA build outputs) ----
+# build outputs
+gx9-studio/out/
+developer/out/
+developer/host/sim
+developer/test/**/*.bin
+developer/test/**/*.elf
+developer/test/**/*.sym
+developer/test/**/*.log
+developer/tmp.*
+*.o
+*.ppm
+# Python
+*.pyc
+# port13 model cache (rebuilt from the firmware workspace)
+developer/tools/port13/cache/
+# firmware workspace (bring your own, never commit): see developer/DEVELOPERS.md
+/decrypted_*/
+/dumps/
+/firmware/
+/candidates/
+/keys/
+/tmp/
+/work/
+# release and installer artefacts
+tools/release/out/
+tools/release/.cache/
+tools/release/.build/
+installer/logs/
+installer/backups/
+installer/state/
+installer/project/tmp/
+installer/project/candidates/
+installer/data/nova/*.zip
+installer/data/nova/*.sha256
+*.zip
+*.sha256
+# the native apps (.NET)
+app/bin/
+app/obj/
+webcam/app/bin/
+webcam/app/obj/
+# editors / OS
+.DS_Store
+Thumbs.db
