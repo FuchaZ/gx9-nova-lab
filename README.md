@@ -125,7 +125,7 @@
 |---|---:|---|---|---|
 | `GX9__V15.bin` | 97.8 MiB | 修改版持久化引导固件（`0x0160` / Ver 1.6，仅首次刷写一次）；DC-GX9 用此名，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线） | `e74d9bc906cd3903…` | [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) |
 | `gx9_setpolicy.py` | 15 KB | EEPROM policy 解锁脚本 | `0b182759bd1b5629…` | 同上（novax9 v0.1.0 release） |
-| **`GX9LDR.BIN`** | 117.9 KiB | **NOVA GX9 v15.0 + LUT 浮窗 v2 + 纯自定义 SD LUT**（上限 64；支持 DC-GX9 / 日版 DC-GX7MK3；基座真机验证 2026-12-17，GX7MK3 兼容修复 host 测试通过） | `97a8f208774b23c1…` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest)（v15.0.1 发布后）的 `gx9-nova-card.zip` / `GX9LDR.BIN`；或[从源码构建](#build-from-source) |
+| **`GX9LDR.BIN`** | 117.9 KiB | **NOVA GX9 v15.0 + LUT 浮窗 v2 + 纯自定义 SD LUT**（上限 64；支持 DC-GX9 / 日版 DC-GX7MK3；基座真机验证 2026-12-17，GX7MK3 兼容修复 host 测试通过） | `97a8f208774b23c1…` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0.1) 的 `gx9-nova-card.zip` / `GX9LDR.BIN`；或[从源码构建](#build-from-source) |
 | **`NOVAUI.BIN`** | 255 KiB | 双语字库 / UI 资源（精简版 M：MiSans-Medium 621 汉字；261,146 B） | `1d4d341d181baa08…` | Release 的 `NOVAUI.BIN`，或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名；备选 C `6b6ae414…` / 原版 `209808f1…` |
 | `LUTS/1..64.S5L` | 22,660 B/个 | 你自己的自定义 LUT（最多 64 个；`.cube` 可放 `LUTS/1..64.CUB` 或卡根 `CUSTOM1..8.CUB`） | — | `python tools/bake_s5l_gx9.py --batch your_cubes/ --out-dir <卡>/LUTS --nova-slots --size 17` |
 
@@ -153,7 +153,7 @@
 > 自动校验内置文件、只读选卡检查、写前自动备份/失败自动回滚、恢复任意一次写卡前、集成 LUT 转换（拖拽/改名/格调/MAP.TXT）、
 > 以及从 GitHub Release 自动更新运行卡载荷。构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1`
 > → `gx9-win\out\NOVA GX9 固件刷入助手.exe`（已支持递归定位分享包中的 `03-首次安装/1-修改版引导层` 引导固件与 `04-自定义LUT` 目录，也可手动选择）。
-> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（Tkinter 分步向导，功能对齐 Windows 版，同样内置 v15.0 载荷并支持 DC-GX9 / 日版 DC-GX7MK3：
+> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（Tkinter 分步向导，功能对齐 Windows 版，同样内置 v15.0.1 载荷并支持 DC-GX9 / 日版 DC-GX7MK3：
 > 只读选卡、事务备份/回滚/恢复、顶栏独立「LUT 转换」入口、自动更新；由 GitHub Actions 在 macOS 上构建 `.app`，Release 附 `arm64` / `x64` zip）。
 > 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，仅保留作参考；下面的手动步骤与 AI 提示词继续作为备用方案。
 
