@@ -170,7 +170,32 @@ static void test_cube_file(void)
     static u8 cube_tmp[GX9_CUBE_TABLE_BYTES];
     assert(gx9_cube_load_hw(p, cube_tmp, nodes, 0, title) == GX9_CUBE_OK);
     assert(strcmp(title, "CineTeal 2383") == 0 && nodes[0] == 0u);
-    printf("  [PASS] gx9_cube: fast TITLE peek + zero-FPU streaming .cube parser verified\n");
+
+    /* 9^3 cube with UTF-8 TITLE: direct cube workflow default size */
+    const char *p9 = "/tmp/test_v152_9cube.cube";
+    f = fopen(p9, "w"); assert(f != NULL);
+    fprintf(f, "TITLE \"理光负片 9\"\nLUT_3D_SIZE 9\n");
+    for (int b = 0; b < 9; b++)
+        for (int g = 0; g < 9; g++)
+            for (int r = 0; r < 9; r++)
+                fprintf(f, "%.6f %.6f %.6f\n", r / 8.0, g / 8.0, b / 8.0);
+    fclose(f);
+    memset(title, 0, sizeof title);
+    assert(gx9_cube_peek_title(p9, title, sizeof title) == 1);
+    assert(strcmp(title, "理光负片 9") == 0);
+    memset(nodes, 0, sizeof nodes);
+    assert(gx9_cube_load_hw(p9, cube_tmp, nodes, 0, title) == GX9_CUBE_OK);
+    assert(nodes[0] == 0u);
+    /* Long UTF-8 title must be cut at a sequence boundary, not mid-character */
+    const char *plong = "/tmp/test_v152_longtitle.cube";
+    f = fopen(plong, "w"); assert(f != NULL);
+    fprintf(f, "TITLE \"质质感度降柔彩感度\"\nLUT_3D_SIZE 2\n"
+               "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
+    fclose(f);
+    char short_title[8]; memset(short_title, 0, sizeof short_title);
+    assert(gx9_cube_peek_title(plong, short_title, sizeof short_title) == 1);
+    for (const unsigned char *q = (const unsigned char *)short_title; *q; q++) assert(*q < 0x80 || (*q & 0xc0) == 0x80 || (*q & 0xe0) >= 0xc0);
+    printf("  [PASS] gx9_cube: fast TITLE peek + UTF-8 TITLE + 9^3 cube + zero-FPU streaming parser verified\n");
 }
 
 /* ---- S5L1 17^3/33^3 -> GX9 9^3 (ported from the old navv route) ---- */
@@ -851,7 +876,7 @@ static void test_watermark_cjk(const char *ui_path)
 
 int main(int argc, char **argv)
 {
-    printf("Running NOVAX9-Port v15.0 host verification suite...\n");
+    printf("Running NOVA GX9 v15.2 port host verification suite...\n");
     test_model_identity();
     test_isp();
     test_cube_file();
@@ -866,6 +891,6 @@ int main(int argc, char **argv)
     test_custom_hud();
     if (argc > 2) test_watermark_cjk(argv[2]);
     test_fn1_peek_bar();
-    printf("ALL v15.0 HOST TESTS PASSED!\n");
+    printf("ALL v15.2 PORT HOST TESTS PASSED!\n");
     return 0;
 }

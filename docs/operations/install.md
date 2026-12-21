@@ -11,7 +11,7 @@
 | 层 | 做什么 | 什么时候需要 |
 |---|---|---|
 | 相机端（一次性） | 备份本机 EEPROM 三件套 → `gx9_setpolicy.py` 解锁 policy（1 字节）→ 刷修改版引导固件（DC-GX9 用 `GX9__V15.bin`；日版 DC-GX7MK3 用 `GX7M3V15.bin`） | 仅原厂未解锁机身（从未装过 novax9 / NOVA GX9） |
-| SD 卡端（运行时） | 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN`（可选 `LUTS/1..64.S5L`）→ 拔电池约 30 秒冷启动 | 所有用户；后续升级只换卡文件 |
+| SD 卡端（运行时） | 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN`（可选 `LUTS/*.cube`）→ 拔电池约 30 秒冷启动 | 所有用户；后续升级只换卡文件 |
 
 - 已解锁机身：不需要再刷机。
 - 原厂机身：先完成相机端 6 步（见 README `#first-install`），写运行卡与升级相同。
@@ -20,11 +20,11 @@
 
 | 文件 | 来源 | 校验 |
 |---|---|---|
-| `GX9LDR.BIN` | [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0) 的 `gx9-nova-card.zip` / `GX9LDR.BIN`；也可按 [`build.md`](build.md) 从 `feat/custom-lut-only` 分支构建 | 120,736 B / `97a8f208…` |
-| `NOVAUI.BIN` | Release 的 `NOVAUI.BIN`（M 版）；或 `main` 分支 `out/novaui-opt/NOVAUI_M.BIN` 改名 | 261,146 B / `1d4d341d…` |
+| `GX9LDR.BIN` | 按 [`build.md`](build.md) 从 `feat/v15.2-port` 分支构建 `gx9-studio/out/GX9LDR.BIN`（新 v15.2 Release 尚未发布；旧 `v15.0.1` Release 仍是 v15.0 移植版） | 118,372 B / `26f1ac35…` |
+| `NOVAUI.BIN` | 本分支 `gx9-studio/out/NOVAUI.BIN` 或 `out/novaui-opt/NOVAUI_M.BIN` 改名（单一大字库 M，629 汉字） | 135,022 B / `ea9d8d8e…` |
 | `GX9__V15.bin`（仅首次安装；DC-GX9 用此名，日版 DC-GX7MK3 原样改名 `GX7M3V15.bin`） | 从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 下载（本仓库不重新分发 GPLv3 引导层） | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（仅首次安装） | 同上 | 15,743 B / `0b182759…` |
-| `LUTS/1..64.S5L`（可选） | `python tools/bake_s5l_gx9.py --batch <cube目录> --out-dir <卡>/LUTS --nova-slots --start 1 --size 17`（仅 3D `.cube`；`.vlt` 需先导出为 `.cube`；已有 LUT 先列出占用槽位、用 `--start <连续空闲槽号>`，不覆盖已有 LUT）；上限 64，不需要 `NOVALUTS.BIN` | 22,660 B/张（17³） |
+| `LUTS/*.cube`（可选） | 直接把 3D `.cube` 放进卡根 `LUTS/`（任意文件名，≤64 个，推荐 `LUT_3D_SIZE 9`；`.vlt`/`LUT_1D_SIZE` 不支持；旧 `N.S5L` 兼容）；不需要 `NOVALUTS.BIN` | 原始 cube 大小 |
 
 说明：引导层文件不放进本仓库 Release，是因为 `hoangphi01/novax9` 虽为 GPLv3，但完整源码目前未公开；
 本仓库不重新托管这些二进制。详见根 README 与 `NOTICE`。
@@ -33,9 +33,9 @@
 
 ```
 <SD 卡根>/
-├─ GX9LDR.BIN      # 主程序（v15.0 移植版 120,736 B / 97a8f208…）
-├─ NOVAUI.BIN      # UI 字库与资源（261,146 B / 1d4d341d…）
-├─ LUTS/           # 可选：1.S5L .. 64.S5L（总数 ≤ 64）
+├─ GX9LDR.BIN      # 主程序（v15.2 移植版 118,372 B / 26f1ac35…）
+├─ NOVAUI.BIN      # UI 字库与资源（单一大字库 135,022 B / ea9d8d8e…）
+├─ LUTS/           # 可选：*.cube（任意文件名，总数 ≤ 64；旧 N.S5L 兼容）
 └─ GX9CFG.BIN      # 相机首次运行自动生成，不要手工创建
 ```
 

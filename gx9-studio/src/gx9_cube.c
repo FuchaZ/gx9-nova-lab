@@ -25,7 +25,7 @@ int gx9_cube_peek_title(const char *path, char *title_out, u32 max_len)
     title_out[0] = '\0';
     void *fp = fw_fopen(path, "r");
     if (!fp) return 0;
-    char hdr[512];
+    char hdr[1024];
     u32 nr = fw_fread(hdr, sizeof(hdr) - 1u, fp);
     fw_fclose(fp);
     if (nr == 0u) return 0;
@@ -46,10 +46,22 @@ int gx9_cube_peek_title(const char *path, char *title_out, u32 max_len)
             if (s < p && *s == '"') s++;
             u32 j = 0u;
             while (s < p && *s != '"' && j + 1u < max_len) {
-                char c = *s++;
-                if ((u8)c >= 0x20u && (u8)c <= 0x7eu) title_out[j++] = c;
+                unsigned char c = (unsigned char)*s++;
+                if (c < 0x20u || c == 0x7fu) break;
+                title_out[j++] = (char)c;
             }
             while (j > 0u && title_out[j - 1u] == ' ') j--;
+            /* Do not leave a truncated UTF-8 sequence at the end. */
+            u32 k = j;
+            while (k > 0u && (((u8)title_out[k - 1u] & 0xc0u) == 0x80u)) k--;
+            if (k > 0u) {
+                u8 lead = (u8)title_out[k - 1u];
+                int need = 0;
+                if ((lead & 0xe0u) == 0xc0u) need = 2;
+                else if ((lead & 0xf0u) == 0xe0u) need = 3;
+                else if ((lead & 0xf8u) == 0xf0u) need = 4;
+                if (need && (int)(j - (k - 1u)) < need) j = k - 1u;
+            }
             title_out[j] = '\0';
             return (j > 0u) ? 1 : 0;
         }

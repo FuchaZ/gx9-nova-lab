@@ -1,8 +1,19 @@
-﻿# 变更日志
+# 变更日志
 
 > 记录**里程碑级**变更，按日期倒序。逐趟飞行、失败尝试与 issue 草稿不在这里；
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
+
+## 2026-12-20
+
+### 移植 NOVA GX9 v15.2 + 自定义 LUT 直接 `.cube` 化（P1–P11）
+
+- **上游 v15.2 移植**：调色盘 + 三向色彩分级色轮（`gx9_color.h`）；质感光学引擎（高光滚降/色彩密度/HDF 柔化/EV-ISO 动态颗粒/自动胶片白平衡/仅色度降噪，`gx9_diffuse.h`）；HUD 边缘双轴水平仪（`gx9_edge.h`，四向自适应 + 显示页开关）；原厂水平仪 0 缝隙 11 处精修（`gx9_level.h`）；连拍防重入（`gx9_burst.h`）；原厂 slot-90 视频格式双图标隐藏（`gx9_vfmt.h` + trampoline）；M 档实时场景 EV（`gx9_scene_ev`）。
+- **保留项目自有功能**：胶片光晕 0–9 作为质感页第 8 行保留并继续作用于 JPEG 后处理带；LUT 浮窗 v2；纯自定义 LUT；中文 LUT 名/水印回退；DC-GX7MK3 白名单。
+- **单一大字库/内存重构**：`NOVAUI_M` 改为单一大字库（F0=F1=F2，MiSans-Medium **629 汉字 / 737 字形**，2-bit AA，**135,022 B** / `ea9d8d8e…`）；`rebuild_novaui_misans.py` 默认单字库；`UI_CLEAR_CHUNK=72`、`NOVAUI_MAX_SZ=221184`；任务栈 16 KiB + 复活栈 12 KiB 放入 `.stacks`；移除「界面大小」锁定最大字号。
+- **自定义 LUT 直接 `.cube`**：`A:\LUTS\` 下任意 `.cube`/`.CUB` 直接识别（`gx9_catalog.h` 目录枚举 + 64 槽；`gx9_index.h` 可选清单；编号 `1..64.CUB` 回退）；`.cube` `TITLE` 支持 UTF-8（25 字节安全截断）；旧 `N.S5L` 兼容读取；移除废弃 `gx9_ovl.c/.h`。
+- **验证**：`verify_gxld`（118,372 B / `26f1ac35…`，`__bss=0x04774e68..0x047c86f0`，距 `0x047df000` 92,432 B，0 FPU，11 跳板）、`test_host`、`test_float`、`test_color`、`test_edge`、`test_effects`、`test_level`、`test_vfmt`、`test_catalog`、`test_lcd`、`sim_ui`（v15.2 新页 + HUD 水平仪预览）、`emu_vfmt`、`emu_edge`（240 组）、`check_v14`（20 站点 + 0 缺字）、Python repack/rebuild 测试全部通过；**待真机复测**。
+- **范围说明**：安装工具 `gx9-win/` / `gx9-mac/` 本轮按指示未修改（旧助手仍烘焙旧 S5L，固件兼容）；v15.2 新卡文件通过源码构建获得，尚未发布新 Release。
 
 ## 2026-12-18
 

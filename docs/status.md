@@ -1,109 +1,76 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-18 更新：新增日版 DC-GX7MK3 兼容（加载器机型精确白名单 + 首次安装按机型写 `GX9__V15.bin` / `GX7M3V15.bin`），
-> 助手 v1.3.1 内置新载荷、顶栏独立「LUT 转换」入口。基座 v15.0 移植于 2026-12-17 在国行 DC-GX9 真机验证通过；
-> GX7MK3 兼容修复 host 测试通过、待本仓库新载荷真机复测；已发布 `gx9-nova-v15.0.1` Release（含 Windows v1.3.1 / macOS arm64+x64 v1.3.1 助手与卡包））。
-> 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，
-> 变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
+> 状态：**现行**（2026-12-20 更新：`feat/v15.2-port` 分支完成上游 NOVA GX9 **v15.2** 移植与自定义 LUT 直接 `.cube` 化；
+> 本地构建 `GX9LDR.BIN` 118,372 B / `26f1ac35…`、`NOVAUI.BIN` 135,022 B / `ea9d8d8e…`；host / ARM 模拟 / 模拟器全部通过，**待真机复测**。
+> 安装工具当前保持原状（旧助手仍烘焙 S5L，固件兼容读取）；安装工具专项优化另行安排。
+> 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0. 当前路线
 
-- **现行基座**：`xwx-maker/nova` 的 `nova-gx9` v15.0（tag `nova-gx9-v15.0`）；加载链来自
-  `hoangphi01/novax9`（`0x047e0000` loader → `A:\GX9LDR.BIN` → `0x04758000`，无自搬运）。
-- **项目增量**：
-  - LUT 浮窗 v2（长按 `AF/AE` 唤出）+ 纯自定义 SD LUT（上限 64、`A:\LUTS\1..64.S5L`）+ 水印中文回退；
-  - v15.0 移植第一批：胶片光晕 0–9、屏显校色（24 色卡/15 轴/LCD-RAM 实时）、个性化页面（主题/水印/徽标）、
-    LUMIX 红色 L 徽标、水印 EXIF/焦距/中文回退优化、NOVAUI_M 补字；
-  - v15.0 移植第二批：新版极简 HUD（2-bit+UTF-8、两行 A/WB、去焦段、10000K 修复、原厂直方图图层）、
-    原厂直方图压缩 RAM 补丁、胶卷架无感浏览（主页 DISP/Fn1）、浮窗内 DISP 进入 LUT 微调页（DEL 返回浮窗）。
-  - 不移植：上游 v15.0 的 Fn1 首页全屏预览入口；不启用 DISP 全屏预览菜单（已移除原 peek 入口）。
-- **日版 DC-GX7MK3 兼容**（2026-12-18，issue #4）：`gx9-studio/src/gx9_model.h` 精确白名单只接受
-  `DC-GX9` 与 `DC-GX7MK3`（同为 `MC282`）；首次安装按所选机型写入 `GX9__V15.bin`（DC-GX9）或
-  `GX7M3V15.bin`（日版，无下划线，内容/哈希不变，仅改名）。
-- **代码工作区**：分支 `feat/custom-lut-only`（`d182622` 第一批 + `ce16a4f` 第二批 + `6be8539` GX7MK3 机型白名单）；
-  当前构建 `GX9LDR.BIN` **120,736 B / `97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff`**
-  （基座 `97a8f208…` / 120,736 B 于 2026-12-17 在国行 DC-GX9 真机验证通过；本构建仅新增机型白名单，
-  host 测试通过，待日版/国行真机复测）。本地卡快照：`out/card-v15.0-port-20261217/`（上一版）；
-  本地卡快照：`out/card-v15.0.1-port-20261218/`（已随 Release 发布）。
-- **配套 UI**：`NOVAUI_M.BIN`（MiSans 中文字库 **621 汉字**；卡片改名 `NOVAUI.BIN`）
-  `1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6` / 261,146 B；已随 v15.0 真机验证。
-- **发布**：当前 [`gx9-nova-v15.0.1`](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0.1)
-  （`GX9LDR.BIN` 120,736 B / `97a8f208…`、`NOVAUI.BIN`、`gx9-nova-card.zip`、Windows 助手 v1.3.1、
-  macOS 助手 v1.3.1 arm64/x64 zip、`gx9-lut-converter.exe`、`SHA256SUMS.txt`、`LICENSE`、`NOTICE`）。
-  上一版 [`gx9-nova-v15.0`](https://github.com/FuchaZ/gx9-nova-lab/releases/tag/gx9-nova-v15.0)
-  （Windows 助手 v1.3.0、macOS 助手 v1.2.0；`GX9LDR.BIN` 120,676 B / `2658e807…`）。
-  首次安装所需引导层文件仍从上游 `hoangphi01/novax9` v0.1.0 release 下载。
-- **本地分享包**：`D:\1Agents\LUMIX\gx9nova所需文件分享` 已按使用场景重组为
-  `01-安装工具/`、`02-运行文件（复制到SD卡根目录）/`、`03-首次安装（仅未解锁机身）/`、`04-自定义LUT（可选）/`；
-  Windows 助手 v1.3.1 已内置新载荷（含 DC-GX7MK3 兼容）、支持递归定位新目录结构与顶栏独立「LUT 转换」入口。
-- **已归档**：旧 navv 自研载荷路线（2026-12-15 迁移）；其分析与操作文档在
-  [`../archive/docs/`](../archive/docs/README.md)，源码在 [`../archive/legacy/`](../archive/legacy/README.md)。
+- **现行基座**：`xwx-maker/nova` 的 `nova-gx9` v15.2（tag `nova-gx9-v15.2`，2026-12-19）；
+  加载链来自 `hoangphi01/novax9`（`0x047e0000` loader → `A:\GX9LDR.BIN` → `0x04758000`，无自搬运）。
+- **本项目增量**：
+  - LUT 浮窗 v2（长按 `AF/AE` 唤出、`DISP` 进微调、`DEL` 返回）+ 纯自定义 SD LUT（上限 64，**直接读取 `A:\LUTS\*.cube` / `*.CUB` 任意文件名**，推荐 9³；旧 `N.S5L` 兼容）+ 水印中文回退；
+  - v15.2 移植全部：单一大字库（F0/F1/F2 缩放渲染，移除界面大小、锁定最大字号）、栈隔离 16 KiB + 12 KiB；
+  - 调色盘 + 三向色彩分级色轮（阴影/中间调/高光 ±9）、质感页 8 行（浓度/高光滚降/色彩密度/HDF 柔化/胶片颗粒动态 EV·ISO/自动白平衡/仅色度降噪/**本项目保留的胶片光晕 0–9**）；
+  - 极简 HUD 边缘双轴水平仪（四向自适应、±0.5° 变绿、显示设置开关）、原厂水平仪 0 缝隙精修（11 处补丁）、M 档实时 EV、连拍防重入、隐藏 slot-90 视频格式双图标；
+  - 保留 v15.0 移植：胶片光晕、屏显校色、个性化/水印、LUMIX 红 L、胶卷架无感浏览、原厂直方图压缩补丁、原厂取景修复；不移植上游 Fn1 首页全屏预览入口与 DISP peek 菜单；
+  - 日版 DC-GX7MK3 兼容白名单与安装文件名区分保持。
+- **代码工作区**：分支 `feat/v15.2-port`（未提交）；当前 `GX9LDR.BIN` **118,372 B / `26f1ac3529943251f060b0502775925f7a260db5d84f678873acbc2e95f068b9`**；
+  `__image=0x04758000..0x04774e64`（115.6 KiB），`__bss=0x04774e68..0x047c86f0`；
+  距 `0x047df000` 余 **92,432 B**（距 `0x047e0000` 余 96,528 B）。
+- **配套 UI**：`NOVAUI.BIN`（单一大字库 M：MiSans-Medium 629 汉字 / 737 字形，2-bit AA，F0=F1=F2）
+  `ea9d8d8e05ec9a8ccd60bd49e055c980661c018a91cce4b1bc63d7ec1d13e976` / 135,022 B；`check_v14` 0 缺字。
+- **安装工具**：`gx9-win/`、`gx9-mac/` 本轮**未修改**（旧版仍写入 `N.S5L`，新固件兼容读取；其大量已知问题与直接 `.cube`/TITLE 等改动留待专项优化）。
+- **发布**：尚未发布 v15.2 新 Release；GitHub Release `gx9-nova-v15.0.1` 仍是 v15.0 移植版。
 
 ## 1. 固件与加载
 
 | 项 | 值 |
 |---|---|
-| 相机 | Panasonic Lumix DC-GX9 / DC-GX7MK3（GX7 Mark III，`MC282`；基座在国行 DC-GX9 单台验证，DC-GX7MK3 兼容修复待真机复测） |
+| 相机 | Panasonic Lumix DC-GX9 / DC-GX7MK3（GX7 Mark III，`MC282`；基座在国行 DC-GX9 单台验证） |
 | 官方固件 | v1.5（`0x0151`；`firmware/GX9__V15.bin`，SHA-256 `c08354c9…`） |
-| 现行 flash | 修改版持久化引导固件：DC-GX9 用 `GX9__V15.bin`，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线；Ver 1.6 包头 `0x0160` / `e74d9bc9…`，源自 `hoangphi01/novax9` v0.1.0；菜单版本仍显示 1.5） |
+| 现行 flash | 修改版持久化引导固件：DC-GX9 用 `GX9__V15.bin`，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线；Ver 1.6 包头 `0x0160` / `e74d9bc9…`） |
 | EEPROM | policy `0x0001`（`gx9_setpolicy.py` 解锁 1 字节后 `ROM BACKUP → SD→DSC` 写回） |
-| 运行载荷 | `A:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C \| 1`；无自搬运） |
+| 运行载荷 | `A:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C | 1`；无自搬运） |
 
-### 卡上运行时文件（2026-12-18 构建，v15.0 移植版 + GX7MK3 兼容修复）
+### 卡上运行时文件（2026-12-20 本地构建，v15.2 移植版，待真机复测）
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | `97a8f208…`，120,736 B（v15.0 基座 + 纯自定义 LUT + 浮窗/HUD 2-bit+UTF-8 + 光晕/校色/个性化/直方图补丁；**真机验证通过 2026-12-17**） |
-| `NOVAUI.BIN` | `1d4d341d…`，261,146 B（精简版 M，MiSans 621 汉字） |
-| `LUTS/` | 自定义 `1.S5L..64.S5L`（≤64 个，22,660 B/张，17³）；`.cube` 可放 `1..64.CUB` 或卡根 `CUSTOM1..8.CUB` |
-| `GX9CFG.BIN` | 运行时自动生成/保存（界面、水印、LUT 选择与强度等） |
-| `NOVALUTS.BIN` | **不需要**（纯自定义构建） |
+| `GX9LDR.BIN` | `26f1ac35…`，118,372 B（NOVA GX9 v15.2 基座 + 浮窗 v2 + 直接 `.cube` + P1–P11 移植项；host/模拟通过，**待真机复测**） |
+| `NOVAUI.BIN` | `ea9d8d8e…`，135,022 B（单一大字库 M，MiSans-Medium 629 汉字 / 737 字形，2-bit AA，F0=F1=F2） |
+| `LUTS/` | 直接放任意 `.cube` / `.CUB`（≤64 个，按名排序；推荐 `LUT_3D_SIZE 9`）；`N.CUB` 与旧 `N.S5L` 兼容；旧 `CUSTOM1..8.CUB` 兼容 |
+| `GX9CFG.BIN` | 运行时自动生成/保存（界面、水印、LUT 选择与强度/配方/质感 FX；`GX9CFG` 末尾追加 FX 块，旧版兼容） |
+| `NOVALUTS.BIN` | **不需要**（纯自定义构建；旧 S5L 兼容读取但不再内置） |
 
 ## 2. 构建基线
 
-- 源码：`feat/custom-lut-only` 的 `gx9-studio/`（基于上游 `nova-gx9` v15.0）；`./build.sh` 用
-  `arm-none-eabi-gcc` 构建并自动跑 `tools/verify_gxld.py`（默认 `-DGX9_EXPERIMENT`）。构建说明：[`operations/build.md`](operations/build.md)。
-- 当前 `GX9LDR.BIN`：**120,736 B / `97a8f208…`**（v15.0 移植版 + GX7MK3 兼容修复；host 测试通过，基座真机验证 2026-12-17）；
-  `__image=0x04758000..0x047757a0`（117.9 KiB）、`__bss=0x047757a0..0x047dc520`；
-  距 `0x047df000` 余 **10,976 B**（距 `0x047e0000` 余 15,072 B）；`verify_gxld` PASS（0 FPU/NEON / 10 trampolines）。
-- host 验证：`test_host`（含 v15 HUD、浮窗纵向布局、Halation、水印/校色/分类/索引/直方图等）、
-  `test_float`、`sim_ui`、`test_lcd`、`test_catalog` / `test_index` / `test_hist` 均 PASS；
-  `NOVAUI_M` 无缺字（三字体 × 621 汉字）。
-- 真机验证：三批改动分阶段上机；最终版（移除 DISP peek + 浮窗 DISP 进入微调页 + 胶卷架无感浏览）于 2026-12-17
-  测试完毕符合预期。
-- `NOVAUI_M.BIN` 重建工具：`tools/repack_novaui.py`（A/B/C）+ `tools/rebuild_novaui_misans.py`
-  （M；`--lut-dir` / `--update-extra-file` 自动补 LUT 标题缺字）；当前 M 版 `out/novaui-opt/NOVAUI_M.BIN`
-  随 `main` 分支提供。
+- 源码：`feat/v15.2-port` 的 `gx9-studio/`（NOVA GX9 v15.2 移植 + 自定义项目改动）；`./build.sh`（`-Oz`，自动跑 `tools/verify_gxld.py`）。构建说明：[`operations/build.md`](operations/build.md)。
+- 当前 `GX9LDR.BIN`：**118,372 B / `26f1ac35…`**；`__image=0x04758000..0x04774e64`（115.6 KiB）、`__bss=0x04774e68..0x047c86f0`；
+  距 `0x047df000` 余 **92,432 B**（距 `0x047e0000` 余 96,528 B）；`verify_gxld` PASS（0 FPU/NEON / 11 trampolines）。
+- host / 模拟验证：`test_host`（含机型白名单、cube UTF-8/9³、S5L、水印中文回退、HUD/浮窗）、`test_float`、`test_color`、`test_edge`、`test_effects`、`test_level`（`out/fw15/postboot1.bin`，1151 失配/6 跳转/部分唤醒）、`test_vfmt`、`test_catalog`、`test_lcd`、`sim_ui`（v15.2 新页渲染与触控）、`emu_vfmt`、`emu_edge`（240 组）、`check_v14`（20 站点 + 0 缺字）、Python `test_repack_novaui` / `test_rebuild_novaui_misans` 全部 PASS。
+- 真机验证：**尚未进行 v15.2 移植版真机复测**（上一版 v15.0.1 `97a8f208…` / 120,736 B 于 2026-12-17 验证通过）。
+- `NOVAUI_M.BIN` 重建：`tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out out/novaui-opt/NOVAUI_M.BIN`（默认单一大字库，`--lut-dir` / `--update-extra-file` 可补 LUT 标题缺字）。
 
-## 3. 已验证能力
+## 3. 已验证能力（host / 模拟证据，待真机确认）
 
 | 能力 | 证据 |
 |---|---|
-| NOVA GX9 v15.0 基座（菜单、HUD、LUT、水印、颗粒、触控） | 真机 2026-12-17 |
-| LUT 浮窗 v2（长按 AF/AE、8×34 玻璃卡片、选择即生效、±10% 强度、Fn2/DEL/Q.MENU/半按退出、SET 收起） | 真机 2026-12-15 / 12-17 |
-| 浮窗内 `DISP` → LUT 微调页；微调页 `DEL` / 触摸返回回到浮窗 | 真机 2026-12-17 |
-| 胶卷架无感浏览（主页 `DISP` / `Fn1` 进入，浏览/切分类/翻页不改当前 LUT，`SET` / 再次点选才应用） | 真机 2026-12-17 |
-| 纯自定义 SD LUT（上限 64、`.S5L` 17³ + `.CUB/.cube` 回退） | 真机 2026-12-16/17 |
-| 浮窗 / HUD 2-bit 字库与 UTF-8；水印中文回退；NOVAUI_M 621 汉字 | 真机 2026-12-17 |
-| 胶片光晕 0–9（JPEG 后处理带，颗粒之前） | 真机 2026-12-17 |
-| 屏显校色（24 色 sRGB 色卡、15 轴、LCD/RAM 实时，重启复原） | 真机 2026-12-17 |
-| 个性化页面（8 主题、水印开关/编辑、M43 / LUMIX 徽标切换） | 真机 2026-12-17 |
-| 新版极简 HUD（2-bit+UTF-8、两行 A/WB、去焦段、10000K 修复、原厂直方图图层） | 真机 2026-12-17 |
-| 原厂直方图压缩 RAM 补丁（指纹不匹配自动回退） | 真机 2026-12-17 + host |
-| 原厂取景修复（水平仪 RAM 补丁、Q.MENU 识别、移除暗角模拟、LUT 角标仅极简 HUD） | 真机 2026-12-16/17 |
-| 常见中英双语、8 套主题、零拉伸 M43 水印（RAW 不动） | 真机 + host 渲染 |
-| 不移植：上游 Fn1 首页全屏预览入口；已移除 DISP peek 菜单 | 按真机反馈与需求决定 |
+| NOVA GX9 v15.2 基座（调色盘/三向色轮、质感 8 行、四向 HUD 水平仪、11 处原厂水平仪精修、M 档 EV、连拍防重入、vfmt 双图标隐藏） | 2026-12-20 host + `sim_ui` + `emu_edge` / `emu_vfmt` + `test_level` / `test_vfmt` / `test_color` / `test_edge` / `test_effects` PASS；**待真机** |
+| LUT 浮窗 v2 | `test_float` + `sim_ui` PASS；v15.0 版真机 2026-12-15/17 |
+| 直接 `.cube` / 任意文件名（含 UTF-8 TITLE / 9³） | `test_host` 9³+UTF-8 TITLE、`test_catalog`（64 槽/LFN/exFAT raw）、模拟器/旧 S5L 兼容测试 PASS；**待真机** |
+| 单一大字库 NOVAUI（F0=F1=F2 缩放） | `rebuild` + `check_v14` + `sim_ui` + `test_host` PASS；**待真机** |
+| 浮窗/HUD 2-bit 与 UTF-8、水印中文回退、机型白名单、胶卷架无感浏览、光晕/校色/个性化/直方图补丁 | 2026-12-17 v15.0 真机 + 本分支 host/模拟回归 |
 
 ## 4. 当前已知限制（详见 [`open-issues.md`](open-issues.md)）
 
-- BSS 余量 **10,976 B**（距 `0x047df000`）；后续加功能前先评估预算。
-- 水平仪补丁只作用于原厂取景（关闭极简 HUD）并需开启原厂水平仪。
-- EVF / HDMI 非 1:1 视图不绘制浮窗（仍可唤起/按键/退出）。
-- 极简 HUD 不自行绘制直方图；需要时在相机原厂菜单开启直方图显示（补丁会调矮）。
-- 屏显校色参数仅本次会话有效，重启后复原。
-- 自定义 LUT 单槽缓存：A→B→A 会重读约 22.6 KB。
-- 自动亮度下菜单微闪、过缓冲屏去叠加层属外部线索，未在本机受控复验。
-- 任意中文 LUT 名字超出 621 汉字字库时会缺字：用 `rebuild_novaui_misans.py --lut-dir` 补字重建。
+- BSS 余量 **92,432 B**（距 `0x047df000`，距 `0x047e0000` 96,528 B）。
+- 任意原文件名 `.cube` 依赖 `gx9_read_directory()`（exFAT/FAT 低层路径）；不匹配/失败时回退编号 `1..64.CUB` 与旧 `.S5L`。
+- 33³/65³ `.cube` 解析较慢（9³ 推荐、17³ 可用）；UI 已移除「界面大小」并固定最大字号。
+- 水平仪 HUD 开关仅四向姿态有效；EVF/HDMI 非 1:1 不绘制浮窗。
+- 屏显校色参数仅本次会话有效；极简 HUD 直方图需开启原厂直方图显示。
+- 安装工具（gx9-win / gx9-mac）本轮未改，仍烘焙 S5L；待专项优化（见 roadmap）。
 - 单台国行 GX9 / 官方 v1.5 验证；不保证其他区域或批次。
 
 ## 5. 证据与入口

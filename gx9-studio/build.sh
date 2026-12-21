@@ -21,14 +21,14 @@ if [ "${GX9_EXPERIMENT:-1}" != "0" ]; then
     EXP_DEF="-DGX9_EXPERIMENT"
 fi
 CFLAGS_BASE="-mcpu=cortex-a7 -mthumb -mfloat-abi=soft -ffreestanding -nostdlib -fno-builtin -fno-common -ffunction-sections -fdata-sections -Wall -Wextra -Wno-unused-function $EXP_DEF -I$ROOT/sdk -I$ROOT/src"
-CFLAGS_SZ="$CFLAGS_BASE -Os"
+CFLAGS_SZ="$CFLAGS_BASE -Oz"
 CFLAGS_HOT="$CFLAGS_BASE -O2"
 LDFLAGS="-T $ROOT/src/novax9_ldr.ld -nostdlib -Wl,--gc-sections -Wl,-Map=$ROOT/out/GX9LDR.map"
 
-echo "[1/3] Compiling NOVAX9-Port v14.1 Live HUD for DC-GX9 v1.5..."
+echo "[1/3] Compiling NOVA GX9 v15.2 port (custom LUTs + float card) for DC-GX9 / DC-GX7MK3 v1.5..."
 "$CC" $CFLAGS_HOT -c "$ROOT/src/gx9_grain.c" -o "$ROOT/out/gx9_grain.o"
-"$CC" $CFLAGS_HOT -c "$ROOT/src/gx9_post.c"  -o "$ROOT/out/gx9_post.o"
-"$CC" $CFLAGS_HOT -c "$ROOT/src/gx9_hud.c"   -o "$ROOT/out/gx9_hud.o"
+"$CC" $CFLAGS_SZ -c "$ROOT/src/gx9_post.c"  -o "$ROOT/out/gx9_post.o"
+"$CC" $CFLAGS_SZ -c "$ROOT/src/gx9_hud.c"   -o "$ROOT/out/gx9_hud.o"
 "$CC" $CFLAGS_SZ -c "$ROOT/src/gx9_float.c" -o "$ROOT/out/gx9_float.o"
 "$CC" $CFLAGS_SZ $LDFLAGS \
     "$ROOT/src/novax9_entry.S" \

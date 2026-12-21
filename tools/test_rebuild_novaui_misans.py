@@ -123,7 +123,7 @@ class RebuildWithLutsTest(unittest.TestCase):
             rc = M.main([
                 "--in", str(BASE_C), "--font", str(FONT),
                 "--extra-chars-file", str(tmp_extra), "--out", str(out),
-                "--lut-dir", str(lut_dir), "--update-extra-file",
+                "--single-font", "--lut-dir", str(lut_dir), "--update-extra-file",
             ])
         self.assertEqual(rc, 0, stderr_buf.getvalue())
         self.assertTrue(out.is_file())
@@ -132,11 +132,14 @@ class RebuildWithLutsTest(unittest.TestCase):
         self.assertIn(f"{title}", report)
         after = tmp_extra.read_text(encoding="utf-8")
         self.assertIn(title, after)
-        pack = M.R.parse_pack(out.read_bytes())
+        raw = out.read_bytes()
+        self.assertLessEqual(len(raw), M.NOVAUI_MAX_SZ)
+        self.assertEqual(struct.unpack_from("<3I", raw, 12), (108, 108, 108))
+        pack = M.R.parse_pack(raw)
+        self.assertTrue(pack.single_font)
         for cp in target_cps:
             for f in pack.fonts:
                 self.assertIn(cp, {g.cp for g in f.glyphs})
-        self.assertGreater(out.stat().st_size, BASE_C.stat().st_size)
 
 
 if __name__ == "__main__":

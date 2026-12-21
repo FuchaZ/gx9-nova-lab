@@ -134,6 +134,7 @@ class Pack:
     m43: bytes
     layout: list[tuple[str, int, int]] = field(default_factory=list)  # (name, offset, size)
     can_count: int = 1
+    single_font: bool = False
 
 
 # --------------------------------------------------------------------------- parsing
@@ -200,6 +201,7 @@ def parse_pack(data: bytes, label: str = "NOVAUI.BIN") -> Pack:
         raise RepackError(f"{label}: header total={total} != file size {n}")
 
     font_off = struct.unpack_from("<3I", data, 12)
+    single_font = (font_off[0] == font_off[1] == font_off[2])
     badge_off = _u32(data, 24)
     home_off = struct.unpack_from("<3I", data, 28)
     can_count = _u32(data, 40)
@@ -211,8 +213,11 @@ def parse_pack(data: bytes, label: str = "NOVAUI.BIN") -> Pack:
     can_off = can_off_all[:can_count]
 
     named: list[tuple[str, int]] = []
-    for i, o in enumerate(font_off):
-        named.append((f"font{i}", o))
+    if single_font:
+        named.append(("font0", font_off[0]))
+    else:
+        for i, o in enumerate(font_off):
+            named.append((f"font{i}", o))
     named.append(("badge", badge_off))
     for i, o in enumerate(home_off):
         named.append((f"home{i}", o))
@@ -241,7 +246,11 @@ def parse_pack(data: bytes, label: str = "NOVAUI.BIN") -> Pack:
         layout.append((name, off, end - off))
         seg[name] = data[off:end]
 
-    fonts = [parse_font(seg[f"font{i}"], f"{label}:font{i}") for i in range(FONT_COUNT)]
+    if single_font:
+        f = parse_font(seg["font0"], f"{label}:font0")
+        fonts = [f, f, f]
+    else:
+        fonts = [parse_font(seg[f"font{i}"], f"{label}:font{i}") for i in range(FONT_COUNT)]
     return Pack(
         header=data[:HEADER_SIZE],
         fonts=fonts,
@@ -252,6 +261,7 @@ def parse_pack(data: bytes, label: str = "NOVAUI.BIN") -> Pack:
         m43=seg["m43"],
         layout=layout,
         can_count=can_count,
+        single_font=single_font,
     )
 
 
@@ -308,7 +318,8 @@ def build_font(
     return head + bytes(table) + bytes(blob), len(kept)
 
 
-def build_pack(src: Pack, level: str, used_nonascii: Optional[set[int]] = None) -> bytes:
+def build_pack(src: Pack, level: str, used_nonascii: Optional[set[int]] = None,
+               single_font: bool = False) -> bytes:
     """Build the repacked NOVAUI.BIN bytes for the requested level."""
     if level not in LEVELS:
         raise RepackError(f"unknown level {level!r} (expected one of {', '.join(LEVELS)})")
@@ -327,9 +338,13 @@ def build_pack(src: Pack, level: str, used_nonascii: Optional[set[int]] = None) 
         keep = None
 
     segments: list[tuple[str, bytes]] = []
-    for i, font in enumerate(src.fonts):
-        seg, _ = build_font(font, to_2bit=to_2bit, keep=keep)
-        segments.append((f"font{i}", seg))
+    if single_font:
+        seg, _ = build_font(src.fonts[FONT_COUNT - 1], to_2bit=to_2bit, keep=keep)
+        segments.append(("font0", seg))
+    else:
+        for i, font in enumerate(src.fonts):
+            seg, _ = build_font(font, to_2bit=to_2bit, keep=keep)
+            segments.append((f"font{i}", seg))
     segments.append(("badge", src.badge))
     for i in range(HOME_COUNT):
         segments.append((f"home{i}", src.homes[i]))
@@ -350,7 +365,10 @@ def build_pack(src: Pack, level: str, used_nonascii: Optional[set[int]] = None) 
     total = cur
 
     struct.pack_into("<III", header, 0, NOVAUI_MAGIC, NOVAUI_VER, total)
-    struct.pack_into("<3I", header, 12, offsets["font0"], offsets["font1"], offsets["font2"])
+    if single_font:
+        struct.pack_into("<3I", header, 12, offsets["font0"], offsets["font0"], offsets["font0"])
+    else:
+        struct.pack_into("<3I", header, 12, offsets["font0"], offsets["font1"], offsets["font2"])
     struct.pack_into("<I", header, 24, offsets["badge"])
     struct.pack_into("<3I", header, 28, offsets["home0"], offsets["home1"], offsets["home2"])
     struct.pack_into("<I", header, 40, 1)

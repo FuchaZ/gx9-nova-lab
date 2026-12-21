@@ -47,7 +47,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import repack_novaui as R  # noqa: E402
 
-NOVAUI_MAX_SZ = 323584  # firmware gx9_ui.h: max A:\NOVAUI.BIN size
+NOVAUI_MAX_SZ = 221184  # firmware gx9_ui.h: max A:\NOVAUI.BIN size
 CJK_LO, CJK_HI = 0x4E00, 0x9FFF
 ALPHA_THRESHOLD = 16
 
@@ -258,7 +258,8 @@ def font_cmap(path: Path) -> set[int]:
     return set(tt.getBestCmap().keys())
 
 
-def rebuild(base: R.Pack, raster: Rasterizer, extra: set[int]) -> tuple[bytes, list[dict]]:
+def rebuild(base: R.Pack, raster: Rasterizer, extra: set[int],
+            single_font: bool = False) -> tuple[bytes, list[dict]]:
     if base.can_count != 1 or len(base.cans) != 1:
         raise R.RepackError("base pack must be a repacked level A/B/C output (can_count=1)")
     new_fonts: list[R.Font] = []
@@ -290,12 +291,13 @@ def rebuild(base: R.Pack, raster: Rasterizer, extra: set[int]) -> tuple[bytes, l
                       "replaced": replaced, "added": added, "metrics": m})
     pack = R.Pack(header=base.header, fonts=new_fonts, badge=base.badge,
                   homes=list(base.homes), cans=[base.cans[0]], wm=base.wm, m43=base.m43,
-                  layout=[], can_count=1)
-    blob = R.build_pack(pack, "B")
+                  layout=[], can_count=1, single_font=single_font)
+    blob = R.build_pack(pack, "B", single_font=single_font)
     return blob, stats
 
 
-def verify(blob: bytes, base: R.Pack, extra: set[int], cmap: set[int]) -> list[str]:
+def verify(blob: bytes, base: R.Pack, extra: set[int], cmap: set[int],
+           single_font: bool = False) -> list[str]:
     problems = list(R.selfcheck_structure(blob))
     if problems:
         return problems
@@ -316,7 +318,10 @@ def verify(blob: bytes, base: R.Pack, extra: set[int], cmap: set[int]) -> list[s
     for f in base.fonts:
         all_base_cjk |= {g.cp for g in f.glyphs if is_cjk(g.cp)}
     for i in range(3):
-        sf, of = base.fonts[i], out.fonts[i]
+        if single_font:
+            sf, of = base.fonts[2], out.fonts[0]
+        else:
+            sf, of = base.fonts[i], out.fonts[i]
         if (of.line_h, of.pad, of.pad2) != (sf.line_h, sf.pad, sf.pad2):
             problems.append(f"font{i}: header fields changed")
         s_map = {g.cp: g for g in sf.glyphs}
@@ -362,8 +367,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="scan LUT titles (.S5L/.cube/.CUB) under PATH for CJK chars (repeatable)")
     ap.add_argument("--update-extra-file", action="store_true",
                     help="after a successful rebuild, append newly scanned LUT chars to --extra-chars-file")
+    ap.add_argument("--single-font", action="store_true", default=True,
+                    help="output a single-master-font pack (F0=F1=F2 all point to the 24.5pt F2 font; default)")
+    ap.add_argument("--multi-font", action="store_true",
+                    help="output the legacy 3-font noise (exceeds current NOVAUI_MAX_SZ with MiSans glyph set)")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+    if args.multi_font:
+        args.single_font = False
 
     in_path = Path(args.in_path)
     font_path: Optional[Path] = None
@@ -413,12 +424,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         if missing_base:
             raise R.RepackError("MiSans lacks base CJK chars: " + "".join(chr(c) for c in missing_base))
         raster = Rasterizer(font_path)
-        blob, stats = rebuild(base, raster, extra)
+        blob, stats = rebuild(base, raster, extra, single_font=args.single_font)
     except R.RepackError as exc:
         print(f"rebuild_novaui_misans: {exc}", file=sys.stderr)
         return 1
 
-    problems = verify(blob, base, extra, cmap)
+    problems = verify(blob, base, extra, cmap, single_font=args.single_font)
     if problems:
         print(f"rebuild_novaui_misans: self-check FAILED ({len(problems)}); {out_path} not written:",
               file=sys.stderr)
@@ -432,7 +443,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     except OSError as exc:
         print(f"rebuild_novaui_misans: cannot write {out_path}: {exc}", file=sys.stderr)
         return 1
-    if on_disk != blob or verify(on_disk, base, extra, cmap):
+    if on_disk != blob or verify(on_disk, base, extra, cmap, single_font=args.single_font):
         print("rebuild_novaui_misans: on-disk verification failed", file=sys.stderr)
         return 1
 
@@ -460,14 +471,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"extra : {len(extra)} chars ({args.extra_chars_file})")
         print(f"output: {out_path}  {len(on_disk)} B  sha256 {hashlib.sha256(on_disk).hexdigest()}  "
               f"({len(on_disk) - len(data):+,} B), budget left {NOVAUI_MAX_SZ - len(on_disk):,} B "
-              f"of {NOVAUI_MAX_SZ:,}")
+              f"of {NOVAUI_MAX_SZ:,}" + ("  [single-font]" if args.single_font else ""))
         sizes = {n: s for n, _, s in out_pack.layout}
         for st in stats:
             i = st["font"]
+            if args.single_font and i != 2:
+                continue
             m: FontMetrics = st["metrics"]
+            seg_name = "font0" if args.single_font else f"font{i}"
             print(f"  font{i}: CJK {st['cjk_old']} -> {st['cjk_new']} "
                   f"(replaced {st['replaced']}, added {st['added']}); "
-                  f"adv={m.adv} baseline={m.baseline} size={m.size}; segment {sizes[f'font{i}']} B")
+                  f"adv={m.adv} baseline={m.baseline} size={m.size}; segment {sizes[seg_name]} B")
         print("selfcheck: PASS (structure, 2-bit fonts, MiSans CJK set, Barlow/symbols untouched, "
               "per-font ascending tables, <= NOVAUI_MAX_SZ)")
     return 0

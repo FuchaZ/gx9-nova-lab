@@ -380,6 +380,15 @@ int main(int argc, char **argv)
 
     /* Verify touch hit-test on ALL v11.0 elements (9-row Display + Minimal HUD + clean 5-row Tools)! */
     gx9_ui_hit_t hit;
+    st.page = UI_PAGE_FINETUNE; st.ft_row = 0u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 7 * 40 + 4, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Texture halation slider row 7"); return 2; }
+    if (!gx9_ui_hit_test(&st, 500, 375 + 8, &hit) || hit.kind != UI_HIT_FT_BTN || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Texture save button"); return 2; }
+    if (!gx9_ui_hit_test(&st, 700, 375 + 8, &hit) || hit.kind != UI_HIT_FT_BTN || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Texture reset button"); return 2; }
+    st.page = UI_PAGE_STUDIO;
+    if (!gx9_ui_hit_test(&st, 500, 80, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Palette HSL card"); return 2; }
+    if (!gx9_ui_hit_test(&st, 500, 300, &hit) || hit.kind != UI_HIT_ROW || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Palette 3-way wheel card"); return 2; }
+    st.page = UI_PAGE_COLOR;
+    if (!gx9_ui_hit_test(&st, 200, 180, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Color wheel 0"); return 2; }
     st.page = UI_PAGE_SHELF;
     if (!gx9_ui_hit_test(&st, 80, 70, &hit) || hit.kind != UI_HIT_SHELF_TAB || hit.param != 0u) { fprintf(stderr, "Touch FAIL: left shelf fav tab 0\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 300, 100, &hit) || hit.kind != UI_HIT_SHELF_TILE || hit.param != 0u) { fprintf(stderr, "Touch FAIL: 4x3 tile 0\n"); return 2; }
@@ -593,6 +602,27 @@ int main(int argc, char **argv)
     st.page = UI_PAGE_ADJUST; st.adj_row = 7u; st.adj_scroll = 3u; st.rec.vignette = -4; st.prefs.lang = UI_LANG_EN;
     render_full(&st, "out/v13_ui_adjust_vig_en.ppm", NULL);
 
-    printf("Rendered all v14.1 simulator previews successfully!\n");
+    /* v15.2 pages: Texture (8 rows incl halation), Palette / Studio, 3-way Color Grading, Interface HUD level, HUD edge level */
+    st.prefs.lang = UI_LANG_CN;
+    gx9_fx.value[FX_ROLL] = 4; gx9_fx.value[FX_DENSITY] = 3; gx9_fx.value[FX_HDF] = 5;
+    gx9_fx.value[FX_DYNAMIC] = 1; gx9_fx.value[FX_WHEEL+0] = 4; gx9_fx.value[FX_WHEEL+1] = -3;
+    gx9_fx.value[FX_WHEEL+2] = -2; gx9_fx.value[FX_WHEEL+3] = 3;
+    gx9_fx.value[FX_WHEEL+4] = 2; gx9_fx.value[FX_WHEEL+5] = -4; gx9_fx.value[FX_CNR] = 1;
+    st.page = UI_PAGE_FINETUNE; st.ft_row = 7u; st.rec.halation = 5u;
+    render_full(&st, "out/v152_ui_texture.ppm", NULL);
+    st.page = UI_PAGE_STUDIO; st.studio_row = 0u;
+    render_full(&st, "out/v152_ui_studio.ppm", NULL);
+    st.page = UI_PAGE_STUDIO; st.studio_row = 1u;
+    render_full(&st, "out/v152_ui_studio_color_entry.ppm", NULL);
+    st.page = UI_PAGE_COLOR; st.fx_row = 1u;
+    render_full(&st, "out/v152_ui_color.ppm", NULL);
+    st.page = UI_PAGE_INTERFACE; st.iface_row = 4u; st.hud_level_on = 1u;
+    render_full(&st, "out/v152_ui_interface_hudlevel.ppm", NULL);
+    hst.level_valid = 1u; hst.level_ori = 1u; hst.roll10 = 0; hst.pitch10 = 0;
+    render_hud_preview("out/v152_hud_level.ppm", live_bg, &hst);
+    hst.roll10 = 8; hst.pitch10 = -12;
+    render_hud_preview("out/v152_hud_level_off.ppm", live_bg, &hst);
+
+    printf("Rendered all v15.2 simulator previews successfully!\n");
     return 0;
 }
