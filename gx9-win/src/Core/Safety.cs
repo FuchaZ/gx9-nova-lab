@@ -278,6 +278,12 @@ namespace NovaGx9
             Save("open");
         }
 
+        static void EnsureParentDir(string dest)
+        {
+            string dir = Path.GetDirectoryName(dest);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        }
+
         public bool WriteBytes(string rel, byte[] data)
         {
             string norm = NormalizeRel(rel);
@@ -287,6 +293,7 @@ namespace NovaGx9
                 Fs.EqualsHash(Fs.Sha256File(dest), sha)) return false;
             BackupFor(norm);
             Volume.AssertStill(Root);
+            EnsureParentDir(dest);
             File.WriteAllBytes(dest, data);
             Volume.AssertStill(Root);
             string back = Fs.Sha256File(dest);
@@ -303,6 +310,7 @@ namespace NovaGx9
             if (File.Exists(dest) && Fs.EqualsHash(Fs.Sha256File(dest), srcSha)) return srcSha;
             BackupFor(norm);
             Volume.AssertStill(Root);
+            EnsureParentDir(dest);
             string sha = Fs.CopyVerify(sourcePath, dest, progress);
             Volume.AssertStill(Root);
             if (!Fs.EqualsHash(sha, srcSha)) throw new ToolException("写入后校验不一致：" + norm);
@@ -342,6 +350,7 @@ namespace NovaGx9
                     {
                         string bk = Path.Combine(Dir, e.BackupFile);
                         if (!File.Exists(bk)) throw new ToolException("找不到备份文件：" + e.BackupFile);
+                        EnsureParentDir(dest);
                         Fs.CopyVerify(bk, dest, null);
                     }
                     else if (File.Exists(dest))
@@ -494,6 +503,7 @@ namespace NovaGx9
                     {
                         string bk = Path.Combine(txDir, e.BackupFile);
                         if (!File.Exists(bk)) throw new ToolException("找不到备份文件：" + e.BackupFile);
+                        EnsureParentDir(dest);
                         Fs.CopyVerify(bk, dest, null);
                         if (!Fs.EqualsHash(Fs.Sha256File(dest), e.Sha))
                             throw new ToolException("恢复后校验不一致：" + e.Rel);

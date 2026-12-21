@@ -878,10 +878,8 @@ namespace NovaGx9
             Warn("这一步要在相机上手动做。请确认：机身 DC-GX9 / DC-GX7MK3、固件 Ver. 1.5、电池满电；SD 卡已在相机内格式化（会清空卡，请先备份照片）。");
 
             AddStepCard("1", "关机，插卡，模式转盘拨到 P。");
-            AddStepCard("2", "按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（进入 service mode，黑屏正常）；开机后松开按键。");
-            AddStepCard("3", "按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单）；翻到扳手（设置）页最后一页（4/4），选择 ROM BACKUP。");
-            AddStepCard("4", "选择 DSC→SD，等待写入完成。");
-            AddStepCard("5", "关机，取出 SD 卡，插回电脑，然后点下面的按钮。");
+            AddStepCard("2", "按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放开机进入 service mode（黑屏正常）；松开后按 MENU/SET 打开服务菜单（第一屏不是菜单），翻到扳手（设置）页最后一页（4/4），选 ROM BACKUP → DSC→SD，等写入完成。");
+            AddStepCard("3", "关机取出 SD 卡，插回电脑，点下面的按钮。");
             Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（备份选 DSC→SD）。");
             DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
 
@@ -1319,9 +1317,6 @@ namespace NovaGx9
         CheckBox noOther;
         ComboBox modelBox;
         bool syncModel;
-        Label timerLabel;
-        Timer timer;
-        int secondsLeft;
         bool copied;
         bool done;
 
@@ -1386,27 +1381,15 @@ namespace NovaGx9
             fullBattery.CheckedChanged += delegate { UpdateNav(); };
             noOther.CheckedChanged += delegate { UpdateNav(); };
 
-            Info("复制完成后按下面 5 步在相机上刷写。刷完后「版本显示」仍显示 Ver. 1.5 是正常的。若进度约 25% 弹出“请关闭相机，然后重新打开”，照做重启即可（不是失败）。");
+            Info("复制完成后按下面 3 步在相机上刷写。刷完后「版本显示」仍显示 Ver. 1.5 是正常的。若进度约 25% 弹出“请关闭相机，然后重新打开”，照做重启即可（不是失败）。");
 
-            AddStepCard("1", "确认电池满电。卡根只保留本工具写入的固件；GX9LDR.BIN、NOVAUI.BIN、GX9CFG.BIN 可以保留。");
-            AddStepCard("2", "安全弹出 SD 卡，插回相机，关机。");
-            AddStepCard("3", "只按住 回放键（▶） 不放，再拨电源开关开机。出现 Ver. 1.6 更新提示时按确认。");
-            AddStepCard("4", "等待约 2 分钟。期间不要碰任何按键，不要断电、关机或拔卡。相机会自动重启。");
-            AddStepCard("5", "相机重启、回到取景界面后，关机取卡，插回电脑，点下面「我已完成刷写」删除卡根固件。");
-
-            timerLabel = Label("计时器：02:00", T.FH2, T.Text);
-            AddRaw(timerLabel, 28, 4);
-            RButton startTimer = Secondary("开始 2 分钟计时", 170);
-            startTimer.Click += delegate { StartTimer(); };
-            AddRaw(startTimer, 42, 6);
+            AddStepCard("1", "确认电池满电；卡根只保留本工具写入的固件（GX9LDR.BIN、NOVAUI.BIN、GX9CFG.BIN 可以保留）。安全弹出 SD 卡，插回相机，关机。");
+            AddStepCard("2", "只按住 回放键（▶）不放，再拨电源开关开机；出现 Ver. 1.6 更新提示时按确认，等约 2 分钟（期间不要断电、关机、拔卡或按键），相机会自动重启。");
+            AddStepCard("3", "相机重启回到取景界面后，关机取卡插回电脑，点下面「我已完成刷写，删除卡根固件」。");
 
             doneButton = Primary("我已完成刷写，删除卡根固件", 290);
             doneButton.Click += delegate { FinishFirmware(); };
             AddRaw(doneButton, 44, 8);
-
-            timer = new Timer();
-            timer.Interval = 1000;
-            timer.Tick += delegate { TickTimer(); };
         }
 
         void AddStepCard(string num, string text)
@@ -1610,28 +1593,6 @@ namespace NovaGx9
             }
         }
 
-        void StartTimer()
-        {
-            secondsLeft = 120;
-            timer.Stop();
-            timer.Start();
-            timerLabel.Text = "计时器：02:00";
-            timerLabel.ForeColor = T.Accent;
-        }
-
-        void TickTimer()
-        {
-            secondsLeft--;
-            if (secondsLeft <= 0)
-            {
-                timer.Stop();
-                timerLabel.Text = "计时结束：现在可以检查相机是否自动重启。";
-                timerLabel.ForeColor = T.Success;
-                return;
-            }
-            timerLabel.Text = string.Format("计时器：{0:00}:{1:00}", secondsLeft / 60, secondsLeft % 60);
-        }
-
         void FinishFirmware()
         {
             if (S.Preview)
@@ -1660,7 +1621,6 @@ namespace NovaGx9
                 S.FirmwareFlashed = true;
                 firmwareState.Text = "✓ 刷写完成，已删除卡根 " + target + "（版本显示仍为 1.5 是正常的）。";
                 firmwareState.ForeColor = T.Success;
-                timer.Stop();
                 doneButton.Enabled = false;
                 modelBox.Enabled = false;
                 MessageBox.Show(this, "完成。接下来继续写运行文件。", "刷写完成",

@@ -160,6 +160,14 @@ namespace NovaGx9
                         File.Exists(skip) && !File.Exists(Path.Combine(card, "NOVAUI.CFG")) &&
                         Directory.Exists(tx.Dir), tx.Dir);
 
+                    string autoDirCard = Path.Combine(outDir, "fake-sd-autodir");
+                    if (Directory.Exists(autoDirCard)) Directory.Delete(autoDirCard, true);
+                    Fs.EnsureDir(autoDirCard);
+                    CardTx autoTx = CardTx.Begin(autoDirCard, "selftest 自动建 LUTS 目录", true);
+                    autoTx.WriteBytes("LUTS/1.cube", titled);
+                    autoTx.Commit();
+                    Check("LUTS dir auto-created on write", File.Exists(Path.Combine(autoDirCard, "LUTS", "1.cube")), "");
+
                     CardTx tx2 = CardTx.Begin(card, "selftest 回滚", true);
                     tx2.WriteBytes("GX9LDR.BIN", Encoding.UTF8.GetBytes("will-rollback"));
                     tx2.WriteBytes("LUTS/10.cube", titled);
