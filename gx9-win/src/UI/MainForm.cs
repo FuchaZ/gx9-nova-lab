@@ -131,6 +131,7 @@ namespace NovaGx9
         {
             base.OnShown(e);
             if (page != null) page.ScrollBodyToTop();
+            if (S.Preview) return;
             if (!UpdateService.AutoCheckEnabled) return;
             ThreadPool.QueueUserWorkItem(delegate (object state)
             {
@@ -208,7 +209,7 @@ namespace NovaGx9
             int itemHeight = sidebar.ItemHeightNow;
             int i = (e.Y - top) / itemHeight;
             if (e.Y < top || i < 0 || i >= flow.Count) return;
-            if (i <= index) Go(i);
+            if (S.Preview || i <= index) Go(i);
         }
 
         WizardPage CreatePage(PageKind kind)
@@ -266,17 +267,19 @@ namespace NovaGx9
         public void UpdateNav()
         {
             if (page == null) return;
-            footer.Next.Enabled = page.CanNext || (flow[index] == PageKind.Done);
-            footer.Next.Text = page.NextText;
+            footer.Next.Enabled = S.Preview || page.CanNext || (flow[index] == PageKind.Done);
+            string nextText = page.NextText;
+            if (S.Preview && nextText.StartsWith("请")) nextText = "下一步（预览）";
+            footer.Next.Text = nextText;
             footer.Prev.Enabled = index > 0;
-            footer.Hint = page.Hint;
+            footer.Hint = S.Preview ? "预览模式：所有步骤可直接查看，不会读写 SD 卡或刷写相机" : page.Hint;
             footer.Invalidate();
         }
 
         void NextClicked()
         {
             if (page == null) return;
-            if (!page.CanNext && flow[index] != PageKind.Done) return;
+            if (!S.Preview && !page.CanNext && flow[index] != PageKind.Done) return;
             if (flow[index] == PageKind.Start)
             {
                 BuildFlow();
@@ -285,6 +288,14 @@ namespace NovaGx9
             }
             if (index == flow.Count - 1)
             {
+                if (S.Preview)
+                {
+                    MessageBox.Show(this,
+                        "预览到这里结束：这是流程的最后一步。\r\n\r\n" +
+                        "可以点左侧任意步骤回看，或关闭窗口退出预览模式。",
+                        "预览完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
                 Close();
                 return;
             }
@@ -333,6 +344,73 @@ namespace NovaGx9
         {
             get { return header; }
         }
+
+        /// <summary>进入预览（演示）模式：解锁全部步骤并填充示例状态，不执行任何真实动作。</summary>
+        public void EnterPreview()
+        {
+            S.Preview = true;
+            S.Disclaimer = true;
+            if (S.Mode == InstallMode.Unset) S.Mode = InstallMode.Upgrade;
+            S.Card = MakePreviewCard();
+            if (string.IsNullOrEmpty(S.BackupDir)) S.BackupDir = Path.Combine(Fs.DocumentsNew, "卡备份-预览");
+            if (string.IsNullOrEmpty(S.MasterDir)) S.MasterDir = Path.Combine(Fs.DocumentsNew, "EEPROM母版-预览");
+            S.BackupDone = true;
+            S.BackupSkipped = false;
+            S.EepromCopied = true;
+            S.PolicyVerified = true;
+            S.PolicyEmitted = true;
+            S.PolicyOnCard = true;
+            S.PolicyRemoved = true;
+            S.FirmwareCopied = true;
+            S.FirmwareFlashed = true;
+            S.FirmwareTargetName = Consts.BootNameFor(S.JapanModel);
+            S.RuntimeWritten = true;
+            S.Written.Clear();
+            WrittenFile ldr = new WrittenFile();
+            ldr.Name = Consts.LdrName; ldr.Size = Consts.LdrSize; ldr.Sha = Consts.LdrSha; ldr.Path = Path.Combine(S.Card.Root, Consts.LdrName);
+            WrittenFile uiFile = new WrittenFile();
+            uiFile.Name = Consts.UiName; uiFile.Size = Consts.UiSize; uiFile.Sha = Consts.UiSha; uiFile.Path = Path.Combine(S.Card.Root, Consts.UiName);
+            S.Written.Add(ldr);
+            S.Written.Add(uiFile);
+            S.Luts.Clear();
+            LutRecord l1 = new LutRecord();
+            l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.OutputPath = @"D:\LUTS\1.cube"; l1.Sha = "preview"; l1.Size = 4096;
+            LutRecord l2 = new LutRecord();
+            l2.Name = "Portra400.cube"; l2.Slot = 2; l2.Title = "Portra400"; l2.OutputPath = @"D:\LUTS\2.cube"; l2.Sha = "preview"; l2.Size = 4096;
+            S.Luts.Add(l1);
+            S.Luts.Add(l2);
+            S.VerifyMenu = true;
+            S.VerifyLut = true;
+            S.VerifyHud = true;
+            header.Subtitle = "相机固件刷入助手 · 预览模式（不写卡）";
+            header.Invalidate();
+            BuildFlow();
+            Go(0);
+        }
+
+        public static CardInfo MakePreviewCard()
+        {
+            CardInfo c = new CardInfo();
+            c.Root = "D:\\";
+            c.Letter = "D:";
+            c.Label = "LUMIX";
+            c.Format = "exFAT";
+            c.Total = 64L * 1024 * 1024 * 1024;
+            c.Free = 30L * 1024 * 1024 * 1024;
+            c.Removable = true;
+            return c;
+        }
+
+        public void PreviewSelectMode(InstallMode mode)
+        {
+            S.Mode = mode;
+            BuildFlow();
+            Go(0);
+        }
+
+        public bool NextEnabled { get { return footer.Next.Enabled; } }
+        public string NextButtonText { get { return footer.Next.Text; } }
+        public string FooterHintText { get { return footer.Hint; } }
 
         /// <summary>Sets up deterministic state for the /uitest screenshot harness.</summary>
         public void PrepareForTest(InstallMode mode, CardInfo card, string bootPath)

@@ -136,8 +136,45 @@ namespace NovaGx9
             syncModel = true;
             modelBox.SelectedIndex = S.JapanModel ? 1 : 0;
             syncModel = false;
+            if (S.Preview)
+            {
+                PreviewSetMaster();
+                PreviewSetOfficial();
+                threeOnCard = false;
+                threeRemoved = false;
+                officialOnCard = false;
+                officialDone = false;
+                writeBtn.Enabled = true;
+                writeState.ForeColor = T.Text2;
+                writeState.Text = "预览模式：点第 2 步按钮可模拟写入（不会访问真实 SD 卡）。";
+                finishState.ForeColor = T.Text2;
+                finishState.Text = "";
+                SyncButtons();
+                return;
+            }
             if (masterDir != "") masterPathLabel.Text = "母版文件夹：" + masterDir;
             if (officialPath != "") officialPathLabel.Text = "官方固件：" + officialPath;
+            SyncButtons();
+        }
+
+        void PreviewSetMaster()
+        {
+            masterDir = Path.Combine(Fs.DocumentsNew, "NOVA-GX9 备份", "EEPROM母版-预览");
+            masterPathLabel.Text = "备份文件夹：" + masterDir;
+            masterOk = true;
+            masterState.ForeColor = T.Success;
+            masterState.Text = "✓ 原厂备份校验通过（预览模式：模拟）。";
+        }
+
+        void PreviewSetOfficial()
+        {
+            officialPath = Path.Combine("素材", "官方固件-v1.5-原厂", Consts.BootName);
+            officialPathLabel.Text = "官方固件：" + officialPath;
+            officialOk = true;
+            officialOnCard = false;
+            officialDone = false;
+            officialState.ForeColor = T.Success;
+            officialState.Text = "✓ 官方原厂 v1.5 固件校验通过（预览模式：模拟）。";
             SyncButtons();
         }
 
@@ -220,6 +257,12 @@ namespace NovaGx9
 
         void PickMaster()
         {
+            if (S.Preview)
+            {
+                PreviewSetMaster();
+                SyncButtons();
+                return;
+            }
             using (FolderBrowserDialog d = new FolderBrowserDialog())
             {
                 d.Description = "选择存放原厂备份（GX9F/GX9A/GX9U.TXT）的文件夹";
@@ -230,6 +273,12 @@ namespace NovaGx9
 
         void AutoFindMaster()
         {
+            if (S.Preview)
+            {
+                PreviewSetMaster();
+                SyncButtons();
+                return;
+            }
             List<string> dirs = FindMasterDirs();
             if (dirs.Count == 0)
             {
@@ -266,6 +315,21 @@ namespace NovaGx9
 
         void WriteThree()
         {
+            if (S.Preview)
+            {
+                threeOnCard = true;
+                threeRemoved = false;
+                writeState.ForeColor = T.Success;
+                writeState.Text = "✓ 已写入 SD 卡根并核对（预览模式：模拟结果，未写卡）";
+                MessageBox.Show(this,
+                    "预览模式：已模拟写入原厂三个文件。\r\n\r\n" +
+                    "接下来在相机上的真实步骤（仅作说明）：\r\n" +
+                    "关机插卡（转盘拨到 P）→ 三键开机进 service mode → 按 MENU/SET 打开服务菜单 → 扳手（设置）页最后一页 → ROM BACKUP → SDALL→DSC(FORCE) → 等完成 → 关机取卡。\r\n\r\n" +
+                    "已模拟完成写回，可点「我已完成写回，删除卡上三个文件」。",
+                    "下一步在相机上写回（预览）", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SyncButtons();
+                return;
+            }
             if (!masterOk || masterDir == "")
             {
                 MessageBox.Show(this, "请先在第 1 步选择原厂备份文件夹。", "缺少原厂备份",
@@ -325,6 +389,16 @@ namespace NovaGx9
         void RemoveThree()
         {
             if (!threeOnCard || S.Card == null) return;
+            if (S.Preview)
+            {
+                threeRemoved = true;
+                removeThreeBtn.Enabled = false;
+                writeState.ForeColor = T.Success;
+                writeState.Text = "✓ 已删除卡上三个文件（电脑母版保留在 " + masterDir + "）（预览模式：模拟）";
+                MessageBox.Show(this, "预览模式：已模拟删除卡上三个文件。继续第 3 步刷回官方 v1.5 固件。", "完成（预览）", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SyncButtons();
+                return;
+            }
             if (MessageBox.Show(this,
                 "请确认相机已完成 ROM BACKUP → SDALL→DSC(FORCE) 写回并已关机取卡（出现“请关闭相机，然后重新打开”属正常）。\r\n\r\n" +
                 "现在删除卡根 GX9F.TXT / GX9A.TXT / GX9U.TXT（电脑母版不受影响）。继续吗？",
@@ -363,6 +437,12 @@ namespace NovaGx9
 
         void AutoFindOfficial()
         {
+            if (S.Preview)
+            {
+                PreviewSetOfficial();
+                SyncButtons();
+                return;
+            }
             string p;
             string found = Locator.FindOfficialFirmware(out p);
             if (string.IsNullOrEmpty(found))
@@ -380,6 +460,12 @@ namespace NovaGx9
 
         void PickOfficial()
         {
+            if (S.Preview)
+            {
+                PreviewSetOfficial();
+                SyncButtons();
+                return;
+            }
             using (OpenFileDialog d = new OpenFileDialog())
             {
                 d.Title = "选择松下官方原厂 v1.5 固件（非修改版）";
@@ -416,6 +502,19 @@ namespace NovaGx9
 
         void CopyOfficial()
         {
+            if (S.Preview)
+            {
+                officialOnCard = true;
+                officialState.ForeColor = T.Success;
+                officialState.Text = "✓ 官方固件已写入卡根：" + Consts.BootNameFor(S.JapanModel) + "（预览模式：模拟，未写卡）";
+                MessageBox.Show(this,
+                    "预览模式：已模拟把官方 v1.5 固件写入卡根。\r\n\r\n" +
+                    "相机上实际步骤说明：关机满电插卡 → 只按住回放键（▶）开机 → 提示更新时确认 → 约 2 分钟（约 25% 弹“请关闭相机，然后重新打开”属正常）→ 自动重启。\r\n\r\n" +
+                    "已模拟完成刷写，可点「我已完成刷写，删除卡根固件」。",
+                    "下一步在相机上刷回（预览）", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SyncButtons();
+                return;
+            }
             if (!officialOk || officialPath == "")
             {
                 MessageBox.Show(this, "请先在第 3 步找到官方原厂 v1.5 固件。", "缺少官方固件",
@@ -488,6 +587,18 @@ namespace NovaGx9
         void RemoveOfficial()
         {
             if (!officialOnCard || S.Card == null) return;
+            if (S.Preview)
+            {
+                officialDone = true;
+                removeOfficialBtn.Enabled = false;
+                officialState.ForeColor = T.Success;
+                officialState.Text = "✓ 已删除卡根 " + Consts.BootNameFor(S.JapanModel) + "（预览模式：模拟）";
+                finishState.ForeColor = T.Success;
+                finishState.Text = "✓ 恢复原厂完成。请拔掉 SD 卡重新开机，确认「设置 → 版本显示」为 Ver. 1.5。（预览模式：以上为模拟结果）";
+                MessageBox.Show(this, "预览模式：已模拟完成恢复原厂。", "完成（预览）", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                SyncButtons();
+                return;
+            }
             string target = Consts.BootNameFor(S.JapanModel);
             if (MessageBox.Show(this,
                 "请确认相机已完成刷写并自动重启（「版本显示」应为 Ver. 1.5），并已关机取卡。\r\n\r\n" +

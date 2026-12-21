@@ -369,6 +369,11 @@ namespace NovaGx9
                     MessageBox.Show(this, "请先在列表里选择一条备份记录。", "未选择", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
+                if (main.S.Preview)
+                {
+                    MessageBox.Show(this, "预览模式：不会向真实 SD 卡恢复备份。", "预览模式", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
                 if (main.S.Card == null)
                 {
                     MessageBox.Show(this, "请先在主界面第 2 步选择相机 SD 卡。", "未选择 SD 卡", MessageBoxButtons.OK, MessageBoxIcon.Warning);

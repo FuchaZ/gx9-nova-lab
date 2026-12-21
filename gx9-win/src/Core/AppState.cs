@@ -43,6 +43,8 @@ namespace NovaGx9
     {
         public InstallMode Mode = InstallMode.Unset;
         public bool Disclaimer;
+        /// <summary>预览/演示模式：只展示界面与模拟状态，不读写 SD 卡、不下载、不刷写。</summary>
+        public bool Preview;
 
         public CardInfo Card;
         public string BackupDir = "";

@@ -321,6 +321,7 @@ namespace NovaGx9
                 Shoot(InstallMode.Upgrade, outDir, "upgrade", boot);
                 Shoot(InstallMode.FirstInstall, outDir, "first", boot);
                 Shoot(InstallMode.Restore, outDir, "restore", boot);
+                ShootPreview(outDir);
                 Console.WriteLine("UI TEST DONE -> " + outDir);
                 return 0;
             }
@@ -329,6 +330,38 @@ namespace NovaGx9
                 Console.WriteLine("UI TEST FAILED: " + ex);
                 LogException(outDir, "UiTest", ex);
                 return 1;
+            }
+        }
+
+        static void ShootPreview(string outDir)
+        {
+            using (MainForm f = new MainForm())
+            {
+                f.EnterPreview();
+                f.Show();
+                Application.DoEvents();
+                Thread.Sleep(150);
+                InstallMode[] modes = new InstallMode[] { InstallMode.Upgrade, InstallMode.FirstInstall, InstallMode.Probe, InstallMode.Restore };
+                foreach (InstallMode mode in modes)
+                {
+                    f.PreviewSelectMode(mode);
+                    Application.DoEvents();
+                    for (int i = 0; i < f.StepCount; i++)
+                    {
+                        f.Go(i);
+                        Application.DoEvents();
+                        Thread.Sleep(100);
+                        if (!f.NextEnabled) throw new Exception("preview step Next disabled: " + mode + " #" + i);
+                        using (Bitmap bmp = new Bitmap(f.Width, f.Height))
+                        {
+                            f.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                            bmp.Save(Path.Combine(outDir, "preview-" + mode.ToString().ToLowerInvariant() + "-" + i + ".png"), ImageFormat.Png);
+                        }
+                    }
+                    File.AppendAllText(Path.Combine(outDir, "preview-walk.txt"),
+                        mode + ": " + f.StepCount + " steps, all Next enabled\r\n", new UTF8Encoding(false));
+                }
+                f.Close();
             }
         }
 

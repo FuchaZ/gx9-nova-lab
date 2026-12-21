@@ -606,6 +606,7 @@ namespace NovaGx9
     class HeaderBar : Control
     {
         public string Version;
+        public string Subtitle = "相机固件刷入助手 · 一步一步完成安装";
         public LinkButton ToolsButton;
         public LinkButton HelpButton;
         bool layoutLocked;
@@ -697,8 +698,8 @@ namespace NovaGx9
             TextRenderer.DrawText(g, "NOVA GX9", T.F(15f, FontStyle.Bold),
                 new Rectangle(P(72, s), P(12, s), P(400, s), P(26, s)), Color.White,
                 TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, "相机固件刷入助手 · 一步一步完成安装", T.FSmall,
-                new Rectangle(P(72, s), P(37, s), P(430, s), P(20, s)),
+            TextRenderer.DrawText(g, string.IsNullOrEmpty(Subtitle) ? "相机固件刷入助手 · 一步一步完成安装" : Subtitle, T.FSmall,
+                new Rectangle(P(72, s), P(37, s), P(640, s), P(20, s)),
                 Color.FromArgb(168, 203, 208), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         }
 

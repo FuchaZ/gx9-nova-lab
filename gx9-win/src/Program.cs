@@ -116,7 +116,9 @@ namespace NovaGx9
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            MainForm form = new MainForm();
+            if (cmd == "/preview" || cmd == "--preview") form.EnterPreview();
+            Application.Run(form);
             return 0;
         }
     }

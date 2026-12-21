@@ -9,6 +9,7 @@
 ### Windows 安装助手 `gx9-win/` 1.4.0：v15.2 载荷、直接 `.cube`、恢复原厂向导与文案精简
 
 - **相机操作步骤修正（2026-12-22 用户实拍核对）**：进入 service mode 后第一屏是信息页、不是菜单；按 `MENU/SET` 打开服务菜单，翻到扳手（设置）页最后一页（4/4）选 `ROM BACKUP`。备份选 `DSC→SD`，写回选 `SDALL→DSC(FORCE)`（`SDALL→DSC(ID CHECK)` 只校验不写入）。旧文案里的「`AF/AE LOCK + MENU/SET + 左方向键` 进工程菜单」实为循环切页（诊断）组合，已从 Windows 助手步骤页/弹窗、使用说明及现行文档移除，并补入两张相机屏幕样图。
+- **预览模式（演示）**：开始页新增「预览全部界面（演示模式 · 不写卡）」入口，也支持 `/preview` 启动参数；解锁全部流程步骤并预填示例状态，所有操作仅模拟、不读写真实 SD 卡或文件；`/uitest` 增加预览走查（4 种流程全部步骤 Next 可用）。
 - **载荷升级**：内置 `GX9LDR.BIN` 118,372 B / `26f1ac35…`（NOVA GX9 v15.2 移植版）、`NOVAUI.BIN` 135,022 B / `ea9d8d8e…`（MiSans 单一大字库 M）；版本号 1.4.0、EmbeddedReleaseTag `gx9-nova-v15.2`；`AssemblyInfo`、顶栏版本、`package-dist.ps1` 校验清单同步。
 - **自定义 LUT 改为直接 `.cube`**：移除 `LutBaker.cs`、`LutBatchForm.cs`、`res/bake_s5l_gx9.py`、顶栏「LUT 转换」按钮、工具箱「LUT 烘焙」页与 `/bake` 命令；新增 `CubeFile.cs`（校验 `LUT_3D_SIZE` 2..65、数据行数 = N³、拒绝 `LUT_1D_SIZE`/`.vlt`；`WithTitle` 在文件头写入 `TITLE "机内名称"`（≤25 字节 UTF-8）并移除原 TITLE/BOM，其余字节不变；卡上文件名规则 `.cube`/`.CUB` ≤55 字节）；`LutNaming.cs` 精简为标题规则（默认 TITLE/文件名、25 字节截断、重名 -2/-3）；`LutPage` 直接写 `LUTS\N.cube` 并读回校验 TITLE；`CardOps`/`Safety` 白名单支持 `.cube`/`.CUB`（保留旧 `.S5L`/`S5L.TXT` 仅历史备份恢复）。
 - **引导固件**：新增 `BootDownload.cs` 一键下载 `hoangphi01/novax9` v0.1.0 的 `GX9__V15.bin` 到程序旁「素材\引导固件-修改版\」（`.part` + 大小/SHA-256 校验；优先系统 `curl.exe`，缺失回退 .NET；已存在且校验通过不重下）；`AssetsPage`/`FirmwarePage` 增加下载与选择入口；保留就近自动探测（递归深度 3）与手动选择。在线下载按用户指示本轮未做联网验收。

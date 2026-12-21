@@ -14,6 +14,7 @@ namespace NovaGx9
         OptionCard probe;
         OptionCard restore;
         CheckBox agree;
+        RButton previewBtn;
 
         public StartPage(MainForm m) : base(m)
         {
@@ -26,6 +27,25 @@ namespace NovaGx9
         void Build()
         {
             P("按提示一步一步做即可。先选择你相机的情况：");
+
+            previewBtn = Secondary("预览全部界面（演示模式 · 不写卡）", 340);
+            previewBtn.Click += delegate
+            {
+                if (S.Preview)
+                {
+                    MessageBox.Show(this,
+                        "当前已经是预览模式：\r\n\r\n" +
+                        "· 点「下一步」按顺序看完整流程\r\n" +
+                        "· 也可以直接点左侧任意步骤\r\n" +
+                        "· 在开始页可以切换 4 种安装流程\r\n\r\n" +
+                        "本模式不会读写 SD 卡或刷写相机。关闭并重新打开程序可回到正常模式。",
+                        "预览模式", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                M.EnterPreview();
+            };
+            AddRaw(previewBtn, 44, 6);
+            Muted("预览模式只模拟界面：不会访问 SD 卡、不会下载固件、不会刷写相机。");
 
             H2("你的相机之前安装过 NOVA 吗？");
             upgrade = new OptionCard("已经装过 NOVA（推荐）",
@@ -85,6 +105,10 @@ namespace NovaGx9
             probe.SetSelectedNoEvent(S.Mode == InstallMode.Probe);
             restore.SetSelectedNoEvent(S.Mode == InstallMode.Restore);
             agree.Checked = S.Disclaimer;
+            if (previewBtn != null)
+            {
+                previewBtn.Text = S.Preview ? "当前已是预览模式（自由查看全部步骤）" : "预览全部界面（演示模式 · 不写卡）";
+            }
             UpdateNav();
         }
 
@@ -166,6 +190,27 @@ namespace NovaGx9
 
         void RefreshDrives()
         {
+            if (S.Preview)
+            {
+                Cursor = Cursors.WaitCursor;
+                try
+                {
+                    cards = new List<CardInfo>();
+                    if (S.Card == null) S.Card = MainForm.MakePreviewCard();
+                    cards.Add(S.Card);
+                    list.Items.Clear();
+                    list.Items.Add(cards[0]);
+                    list.SelectedIndex = 0;
+                    hintLabel.Text = "预览模式：已模拟插入 1 张 SD 卡（不会访问真实磁盘）。";
+                    hintLabel.ForeColor = T.Text2;
+                }
+                finally
+                {
+                    Cursor = Cursors.Default;
+                }
+                SelectDrive();
+                return;
+            }
             Cursor = Cursors.WaitCursor;
             try
             {
@@ -205,6 +250,30 @@ namespace NovaGx9
 
         void SelectDrive()
         {
+            if (S.Preview)
+            {
+                if (cards.Count == 0)
+                {
+                    S.Card = null;
+                    detail.Text = "还没有选择磁盘。";
+                    if (confirm != null) confirm.Enabled = false;
+                    UpdateNav();
+                    return;
+                }
+                CardInfo pc = cards[0];
+                S.Card = pc;
+                writable = true;
+                writeError = "";
+                detail.ForeColor = T.Text2;
+                detail.Text = "盘符：" + pc.Root + "      卷标：" + pc.Label + "\r\n" +
+                    "文件系统：" + pc.Format + "      总容量：" + Fs.FormatSize(pc.Total) + "      可用：" + Fs.FormatSize(pc.Free) + "\r\n" +
+                    "检查通过（预览模拟：未向卡写入任何文件）\r\n" +
+                    "卡根已有：GX9LDR.BIN、NOVAUI.BIN、GX9CFG.BIN，LUTS 2 个";
+                confirm.Enabled = true;
+                confirm.Checked = true;
+                UpdateNav();
+                return;
+            }
             if (list.SelectedIndex < 0 || list.SelectedIndex >= cards.Count)
             {
                 S.Card = null;
@@ -363,7 +432,7 @@ namespace NovaGx9
 
         public override void OnEnter()
         {
-            if (S.BootFirmwarePath == "" && S.Mode == InstallMode.FirstInstall)
+            if (!S.Preview && S.BootFirmwarePath == "" && S.Mode == InstallMode.FirstInstall)
             {
                 string note;
                 string found = Locator.FindBootFirmware(out note);
@@ -377,6 +446,22 @@ namespace NovaGx9
             Cursor = Cursors.WaitCursor;
             try
             {
+                if (S.Preview)
+                {
+                    embeddedOk = true;
+                    embeddedOk &= CheckPayload(ldrRow, Payload.GetLdrInfo(), "运行引导");
+                    embeddedOk &= CheckPayload(uiRow, Payload.GetUiInfo(), "界面与中文字库");
+                    SetEmbeddedScript(policyRow, Assets.ResPolicy);
+                    bootOk = true;
+                    bootRow.Size.Text = Fs.FormatSize(Consts.BootSize);
+                    bootRow.Sha.Text = Fs.ShortHash(Consts.BootSha);
+                    bootRow.Desc.Text = "修改版引导固件 · 预览示例（" + Consts.BootName + "）";
+                    SetPill(bootRow, "✓ 已找到", true);
+                    noteLabel.ForeColor = T.Success;
+                    noteLabel.Text = "引导固件已校验，可以继续。（预览模式：以上为演示数据，不会访问真实文件）";
+                    UpdateNav();
+                    return;
+                }
                 embeddedOk = true;
                 embeddedOk &= CheckPayload(ldrRow, Payload.GetLdrInfo(), "运行引导");
                 embeddedOk &= CheckPayload(uiRow, Payload.GetUiInfo(), "界面与中文字库");
@@ -507,6 +592,13 @@ namespace NovaGx9
 
         void PickBoot()
         {
+            if (S.Preview)
+            {
+                noteLabel.ForeColor = T.Success;
+                noteLabel.Text = "预览模式：已模拟选择引导固件并通过校验（不会打开文件选择器）。";
+                UpdateNav();
+                return;
+            }
             string picked = PickBootFile(this);
             if (picked == "") return;
             S.BootFirmwarePath = picked;
@@ -542,6 +634,13 @@ namespace NovaGx9
 
         void DownloadBoot()
         {
+            if (S.Preview)
+            {
+                noteLabel.ForeColor = T.Success;
+                noteLabel.Text = "✓ 引导固件已下载并通过校验（预览模式：模拟结果，未联网）。";
+                UpdateNav();
+                return;
+            }
             if (downloadedBusy) return;
             DownloadBootWithUi(this, noteLabel, delegate (bool busy)
             {
@@ -670,6 +769,18 @@ namespace NovaGx9
 
         void ScanExisting()
         {
+            if (S.Preview)
+            {
+                existingLabel.ForeColor = T.Text2;
+                existingLabel.Height = T.U(84);
+                existingLabel.Text = "检测到以下文件（预览示例）：\r\n· GX9LDR.BIN   " + Fs.FormatSize(Consts.LdrSize) +
+                    "\r\n· NOVAUI.BIN   " + Fs.FormatSize(Consts.UiSize) +
+                    "\r\n· GX9CFG.BIN   12.0 KB\r\n· LUTS\\  共 2 个 LUT 文件";
+                backupButton.Enabled = true;
+                cleanLegacy.Enabled = true;
+                UpdateNav();
+                return;
+            }
             if (S.Card == null)
             {
                 existingLabel.Text = "还没有选择 SD 卡，请回到第 2 步选择。";
@@ -704,6 +815,20 @@ namespace NovaGx9
 
         void RunBackup()
         {
+            if (S.Preview)
+            {
+                if (S.BackupDir == "") S.BackupDir = Path.Combine(Fs.DocumentsNew, "卡备份-预览");
+                S.BackupDone = true;
+                S.BackupSkipped = false;
+                resultCard.Visible = true;
+                resultCard.FillColor = T.SuccessBg;
+                resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+                resultLabel.ForeColor = T.Success;
+                resultLabel.Height = 60;
+                resultLabel.Text = "备份完成，共 4 项。\r\n已清理：NOVAHOLD.CFG、NOVAUI.CFG（预览模拟）\r\n备份位置：" + S.BackupDir + "（预览模式：未真正写盘）";
+                UpdateNav();
+                return;
+            }
             if (S.Card == null) return;
             Cursor = Cursors.WaitCursor;
             backupButton.Enabled = false;
@@ -888,6 +1013,34 @@ namespace NovaGx9
         public override void OnEnter()
         {
             RefreshPlan();
+            if (S.Preview)
+            {
+                rootLabel.Text = "即将写入 SD 卡根目录（" + (S.Card == null ? "D:\\" : S.Card.Root) + " · 预览模式）：";
+                backupState.ForeColor = T.Success;
+                backupState.Text = "卡上旧文件已备份：" + (S.BackupDir == "" ? "（预览）" : S.BackupDir);
+                backupRow.Visible = true;
+                backupButton.Visible = false;
+                confirm.Enabled = true;
+                confirm.Checked = true;
+                writeButton.Enabled = true;
+                if (S.RuntimeWritten)
+                {
+                    resultCard.Visible = true;
+                    resultCard.FillColor = T.SuccessBg;
+                    resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+                    result.ForeColor = T.Success;
+                    result.Height = T.U(86);
+                    result.Text = "写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\r\n" +
+                        Consts.LdrName + "  " + Fs.ShortHash(Consts.LdrSha) + "\r\n" +
+                        Consts.UiName + "  " + Fs.ShortHash(Consts.UiSha);
+                }
+                else
+                {
+                    resultCard.Visible = false;
+                }
+                UpdateNav();
+                return;
+            }
             if (rootLabel != null)
             {
                 rootLabel.Text = "即将写入 SD 卡根目录（" + (S.Card == null ? "尚未选卡" : S.CardRoot) + "）：";
@@ -947,6 +1100,16 @@ namespace NovaGx9
 
         void BackupInline()
         {
+            if (S.Preview)
+            {
+                if (S.BackupDir == "") S.BackupDir = Path.Combine(Fs.DocumentsNew, "卡备份-预览");
+                S.BackupDone = true;
+                backupState.Text = "已备份到：" + S.BackupDir + "（预览模拟）";
+                backupState.ForeColor = T.Success;
+                backupButton.Visible = false;
+                UpdateNav();
+                return;
+            }
             if (S.Card == null) return;
             Cursor = Cursors.WaitCursor;
             try
@@ -973,6 +1136,21 @@ namespace NovaGx9
 
         void RunWrite()
         {
+            if (S.Preview)
+            {
+                S.RuntimeWritten = true;
+                resultCard.Visible = true;
+                resultCard.FillColor = T.SuccessBg;
+                resultCard.BorderColor = Color.FromArgb(178, 227, 216);
+                result.ForeColor = T.Success;
+                result.Height = T.U(86);
+                result.Text = "写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\r\n" +
+                    Consts.LdrName + "  " + Fs.ShortHash(Consts.LdrSha) + "\r\n" +
+                    Consts.UiName + "  " + Fs.ShortHash(Consts.UiSha);
+                status.Text = "完成（预览模式）。";
+                UpdateNav();
+                return;
+            }
             if (S.Card == null) return;
             if (!confirm.Checked)
             {
