@@ -88,20 +88,40 @@ namespace NovaGx9
 
         public static int CountLuts(string root)
         {
-            string dir = Path.Combine(root, "LUTS");
-            if (!Directory.Exists(dir)) return 0;
-            return Directory.GetFiles(dir, "*.S5L", SearchOption.TopDirectoryOnly).Length;
+            int cubes, s5l;
+            LutCounts(root, out cubes, out s5l);
+            return cubes + s5l;
         }
 
+        /// <summary>LUTS\ 下的 .cube/.CUB 与旧 .S5L 数量（固件两者都读）。</summary>
+        public static void LutCounts(string root, out int cubes, out int s5l)
+        {
+            cubes = 0;
+            s5l = 0;
+            string dir = Path.Combine(root, "LUTS");
+            if (!Directory.Exists(dir)) return;
+            foreach (string p in Directory.GetFiles(dir, "*", SearchOption.TopDirectoryOnly))
+            {
+                string name = Path.GetFileName(p);
+                if (name.StartsWith(".")) continue;
+                if (CubeFile.HasCubeExt(name)) cubes++;
+                else if (name.EndsWith(".s5l", StringComparison.OrdinalIgnoreCase)) s5l++;
+            }
+        }
+
+        /// <summary>LUTS\ 下数字编号 1..64 的槽位（.cube/.CUB 与旧 .S5L 共用编号空间）。</summary>
         public static List<int> OccupiedSlots(string root)
         {
             List<int> slots = new List<int>();
             string dir = Path.Combine(root, "LUTS");
             if (!Directory.Exists(dir)) return slots;
-            foreach (string p in Directory.GetFiles(dir, "*.S5L", SearchOption.TopDirectoryOnly))
+            foreach (string p in Directory.GetFiles(dir, "*", SearchOption.TopDirectoryOnly))
             {
+                string name = Path.GetFileName(p);
+                if (!CubeFile.HasCubeExt(name) &&
+                    !name.EndsWith(".s5l", StringComparison.OrdinalIgnoreCase)) continue;
                 int n;
-                if (int.TryParse(Path.GetFileNameWithoutExtension(p), out n) && n >= 1 && n <= 64) slots.Add(n);
+                if (int.TryParse(Path.GetFileNameWithoutExtension(p), out n) && n >= 1 && n <= 64 && !slots.Contains(n)) slots.Add(n);
             }
             slots.Sort();
             return slots;
@@ -178,48 +198,6 @@ namespace NovaGx9
             result.Add(a);
             result.Add(b);
             return result;
-        }
-
-        public static void WriteS5L(string root, int slot, byte[] blob)
-        {
-            string dir = Path.Combine(root, "LUTS");
-            Fs.EnsureDir(dir);
-            string dst = Path.Combine(dir, slot + ".S5L");
-            Fs.CopyVerifyBytes(blob, dst);
-        }
-
-        public static string LutManifestText(string root)
-        {
-            List<string> lines = new List<string>();
-            lines.Add("# GX9-delta S5L manifest");
-            string dir = Path.Combine(root, "LUTS");
-            foreach (int n in OccupiedSlots(root))
-            {
-                string line = n + ".S5L";
-                try
-                {
-                    string p = Path.Combine(dir, n + ".S5L");
-                    byte[] raw = File.ReadAllBytes(p);
-                    if (raw.Length >= 40)
-                    {
-                        int len = 0;
-                        while (len < 24 && raw[16 + len] != 0) len++;
-                        string title = Encoding.UTF8.GetString(raw, 16, len);
-                        title = title.Replace((char)9, ' ').Replace((char)13, ' ').Replace((char)10, ' ').Trim();
-                        if (title.Length > 0) line += ((char)9) + title;
-                    }
-                }
-                catch { }
-                lines.Add(line);
-            }
-            return string.Join(Environment.NewLine, lines.ToArray()) + Environment.NewLine;
-        }
-
-        public static void WriteLutManifest(string root)
-        {
-            string dir = Path.Combine(root, "LUTS");
-            Fs.EnsureDir(dir);
-            File.WriteAllText(Path.Combine(dir, "S5L.TXT"), LutManifestText(root));
         }
 
         public static List<string> FindEepromFiles(string root)

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace NovaGx9
@@ -331,6 +332,39 @@ namespace NovaGx9
             card.Controls.Add(pill);
             if (height <= 64) pill.Location = new Point(560, (height - 24) / 2);
             return card;
+        }
+
+        /// <summary>两张内嵌样图并排展示（相机屏幕照片：服务菜单与 ROM BACKUP 选项）。</summary>
+        protected void DemoPair(string resLeft, string resRight, int height)
+        {
+            Panel row = new Panel();
+            row.BackColor = Color.Transparent;
+            int gap = T.Q(10);
+            int half = (W - gap) / 2;
+            PictureBox a = DemoPicture(resLeft);
+            a.SetBounds(0, 0, half, height);
+            PictureBox b = DemoPicture(resRight);
+            b.SetBounds(half + gap, 0, half, height);
+            row.Controls.Add(a);
+            row.Controls.Add(b);
+            AddRaw(row, height, 8);
+        }
+
+        static PictureBox DemoPicture(string resName)
+        {
+            PictureBox pb = new PictureBox();
+            pb.BackColor = Color.FromArgb(16, 18, 22);
+            pb.BorderStyle = BorderStyle.FixedSingle;
+            pb.SizeMode = PictureBoxSizeMode.Zoom;
+            try
+            {
+                byte[] data = Assets.Get(resName);
+                using (MemoryStream ms = new MemoryStream(data))
+                using (Image img = Image.FromStream(ms))
+                    pb.Image = new Bitmap(img);
+            }
+            catch { }
+            return pb;
         }
 
         public string DebugLayout()

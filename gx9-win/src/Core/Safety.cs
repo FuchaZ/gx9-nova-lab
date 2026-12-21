@@ -182,7 +182,10 @@ namespace NovaGx9
             {
                 string name = parts[1];
                 if (name.Equals("S5L.TXT", StringComparison.OrdinalIgnoreCase)) return true;
-                return Regex.IsMatch(name, @"^([1-9]|[1-5][0-9]|6[0-4])\.S5L$", RegexOptions.IgnoreCase);
+                // 旧 .S5L 仅用于历史自动备份的恢复（固件仍兼容读取，但新写入只生成 .cube）。
+                if (Regex.IsMatch(name, @"^([1-9]|[1-5][0-9]|6[0-4])\.S5L$", RegexOptions.IgnoreCase)) return true;
+                // 直接 .cube：任意文件名（固件规则：最长 55 字节、非隐藏、以 .cube/.CUB 结尾）。
+                return CubeFile.IsValidCardName(name);
             }
             return false;
         }

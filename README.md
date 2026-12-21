@@ -133,12 +133,11 @@
 | **原厂 GX9 v1.5，从未安装过** | [首次安装（全新 NOVA GX9 用户）](#first-install)：6 步，需备份 EEPROM 并刷一次引导固件 |
 | **想自己构建 / 研究源码** | [从源码构建](#build-from-source) |
 
-> **推荐给小白 / 普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.3.1**（分享包位于 `01-安装工具/`，内置本版载荷，支持 DC-GX9 / 日版 DC-GX7MK3）：
-> 自动校验内置文件、只读选卡检查、写前自动备份/失败自动回滚、恢复任意一次写卡前、集成 LUT 转换（拖拽/改名/格调/MAP.TXT）、
-> 以及从 GitHub Release 自动更新运行卡载荷。构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1`
-> → `gx9-win\out\NOVA GX9 固件刷入助手.exe`（已支持递归定位分享包中的 `03-首次安装/1-修改版引导层` 引导固件与 `04-自定义LUT` 目录，也可手动选择）。
-> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（Tkinter 分步向导，功能对齐 Windows 版，同样内置 v15.0.1 载荷并支持 DC-GX9 / 日版 DC-GX7MK3：
-> 只读选卡、事务备份/回滚/恢复、顶栏独立「LUT 转换」入口、自动更新；由 GitHub Actions 在 macOS 上构建 `.app`，Release 附 `arm64` / `x64` zip）。
+> **推荐给普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.4.0**（内置 v15.2 移植版载荷，支持 DC-GX9 / 日版 DC-GX7MK3）：
+> 自动检查内置文件、只读选卡、写前自动备份/读回核对/失败回滚、恢复任意一次写卡前；自定义 LUT 直接写 `.cube`（可改机内名称）；
+> 引导固件可一键下载校验、就近自动探测或手动选择；开始页提供「恢复原厂（卸载 NOVA）」向导；以及从 GitHub Release 自动更新运行卡载荷。
+> 构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`。
+> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（尚未同步 1.4.0 改动；Tkinter 分步向导，内置 v15.0.1 载荷并支持 DC-GX9 / 日版 DC-GX7MK3）。
 > 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，仅保留作参考；下面的手动步骤与 AI 提示词继续作为备用方案。
 
 > **最省事**：到本仓库 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 下载 `gx9-nova-card.zip`（已包含已核验的 `GX9LDR.BIN` 与 `NOVAUI.BIN`），解压到 SD 卡根目录即可；已解锁机身不需要编译，也不需要再刷机。首次安装还需要从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 取 `GX9__V15.bin` 与 `gx9_setpolicy.py`，按[首次安装](#first-install)操作。
@@ -151,7 +150,7 @@
 | 层 | 做什么 | 什么时候需要 | 可逆性 |
 |---|---|---|---|
 | **相机端（一次性）** | 备份本机 EEPROM 三件套 → 用 `gx9_setpolicy.py` 解锁 policy（只改 1 字节）→ 刷修改版持久化引导固件 `GX9__V15.bin` | 仅**原厂未解锁**机身（从未刷过 novax9 / NOVA GX9） | 唯一有风险的阶段；可用自己电脑里的 EEPROM 母版写回 + 官方 v1.5 固件恢复原厂 |
-| **SD 卡端（运行时）** | 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN`（可选 `LUTS/1..64.S5L`）→ 冷启动 | 所有用户；后续升级只换卡文件 | 只改 RAM；拔卡 / 开机按住 `DISP` 1 秒即回原厂 |
+| **SD 卡端（运行时）** | 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN`（可选 `LUTS/*.cube`）→ 冷启动 | 所有用户；后续升级只换卡文件 | 只改 RAM；拔卡 / 开机按住 `DISP` 1 秒即回原厂 |
 
 - **已经刷过 novax9 引导固件** → 只走 SD 卡端（[升级 / 更新](#upgrade)），不需要再刷机。
 - **原厂 GX9 v1.5 / 从未安装过** → 先做相机端 6 步再写运行卡（[首次安装](#first-install)）。
@@ -179,7 +178,7 @@
 
 **写卡方式**
 
-- **推荐：图形化安装向导（小白 / 普通用户）**：Windows 10/11 使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手**（v1.3.1），macOS 12+（Apple Silicon / Intel）使用 [`gx9-mac/`](gx9-mac/README.md) 的同名 `.app`（v1.3.1，可自动更新载荷）。两者都把首次安装 10 步和已解锁升级流程做成向导：只读选卡、写卡前自动备份、写后读回校验、失败自动回滚、支持恢复到写卡前，并内置 LUT 转换与 GitHub Release 自动更新；macOS 版通过 GitHub Actions 构建并随 Release 提供 `arm64` / `x64` zip。首次真机使用建议先备份卡并用备用卡验证。
+- **推荐：图形化安装向导（普通用户）**：Windows 10/11 使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手** v1.4.0（内置 v15.2 载荷；自定义 LUT 直接写 `.cube`；一键下载/自动探测/手动选择引导固件；开始页含「恢复原厂（卸载 NOVA）」向导；写卡前自动备份、写后读回核对、失败自动回滚、支持恢复到写卡前；GitHub Release 自动更新）。macOS 12+ 使用 [`gx9-mac/`](gx9-mac/README.md) 同名 `.app`（暂为 v1.3.1，尚未同步 1.4.0 改动）。首次真机使用建议先备份卡并用备用卡验证。
 - **手动（所有系统 / 备用与高级用户）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）；也可继续使用下方 AI 提示词。
 - 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，不再作为推荐安装入口。
 
@@ -232,7 +231,7 @@
 1. 先检测我的真实环境，再决定命令和步骤。不要假设操作系统、目录、SD 卡盘符、Python 命令名（python/python3/py）或工具链位置；每个路径都用占位符或以实际探测结果为准。所有命令都要适配我的系统（Windows / macOS / Linux）。
 2. 先读仓库文档再动手：至少读 README.md、docs/operations/install.md、docs/operations/recovery.md、docs/operations/build.md。以仓库文档为准；不要编造文件名、下载 URL、SHA-256、命令输出或成功结果。
 3. 一次只推进一个阶段/检查点：先说明目的、要我在相机或电脑上做什么、预期现象和完成判据，等我确认后再继续。任何写 SD 卡、写 EEPROM、刷固件的操作前，先明确说明风险和将要改动什么，并问我是否继续。
-4. 相机上的工程菜单操作（ROM BACKUP → DSC→SD / SD→DSC）和固件刷写（按住回放键开机）只能由我手动完成；你负责给出准确步骤、预期现象和完成判据，并在每步后等我反馈。不要尝试自动执行这些步骤。
+4. 相机服务菜单里的 ROM BACKUP 操作（备份 `DSC→SD` / 写回 `SDALL→DSC(FORCE)`）和固件刷写（按住回放键开机）只能由我手动完成；你负责给出准确步骤、预期现象和完成判据，并在每步后等我反馈。不要尝试自动执行这些步骤。
 5. 绝不使用别人的 GX9F.TXT / GX9A.TXT / GX9U.TXT；只能用我这台相机自己导出的备份。不要在任何日志或回复里输出这些文件的内容。
 6. 写卡前先备份将被覆盖或删除的旧文件到电脑固定目录，写后逐文件读回或核对哈希；不要自动格式化 SD 卡；不要删除我的照片。
 7. 任何校验失败、机型/固件不符、现象与预期不符时立刻停止，不要“再试试”或改用未知来源的二进制；把当前现象、文件列表和报错原文告诉我，并按 docs/operations/recovery.md 判断下一步。
@@ -274,9 +273,9 @@
 【阶段 3：首次安装（仅未解锁的原厂 GX9 v1.5）】
 严格按顺序，每一步先说明再等我确认：
 1. 确认机型 MC282、官方固件 Ver 1.5、电池满电；SD 卡在相机内格式化（先确认我已备份卡上数据）。
-2. 备份本机 EEPROM：关机插卡，模式转盘拨到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（这是进入 service mode 的组合）；开机后松开；立即同时按 AF/AE LOCK + MENU/SET + 左方向键进入工程菜单。选择 ROM BACKUP → DSC→SD。关机取卡，卡根应出现 GX9F.TXT、GX9A.TXT、GX9U.TXT；把这三个文件复制到电脑上的永久母版目录，并记录大小和 SHA-256（不要显示文件内容）。
+2. 备份本机 EEPROM：关机插卡，模式转盘拨到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（这是进入 service mode 的组合）；开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4），选择 ROM BACKUP → DSC→SD。关机取卡，卡根应出现 GX9F.TXT、GX9A.TXT、GX9U.TXT；把这三个文件复制到电脑上的永久母版目录，并记录大小和 SHA-256（不要显示文件内容）。
 3. 生成解锁版三件套：用 `gx9_setpolicy.py` 对我备份的原始 GX9F.TXT 依次执行：`--verify`（应为 policy 0x0000）→ `--emit-edited` 生成候选 GX9F_policy1.txt → 对候选 `--verify`（应为 policy 0x0001）→ `--locate-policy`（确认只改 1 字节且定位为 0x01）。把解锁版重命名为 `GX9F.TXT`，和我原版的 `GX9A.TXT`、`GX9U.TXT` 一起复制到 SD 卡根目录；三个文件必须同时存在、缺一不可。写卡前先备份卡根已有文件。
-4. 写回解锁状态：满电插卡，再次进入工程菜单（同第 2 步按键），选择 ROM BACKUP → SD→DSC；等待写回完成，关机取卡。确认完成后，删除 SD 卡根的三件套（电脑母版永久保留）。如果相机提示“读取错误请检查此卡”，先检查三件套是否齐全、文件名是否正确，不要反复尝试。
+4. 写回解锁状态：满电插卡，按第 2 步的方法进入同一页 ROM BACKUP 菜单，选择 SDALL→DSC(FORCE)（不要选 SDALL→DSC(ID CHECK)，它只校验、不写入）；等待写回完成，关机取卡。确认完成后，删除 SD 卡根的三件套（电脑母版永久保留）。如果相机提示“读取错误请检查此卡”，先检查三件套是否齐全、文件名是否正确，不要反复尝试。
 5. 刷写修改版引导固件：确认 `GX9__V15.bin` 已核对哈希并放在 SD 卡根（DC-GX9 文件名两条下划线；日版 DC-GX7MK3 须把同一文件原样改名为 `GX7M3V15.bin`（无下划线），二进制与哈希不变；卡根不要有其他固件文件）。关机、满电插卡，只按住回放键（▶）不放再拨电源开关开机（刷机不是 service mode 的按键组合）；出现 Ver. 1.6 更新提示时按确认。等待约 2 分钟，期间严禁断电、关机、拔卡或按键；相机会自动重启。明确告诉我：更新完成后菜单「版本显示」仍显示 Ver. 1.5 是正常现象，不是失败。之后关机取卡，立刻删除卡根对应的引导固件文件（`GX9__V15.bin` 或日版 `GX7M3V15.bin`）。
 6. 继续到阶段 4 写运行卡。
 
@@ -334,11 +333,11 @@
 
 1. 关机，插入 SD 卡，顶部模式转盘拨到 **`P`**。
 2. **进入 service mode**：**同时按住** `右方向键（WB）` + `回放键（▶）` + `AF/AE LOCK` 不放，再拨动电源开关开机（service mode 下屏幕为黑屏，USB 枚举 `04DA:2370`）。
-3. **进入工程菜单**：开机后松开按键，立即**同时按下** `AF/AE LOCK` + `MENU/SET` + `左方向键`。
+3. **打开服务菜单**：开机后松开按键，按 `MENU/SET`（第一屏是信息页，不是菜单）；翻到扳手（设置）页最后一页（4/4）。
 4. 选择 **`ROM BACKUP` → `DSC → SD`**：卡根生成 `GX9F.TXT`、`GX9A.TXT`、`GX9U.TXT`。
 5. 关机取卡，把这 3 个文件完整复制到电脑安全位置**永久备份**（恢复原厂的唯一母版）。
 
-> **按键区分**：进入 service mode / 工程菜单用「右方向键（WB）+ 回放键（▶）+ AF/AE LOCK」开机，随后「AF/AE LOCK + MENU/SET + 左方向键」；刷写固件则是「**只按住回放键（▶）开机**」，两者不要混用。
+> **按键区分**：进入 service mode 用「右方向键（WB）+ 回放键（▶）+ AF/AE LOCK」开机；开机后按 `MENU/SET` 打开服务菜单。刷写固件则是「**只按住回放键（▶）开机**」，两者不要混用；`AF/AE LOCK + MENU/SET + 左方向键` 是循环切页（诊断）组合，不是进菜单必需。
 
 #### 第 3 步：生成解锁版 `GX9F.TXT`
 
@@ -355,10 +354,10 @@ python3 gx9_setpolicy.py --locate-policy 你的备份/GX9F_policy1.txt
 把解锁版 `GX9F.TXT`、原版 `GX9A.TXT`、原版 `GX9U.TXT` **三件套**一起放到 SD 卡根目录
 （缺 `GX9A.TXT` / `GX9U.TXT` 会报“读取错误请检查此卡”）。
 
-#### 第 4 步：写回解锁策略（`SD → DSC`，仅需一次）
+#### 第 4 步：写回解锁策略（`SDALL → DSC(FORCE)`，仅需一次）
 
-1. 满电插入 SD 卡，按第 2 步的方法再次进入工程菜单。
-2. 选择 **`ROM BACKUP` → `SD → DSC`**，等待写回完成，关机取卡。
+1. 满电插入 SD 卡，按第 2 步的方法再次进入服务菜单。
+2. 选择 **`ROM BACKUP` → `SDALL → DSC(FORCE)`**（不要选 `SDALL → DSC(ID CHECK)`，它只校验、不写入），等待写回完成，关机取卡。
 3. 删除卡根的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`（电脑母版永久保留）。
 
 #### 第 5 步：刷写引导固件 `GX9__V15.bin`（日版改名 `GX7M3V15.bin`）（仅需一次）
@@ -448,7 +447,7 @@ cd gx9-nova-gx9/gx9-studio
 - **LUT 总数上限 64**；纯自定义构建不再内置胶卷/分类：把 `.cube` 文件直接放进卡根 `LUTS/` 即可（任意文件名，支持 `.cube` / `.CUB`，按文件名排序；`A:\LUTS\1..64.CUB` 和旧 `1..64.S5L` 仍可识别，同编号 `.CUB` 优先于 `.S5L`）。
 - **推荐 `.cube` 规格**：标准 3D `.cube`，`LUT_3D_SIZE 9`（9³，最快且与硬件 9³ 网格一致）；`17` 也可用；`33`/`65` 会明显变慢，不建议；带 `LUT_1D_SIZE` 的 shaper LUT 与 `.vlt` 不支持，请先导出为纯 3D `.cube`。
 - **显示名称**：优先读取 `.cube` 内 `TITLE "..."`（支持 UTF-8 中文，最多 25 字节）；没有 `TITLE` 时用文件名；再没有则显示 `MY LUT n`。可用旧 `.cube` `TITLE` 或直接改文件名（安装工具专项优化留待后续）。
-- 旧 S5L 烘焙脚本 `tools/bake_s5l_gx9.py` 仅作兼容保留；新安装无需烘焙。
+- 旧 S5L 烘焙脚本 `tools/bake_s5l_gx9.py` 仅作历史保留；新安装无需烘焙。
 - 打开 NOVA GX9 菜单 → 主页 `DISP` / `Fn1` 进 **胶卷架** → 左侧选 **`我的 LUT`** → 浏览不改变当前 LUT，`SET` 或再次点选卡片才应用；侧栏为 `★ 收藏` 与 `我的 LUT`，卡片图标为代码绘制 LUT 图标。
 - 浮窗（长按 `AF/AE`）只显示当前列表，行标签为 `CUB`（`.cube`/`.CUB`）或 `S5L`；HUD 与水印显示自定义 LUT 名。
 - 旧卡根 `LUT00..03.S5L` 请改名/复制为 `A:\LUTS\1.S5L` 等编号（旧 S5L 仍兼容）。
@@ -458,10 +457,10 @@ cd gx9-nova-gx9/gx9-studio
 
 | 场景 | 做法 |
 |---|---|
-| **更新卡载荷** | 替换卡根 `GX9LDR.BIN`（+ `NOVAUI.BIN` 如需；`LUTS/1..64.S5L` 保留）→ **拔电池约 30 秒冷启动**；`GX9CFG.BIN` 与 `LUTS/` 保留 |
+| **更新卡载荷** | 替换卡根 `GX9LDR.BIN`（+ `NOVAUI.BIN` 如需；`LUTS/*.cube` 保留）→ **拔电池约 30 秒冷启动**；`GX9CFG.BIN` 与 `LUTS/` 保留 |
 | **临时停用** | 拔卡，或删除 / 改名卡根 `GX9LDR.BIN`；开机时按住 `DISP` 1 秒可跳过本次加载 |
 | **3 次启动失败自动熔断** | `GX9BOOT.RUN` 连续 3 次启动失败后自动跳过加载；排除问题后删除该文件即可恢复 |
-| **彻底恢复原厂** | 把电脑里保存的原厂母版 `GX9F.TXT` 拷回卡根 → 工程菜单 `ROM BACKUP → SD → DSC` 写回 EEPROM → 刷回松下官方 v1.5 固件 |
+| **彻底恢复原厂** | 把电脑里保存的原厂母版 `GX9F.TXT` 拷回卡根 → 服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` 写回 EEPROM → 刷回松下官方 v1.5 固件 |
 
 <a id="safety"></a>
 ## 安全与恢复
@@ -483,7 +482,7 @@ cd gx9-nova-gx9/gx9-studio
 <details>
 <summary><b>我已经刷过 novax9 引导固件，还需要重新刷机吗？</b></summary>
 
-不需要。只要把新的卡根文件（`GX9LDR.BIN`、`NOVAUI.BIN` 与 `LUTS/` 下的 S5L 文件）复制到 SD 卡根目录，拔电池约 30 秒冷启动即可。
+不需要。只要把新的卡根文件（`GX9LDR.BIN`、`NOVAUI.BIN` 与 `LUTS/` 下的 `.cube` 文件）复制到 SD 卡根目录，拔电池约 30 秒冷启动即可。
 详见[升级 / 更新](#upgrade)。
 </details>
 
@@ -505,9 +504,10 @@ cd gx9-nova-gx9/gx9-studio
 <summary><b>怎么彻底恢复原厂（卸载）？</b></summary>
 
 1. 把电脑里永久保存的**原厂母版** `GX9F.TXT` 拷回 SD 卡根目录；
-2. 进入工程菜单 → `ROM BACKUP → SD → DSC` 写回原厂 EEPROM；
+2. 进入服务菜单 → `ROM BACKUP → SDALL→DSC(FORCE)` 写回原厂 EEPROM；
 3. 刷回松下官方 v1.5 固件。
 只想到此为止的话，拔卡或删掉卡根 `GX9LDR.BIN` 就够了（相机按原厂方式启动）。
+Windows 用户也可以直接用 [`gx9-win/`](gx9-win/README.md) v1.4.0 开始页的「恢复原厂（卸载 NOVA）」向导，按提示完成以上步骤。
 </details>
 
 <details>
@@ -517,7 +517,7 @@ cd gx9-nova-gx9/gx9-studio
 - 文件是否在 **SD 卡根目录**（不能套在文件夹里）；
 - 是否清理了旧 navv 文件（`NOVAHOLD.CFG`、`NOVALANG.BIN` 等）或旧版的 `GX9BOOT.RUN`；
 - 是否真的冷启动（拔电池约 30 秒）；
-- 卡根是否同时有 `GX9LDR.BIN` + `NOVAUI.BIN` + `LUTS/1..64.S5L`（自定义，总数 ≤ 64；也可以没有 LUT，界面会显示空态），且校验与[文件清单](#files)一致；
+- 卡根是否同时有 `GX9LDR.BIN` + `NOVAUI.BIN` + `LUTS/*.cube`（可选，最多 64 个），且校验与[文件清单](#files)一致；
 - 若是把卡换到别的电脑上改过文件，先在相机内重新插卡 / 格式化后再试。
 仍无法解决时，到 [Issues](https://github.com/FuchaZ/gx9-nova-lab/issues) 反馈（附相机型号、固件版本与卡根文件列表）。
 </details>
@@ -525,7 +525,7 @@ cd gx9-nova-gx9/gx9-studio
 <details>
 <summary><b>LUT 浮窗怎么没显示？</b></summary>
 
-- 确认卡上的 `GX9LDR.BIN` 是**当前 v15.0 移植构建**（`26f1ac35…`，118,372 B），不是上游基础 v15.0（`4a424c4d…`）或旧版 v12.0（`e3e71b60…`）；
+- 确认卡上的 `GX9LDR.BIN` 是**当前 v15.2 移植构建**（`26f1ac35…`，118,372 B），不是旧版 v15.0.1（`97a8f208…`）或上游基础版；
 - 在取景页**长按 `AF/AE` 约 0.6 秒**才唤出（不是短按，短按仍是相机的 AE 锁）；
 - 在 EVF / HDMI 非 1:1 视图下浮窗不绘制（回到 LCD 取景或 1:1 视图即可）。
 </details>
@@ -549,7 +549,7 @@ cd gx9-nova-gx9/gx9-studio
 <summary><b>支持什么 SD 卡？卡上需要哪些文件？</b></summary>
 
 普通 SD 卡即可（建议相机内格式化；拔卡前安全弹出）。纯自定义 LUT 构建卡根需要
-`GX9LDR.BIN` + `NOVAUI.BIN` + 你的 `LUTS/1..64.S5L`（合计 LUT 上限 **64**，可为空）；不需要 `NOVALUTS.BIN`；
+`GX9LDR.BIN` + `NOVAUI.BIN` + 你的 `LUTS/*.cube`（可选，最多 **64** 个）；不需要 `NOVALUTS.BIN`；
 `GX9CFG.BIN` 运行时自动生成。
 </details>
 
@@ -557,7 +557,7 @@ cd gx9-nova-gx9/gx9-studio
 ## 已知限制（v15.0 基座 + LUT 浮窗 v2）
 
 - **基座 v15.0**：水平仪 RAM 补丁、M 档测光偏差、闪光灯 / 测光图标等新增功能经上游主机测试 / ARM 模拟（水平仪 240 组对照），仍需更多实机反馈；Fn1 首页预览未移植；自定义 HUD 实时直方图仍可能为空；横拍画框水印为实现 0% 拉伸会轻微裁切上下边缘（可用「角标文字」或「复古日期」，RAW 不动）；EVF 下自定义 HUD 按视口缩放，原生 Fn 抽屉避让仅 3:2 背屏生效。
-- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，自定义 LUT 单槽缓存（A→B→A 会重读约 22.6 KB）；v15.0 移植构建 `26f1ac35…` 真机验证通过 2026-12-17；单台国行 GX9 验证。
+- **LUT 浮窗 v2 / LUT**：EVF / HDMI 非 1:1 不显示；LUT 上限 **64**，自定义 LUT 单槽缓存（A→B→A 会重读约 22.6 KB）；当前 v15.2 移植构建 `26f1ac35…` 已通过 host / 模拟测试，**待真机复测**；上一版 v15.0.1（`97a8f208…`）真机验证通过 2026-12-17。
 - 完整清单与判据：[`docs/open-issues.md`](docs/open-issues.md)（现行路线 N1–N6）；历史构建与证据见 [`docs/status.md`](docs/status.md) / [`CHANGELOG.md`](CHANGELOG.md)。
 
 <a id="developers"></a>
@@ -588,8 +588,8 @@ cd gx9-nova-gx9/gx9-studio
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `docs/` · `archive/` | 现行文档（[`docs/README.md`](docs/README.md)）/ 历史文档与旧源码（[`archive/README.md`](archive/README.md)） |
-| `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.3.1（内置 v15.0 + GX7MK3 兼容载荷、顶栏独立「LUT 转换」入口，递归定位新分享包目录；原生 Windows 向导；写卡安全事务/自动回滚/恢复写卡前/集成 LUT/自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
-| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.3.1（纯 Python 标准库 + Tkinter；`/Volumes` + `diskutil` 卷探测、同样的安全事务/恢复/LUT/自动更新；`build-mac.sh` + GitHub Actions `.github/workflows/build-mac.yml` 构建 `.app`） |
+| `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.4.0（内置 v15.2 移植版载荷；自定义 LUT 直接写 `.cube`；引导固件一键下载校验/就近探测/手动选择；新增「恢复原厂（卸载 NOVA）」向导；写卡安全事务/自动回滚/恢复写卡前；自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
+| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.3.1（尚未同步 1.4.0 改动；纯 Python 标准库 + Tkinter；`/Volumes` + `diskutil` 卷探测、同样的安全事务/恢复/LUT/自动更新；`build-mac.sh` + GitHub Actions `.github/workflows/build-mac.yml` 构建 `.app`） |
 | `gx9-tool/` · `tools/` · `usb/` | 旧版实验性 Python 工具（已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考）/ 离线工具 / service-mode 工具（慎用） |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁、探针与早期研究脚本（历史参考） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |

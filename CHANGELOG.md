@@ -4,6 +4,20 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-22
+
+### Windows 安装助手 `gx9-win/` 1.4.0：v15.2 载荷、直接 `.cube`、恢复原厂向导与文案精简
+
+- **相机操作步骤修正（2026-12-22 用户实拍核对）**：进入 service mode 后第一屏是信息页、不是菜单；按 `MENU/SET` 打开服务菜单，翻到扳手（设置）页最后一页（4/4）选 `ROM BACKUP`。备份选 `DSC→SD`，写回选 `SDALL→DSC(FORCE)`（`SDALL→DSC(ID CHECK)` 只校验不写入）。旧文案里的「`AF/AE LOCK + MENU/SET + 左方向键` 进工程菜单」实为循环切页（诊断）组合，已从 Windows 助手步骤页/弹窗、使用说明及现行文档移除，并补入两张相机屏幕样图。
+- **载荷升级**：内置 `GX9LDR.BIN` 118,372 B / `26f1ac35…`（NOVA GX9 v15.2 移植版）、`NOVAUI.BIN` 135,022 B / `ea9d8d8e…`（MiSans 单一大字库 M）；版本号 1.4.0、EmbeddedReleaseTag `gx9-nova-v15.2`；`AssemblyInfo`、顶栏版本、`package-dist.ps1` 校验清单同步。
+- **自定义 LUT 改为直接 `.cube`**：移除 `LutBaker.cs`、`LutBatchForm.cs`、`res/bake_s5l_gx9.py`、顶栏「LUT 转换」按钮、工具箱「LUT 烘焙」页与 `/bake` 命令；新增 `CubeFile.cs`（校验 `LUT_3D_SIZE` 2..65、数据行数 = N³、拒绝 `LUT_1D_SIZE`/`.vlt`；`WithTitle` 在文件头写入 `TITLE "机内名称"`（≤25 字节 UTF-8）并移除原 TITLE/BOM，其余字节不变；卡上文件名规则 `.cube`/`.CUB` ≤55 字节）；`LutNaming.cs` 精简为标题规则（默认 TITLE/文件名、25 字节截断、重名 -2/-3）；`LutPage` 直接写 `LUTS\N.cube` 并读回校验 TITLE；`CardOps`/`Safety` 白名单支持 `.cube`/`.CUB`（保留旧 `.S5L`/`S5L.TXT` 仅历史备份恢复）。
+- **引导固件**：新增 `BootDownload.cs` 一键下载 `hoangphi01/novax9` v0.1.0 的 `GX9__V15.bin` 到程序旁「素材\引导固件-修改版\」（`.part` + 大小/SHA-256 校验；优先系统 `curl.exe`，缺失回退 .NET；已存在且校验通过不重下）；`AssetsPage`/`FirmwarePage` 增加下载与选择入口；保留就近自动探测（递归深度 3）与手动选择。在线下载按用户指示本轮未做联网验收。
+- **恢复原厂（卸载 NOVA）向导**：开始页新增第 4 个入口 → 选卡 → 备份旧文件 → `RestorePage`：校验/选择自己的原厂 EEPROM 母版三件套（policy 0x0000）→ 写卡 → 相机服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` → 删卡上三件套；查找/选择松下官方 v1.5 固件 → 写卡 → 回放键开机刷回 → 删卡根固件。
+- **解锁安全策略页文案修复（用户反馈）**：补全相机端完整步骤（service mode 三键开机 → 按 MENU/SET 打开服务菜单 → 扳手页最后一页 → ROM BACKUP → SDALL→DSC(FORCE)），说明“请关闭相机，然后重新打开”属正常重启提示，提醒不要误用“只按住回放键开机”（那是刷固件）；`FirmwarePage`/`RestorePage` 同样补充约 25% 重启提示。
+- **文案精简**：界面与使用说明改为面向普通用户，只保留“怎么做 + 会看到什么 + 出错怎么办”，去掉哈希、地址、字节等原理说明；全仓移除“小白”字样。
+- **文档收敛**：删除 7 篇上游 GX80 英文残留文档（`docs/installation-first-time.md`、`troubleshooting.md`、`using-nova.md`、`features.md`、`webcam.md`、`languages.md`、`region-unlock.md`），修复 `developer/INSTALLER.md`、`installer/README.md`、`developer/DEVELOPERS.md` 的 3 处断链（`python tools/check_docs_links.py` 0 broken）；重写 `gx9-win/assets/使用说明.txt`（同步 `res/usage.txt`）与 `gx9-win/README.md`；根 `README.md`、`docs/operations/install.md`、`docs/architecture.md`、`docs/README.md` 同步 1.4.0 / `.cube` / macOS 仍 1.3.1 的状态。`gx9-mac/` 代码未改。
+- **验证**：`gx9-win/build.ps1` → 504,320 B；`/selftest` ALL CHECKS PASSED；`/uitest` exit=0（30 张截图，新增 restore，无异常）；载荷哈希与 `gx9-studio/out` 一致；`package-dist.ps1` 语法解析 OK。真机复测（恢复原厂 → 首次安装 → v15.2 验收）待做。
+
 ## 2026-12-20
 
 ### 移植 NOVA GX9 v15.2 + 自定义 LUT 直接 `.cube` 化（P1–P11）
@@ -82,7 +96,7 @@
 ### 官方安装工具切换为 gx9-win（C# WinForms 向导 v1.2.0）
 
 - **项目官方安装工具**：新增 `gx9-win/`（复用 `NOVA GX9 源码工程 1.0.1` 原生 WinForms 前端），
-  取代旧版实验性 Python `gx9-tool/` 作为面向小白 / 普通用户的推荐安装入口；`gx9-tool/` 保留作参考。
+  取代旧版实验性 Python `gx9-tool/` 作为面向普通用户的推荐安装入口；`gx9-tool/` 保留作参考。
 - **写卡安全层**：`CardGuard` 只读选卡（不写探测文件，仅 FAT32/exFAT 可移动盘）；`VolumeIdentity`
   卷序列号/格式/容量绑定；`CardTx` 自动备份、逐文件读回校验、失败自动回滚、白名单；工具箱「备份 / 恢复」
   可恢复到任意一次写卡前（恢复前再次自动备份）。
@@ -316,7 +330,7 @@
   （官方 program 原样 + 包头 `0x0155` + 项目签名，`23001222…`）经 service mode 写项目公钥 → 回放更新；
   只读核对：版本 `0x0151`、`0x8407D030`/`0x03E9F000` 回官方、公钥官方、站点全官方、EEPROM 未变
   （policy `0x0000`）。下一步 nova-gx9 Step B–F。
-- **nova-gx9 迁移完成**（2026-12-15 深夜）：官方 1.5 → EEPROM policy 解锁（`ROM BACKUP → SD→DSC`；
+- **nova-gx9 迁移完成**（2026-12-15 深夜）：官方 1.5 → EEPROM policy 解锁（`ROM BACKUP → SDALL→DSC(FORCE)`；
   卡根三件套 `GX9F/GX9A/GX9U.TXT` 缺 GX9A/GX9U 会报“读取错误请检查此卡”）→ 刷 nova 引导固件
   `GX9__V15.bin`（`0x0160` / Ver 1.6，`e74d9bc9…`）→ 卡根 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`
   → 拔电池 30 s → 长按 MENU/SET → **NOVA GX9 v12.0 菜单出现、功能测试无 bug**。

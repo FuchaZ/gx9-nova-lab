@@ -13,12 +13,9 @@ namespace NovaGx9
         public int CubeSize;
         public string Title = "";
         public string TitleOverride = "";
-        public string StyleChoice = "AUTO";
-        public int StyleCode;
-        public string StyleText = "保留原标注（无）";
         public int Slot;
         public bool Done;
-        public string Status = "待烘焙";
+        public string Status = "待写入";
         public long OutputSize;
         public string Sha;
     }
@@ -30,7 +27,6 @@ namespace NovaGx9
         Label occupancy;
         Label status;
         TextBox editTitle;
-        ComboBox editStyle;
         bool syncing;
         List<LutEntry> entries = new List<LutEntry>();
         List<int> occupied = new List<int>();
@@ -40,8 +36,8 @@ namespace NovaGx9
         public LutPage(MainForm m) : base(m)
         {
             PageTitle = "自定义 LUT（可选）";
-            PageSubtitle = "把 .cube 色彩文件转换成相机使用的 .S5L，最多 64 个。没有 LUT 可以直接跳过。";
-            Hint = "这一步可以跳过。已有的 LUT 槽位不会被覆盖。";
+            PageSubtitle = "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 64 个）；没有可直接跳过。";
+            Hint = "这一步可以跳过；已写入的 LUT 不会被覆盖。";
             Build();
         }
 
@@ -89,30 +85,20 @@ namespace NovaGx9
 
             Panel editRow = new Panel();
             editRow.BackColor = Color.Transparent;
-            Label lTitle = Label("选中项名称", T.FSmall, T.Text2);
-            lTitle.SetBounds(0, 11, 78, 20);
+            Label lTitle = Label("选中项机内名称", T.FSmall, T.Text2);
+            lTitle.SetBounds(0, 11, 96, 20);
             editRow.Controls.Add(lTitle);
             editTitle = new TextBox();
             editTitle.Font = T.FBody;
-            editTitle.SetBounds(80, 7, 170, 28);
+            editTitle.SetBounds(100, 7, 250, 28);
             editRow.Controls.Add(editTitle);
-            Label lStyle = Label("照片格调", T.FSmall, T.Text2);
-            lStyle.SetBounds(260, 11, 60, 20);
-            editRow.Controls.Add(lStyle);
-            editStyle = new ComboBox();
-            editStyle.DropDownStyle = ComboBoxStyle.DropDownList;
-            editStyle.Font = T.FSmall;
-            editStyle.SetBounds(324, 7, 160, 28);
-            for (int i = 0; i < LutNaming.ChoiceLabels.Length; i++) editStyle.Items.Add(LutNaming.ChoiceLabels[i]);
-            editStyle.SelectedIndex = 0;
-            editRow.Controls.Add(editStyle);
             RButton apply = Secondary("应用到选中", 92);
-            apply.Location = new Point(494, 3);
+            apply.Location = new Point(362, 3);
             apply.Height = 34;
             apply.Click += delegate { ApplyEditor(); };
             editRow.Controls.Add(apply);
             RButton reset = Secondary("恢复默认", 82);
-            reset.Location = new Point(594, 3);
+            reset.Location = new Point(462, 3);
             reset.Height = 34;
             reset.Click += delegate { ResetEditor(); };
             editRow.Controls.Add(reset);
@@ -127,27 +113,23 @@ namespace NovaGx9
             grid.Font = T.FBody;
             grid.BackColor = Color.White;
             grid.ForeColor = T.Text;
-            grid.Columns.Add("文件", 150);
-            grid.Columns.Add("机内名称", 170);
-            grid.Columns.Add("照片格调", 120);
-            grid.Columns.Add("槽位", 50);
-            grid.Columns.Add("状态", 170);
+            grid.Columns.Add("文件", 160);
+            grid.Columns.Add("机内名称", 190);
+            grid.Columns.Add("槽位", 60);
+            grid.Columns.Add("状态", 220);
             grid.SelectedIndexChanged += delegate { LoadSelectedEditor(); };
             grid.DoubleClick += delegate { if (editTitle != null) { editTitle.Focus(); editTitle.SelectAll(); } };
             AddRaw(grid, 150, 8);
 
-            bakeButton = Primary("烘焙并写入 SD 卡", 210);
-            bakeButton.Click += delegate { BakeAll(); };
+            bakeButton = Primary("写入 SD 卡（直接复制 .cube）", 260);
+            bakeButton.Click += delegate { WriteAll(); };
             AddRaw(bakeButton, 44, 6);
 
             status = Label("", T.FSmall, T.Text2);
             AddRaw(status, 38, 6);
 
-            Link("打开本地批量转换工具（拖拽 / 改名 / 格调 / MAP.TXT）…",
-                delegate { using (LutBatchForm f = new LutBatchForm()) f.ShowDialog(this); });
-
-            Info("只支持 3D .cube（LUT_3D_SIZE 2–65）。带 LUT_1D_SIZE 的 shaper LUT 和 .vlt 不支持，请先用 Resolve 等工具导出为 .cube。每个输出文件应为 22,660 字节。");
-            Muted("机内名称最多 23 个 UTF-8 字节（约 7 个汉字），同批重名会自动加 -2/-3；照片格调可保留原标注、清除或手动指定。");
+            Info("支持 3D .cube（推荐 9³，速度最快）；不支持 .vlt 或带 LUT_1D_SIZE 的文件，请先导出为纯 3D .cube。");
+            Muted("机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。");
             EnableDrop(this);
         }
 
@@ -188,13 +170,12 @@ namespace NovaGx9
 
         public override void OnEnter()
         {
-            if (grid != null && grid.Columns.Count == 5)
+            if (grid != null && grid.Columns.Count == 4)
             {
-                grid.Columns[0].Width = T.U(150);
-                grid.Columns[1].Width = T.U(170);
-                grid.Columns[2].Width = T.U(120);
-                grid.Columns[3].Width = T.U(50);
-                grid.Columns[4].Width = T.U(170);
+                grid.Columns[0].Width = T.U(160);
+                grid.Columns[1].Width = T.U(190);
+                grid.Columns[2].Width = T.U(60);
+                grid.Columns[3].Width = T.U(220);
             }
             if (!autoLutTried && entries.Count == 0)
             {
@@ -207,7 +188,7 @@ namespace NovaGx9
                     if (files.Count > 0)
                     {
                         AddPaths(files.ToArray());
-                        status.Text = "已自动发现 exe 旁边分享包里的 " + entries.Count + " 个 .cube（" + folder + "），已加入列表；不需要可点「清空列表」。";
+                        status.Text = "已找到程序旁分享包里的 " + entries.Count + " 个 .cube，已加入列表；不需要可点「清空列表」。";
                         status.ForeColor = T.Text2;
                     }
                 }
@@ -223,13 +204,17 @@ namespace NovaGx9
                 return;
             }
             occupied = CardOps.OccupiedSlots(S.CardRoot);
-            if (occupied.Count == 0)
+            int cubes, s5l;
+            CardOps.LutCounts(S.CardRoot, out cubes, out s5l);
+            int total = cubes + s5l;
+            if (total == 0)
             {
-                occupancy.Text = "卡上 LUTS\\ 目录为空，共 0 / 64 个槽位。";
+                occupancy.Text = "卡上 LUTS\\ 目录为空（0 / 64）。";
             }
             else
             {
-                occupancy.Text = "卡上已占用 " + occupied.Count + " / 64 个槽位：" + string.Join(", ", occupied.ConvertAll(delegate (int i) { return i.ToString(); }).ToArray());
+                occupancy.Text = "卡上已有 " + total + " / 64 个 LUT" +
+                    (occupied.Count > 0 ? "（已占用编号：" + string.Join(",", occupied.ConvertAll(delegate (int i) { return i.ToString(); }).ToArray()) + "）" : "");
             }
             occupancy.ForeColor = T.Text2;
             int first = 1;
@@ -281,13 +266,12 @@ namespace NovaGx9
                 }
                 try
                 {
-                    LutBaker.Cube cube = LutBaker.ReadCube(p);
+                    CubeInfo cube = CubeFile.Read(p);
                     LutEntry e = new LutEntry();
                     e.Source = p;
                     e.FileName = Path.GetFileName(p);
                     e.CubeSize = cube.Size;
                     e.TitleOverride = "";
-                    e.StyleChoice = "AUTO";
                     entries.Add(e);
                     added++;
                 }
@@ -325,20 +309,16 @@ namespace NovaGx9
             if (entries.Count == 0) return;
             List<string> paths = new List<string>();
             Dictionary<string, string> titles = new Dictionary<string, string>();
-            Dictionary<string, string> styles = new Dictionary<string, string>();
             foreach (LutEntry e in entries)
             {
                 paths.Add(e.Source);
                 string key = LutNaming.Key(e.Source);
                 if (!string.IsNullOrEmpty(e.TitleOverride)) titles[key] = e.TitleOverride;
-                styles[key] = e.StyleChoice;
             }
-            List<LutTitlePlan> plans = LutNaming.BuildPlans(paths, titles, styles);
+            List<LutTitlePlan> plans = LutNaming.BuildPlans(paths, titles);
             for (int i = 0; i < entries.Count && i < plans.Count; i++)
             {
                 entries[i].Title = plans[i].Title;
-                entries[i].StyleCode = plans[i].StyleCode;
-                entries[i].StyleText = LutNaming.StyleDisplay(entries[i].StyleChoice, plans[i].StyleCode);
             }
         }
 
@@ -367,7 +347,6 @@ namespace NovaGx9
             {
                 ListViewItem item = new ListViewItem(e.FileName);
                 item.SubItems.Add(e.Title);
-                item.SubItems.Add(e.StyleText);
                 item.SubItems.Add(e.Slot > 0 ? e.Slot.ToString() : "无空位");
                 item.SubItems.Add(e.Status);
                 if (e.Done) item.ForeColor = T.Success;
@@ -384,23 +363,19 @@ namespace NovaGx9
 
         void LoadSelectedEditor()
         {
-            if (syncing || grid == null || editTitle == null || editStyle == null) return;
+            if (syncing || grid == null || editTitle == null) return;
             int idx = grid.SelectedIndices.Count > 0 ? grid.SelectedIndices[0] : -1;
             syncing = true;
             if (idx >= 0 && idx < entries.Count)
             {
                 LutEntry e = entries[idx];
                 editTitle.Text = string.IsNullOrEmpty(e.TitleOverride) ? e.Title : e.TitleOverride;
-                editStyle.SelectedIndex = LutNaming.ChoiceIndex(e.StyleChoice);
                 editTitle.Enabled = true;
-                editStyle.Enabled = true;
             }
             else
             {
                 editTitle.Text = "";
-                editStyle.SelectedIndex = 0;
                 editTitle.Enabled = false;
-                editStyle.Enabled = false;
             }
             syncing = false;
         }
@@ -416,21 +391,17 @@ namespace NovaGx9
             }
             LutEntry e = entries[idx];
             string title = editTitle.Text == null ? "" : editTitle.Text.Trim();
-            string style = editStyle.SelectedIndex >= 0 ? LutNaming.ChoiceValues[editStyle.SelectedIndex] : "AUTO";
             string oldTitle = e.TitleOverride;
-            string oldStyle = e.StyleChoice;
             e.TitleOverride = title;
-            e.StyleChoice = style;
             try
             {
                 RebuildPlans();
-                status.Text = "已更新：" + e.FileName + " → 名称「" + e.Title + "」，格调 " + e.StyleText;
+                status.Text = "已更新：" + e.FileName + " → 机内名称「" + e.Title + "」";
                 status.ForeColor = T.Success;
             }
             catch (Exception ex)
             {
                 e.TitleOverride = oldTitle;
-                e.StyleChoice = oldStyle;
                 status.Text = ex.Message;
                 status.ForeColor = T.Danger;
             }
@@ -444,14 +415,13 @@ namespace NovaGx9
             int idx = grid.SelectedIndices.Count > 0 ? grid.SelectedIndices[0] : -1;
             if (idx < 0 || idx >= entries.Count) return;
             entries[idx].TitleOverride = "";
-            entries[idx].StyleChoice = "AUTO";
             RebuildPlansSafe();
             RefreshGrid();
             if (idx < grid.Items.Count) grid.Items[idx].Selected = true;
             LoadSelectedEditor();
         }
 
-        void BakeAll()
+        void WriteAll()
         {
             if (S.Card == null)
             {
@@ -467,7 +437,7 @@ namespace NovaGx9
             try { RebuildPlans(); }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "名称/格调错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, ex.Message, "名称错误", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             List<LutEntry> todo = entries.FindAll(delegate (LutEntry e) { return !e.Done; });
@@ -479,8 +449,8 @@ namespace NovaGx9
             int invalid = entries.FindAll(delegate (LutEntry e) { return e.Slot == 0; }).Count;
             if (invalid > 0)
             {
-                MessageBox.Show(this, "有 " + invalid + " 个文件没有可用槽位。64 个槽位已满，请先减少文件或调整起始槽位。",
-                    "槽位不足", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(this, "有 " + invalid + " 个文件没有位置（已满 64 个），请减少文件或调整起始编号。",
+                    "位置不足", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -493,28 +463,32 @@ namespace NovaGx9
                 tx = CardTx.Begin(S.CardRoot, "写入自定义 LUT", false);
                 foreach (LutEntry e in todo)
                 {
-                    status.Text = "正在烘焙 " + e.FileName + " → " + e.Slot + ".S5L …";
+                    status.Text = "正在写入 " + e.FileName + " → " + e.Slot + ".cube …";
                     Application.DoEvents();
                     try
                     {
-                        LutBaker.Cube cube = LutBaker.ReadCube(e.Source);
-                        byte[] blob = LutBaker.MakeS5L(cube, e.Title, 17, e.StyleCode);
-                        if (blob.Length != Consts.S5L17Size) throw new ToolException("输出大小异常：" + blob.Length);
-                        tx.WriteBytes("LUTS/" + e.Slot + ".S5L", blob);
-                        LutBaker.InspectResult info = LutBaker.Inspect(Path.Combine(Path.Combine(S.CardRoot, "LUTS"), e.Slot + ".S5L"));
-                        if (!info.Ok) throw new ToolException("写入后检查失败：" + info.Text);
+                        byte[] srcData = File.ReadAllBytes(e.Source);
+                        byte[] data = CubeFile.WithTitle(srcData, e.Title);
+                        string rel = "LUTS/" + e.Slot + ".cube";
+                        tx.WriteBytes(rel, data);
+                        string cardPath = Path.Combine(Path.Combine(S.CardRoot, "LUTS"), e.Slot + ".cube");
+                        CubeInfo info = CubeFile.Read(cardPath);
+                        string wantTitle = CubeFile.ExpectedTitle(e.Title);
+                        if (!string.Equals(info.Title, wantTitle, StringComparison.Ordinal))
+                            throw new ToolException("写入后读回的名称不一致：\"" + info.Title + "\"（应为 \"" + wantTitle + "\"）");
                         e.Done = true;
-                        e.Status = "✓ 已写入 " + e.Slot + ".S5L";
-                        e.OutputSize = blob.Length;
-                        e.Sha = info.Text;
-                        LutBaker.LutFile lf = new LutBaker.LutFile();
-                        lf.Name = e.FileName;
-                        lf.Slot = e.Slot;
-                        lf.Title = e.Title;
-                        lf.OutputPath = Path.Combine(Path.Combine(S.CardRoot, "LUTS"), e.Slot + ".S5L");
-                        lf.Sha = Fs.Sha256Bytes(blob);
-                        S.Luts.RemoveAll(delegate (LutBaker.LutFile x) { return x.Slot == e.Slot; });
-                        S.Luts.Add(lf);
+                        e.Status = "✓ 已写入 " + e.Slot + ".cube";
+                        e.OutputSize = data.Length;
+                        e.Sha = Fs.Sha256Bytes(data);
+                        LutRecord lr = new LutRecord();
+                        lr.Name = e.FileName;
+                        lr.Slot = e.Slot;
+                        lr.Title = e.Title;
+                        lr.OutputPath = cardPath;
+                        lr.Sha = e.Sha;
+                        lr.Size = data.Length;
+                        S.Luts.RemoveAll(delegate (LutRecord x) { return x.Slot == e.Slot; });
+                        S.Luts.Add(lr);
                         ok++;
                     }
                     catch (Exception ex)
@@ -525,7 +499,6 @@ namespace NovaGx9
                 }
                 if (ok > 0)
                 {
-                    tx.WriteBytes("LUTS/S5L.TXT", System.Text.Encoding.UTF8.GetBytes(CardOps.LutManifestText(S.CardRoot)));
                     tx.Commit();
                     S.LastTxDir = tx.Dir;
                 }
@@ -533,7 +506,7 @@ namespace NovaGx9
                 {
                     tx.Rollback();
                 }
-                status.Text = "完成：成功 " + ok + " 个，失败 " + (todo.Count - ok) + " 个。每个 22,660 字节。" +
+                status.Text = "完成：成功 " + ok + " 个，失败 " + (todo.Count - ok) + " 个。" +
                     (ok > 0 ? " 已自动备份到：" + tx.Dir : "");
                 status.ForeColor = ok == todo.Count ? T.Success : T.Danger;
                 ReloadOccupancy();
@@ -546,7 +519,7 @@ namespace NovaGx9
                     List<string> errs = tx.Rollback();
                     rb = errs.Count == 0 ? "\r\n已自动回滚本次 LUT 写入。" : "\r\n回滚存在问题：" + string.Join("；", errs.ToArray());
                 }
-                status.Text = "烘焙/写入异常：" + ex.Message + rb;
+                status.Text = "写入异常：" + ex.Message + rb;
                 status.ForeColor = T.Danger;
                 ReloadOccupancy();
             }
@@ -581,13 +554,13 @@ namespace NovaGx9
 
         void Build()
         {
-            P("1. 在电脑上安全弹出 SD 卡，插回相机。");
-            P("2. 拔掉电池约 30 秒，再装回电池开机（冷启动，GX9 的电源开关是软关机）。");
-            P("3. 取景画面出现约 1 秒后，做下面三个测试：");
+            P("1. 安全弹出 SD 卡并插回相机。");
+            P("2. 拔掉电池约 30 秒再装回开机。");
+            P("3. 画面出现约 1 秒后，做下面三个测试：");
 
             AddKeyCard("长按 MENU/SET 0.5 秒以上", "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。");
             AddKeyCard("长按 AF/AE 0.6 秒以上", "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。");
-            AddKeyCard("打开「显示 → 极简取景 HUD」", "3:2 极简 HUD 可以正常开关；水平仪补丁只在关闭极简 HUD 的原厂取景下生效。");
+            AddKeyCard("打开「显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。");
 
             H2("核对结果");
             menuCheck = Check("我能进入 NOVA GX9 菜单", S.VerifyMenu);
@@ -600,14 +573,14 @@ namespace NovaGx9
             if (S.Mode != InstallMode.FirstInstall)
             {
                 H2("没有出现 NOVA 菜单？");
-                P("如果长按 MENU/SET 仍然是原厂菜单，说明这台相机还没有解锁：需要先做一次首次安装（备份 EEPROM → 解锁 policy → 刷写引导固件）。");
+                P("如果长按 MENU/SET 仍是原厂菜单，说明这台相机还没装过 NOVA：需要先做一次首次安装。");
                 switchButton = Primary("没进入 NOVA 菜单 → 转到首次安装", 300);
                 switchButton.Click += delegate
                 {
                     if (MessageBox.Show(this,
-                        "如果刚才没有看到 NOVA GX9 菜单，说明机身未解锁。\r\n\r\n" +
-                        "接下来会进入首次安装流程：需要相机工程菜单备份 EEPROM、修改 policy、刷写修改版引导固件。\r\n" +
-                        "已经写入的运行文件不会浪费，会保留在卡上。\r\n\r\n要转到首次安装吗？",
+                        "没看到 NOVA 菜单？\r\n\r\n" +
+                        "接下来会进入首次安装流程（需要备份 EEPROM、解锁并刷写引导固件）。已写入的运行文件会保留在卡上。\r\n\r\n" +
+                        "要转到首次安装吗？",
                         "转到首次安装", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
                     {
                         M.SwitchToFirstInstall();
@@ -620,13 +593,12 @@ namespace NovaGx9
             Link("菜单/浮窗没出现，先排查这些", delegate
             {
                 TextViewDialog.Show(this, "排查清单",
-                    "按顺序检查，不要盲目重刷：\r\n\r\n" +
-                    "1. 卡根是不是真的有 GX9LDR.BIN 和 NOVAUI.BIN（不是套在文件夹里）。\r\n" +
-                    "2. 是否真的冷启动：拔电池约 30 秒，不是只关电源开关。\r\n" +
-                    "3. 卡根是否残留旧版本文件（NOVAHOLD.CFG、NOVAUI.CFG、GX9BOOT.RUN 等）。\r\n" +
-                    "4. 两个文件的 SHA-256 是否和本工具显示的一致。\r\n" +
-                    "5. 换一张卡试试；或者在相机里重新格式化卡（会清空整张卡，请先备份照片）后只放这两个文件。\r\n" +
-                    "6. 如果相机开机时按住 DISP 约 1 秒，本次会跳过 NOVA 加载，先确认没有按住 DISP。");
+                    "按顺序检查，不要急着重刷：\r\n\r\n" +
+                    "1. 卡根有 GX9LDR.BIN 和 NOVAUI.BIN（不是套在文件夹里）。\r\n" +
+                    "2. 真的冷启动了：拔电池约 30 秒，不是只关电源开关。\r\n" +
+                    "3. 卡根没有旧版文件（NOVAHOLD.CFG、NOVAUI.CFG、GX9BOOT.RUN 等）。\r\n" +
+                    "4. 开机时没有按住 DISP（按住会跳过 NOVA）。\r\n" +
+                    "5. 换一张卡，或在相机里格式化卡（先备份照片）后只放这两个文件。");
             });
 
             Info("如果卡上已经装好并验收通过，点「下一步」查看完成清单。");
@@ -667,7 +639,7 @@ namespace NovaGx9
         public DonePage(MainForm m) : base(m)
         {
             PageTitle = "安装完成";
-            PageSubtitle = "最后核对一遍写入内容和相机状态，然后保存报告。";
+            PageSubtitle = "核对写入结果和相机状态，然后保存报告。";
             Hint = "建议把完成报告和备份文件夹一起保存好。";
             Build();
         }
@@ -703,7 +675,7 @@ namespace NovaGx9
             row.Controls.Add(rollback);
             AddRaw(row, 44, 10);
 
-            tipCard = Neutral("后续添加 LUT：把新的 .cube 用本工具烘焙成 N.S5L，放进卡根 LUTS\\ 目录（1–64，不能重名）。换 LUT 不需要重新刷机。");
+            tipCard = Neutral("后续添加 LUT：把新的 .cube 放进卡根 LUTS\\ 目录（任意文件名，最多 64 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。");
         }
 
         public override void OnEnter()
@@ -752,7 +724,7 @@ namespace NovaGx9
         int entriesDone()
         {
             int n = 0;
-            foreach (LutBaker.LutFile l in S.Luts) n++;
+            foreach (LutRecord l in S.Luts) n++;
             return n;
         }
 
@@ -781,11 +753,11 @@ namespace NovaGx9
         static string RollbackText()
         {
             return "回滚与救砖：\r\n\r\n" +
-                "· 临时回原厂：拔掉 SD 卡，或开机时按住 DISP 约 1 秒，本次启动会跳过 NOVA。\r\n" +
-                "· 卡上恢复旧版：把备份的旧 GX9LDR.BIN / GX9CFG.BIN 复制回卡根，拔电池约 30 秒冷启动。\r\n" +
-                "· 彻底恢复原厂：用你自己相机备份的 EEPROM 母版 GX9F/GX9A/GX9U.TXT 写回，并刷回官方 v1.5 固件。\r\n" +
+                "· 临时回原厂：拔掉 SD 卡，或开机时按住 DISP 约 1 秒。\r\n" +
+                "· 恢复旧卡文件：把备份的 GX9LDR.BIN / GX9CFG.BIN 复制回卡根，拔电池约 30 秒后开机。\r\n" +
+                "· 彻底恢复原厂：用你自己电脑里的原厂 EEPROM 备份写回，并刷回官方 v1.5 固件（可用开始页「恢复原厂」）。\r\n" +
                 "· 出现黑屏、反复重启或连续咔哒异响：立刻同时拔出电池和 SD 卡，停止操作后再排查。\r\n" +
-                "· 不要使用别人的 EEPROM 备份，也不要从不明来源重新刷写。";
+                "· 不要使用别人的 EEPROM 备份。";
         }
 
         public override bool CanNext
@@ -810,22 +782,24 @@ namespace NovaGx9
         public EepromPage(MainForm m) : base(m)
         {
             PageTitle = "首次安装 1/3：备份相机 EEPROM";
-            PageSubtitle = "在相机工程菜单里导出你自己这台相机的 EEPROM 母版。只会读取，不会修改相机。";
+            PageSubtitle = "在相机上导出你自己这台相机的原厂备份；只读取，不会修改相机。";
             Hint = "只能使用你自己相机导出的备份，绝对不能用别人的。";
             Build();
         }
 
         void Build()
         {
-            Warn("这一步在相机上手动完成。请确保：机身是 DC-GX9 或 DC-GX7MK3（MC282）、固件 Ver. 1.5、电池满电、SD 卡已在相机里格式化（格式化会清空整张卡，请先把卡里的照片备份到电脑）。");
+            Warn("这一步要在相机上手动做。请确认：机身 DC-GX9 / DC-GX7MK3、固件 Ver. 1.5、电池满电；SD 卡已在相机内格式化（会清空卡，请先备份照片）。");
 
             AddStepCard("1", "关机，插卡，模式转盘拨到 P。");
-            AddStepCard("2", "同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机。开机后松开按键。");
-            AddStepCard("3", "立即同时按 AF/AE LOCK + MENU/SET + 左方向键，进入工程菜单。");
-            AddStepCard("4", "选择 ROM BACKUP → DSC→SD，等待写入完成。");
+            AddStepCard("2", "按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（进入 service mode，黑屏正常）；开机后松开按键。");
+            AddStepCard("3", "按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单）；翻到扳手（设置）页最后一页（4/4），选择 ROM BACKUP。");
+            AddStepCard("4", "选择 DSC→SD，等待写入完成。");
             AddStepCard("5", "关机，取出 SD 卡，插回电脑，然后点下面的按钮。");
+            Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（备份选 DSC→SD）。");
+            DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
 
-            detect = Primary("检测并复制 EEPROM 备份到电脑", 280);
+            detect = Primary("检测并复制备份到电脑", 280);
             detect.Click += delegate { Detect(); };
             AddRaw(detect, 44, 8);
 
@@ -837,10 +811,10 @@ namespace NovaGx9
             resultCard.Controls.Add(result);
             AddRaw(resultCard, 140, 8);
 
-            confirm = Check("我确认 GX9F.TXT、GX9A.TXT、GX9U.TXT 已保存到电脑母版目录（以后恢复原厂只用这份）。", false);
+            confirm = Check("我确认 GX9F.TXT、GX9A.TXT、GX9U.TXT 已保存到电脑（以后恢复原厂只用这份）。", false);
             confirm.CheckedChanged += delegate { UpdateNav(); };
 
-            Info("卡根的三个文件导出完成后，请先复制到电脑永久保存（工具会自动复制到「文档\\NOVA-GX9 备份\\EEPROM母版-时间」）。这三个文件是你以后恢复原厂的唯一依据。");
+            Info("工具会自动把这三个文件复制到「文档\\NOVA-GX9 备份\\EEPROM母版-时间」。请永久保留，以后恢复原厂只用它。");
         }
 
         void AddStepCard(string num, string text)
@@ -883,8 +857,8 @@ namespace NovaGx9
                     resultCard.FillColor = T.DangerBg;
                     resultCard.BorderColor = Color.FromArgb(244, 189, 184);
                     result.Text = "没有找到：" + string.Join("、", missing.ToArray()) + "\r\n\r\n" +
-                        "请确认已按步骤在相机工程菜单里完成 ROM BACKUP → DSC→SD，并且 SD 卡根目录能看到这三个文件。\r\n" +
-                        "如果相机提示“读取错误请检查此卡”，请检查卡是否正常，不要反复尝试。";
+                        "请确认已在服务菜单 ROM BACKUP 里选过 DSC→SD，且卡根能看到这三个文件。\r\n" +
+                        "若相机提示“读取错误请检查此卡”，检查卡是否正常，别反复尝试。";
                     result.ForeColor = T.Danger;
                     result.Height = T.U(100);
                     return;
@@ -897,15 +871,15 @@ namespace NovaGx9
                 foreach (string p in found)
                 {
                     string dst = Path.Combine(S.MasterDir, Path.GetFileName(p));
-                    string sha = Fs.CopyVerify(p, dst, null);
+                    Fs.CopyVerify(p, dst, null);
                     PolicyTool.VerifyResult v = PolicyTool.Verify(dst);
                     if (!v.Ok) allOk = false;
-                    lines.Add(Path.GetFileName(p) + "   " + Fs.FormatSize(new FileInfo(dst).Length) + "   " + sha.Substring(0, 16) + "…   " +
-                        (v.Ok ? "结构校验通过" : "需要检查"));
+                    lines.Add(Path.GetFileName(p) + "   " + Fs.FormatSize(new FileInfo(dst).Length) + "   " +
+                        (v.Ok ? "✓ 正常" : "✗ 需要检查"));
                 }
                 PolicyTool.LocateResult loc = PolicyTool.Locate(Path.Combine(S.MasterDir, Consts.EepromFFile));
                 lines.Add("");
-                lines.Add(loc.Found ? "policy word 已定位：0x" + loc.WordIndex.ToString("x") + "，当前值 0x" + loc.PolicyByte.ToString("x2") : "未定位到 policy word");
+                lines.Add(loc.Found ? ("原厂备份状态：" + (loc.PolicyByte == 0 ? "正常（原厂）" : (loc.PolicyByte == 1 ? "已解锁过（0x0001）" : "0x" + loc.PolicyByte.ToString("x2")))) : "未找到备份标记");
                 if (!loc.Found) lines.Add(loc.Verdict);
 
                 if (!loc.Found || !allOk)
@@ -914,7 +888,7 @@ namespace NovaGx9
                     resultCard.BorderColor = Color.FromArgb(244, 189, 184);
                     result.ForeColor = T.Danger;
                     result.Text = "已复制到：" + S.MasterDir + "\r\n\r\n" + string.Join("\r\n", lines.ToArray()) +
-                        "\r\n\r\n这个备份看起来不完整，先不要继续解锁。请确认相机导出的是完整 EEPROM 备份。";
+                        "\r\n\r\n这个备份看起来不完整，先不要继续。请确认相机导出的是完整备份。";
                     result.Height = T.U(Math.Min(190, 60 + lines.Count * 18));
                     resultCard.Height = result.Height + T.U(24);
                     confirmedCopy(false);
@@ -963,36 +937,38 @@ namespace NovaGx9
         public PolicyPage(MainForm m) : base(m)
         {
             PageTitle = "首次安装 2/3：解锁安全策略";
-            PageSubtitle = "把 policy 从 0x0000 改成 0x0001，让相机接受未签名的引导固件。只改 1 个字节。";
-            Hint = "三件套必须同时存在，缺一不可。";
+            PageSubtitle = "按顺序点下面的按钮，并按提示在相机上写回一次。";
+            Hint = "三个文件必须同时在卡根，缺一不可。";
             Build();
         }
 
         void Build()
         {
-            Warn("policy 只改 1 个 16 位字（0x0000 → 0x0001），其他字节全部保留。改错或文件不完整会让相机拒绝启动。请严格按顺序操作。");
+            Warn("只改备份文件里的 1 处，其他内容不变。文件不完整会导致失败，请严格按顺序操作。");
 
             step1 = Label("", T.FSmall, T.Text2);
-            b1 = Primary("① 校验相机导出的 GX9F.TXT", 280);
+            b1 = Primary("① 检查相机导出的 GX9F.TXT", 280);
             b1.Click += delegate { VerifyOriginal(); };
-            AddBlock("原始备份校验", "确认 policy 当前是 0x0000，并找到它所在的 word。", b1, step1);
+            AddBlock("原始备份校验", "确认 GX9F.TXT 正常。", b1, step1);
 
             step2 = Label("", T.FSmall, T.Text2);
             b2 = Primary("② 生成解锁版 GX9F.TXT", 280);
             b2.Click += delegate { EmitUnlocked(); };
-            AddBlock("生成解锁版", "只改 policy 这一个字，生成到电脑母版目录。", b2, step2);
+            AddBlock("生成解锁版", "生成到电脑母版目录。", b2, step2);
 
             step3 = Label("", T.FSmall, T.Text2);
-            b3 = Primary("③ 把三件套写入 SD 卡根", 280);
+            b3 = Primary("③ 把三个文件写入 SD 卡根", 280);
             b3.Click += delegate { WriteThree(); };
-            AddBlock("写入卡根", "GX9F.TXT（解锁版）+ GX9A.TXT + GX9U.TXT，写后逐个读回校验。", b3, step3);
+            AddBlock("写入卡根", "GX9F.TXT（解锁版）+ GX9A.TXT + GX9U.TXT。", b3, step3);
 
-            Info("然后在相机上：关机插卡 → 再次进入工程菜单（和上一步相同的按键）→ ROM BACKUP → SD→DSC 写回 → 等待完成 → 关机取卡。完成后回到电脑点下面的按钮。");
+            Info("接着在相机上写回：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等写回完成。不要选 SDALL→DSC(ID CHECK)（只校验、不写入），其他项不要点。出现“请关闭相机，然后重新打开”属正常，照做后关机取卡，再回电脑点 ④。");
+            Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（写回选 SDALL→DSC(FORCE)）。");
+            DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
 
             step4 = Label("", T.FSmall, T.Text2);
-            b4 = Secondary("④ 我已写回，删除卡上的三件套", 300);
+            b4 = Secondary("④ 我已写回，删除卡上的三个文件", 300);
             b4.Click += delegate { DeleteThree(); };
-            AddBlock("清理卡根", "三件套只用于这一次写回，用完后必须从卡上删除（电脑母版保留）。", b4, step4);
+            AddBlock("清理卡根", "写回完成后，把卡根这三个文件删掉（电脑母版保留）。", b4, step4);
 
             resultCard = new CardPanel();
             resultCard.FillColor = T.InfoBg;
@@ -1002,7 +978,7 @@ namespace NovaGx9
             resultCard.Controls.Add(result);
             AddRaw(resultCard, 100, 8);
 
-            Danger("不要在相机写回过程中断电或拔卡。如果相机提示“读取错误请检查此卡”，先检查三件套是否齐全、文件名是否正确，不要反复尝试。");
+            Danger("写回时不要断电或拔卡；不要改用“只按住回放键（▶）开机”（那是下一步刷固件）。提示“读取错误请检查此卡”时，先确认三件套齐全、文件名正确。");
         }
 
         void AddBlock(string title, string desc, RButton button, Label status)
@@ -1037,22 +1013,22 @@ namespace NovaGx9
                 if (!v.Ok) { Show("结构校验没有通过：\r\n" + string.Join("\r\n", v.Lines.ToArray()), false); return; }
                 if (!loc.Found)
                 {
-                    Show("没有找到 policy word。\r\n\r\n" + loc.Verdict, false);
+                    Show("备份检查没通过，请重新导出备份。\r\n\r\n" + loc.Verdict, false);
                     return;
                 }
                 verified = true;
                 S.PolicyVerified = true;
-                step1.Text = "✓ policy = 0x" + loc.PolicyByte.ToString("x2") + "，word 0x" + loc.WordIndex.ToString("x") + "，结构校验通过";
+                step1.Text = "✓ 备份检查通过";
                 step1.ForeColor = T.Success;
                 b1.Enabled = false;
                 if (loc.PolicyByte == 1)
                 {
-                    Show("这份备份的 policy 已经是 0x0001（机身之前解锁过）。点第 ② 步会原样生成解锁版（改动 0 字节），然后继续第 ③ 步写入卡根。", true);
-                    step1.Text = "✓ policy 已经是 0x0001（机身之前解锁过）";
+                    Show("这份备份之前已解锁过。继续点第 ② 步、第 ③ 步即可。", true);
+                    step1.Text = "✓ 备份已解锁过，继续第 ② 步";
                 }
                 else
                 {
-                    Show("校验通过：policy = 0x0000（原厂，强制 ECDSA 签名），可以进行第 ② 步。", true);
+                    Show("检查通过，可以点第 ② 步。", true);
                 }
                 UpdateNav();
             }
@@ -1073,12 +1049,11 @@ namespace NovaGx9
                 PolicyTool.VerifyResult v = PolicyTool.Verify(dst);
                 emitted = true;
                 S.PolicyEmitted = true;
-                string changeText = r.ChangedBytes == 0 ? "policy 已是 0x0001（未改动）" : ("policy 0x" + r.OldValue.ToString("x4") + " → 0x0001，改动 " + r.ChangedBytes + " 字节");
-                step2.Text = "✓ 已生成：" + Fs.FormatSize(new FileInfo(dst).Length) + "，" + changeText;
+                string changeText = r.ChangedBytes == 0 ? "（无需改动）" : "（已修改）";
+                step2.Text = "✓ 已生成：" + Fs.FormatSize(new FileInfo(dst).Length) + " " + changeText;
                 step2.ForeColor = T.Success;
                 b2.Enabled = false;
-                Show("解锁版已生成：\r\n" + dst + "\r\n\r\npolicy word[0x" + r.WordIndex.ToString("x") + "]：0x" +
-                    r.OldValue.ToString("x4") + " → 0x0001。结构校验" + (v.Ok ? "通过" : "需要检查") + "。", true);
+                Show("解锁版已生成：\r\n" + dst + "\r\n\r\n" + (v.Ok ? "校验通过。" : "校验需要检查。"), true);
                 UpdateNav();
             }
             catch (Exception ex)
@@ -1108,9 +1083,9 @@ namespace NovaGx9
                 S.LastTxDir = tx.Dir;
                 onCard = true;
                 S.PolicyOnCard = true;
-                step3.Text = "✓ 三件套已写入并读回校验：" + Consts.EepromFFile + " " + shaF.Substring(0, 12) + "… / " + Consts.EepromAFile + " " + shaA.Substring(0, 12) + "… / " + Consts.EepromUFile + " " + shaU.Substring(0, 12) + "…（已自动备份：" + tx.Dir + "）";
+                step3.Text = "✓ 三个文件已写入 SD 卡根并核对（自动备份：" + tx.Dir + "）";
                 step3.ForeColor = T.Success;
-                Show("三件套已写入 SD 卡根目录。\r\n\r\n现在去相机：关机插卡 → 进入工程菜单 → ROM BACKUP → SD→DSC 写回。\r\n写回完成后，关机取卡，插回电脑，再点 ④ 删除卡上的三件套。", true);
+                Show("已写入 SD 卡根目录。现在去相机：\r\n关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等写回完成（不要选 SDALL→DSC(ID CHECK)，它只校验不写入）。\r\n出现“请关闭相机，然后重新打开”属正常，照做；关机取卡，插回电脑，再点 ④ 删除卡上三件套。", true);
                 UpdateNav();
             }
             catch (Exception ex)
@@ -1131,8 +1106,8 @@ namespace NovaGx9
         {
             if (!onCard) { Show("还没有把三件套写入 SD 卡。", false); return; }
             if (MessageBox.Show(this,
-                "请确认：相机已经完成 ROM BACKUP → SD→DSC 写回，并且已经关机取卡。\r\n\r\n" +
-                "现在从 SD 卡根目录删除 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑母版不受影响）。继续吗？",
+                "请确认：相机已完成 ROM BACKUP → SDALL→DSC(FORCE) 写回，并已关机取卡。\r\n\r\n" +
+                "现在删除卡根 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑母版不受影响）。继续吗？",
                 "确认删除卡上三件套", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             CardTx tx = null;
             try
@@ -1144,10 +1119,10 @@ namespace NovaGx9
                 S.LastTxDir = tx.Dir;
                 removed = true;
                 S.PolicyRemoved = true;
-                step4.Text = "✓ 卡上三件套已删除，电脑母版保留在 " + S.MasterDir + "（自动备份：" + tx.Dir + "）";
+                step4.Text = "✓ 已删除卡上三个文件（电脑母版保留在 " + S.MasterDir + "）";
                 step4.ForeColor = T.Success;
                 b4.Enabled = false;
-                Show("卡上三件套已删除。可以继续下一步刷写引导固件。", true);
+                Show("卡上三个文件已删除。可以继续下一步刷写引导固件。", true);
                 UpdateNav();
             }
             catch (Exception ex)
@@ -1174,10 +1149,10 @@ namespace NovaGx9
 
         public override void OnEnter()
         {
-            if (S.PolicyVerified) { verified = true; b1.Enabled = false; step1.Text = "✓ 原始备份已校验"; step1.ForeColor = T.Success; }
+            if (S.PolicyVerified) { verified = true; b1.Enabled = false; step1.Text = "✓ 备份检查通过"; step1.ForeColor = T.Success; }
             if (S.PolicyEmitted) { emitted = true; b2.Enabled = false; step2.Text = "✓ 解锁版已生成"; step2.ForeColor = T.Success; }
-            if (S.PolicyOnCard) { onCard = true; step3.Text = "✓ 三件套已写入 SD 卡"; step3.ForeColor = T.Success; }
-            if (S.PolicyRemoved) { removed = true; b4.Enabled = false; step4.Text = "✓ 卡上三件套已删除"; step4.ForeColor = T.Success; }
+            if (S.PolicyOnCard) { onCard = true; step3.Text = "✓ 三个文件已写入 SD 卡根"; step3.ForeColor = T.Success; }
+            if (S.PolicyRemoved) { removed = true; b4.Enabled = false; step4.Text = "✓ 已删除卡上三个文件"; step4.ForeColor = T.Success; }
             UpdateNav();
         }
 
@@ -1196,6 +1171,8 @@ namespace NovaGx9
     {
         Label firmwareState;
         RButton copyButton;
+        RButton dlButton;
+        RButton pickButton;
         RButton doneButton;
         CheckBox fullBattery;
         CheckBox noOther;
@@ -1217,7 +1194,7 @@ namespace NovaGx9
 
         void Build()
         {
-            Danger("刷写修改版引导固件会让相机接受未签名固件。断电或拔卡可能导致相机变砖。确认电池满电，并且你已经接受这个风险。");
+            Danger("刷写时断电或拔卡可能变砖。请确认电池满电，并已接受这个风险。");
 
             Panel modelRow = new Panel();
             modelRow.BackColor = Color.Transparent;
@@ -1253,6 +1230,14 @@ namespace NovaGx9
             scan.Location = new Point(232, 0);
             scan.Click += delegate { FindFirmware(true); };
             row.Controls.Add(scan);
+            dlButton = Secondary("下载引导固件（约 98 MB）", 214);
+            dlButton.Location = new Point(392, 0);
+            dlButton.Click += delegate { DownloadFirmware(); };
+            row.Controls.Add(dlButton);
+            pickButton = Secondary("选择文件…", 110);
+            pickButton.Location = new Point(614, 0);
+            pickButton.Click += delegate { PickFirmware(); };
+            row.Controls.Add(pickButton);
             AddRaw(row, 44, 8);
 
             fullBattery = Check("电池已经满电，并且明白刷写期间不能断电。", false);
@@ -1260,9 +1245,9 @@ namespace NovaGx9
             fullBattery.CheckedChanged += delegate { UpdateNav(); };
             noOther.CheckedChanged += delegate { UpdateNav(); };
 
-            Info("复制完成后，按下面 5 步在相机上刷写。刷写完成后，相机菜单「设置 → 版本显示」仍然显示 Ver. 1.5 是正常现象，不是失败。");
+            Info("复制完成后按下面 5 步在相机上刷写。刷完后「版本显示」仍显示 Ver. 1.5 是正常的。若进度约 25% 弹出“请关闭相机，然后重新打开”，照做重启即可（不是失败）。");
 
-            AddStepCard("1", "确认相机电池满电。本工具会按所选机型写入正确文件名（DC-GX9 → GX9__V15.bin，日版 DC-GX7MK3 → GX7M3V15.bin）。插回相机前，确认卡根没有其他 .bin 固件文件；运行文件 GX9LDR.BIN、NOVAUI.BIN 和 GX9CFG.BIN 可以保留。");
+            AddStepCard("1", "确认电池满电。卡根只保留本工具写入的固件；GX9LDR.BIN、NOVAUI.BIN、GX9CFG.BIN 可以保留。");
             AddStepCard("2", "安全弹出 SD 卡，插回相机，关机。");
             AddStepCard("3", "只按住 回放键（▶） 不放，再拨电源开关开机。出现 Ver. 1.6 更新提示时按确认。");
             AddStepCard("4", "等待约 2 分钟。期间不要碰任何按键，不要断电、关机或拔卡。相机会自动重启。");
@@ -1329,7 +1314,7 @@ namespace NovaGx9
                 if (p != "") S.BootFirmwarePath = p;
                 else if (showMessage)
                 {
-                    MessageBox.Show(this, note + "\r\n\r\n请把它放到程序旁边的「素材\\引导固件-修改版」目录（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同），或在「检查文件」页手动选择。",
+                    MessageBox.Show(this, note + "\r\n\r\n请把它放到程序旁的「素材\\引导固件-修改版」文件夹，或点「下载引导固件」「选择文件…」。",
                         "没有找到引导固件", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
@@ -1337,18 +1322,48 @@ namespace NovaGx9
             {
                 string target = Consts.BootNameFor(S.JapanModel);
                 firmwareState.Text = "引导固件：" + S.BootFirmwarePath + "\r\n写入卡根文件名：" + target +
-                    (S.JapanModel ? "（日版机型，由工具自动改名）" : "") + "\r\n大小 " +
-                    Fs.FormatSize(new FileInfo(S.BootFirmwarePath).Length) + "，SHA-256 " + Fs.ShortHash(Consts.BootSha);
+                    (S.JapanModel ? "（日版机型，自动改名）" : "") + "\r\n已校验";
                 firmwareState.ForeColor = T.Text2;
                 firmwareState.Height = T.U(56);
                 copyButton.Enabled = true;
             }
             else
             {
-                firmwareState.Text = "没有找到修改版引导固件（GX9__V15.bin；日版 DC-GX7MK3 用 GX7M3V15.bin，内容相同）。";
+                firmwareState.Text = "没有找到修改版引导固件。";
                 firmwareState.ForeColor = T.Danger;
                 copyButton.Enabled = false;
             }
+        }
+
+        void PickFirmware()
+        {
+            string picked = AssetsPage.PickBootFile(this);
+            if (picked == "") return;
+            S.BootFirmwarePath = picked;
+            copied = false;
+            S.FirmwareCopied = false;
+            FindFirmware(false);
+            UpdateNav();
+        }
+
+        void DownloadFirmware()
+        {
+            AssetsPage.DownloadBootWithUi(this, firmwareState, delegate (bool busy)
+            {
+                dlButton.Enabled = !busy;
+                pickButton.Enabled = !busy;
+                Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
+            }, delegate (string path)
+            {
+                S.BootFirmwarePath = path;
+                copied = false;
+                S.FirmwareCopied = false;
+                FindFirmware(false);
+                firmwareState.ForeColor = T.Success;
+                firmwareState.Text = "✓ 已下载并通过校验。\r\n" + firmwareState.Text;
+                firmwareState.Height = T.U(76);
+                UpdateNav();
+            });
         }
 
         void CopyFirmware()
@@ -1386,7 +1401,7 @@ namespace NovaGx9
                 string kind = Locator.Classify(S.BootFirmwarePath);
                 if (kind != "boot")
                 {
-                    MessageBox.Show(this, "这个文件的哈希不是修改版引导固件，已停止。", "文件不对",
+                    MessageBox.Show(this, "这个文件不是修改版引导固件，已停止。", "文件不对",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
@@ -1406,12 +1421,12 @@ namespace NovaGx9
                 copied = true;
                 S.FirmwareCopied = true;
                 S.FirmwareTargetName = target;
-                firmwareState.Text = "✓ 已复制到 " + dst + "\r\n文件名：" + target + "\r\nSHA-256 " + Fs.ShortHash(Fs.Sha256File(dst)) + "（读回校验通过）；写入前自动备份：" + tx.Dir;
+                firmwareState.Text = "✓ 已写入卡根：" + target + "（已核对；自动备份：" + tx.Dir + "）";
                 firmwareState.ForeColor = T.Success;
                 firmwareState.Height = T.U(56);
                 MessageBox.Show(this,
-                    "引导固件已写入卡根（文件名：" + target + "）并校验通过。\r\n\r\n" +
-                    "现在：安全弹出 SD 卡 → 插回相机 → 关机 → 只按住回放键（▶）再拨电源开关 → 出现 Ver.1.6 更新提示时按确认 → 等待约 2 分钟。",
+                    "已写入卡根（" + target + "）。\r\n\r\n" +
+                    "现在：安全弹出 SD 卡 → 插回相机 → 关机 → 只按住回放键（▶）再拨电源开关开机 → 出现 Ver.1.6 更新提示时按确认 → 等约 2 分钟。",
                     "下一步在相机上操作", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -1457,8 +1472,8 @@ namespace NovaGx9
             }
             string target = string.IsNullOrEmpty(S.FirmwareTargetName) ? Consts.BootNameFor(S.JapanModel) : S.FirmwareTargetName;
             if (MessageBox.Show(this,
-                "请确认：相机已经自动重启，屏幕回到取景界面，并且你已经把 SD 卡插回电脑。\r\n\r\n" +
-                "现在会删除卡根目录的 " + target + "，避免下次开机重复刷写。\r\n\r\n确定已完成刷写吗？",
+                "请确认：相机已自动重启回到取景界面，并把 SD 卡插回电脑。\r\n\r\n" +
+                "现在删除卡根 " + target + "，避免下次开机重复刷写。确定已完成吗？",
                 "确认刷写完成", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             CardTx tx = null;
             try
@@ -1469,12 +1484,12 @@ namespace NovaGx9
                 S.LastTxDir = tx.Dir;
                 done = true;
                 S.FirmwareFlashed = true;
-                firmwareState.Text = "✓ 刷写完成，卡根固件 " + target + " 已删除。版本显示仍为 1.5 是正常的。";
+                firmwareState.Text = "✓ 刷写完成，已删除卡根 " + target + "（版本显示仍为 1.5 是正常的）。";
                 firmwareState.ForeColor = T.Success;
                 timer.Stop();
                 doneButton.Enabled = false;
                 modelBox.Enabled = false;
-                MessageBox.Show(this, "完成。接下来继续写运行卡（GX9LDR.BIN / NOVAUI.BIN）。", "刷写完成",
+                MessageBox.Show(this, "完成。接下来继续写运行文件。", "刷写完成",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
                 UpdateNav();
             }

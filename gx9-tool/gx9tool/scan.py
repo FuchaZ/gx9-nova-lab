@@ -228,14 +228,14 @@ def scan_card(volume: VolumeInfo, catalog: assets.AssetCatalog = assets.DEFAULT_
         scan.primary_mode = "eeprom_step"
         if flags["eeprom_complete"]:
             scan.headline = "SD 卡里放着相机的数据文件（GX9F.TXT / GX9A.TXT / GX9U.TXT，三个都在）"
-            hints.append("这些文件用于工程菜单的 ROM BACKUP 备份/写回，是你这台相机独有的数据，不能外传，也不要用别人的。")
-            hints.append("在相机上写回（SD→DSC）后，请删除 SD 卡上的这三个文件；电脑里的备份要永久保留。")
+            hints.append("这些文件用于服务菜单的 ROM BACKUP 备份/写回，是你这台相机独有的数据，不能外传，也不要用别人的。")
+            hints.append("在相机服务菜单写回（SDALL→DSC(FORCE)）后，请删除 SD 卡上的这三个文件；电脑里的备份要永久保留。")
             modes.extend(["eeprom_step", "recovery"])
         else:
             missing = [n for n in card.EEPROM_TRIO if n not in flags["eeprom_files"]]
             scan.headline = "相机的数据文件不完整（缺少 " + "、".join(missing) + "）"
             hints.append("缺少：" + "、".join(missing) +
-                         "。相机工程菜单的 ROM BACKUP → SD→DSC 需要三个文件都在 SD 卡里，否则相机会提示“读取错误请检查此卡”。")
+                         "。相机服务菜单的 ROM BACKUP → SDALL→DSC(FORCE) 需要三个文件都在 SD 卡里，否则相机会提示“读取错误请检查此卡”。")
             modes.extend(["eeprom_step", "recovery"])
     elif flags["has_boot_fw"] or flags["has_official_fw"] or flags["fw_unknown"]:
         scan.primary_mode = "firmware_residue"

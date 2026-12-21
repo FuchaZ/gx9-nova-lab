@@ -76,7 +76,7 @@ foreach ($m in $docMap) {
 }
 
 $lines = @()
-$lines += "NOVA GX9 固件刷入助手 1.3.1 · 文件校验"
+$lines += "NOVA GX9 固件刷入助手 1.4.0 · 文件校验"
 $lines += ("生成时间：" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 $lines += ""
 foreach ($item in @(
@@ -94,10 +94,9 @@ foreach ($item in @(
 }
 $lines += ""
 $lines += "内置文件校验（程序内自动核对）："
-$lines += "97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff  GX9LDR.BIN (120736 B)"
-$lines += "1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6  NOVAUI.BIN (261146 B)"
+$lines += "26f1ac3529943251f060b0502775925f7a260db5d84f678873acbc2e95f068b9  GX9LDR.BIN (118372 B)"
+$lines += "ea9d8d8e05ec9a8ccd60bd49e055c980661c018a91cce4b1bc63d7ec1d13e976  NOVAUI.BIN (135022 B)"
 $lines += "0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72  gx9_setpolicy.py"
-$lines += "06d1a4b1fcec86b01d51e30c0ff772954081ffc82276b3a03982fa58b8f7e73c  bake_s5l_gx9.py"
 $utf8bom = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllText((Join-Path $dist "校验.txt"), ($lines -join "`r`n") + "`r`n", $utf8bom)
 

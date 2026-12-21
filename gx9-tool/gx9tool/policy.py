@@ -6,8 +6,8 @@
   * 生成候选 ``GX9F_policy1.txt``（policy word 0xc00d: 0x0000 -> 0x0001，只改 1 字节）；
   * 输出只保留摘要行（policy/verify/VERDICT 等），绝不把 EEPROM 数据行写进日志或界面。
 
-本工具**不会**把 TXT 写回相机 EEPROM——那一步是用户在相机工程菜单
-``ROM BACKUP → SD→DSC`` 里手动完成，工具只给步骤与判据。
+本工具**不会**把 TXT 写回相机 EEPROM——那一步是用户在相机服务菜单
+``ROM BACKUP → SDALL→DSC(FORCE)`` 里手动完成，工具只给步骤与判据。
 """
 
 from __future__ import annotations

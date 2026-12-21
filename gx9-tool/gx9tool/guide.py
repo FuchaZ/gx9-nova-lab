@@ -2,7 +2,7 @@
 """首次安装 6 步向导与回滚指引。
 
 原则：**危险动作永不自动化**——
-  * 相机工程菜单（ROM BACKUP DSC→SD / SD→DSC）、回放键刷写固件全部由用户在相机上操作；
+  * 相机服务菜单（ROM BACKUP DSC→SD / SDALL→DSC(FORCE)）、回放键刷写固件全部由用户在相机上操作；
   * 工具只做文件准备、校验、事务写卡、检查点记录与完成判据提示；
   * 三件套 ``GX9F.TXT`` / ``GX9A.TXT`` / ``GX9U.TXT`` 是每台机身唯一校准数据：只复制到用户电脑本地固定
     磁盘的母版目录，日志只记文件名/大小/SHA-256，绝不记录内容、绝不上传、绝不使用别人的母版。
@@ -57,8 +57,8 @@ FIRST_INSTALL_STEPS: list[dict] = [
         "title": "备份相机里的原始数据",
         "risk": "caution",
         "tool": "从 SD 卡读取 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件，检查后备份到电脑的固定位置，并记下校验值。",
-        "user": "关机、插卡，模式转到 P。同时按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（进入 service mode）；"
-                "开机后松开，马上同时按 AF/AE LOCK + MENU/SET + 左方向键 进入工程菜单；"
+        "user": "关机、插卡，模式转到 P。按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（进入 service mode，黑屏正常）；"
+                "开机后松开按键，按 MENU/SET 打开服务菜单（第一屏不是菜单），翻到扳手（设置）页最后一页（4/4）；"
                 "选择 ROM BACKUP → DSC→SD；完成后关机取卡，把卡插到电脑。",
         "done": "SD 卡里有 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件，并且已经备份到电脑。",
     },
@@ -77,7 +77,7 @@ FIRST_INSTALL_STEPS: list[dict] = [
         "risk": "danger",
         "tool": "这一步只给操作说明，本程序不会写相机。你在相机上写回完成后，程序可以帮你删除 SD 卡上的三个数据文件"
                 "（删除前会再次确认并备份到电脑）。",
-        "user": "电池满电，插卡，再按第 2 步的方法进入工程菜单；选择 ROM BACKUP → SD→DSC，等写回完成，关机取卡。"
+        "user": "电池满电，插卡，再按第 2 步的方法进入服务菜单；选择 ROM BACKUP → SDALL→DSC(FORCE)（不要选只校验的 SDALL→DSC(ID CHECK)），等写回完成，关机取卡。"
                 "完成后回到本页确认，并删除 SD 卡上的 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑里的备份要永久保留）。",
         "done": "相机已经写回完成；SD 卡上的三个数据文件已经删除。",
     },
@@ -117,7 +117,7 @@ B. 还原卡内容（推荐）
 C. 彻底恢复原厂（需要在相机上手动操作）
    1) 在“回滚与恢复”页点“准备相机原始数据写回文件…”，用你自己的原厂备份 GX9F.TXT、GX9A.TXT、GX9U.TXT
       写入 SD 卡；绝对不能使用别人的备份。
-   2) 在相机工程菜单选择 ROM BACKUP → SD→DSC，把数据写回相机；完成后删除 SD 卡上的三个 TXT 文件。
+   2) 在相机服务菜单选择 ROM BACKUP → SDALL→DSC(FORCE)，把数据写回相机；完成后删除 SD 卡上的三个 TXT 文件。
    3) 刷回松下官方 v1.5 固件：把官方 GX9__V15.bin 放到 SD 卡，按住回放键（▶）开机并确认更新；
       完成后立刻删除 SD 卡上的 GX9__V15.bin。
    4) 如果相机黑屏或反复重启：拔掉电池至少 2 分钟，把回滚文件放到 SD 卡，先插卡，
@@ -196,11 +196,11 @@ def backup_eeprom_master(card_root: str | Path, backup_root: str | Path, *, logg
             raise SafetyError(f"{name} 是空文件，无法备份。")
         if not dump_structure_ok(p):
             raise SafetyError(f"{name} 看起来不是相机导出的数据文件（缺少 EEPROM 文件头）。"
-                              "请在相机工程菜单 ROM BACKUP → DSC→SD 重新导出。")
+                              "请在相机服务菜单 ROM BACKUP → DSC→SD 重新导出。")
         found[name] = p
     if missing:
         raise SafetyError("SD 卡里缺少这些数据文件：" + "、".join(missing) +
-                          "。请在相机工程菜单 ROM BACKUP → DSC→SD 重新导出，三个文件必须齐全。")
+                          "。请在相机服务菜单 ROM BACKUP → DSC→SD 重新导出，三个文件必须齐全。")
 
     stamp = utc_stamp()
     dest = broot / "eeprom-master" / f"{stamp}_{secrets.token_hex(2)}"
@@ -398,7 +398,7 @@ def prepare_recovery_trio(
     policy_script: Optional[str | Path] = None,
     logger=None,
 ) -> dict:
-    """回滚 C：把用户自己的原厂母版三件套写回卡根（供相机 SD→DSC 写回 EEPROM）。"""
+    """回滚 C：把用户自己的原厂母版三件套写回卡根（供相机服务菜单 SDALL→DSC(FORCE) 写回 EEPROM）。"""
     if confirmed is not True:
         raise ConfirmationError("写入相机原始数据前需要你确认")
     md = Path(master_dir)
@@ -412,7 +412,7 @@ def prepare_recovery_trio(
         if not dump_structure_ok(p):
             raise SafetyError(f"{name} 看起来不是相机导出的数据文件，不能用于恢复。")
         master[name] = p
-    notes = ["写入 SD 卡的是你自己的原厂数据备份。写入后请在相机工程菜单选择 ROM BACKUP → SD→DSC 写回。"]
+    notes = ["写入 SD 卡的是你自己的原厂数据备份。写入后请在相机服务菜单选择 ROM BACKUP → SDALL→DSC(FORCE) 写回。"]
     if policy_script:
         loc = policy.locate_policy(policy_script, master["GX9F.TXT"])
         if loc.ok and loc.policy_value == 0:

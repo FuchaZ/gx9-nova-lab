@@ -11,4 +11,4 @@ Python 3.12 and libusb.
 - Build the packages: `python3 ../tools/release/build_installers.py`
 
 Everything is explained in [../developer/INSTALLER.md](../developer/INSTALLER.md); the user guide is
-[../docs/installation-first-time.md](../docs/installation-first-time.md).
+[docs/installation-first-time.md](https://github.com/frxncyyy/nova/blob/main/docs/installation-first-time.md) (upstream).

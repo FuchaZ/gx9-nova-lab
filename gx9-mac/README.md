@@ -4,7 +4,7 @@
 适用：macOS 12 及以上（Apple Silicon `arm64` / Intel `x64` 分别构建）
 产物：`NOVA GX9 固件刷入助手.app`（PyInstaller 打包，内置 Python 3.12 + Tcl/Tk 8.6，无外部依赖）
 
-面向小白 / 普通用户的 macOS 安装向导：与 Windows 版同样的分步流水线、写卡安全事务、自动更新和 LUT 转换。
+面向普通用户的 macOS 安装向导：与 Windows 版同样的分步流水线、写卡安全事务、自动更新和 LUT 转换。
 
 ---
 

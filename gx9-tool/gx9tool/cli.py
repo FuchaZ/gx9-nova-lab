@@ -404,7 +404,7 @@ def cmd_first_install(a, log) -> int:
             else:
                 step += 1
         elif s["id"] == 2:
-            ans = _ask("\n已用相机 ROM BACKUP → DSC→SD 导出三件套并插卡到电脑？输入 r 备份到电脑母版，s 跳过，q 退出：")
+            ans = _ask("\n已用相机服务菜单 ROM BACKUP → DSC→SD 导出三件套并插卡到电脑？输入 r 备份到电脑母版，s 跳过，q 退出：")
             if ans == "q":
                 return 0
             if ans == "r":
@@ -444,13 +444,13 @@ def cmd_first_install(a, log) -> int:
             else:
                 step += 1
         elif s["id"] == 4:
-            ans = _ask("\n已在相机工程菜单完成 ROM BACKUP → SD→DSC 写回？输入 y 记录完成，s 跳过，q 退出：")
+            ans = _ask("\n已在相机服务菜单完成 ROM BACKUP → SDALL→DSC(FORCE) 写回？输入 y 记录完成，s 跳过，q 退出：")
             if ans == "q":
                 return 0
             if ans != "y":
                 step += 1
                 continue
-            session.mark_done(4, "用户确认相机 SD→DSC 写回完成")
+            session.mark_done(4, "用户确认相机 SDALL→DSC(FORCE) 写回完成")
             ans2 = _ask("现在删除卡根三件套吗（电脑母版永久保留）？输入 r 删除，n 稍后手动删除：")
             if ans2 == "r":
                 try:
@@ -526,7 +526,7 @@ def cmd_rollback(a, log) -> int:
         if not a.drive or not a.master_dir:
             raise Gx9ToolError("--action prepare-trio 需要 --drive 与 --master-dir")
         target = service.load_card(a.drive)
-        _confirm(a.confirm_word, f"即将把原厂母版三件套写入 {target.info.drive} 卡根（供相机 SD→DSC 写回，先备份）。输入 GX9 确认：")
+        _confirm(a.confirm_word, f"即将把原厂母版三件套写入 {target.info.drive} 卡根（供相机服务菜单 SDALL→DSC(FORCE) 写回，先备份）。输入 GX9 确认：")
         res = guide.prepare_recovery_trio(target, a.master_dir, confirmed=True,
                                           backup_root=a.backup_root or default_backup_root(),
                                           policy_script=a.policy_script or _ap_from_args(a).policy_script,

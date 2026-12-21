@@ -9,7 +9,7 @@ namespace NovaGx9
 {
     enum PageKind
     {
-        Start, Card, Assets, Backup, Write, Lut, Verify, Done, Eeprom, Policy, Firmware
+        Start, Card, Assets, Backup, Write, Lut, Verify, Done, Eeprom, Policy, Firmware, Restore
     }
 
     class MainForm : Form
@@ -48,7 +48,7 @@ namespace NovaGx9
             header = new HeaderBar();
             header.Dock = DockStyle.Top;
             header.Height = 66;
-            header.Version = "v" + Consts.AppVersion + " · NOVA GX9 v15.0.1";
+            header.Version = "v" + Consts.AppVersion + " · NOVA GX9 v15.2";
 
             Panel side = new Panel();
             side.Dock = DockStyle.Left;
@@ -85,7 +85,6 @@ namespace NovaGx9
                 TextViewDialog.Show(this, "使用说明", text);
             };
             header.ToolsButton.Click += delegate { using (ToolsDialog d = new ToolsDialog(this)) d.ShowDialog(this); };
-            header.LutButton.Click += delegate { using (LutBatchForm f = new LutBatchForm()) f.ShowDialog(this); };
 
             footer.Prev.Click += delegate { Go(index - 1); };
             footer.Next.Click += delegate { NextClicked(); };
@@ -97,7 +96,8 @@ namespace NovaGx9
             PageKind[] kinds = new PageKind[]
             {
                 PageKind.Start, PageKind.Card, PageKind.Assets, PageKind.Backup, PageKind.Write,
-                PageKind.Lut, PageKind.Verify, PageKind.Done, PageKind.Eeprom, PageKind.Policy, PageKind.Firmware
+                PageKind.Lut, PageKind.Verify, PageKind.Done, PageKind.Eeprom, PageKind.Policy, PageKind.Firmware,
+                PageKind.Restore
             };
             foreach (PageKind k in kinds)
             {
@@ -158,6 +158,12 @@ namespace NovaGx9
             flow = new List<PageKind>();
             flow.Add(PageKind.Start);
             flow.Add(PageKind.Card);
+            if (S.Mode == InstallMode.Restore)
+            {
+                flow.Add(PageKind.Backup);
+                flow.Add(PageKind.Restore);
+                return;
+            }
             flow.Add(PageKind.Assets);
             if (S.Mode == InstallMode.FirstInstall)
             {
@@ -190,6 +196,7 @@ namespace NovaGx9
                 case PageKind.Lut: return "自定义 LUT";
                 case PageKind.Verify: return "相机验收";
                 case PageKind.Done: return "完成";
+                case PageKind.Restore: return "恢复原厂";
             }
             return "";
         }
@@ -219,6 +226,7 @@ namespace NovaGx9
                 case PageKind.Eeprom: return new EepromPage(this);
                 case PageKind.Policy: return new PolicyPage(this);
                 case PageKind.Firmware: return new FirmwarePage(this);
+                case PageKind.Restore: return new RestorePage(this);
             }
             return new StartPage(this);
         }
@@ -339,9 +347,9 @@ namespace NovaGx9
             WrittenFile w2 = new WrittenFile();
             w2.Name = Consts.UiName; w2.Size = Consts.UiSize; w2.Sha = Consts.UiSha; w2.Path = "D:\\" + Consts.UiName;
             S.Written.Add(w1); S.Written.Add(w2);
-            LutBaker.LutFile l1 = new LutBaker.LutFile();
+            LutRecord l1 = new LutRecord();
             l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.Sha = "demo";
-            LutBaker.LutFile l2 = new LutBaker.LutFile();
+            LutRecord l2 = new LutRecord();
             l2.Name = "Portra400.cube"; l2.Slot = 2; l2.Title = "Portra400"; l2.Sha = "demo";
             S.Luts.Add(l1); S.Luts.Add(l2);
             S.VerifyMenu = true; S.VerifyLut = true; S.VerifyHud = true;

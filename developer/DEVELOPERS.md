@@ -396,7 +396,7 @@ Preview it locally with `python3 -m http.server -d site 8000`.
 
 To publish it on GitHub Pages (nothing is enabled yet):
 
-- **Option A – GitHub Actions (prepared):** the workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml)
+- **Option A – GitHub Actions (prepared):** the workflow `.github/workflows/pages.yml` (upstream only; not included in this repository)
   deploys `site/`. In the repository go to **Settings → Pages → Build and deployment → Source: GitHub Actions**. The
   workflow then runs on every push to `main` that touches `site/` (or by hand from the Actions tab).
 - **Option B – deploy from a branch:** GitHub's branch deploy only serves the repository root or `/docs`, so either

@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace NovaGx9
@@ -11,55 +12,59 @@ namespace NovaGx9
         OptionCard upgrade;
         OptionCard first;
         OptionCard probe;
+        OptionCard restore;
         CheckBox agree;
 
         public StartPage(MainForm m) : base(m)
         {
             PageTitle = "把 NOVA GX9 装进你的相机";
-            PageSubtitle = "适用 Panasonic Lumix DC-GX9 / GX7 Mark III（MC282）· 官方固件必须为 Ver. 1.5";
-            Hint = "首次安装有风险。请先读完本页的风险告知，确认理解后再继续。";
+            PageSubtitle = "适用 DC-GX9 / GX7 Mark III（MC282）· 官方固件必须为 Ver. 1.5";
+            Hint = "首次安装有风险，请先读完本页提醒再继续。";
             Build();
         }
 
         void Build()
         {
-            P("这个工具会一步一步带你完成 " + Consts.NovaVersion + " 的安装：自动校验文件、备份旧文件、写入 SD 卡、烘焙 LUT，并给出相机上的按键步骤。相机上的操作仍然需要你亲手完成。");
+            P("按提示一步一步做即可。先选择你相机的情况：");
 
             H2("你的相机之前安装过 NOVA 吗？");
             upgrade = new OptionCard("已经装过 NOVA（推荐）",
-                "以前刷过 novax9 持久化引导固件，开机长按 MENU/SET 能看到 NOVA GX9 菜单。只需要把新版运行文件写进 SD 卡，5 分钟完成。", 82);
+                "开机长按 MENU/SET 能看到 NOVA GX9 菜单（以前装过）。只需写入 SD 卡，约 5 分钟。", 82);
             first = new OptionCard("从来没有装过（首次安装）",
-                "原厂机身。需要导出相机 EEPROM、把 policy 改成 0x0001、刷写修改版引导固件，再写运行卡。风险更高，约 30 分钟。", 82);
+                "从来没装过（原厂机身）。需要改相机设置并刷一次固件，有风险，约 30 分钟。", 82);
             probe = new OptionCard("我不确定",
-                "先按普通方式写运行卡，插回相机试一下：能进 NOVA 菜单说明已解锁；进不去再回到首次安装流程。", 76);
+                "先写入 SD 卡插回相机试一下：能进 NOVA 菜单说明装过；不能就从头安装。", 76);
+            restore = new OptionCard("恢复原厂（卸载 NOVA）",
+                "把相机恢复成原厂，并刷回松下官方 v1.5 固件。需要电脑里还留着自己相机的原厂备份。", 82);
 
             Add(upgrade, 82);
             Add(first, 82);
             Add(probe, 76);
+            Add(restore, 82);
 
             upgrade.SelectedChanged += delegate { Pick(InstallMode.Upgrade); };
             first.SelectedChanged += delegate { Pick(InstallMode.FirstInstall); };
             probe.SelectedChanged += delegate { Pick(InstallMode.Probe); };
+            restore.SelectedChanged += delegate { Pick(InstallMode.Restore); };
 
             if (S.Mode == InstallMode.Upgrade) upgrade.SetSelectedNoEvent(true);
             if (S.Mode == InstallMode.FirstInstall) first.SetSelectedNoEvent(true);
             if (S.Mode == InstallMode.Probe) probe.SetSelectedNoEvent(true);
+            if (S.Mode == InstallMode.Restore) restore.SetSelectedNoEvent(true);
 
             H2("开始前请确认");
-            Bullet("相机菜单「设置 → 版本显示」显示 DC-GX9 / GX7 Mark III 和 Ver. 1.5。只要不是这个版本，先不要继续。");
-            Bullet("电池电量充足（尽量满电）。刷写引导固件期间绝对不能断电、拔卡或按键。");
-            Bullet("用读卡器把相机的 SD 卡接到电脑，卡里的照片已经备份到别处。");
-            Bullet("下载或保存好本工具需要的文件（内置文件不用管，大文件请见第 3 步说明）。");
-            Bullet("整个安装不联网：内置文件、校验、LUT 烘焙都在本机完成。");
+            Bullet("相机「设置 → 版本显示」显示 DC-GX9 / GX7 Mark III 和 Ver. 1.5；不是就先别继续。");
+            Bullet("电池满电；刷写时绝对不能断电、拔卡或按键。");
+            Bullet("把相机的 SD 卡用读卡器接到电脑；卡里的照片先备份。");
 
-            Warn("首次安装会修改相机 EEPROM 的签名策略并刷入修改版引导固件，属于非官方操作，存在变砖风险。请自行决定是否继续。");
+            Warn("首次安装会修改相机并刷入修改版固件，属非官方操作，有变砖风险。请自行决定是否继续。");
 
             agree = Check("我已经阅读并理解风险告知，自愿承担一切后果。", S.Disclaimer);
             agree.CheckedChanged += delegate { S.Disclaimer = agree.Checked; UpdateNav(); };
 
             Link("查看完整风险告知与回滚方法", delegate { TextViewDialog.Show(this, "风险告知与回滚方法", Consts.Disclaimer); });
 
-            Info("如果相机固件低于 1.5：请先用官方 v1.5 固件升级到 1.5，再使用本工具。官方固件不能当作引导固件刷写，两者文件名相同，但哈希完全不同。");
+            Info("如果相机固件低于 1.5：先用官方 v1.5 升级后再使用本工具。");
         }
 
         void Pick(InstallMode mode)
@@ -68,6 +73,7 @@ namespace NovaGx9
             upgrade.SetSelectedNoEvent(mode == InstallMode.Upgrade);
             first.SetSelectedNoEvent(mode == InstallMode.FirstInstall);
             probe.SetSelectedNoEvent(mode == InstallMode.Probe);
+            restore.SetSelectedNoEvent(mode == InstallMode.Restore);
             M.RefreshFlowPreview();
             UpdateNav();
         }
@@ -77,6 +83,7 @@ namespace NovaGx9
             upgrade.SetSelectedNoEvent(S.Mode == InstallMode.Upgrade);
             first.SetSelectedNoEvent(S.Mode == InstallMode.FirstInstall);
             probe.SetSelectedNoEvent(S.Mode == InstallMode.Probe);
+            restore.SetSelectedNoEvent(S.Mode == InstallMode.Restore);
             agree.Checked = S.Disclaimer;
             UpdateNav();
         }
@@ -107,7 +114,7 @@ namespace NovaGx9
 
         void Build()
         {
-            P("插好读卡器后点「刷新磁盘列表」。下面只列出可移动磁盘，选择你的 SD 卡盘符。");
+            P("插好读卡器后点「刷新磁盘列表」，然后选择你的 SD 卡。");
 
             Panel btns = new Panel();
             btns.BackColor = Color.Transparent;
@@ -145,11 +152,10 @@ namespace NovaGx9
             {
                 TextViewDialog.Show(this, "没有看到 SD 卡",
                     "可以按下面的顺序检查：\r\n\r\n" +
-                    "1. 读卡器是否插紧，换一个 USB 口试试。\r\n" +
-                    "2. 点「刷新磁盘列表」。\r\n" +
-                    "3. 本工具只列出 FAT32 / exFAT 的可移动磁盘；有些读卡器会把它显示成固定盘，这时列表里不会出现，请换一个读卡器再试。\r\n" +
-                    "4. 换一台电脑试试。\r\n\r\n" +
-                    "注意：不要选择 C: 系统盘，也不要在资源管理器里格式化这张卡。");
+                    "1. 读卡器换一个 USB 口或换一个读卡器，再点「刷新磁盘列表」。\r\n" +
+                    "2. 有些读卡器会被识别成固定盘，列表里不会出现，换一个读卡器试试。\r\n" +
+                    "3. 换一台电脑试试。\r\n\r\n" +
+                    "不要选择 C: 系统盘，也不要在资源管理器里格式化这张卡。");
             });
         }
 
@@ -231,7 +237,7 @@ namespace NovaGx9
             List<string> lines = new List<string>();
             lines.Add("盘符：" + c.Root + "      卷标：" + (string.IsNullOrEmpty(c.Label) ? "（无）" : c.Label));
             lines.Add("文件系统：" + (string.IsNullOrEmpty(c.Format) ? "未知" : c.Format) + "      总容量：" + Fs.FormatSize(c.Total) + "      可用：" + Fs.FormatSize(c.Free));
-            lines.Add(writable ? "写入前检查：通过（只读检查，未向卡写入任何文件）" : "写入前检查：未通过（" + writeError + "）");
+            lines.Add(writable ? "检查通过（未向卡写入任何文件）" : "检查未通过（" + writeError + "）");
             lines.Add(old.Count > 0 ? ("卡根已有：" + string.Join("、", Names(old)) + (luts > 0 ? "，LUTS " + luts + " 个" : "")) : "卡根尚未发现 NOVA 文件");
             if (writable && !spaceOk) lines.Add("可用空间不足 5 MB，无法继续。请先清理卡上文件或换一张卡。");
             detail.Text = string.Join("\r\n", lines.ToArray());
@@ -273,16 +279,17 @@ namespace NovaGx9
         AssetRowUI ldrRow;
         AssetRowUI uiRow;
         AssetRowUI policyRow;
-        AssetRowUI bakeRow;
         AssetRowUI bootRow;
         Label noteLabel;
+        RButton downloadButton;
+        bool downloadedBusy;
         bool embeddedOk;
         bool bootOk;
 
         public AssetsPage(MainForm m) : base(m)
         {
             PageTitle = "检查安装文件";
-            PageSubtitle = "小文件已经打包在这个程序里，不需要联网；引导固件体积太大，需要放在程序旁边。";
+            PageSubtitle = "下面三个小文件已内置；引导固件（约 98 MB）需要下载或放到程序旁边。";
             Hint = "第 3 步只会检查，不会写卡。";
             Build();
         }
@@ -293,8 +300,7 @@ namespace NovaGx9
             ldrRow = Row(Consts.LdrName, "运行引导 · 内置", Consts.LdrSize, "？");
             uiRow = Row(Consts.UiName, "界面与中文字库 · 内置", Consts.UiSize, "？");
             policyRow = Row("gx9_setpolicy.py", "EEPROM 解锁脚本 · 内置", 0, "—");
-            bakeRow = Row("bake_s5l_gx9.py", "LUT 烘焙脚本 · 内置", 0, "—");
-            bootRow = Row(Consts.BootName, "修改版引导固件 · 需自备（首次安装用；日版机身用 GX7M3V15.bin）", 0, "？");
+            bootRow = Row(Consts.BootName, "修改版引导固件 · 需自备（首次安装用）", 0, "？");
 
             Panel btns = new Panel();
             btns.BackColor = Color.Transparent;
@@ -306,12 +312,16 @@ namespace NovaGx9
             pick.Location = new Point(144, 0);
             pick.Click += delegate { PickBoot(); };
             btns.Controls.Add(pick);
+            downloadButton = Secondary("一键下载引导固件（约 98 MB）", 270);
+            downloadButton.Location = new Point(344, 0);
+            downloadButton.Click += delegate { DownloadBoot(); };
+            btns.Controls.Add(downloadButton);
             AddRaw(btns, 44, 10);
 
             noteLabel = Label("", T.FSmall, T.Text2);
-            AddRaw(noteLabel, 44, 4);
+            AddRaw(noteLabel, 72, 4);
 
-            Info("内置文件的 SHA-256 会在每次启动时核对。引导固件有 102 MB，不会打包进 exe；请把它放在本程序旁的「素材\\引导固件-修改版」文件夹（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin，两者内容相同、仅文件名不同），或点「手动选择引导固件…」。");
+            Info("首次安装需要修改版引导固件（约 98 MB）。点「一键下载引导固件」会自动下载并校验；也可以把下载好的文件放到程序旁的「素材\\引导固件-修改版」文件夹，或点「手动选择引导固件…」。日版机身文件名用 GX7M3V15.bin。");
 
             Link("打开项目主页（需要联网）", delegate
             {
@@ -371,7 +381,6 @@ namespace NovaGx9
                 embeddedOk &= CheckPayload(ldrRow, Payload.GetLdrInfo(), "运行引导");
                 embeddedOk &= CheckPayload(uiRow, Payload.GetUiInfo(), "界面与中文字库");
                 SetEmbeddedScript(policyRow, Assets.ResPolicy);
-                SetEmbeddedScript(bakeRow, Assets.ResBake);
 
                 bootOk = false;
                 string path = S.BootFirmwarePath;
@@ -418,17 +427,17 @@ namespace NovaGx9
                         bootRow.Sha.Text = "—";
                         bootRow.Desc.Text = "修改版引导固件 · 未找到（首次安装必需）";
                         SetPill(bootRow, "需要提供", false);
-                        noteLabel.Text = note + " 请把 GX9__V15.bin 放到本程序旁的「素材\\引导固件-修改版」文件夹（日版机身可改名为 GX7M3V15.bin，内容相同；分享包则是「03-首次安装（仅未解锁机身）」里的引导固件文件夹），或点「手动选择引导固件…」。";
+                        noteLabel.Text = note + " 请点「一键下载引导固件」，或把 GX9__V15.bin 放到程序旁「素材\\引导固件-修改版」文件夹，或点「手动选择引导固件…」。";
                         noteLabel.ForeColor = T.Danger;
                     }
                 }
-                if (bootOk) noteLabel.Text = "引导固件已通过 SHA-256 校验，可以继续。";
-                else if (noteLabel.Text == "") noteLabel.Text = "首次安装还需要修改版引导固件（DC-GX9 用 GX9__V15.bin，日版用 GX7M3V15.bin，内容相同；102,538,240 B）。";
+                if (bootOk) noteLabel.Text = "引导固件已校验，可以继续。";
+                else if (noteLabel.Text == "") noteLabel.Text = "首次安装还需要修改版引导固件（约 98 MB）。";
                 if (!bootOk && S.Mode != InstallMode.FirstInstall)
                 {
                     SetPill(bootRow, "可选", true);
                     bootRow.Pill.Set("可选", Color.FromArgb(241, 245, 249), T.Text2);
-                    noteLabel.Text = "已解锁机身升级不需要引导固件；只有「首次安装」才需要引导固件（GX9__V15.bin 或日版 GX7M3V15.bin）。";
+                    noteLabel.Text = "已解锁机身升级不需要引导固件。";
                     noteLabel.ForeColor = T.Text2;
                 }
                 else if (bootOk) noteLabel.ForeColor = T.Success;
@@ -498,32 +507,106 @@ namespace NovaGx9
 
         void PickBoot()
         {
+            string picked = PickBootFile(this);
+            if (picked == "") return;
+            S.BootFirmwarePath = picked;
+            CheckAll();
+        }
+
+        /// <summary>弹出文件选择器并校验修改版引导固件；合格时返回路径，取消或不合格返回空串。</summary>
+        public static string PickBootFile(IWin32Window owner)
+        {
             using (OpenFileDialog d = new OpenFileDialog())
             {
                 d.Title = "选择修改版引导固件（GX9__V15.bin / 日版 GX7M3V15.bin）";
                 d.Filter = "固件文件 (*.bin)|*.bin|所有文件 (*.*)|*.*";
-                if (d.ShowDialog(this) != DialogResult.OK) return;
+                if (d.ShowDialog(owner) != DialogResult.OK) return "";
                 string kind = Locator.Classify(d.FileName);
-                if (kind == "boot")
+                if (kind == "boot") return d.FileName;
+                if (kind == "official")
                 {
-                    S.BootFirmwarePath = d.FileName;
-                    CheckAll();
-                }
-                else if (kind == "official")
-                {
-                    MessageBox.Show(this,
-                        "你选的是官方原厂 v1.5 固件（哈希 " + Fs.ShortHash(Consts.OfficialSha) + "）。\r\n\r\n" +
-                        "它只能用于“相机低于 1.5 时升级到 1.5”，不能当作引导固件刷写，否则安装不会生效。\r\n" +
-                        "请选择来自 novax9 v0.1.0 的修改版引导固件（DC-GX9 为 GX9__V15.bin，日版 GX7 Mark III 为 GX7M3V15.bin，内容相同）。",
+                    MessageBox.Show(owner,
+                        "你选的是官方原厂 v1.5 固件，不是修改版引导固件，不能用于安装。\r\n" +
+                        "请选择修改版引导固件（DC-GX9：GX9__V15.bin；日版：GX7M3V15.bin）。",
                         "文件不对", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 else
                 {
-                    MessageBox.Show(this,
-                        "这个文件的大小或 SHA-256 与预期不符，不能使用。\r\n\r\n预期：102,538,240 B，SHA-256 " + Fs.ShortHash(Consts.BootSha),
+                    MessageBox.Show(owner,
+                        "这个文件不是修改版引导固件（校验不符），不能使用。",
                         "校验失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
+            return "";
+        }
+
+        void DownloadBoot()
+        {
+            if (downloadedBusy) return;
+            DownloadBootWithUi(this, noteLabel, delegate (bool busy)
+            {
+                downloadedBusy = busy;
+                downloadButton.Enabled = !busy;
+                Cursor = busy ? Cursors.WaitCursor : Cursors.Default;
+            }, delegate (string path)
+            {
+                S.BootFirmwarePath = path;
+                CheckAll();
+                noteLabel.ForeColor = T.Success;
+                noteLabel.Text = "✓ 引导固件已下载并通过校验：" + ShortPath(path);
+                UpdateNav();
+            });
+        }
+
+        /// <summary>后台线程下载引导固件；setBusy 与 onSuccess 都在 UI 线程回调，失败时弹窗并显示原因。</summary>
+        public static void DownloadBootWithUi(Control ui, Label status, Action<bool> setBusy, Action<string> onSuccess)
+        {
+            Control root = ui;
+            while (root != null && root.Parent != null) root = root.Parent;
+            if (root == null) root = ui;
+            if (setBusy != null) setBusy(true);
+            status.ForeColor = T.Text2;
+            status.Text = "正在下载引导固件（约 98 MB），完成后会自动校验…";
+            ThreadPool.QueueUserWorkItem(delegate (object st)
+            {
+                string path = "";
+                Exception err = null;
+                try
+                {
+                    path = BootDownload.Download(delegate (int pct, long bytes)
+                    {
+                        try
+                        {
+                            root.BeginInvoke((MethodInvoker)delegate
+                            {
+                                status.ForeColor = T.Text2;
+                                status.Text = "正在下载引导固件… " + pct + "%（" + Fs.FormatSize(bytes) + "）";
+                            });
+                        }
+                        catch { }
+                    });
+                }
+                catch (Exception ex) { err = ex; }
+                try
+                {
+                    root.BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (setBusy != null) setBusy(false);
+                        if (path != "")
+                        {
+                            if (onSuccess != null) onSuccess(path);
+                        }
+                        else
+                        {
+                            status.ForeColor = T.Danger;
+                            string msg = err == null ? "下载失败。" : err.Message;
+                            status.Text = msg.Replace("\r\n", " ");
+                            MessageBox.Show(root, msg, "下载引导固件失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                    });
+                }
+                catch { }
+            });
         }
 
         public override bool CanNext
@@ -560,7 +643,7 @@ namespace NovaGx9
             card.Controls.Add(existingLabel);
             AddRaw(card, 112, 12);
 
-            backupLuts = Check("同时备份卡根 LUTS 文件夹里的全部 .S5L（不会删除）", true);
+            backupLuts = Check("同时备份卡上的 LUTS 文件夹（不会删除）", true);
             cleanLegacy = Check("备份完成后清理旧版遗留文件：" + string.Join("、", Consts.LegacyFiles), true);
             cleanLegacy.ForeColor = T.Text2;
 
@@ -577,7 +660,7 @@ namespace NovaGx9
             resultCard.Visible = false;
             AddRaw(resultCard, 84, 8);
 
-            Neutral("备份位置默认在「文档\\NOVA-GX9 备份」下，每次安装都会新建一个带时间戳的文件夹。GX9CFG.BIN（你的界面/水印设置）和 LUTS 会被保留。");
+            Neutral("备份会存到「文档\\NOVA-GX9 备份」下。GX9CFG.BIN 和 LUTS 会保留。");
         }
 
         public override void OnEnter()
@@ -600,7 +683,7 @@ namespace NovaGx9
             List<string> lines = new List<string>();
             foreach (CardOps.Existing e in files) lines.Add("· " + e.Name + "   " + Fs.FormatSize(e.Size));
             foreach (CardOps.Existing e in legacy) lines.Add("· " + e.Name + "（旧版遗留）");
-            if (luts > 0) lines.Add("· LUTS\\  共 " + luts + " 个 .S5L");
+            if (luts > 0) lines.Add("· LUTS\\  共 " + luts + " 个 LUT 文件");
             if (lines.Count == 0)
             {
                 existingLabel.Text = "卡根没有旧版 NOVA 文件，不需要备份。";
@@ -686,7 +769,11 @@ namespace NovaGx9
 
         public override string NextText
         {
-            get { return S.BackupDone ? "下一步：写入运行卡" : "请先备份"; }
+            get
+            {
+                if (!S.BackupDone) return "请先备份";
+                return S.Mode == InstallMode.Restore ? "下一步：恢复原厂" : "下一步：写入运行卡";
+            }
         }
     }
 
@@ -708,8 +795,8 @@ namespace NovaGx9
         public WritePage(MainForm m) : base(m)
         {
             PageTitle = "写入运行文件";
-            PageSubtitle = "GX9LDR.BIN 和 NOVAUI.BIN 会被复制到 SD 卡根目录，并逐个读回校验。";
-            Hint = "不要套文件夹：两个文件必须直接位于 SD 卡根目录。";
+            PageSubtitle = "把 GX9LDR.BIN 和 NOVAUI.BIN 复制到 SD 卡根目录并核对。";
+            Hint = "不要套文件夹：直接放到 SD 卡根目录。";
             Build();
         }
 
@@ -720,7 +807,7 @@ namespace NovaGx9
             AddFilePlan(Consts.LdrName, "运行引导", true);
             AddFilePlan(Consts.UiName, "界面与中文字库", false);
 
-            Info("写入后程序会重新读取卡上的文件并比较 SHA-256。如果卡是写保护或读卡器不稳定，这里会直接报错。");
+            Info("写入后会自动读回核对；失败会报错并自动回滚。");
 
             backupRow = new Panel();
             backupRow.BackColor = Color.Transparent;
@@ -759,7 +846,7 @@ namespace NovaGx9
             resultCard.Visible = false;
             AddRaw(resultCard, 78, 6);
 
-            Warn("写完后：安全弹出 SD 卡 → 插回相机 → 拔掉电池约 30 秒再装回 → 开机。GX9 的电源开关是软关机，不拔电池不生效。");
+            Warn("写完后：安全弹出 SD 卡 → 插回相机 → 拔掉电池约 30 秒再装回 → 开机。");
         }
 
         void AddFilePlan(string name, string desc, bool isLdr)

@@ -10,7 +10,8 @@ namespace NovaGx9
         Unset = 0,
         Upgrade = 1,
         FirstInstall = 2,
-        Probe = 3
+        Probe = 3,
+        Restore = 4
     }
 
     class CardInfo
@@ -65,7 +66,7 @@ namespace NovaGx9
         public bool JapanModel;
         public string FirmwareTargetName = "";
 
-        public List<LutBaker.LutFile> Luts = new List<LutBaker.LutFile>();
+        public List<LutRecord> Luts = new List<LutRecord>();
 
         public bool VerifyMenu;
         public bool VerifyLut;
@@ -103,8 +104,9 @@ namespace NovaGx9
         public const string ResLdr = "res.GX9LDR.BIN";
         public const string ResUi = "res.NOVAUI.BIN";
         public const string ResPolicy = "res.gx9_setpolicy.py";
-        public const string ResBake = "res.bake_s5l_gx9.py";
         public const string ResHelp = "res.usage.txt";
+        public const string ResDemoMenu = "res.demo-rom-backup-menu.jpg";
+        public const string ResDemoSubmenu = "res.demo-rom-backup-submenu.jpg";
 
         static Dictionary<string, byte[]> cache = new Dictionary<string, byte[]>();
 

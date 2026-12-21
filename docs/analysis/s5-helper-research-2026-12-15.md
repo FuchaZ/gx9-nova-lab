@@ -18,7 +18,7 @@
 | 它怎么工作？ | ① 服务模式 USB（VID 04DA / PID 2370，WinUSB）只读探测机身双版本 → ② 通过服务模式**只读备份** 512 KiB EEPROM 与校准区 → ③ 读卡器（MSC）**事务式写卡**并全量读回核验 → ④ 在**同一 USB 会话**内对 13 个 RAM 半字做「写前快照 → 读改写 → 即时读回 → 最终整体读回」的**临时 RAM 解锁**（不改 NAND、不自动刷机）→ ⑤ 让**用户在相机菜单里手动确认**固件更新。 |
 | 写卡怎么保证安全？ | `preview`（预览改动清单）→ 用户确认 → 电脑端事务备份（`data/card_transactions/.../before/` + `transaction.json` + `.sha256`）→ 卡根 marker（`S5CARD.TMP`）→ 暂存目录 ＋ `os.rename/os.replace` → 全量读回逐项比对 → 成功清 marker；失败**自动回滚**，回滚失败则隔离核心（`RX.../CORE.BAK`）并保留证据。支持「预览还原」回到这张卡的最近一次事务前。 |
 | 最值得借鉴的是什么？ | 只读先行；按状态分流入口；**两段式写卡（preview→confirm）+ 明确改动清单**；卡身份绑定（卷标/序列/容量/文件系统）多次复检；**电脑端事务备份 + 卡上 marker + 自动回滚 + 预览还原**；白名单路径 + 拒绝符号链接/重解析点；发行清单自校验（逐文件 sha256）；**危险动作永不自动化**（`automatic_firmware_flash: False`）；按失败阶段给出可操作指引；"完成判据 = 读回结果态，不是进度条/弹窗"。 |
-| 绝不能照搬的是什么？ | ① **S5 专属的 RAM 地址/门控位/菜单指令**（S5 MC801 v2.90 专属，GX9 不可套用）；② **RAM 解锁与刷机自动化**（GX9 的 EEPROM policy 写回与刷引导固件风险更高，只能由用户在相机上操作）；③ **代码与素材**（S5 助手桌面代码在包内没有明确许可声明；gallery 的 210 款 LUT 与样张"不授予再分发许可"；`Payload/` 含修改版 90 MB 固件）；④ 过重依赖（508.7 MiB 整包）；⑤ 固定口令式确认（可复制粘贴，对小白并不友好）；⑥ 其"未做真机验证"的自述状态（GX9 工具应以本仓库真机结论为准）。 |
+| 绝不能照搬的是什么？ | ① **S5 专属的 RAM 地址/门控位/菜单指令**（S5 MC801 v2.90 专属，GX9 不可套用）；② **RAM 解锁与刷机自动化**（GX9 的 EEPROM policy 写回与刷引导固件风险更高，只能由用户在相机上操作）；③ **代码与素材**（S5 助手桌面代码在包内没有明确许可声明；gallery 的 210 款 LUT 与样张"不授予再分发许可"；`Payload/` 含修改版 90 MB 固件）；④ 过重依赖（508.7 MiB 整包）；⑤ 固定口令式确认（可复制粘贴，对普通用户并不友好）；⑥ 其"未做真机验证"的自述状态（GX9 工具应以本仓库真机结论为准）。 |
 | 建议做成什么形态？ | **Python 标准库 + tkinter 单进程向导**（`tools/gx9_deploy/`，CLI 同源），**读卡器专用、默认不连相机、不联网、不自动化刷机**；复用 `tools/bake_s5l_gx9.py` 做 LUT 烘焙；把「首次安装 6 步」「升级/清理」「回滚」「LUT 烘焙」做成向导页；所有写卡走「预览→确认→事务→读回」；分 6 个阶段（P0–P5）落地。 |
 
 ---
@@ -239,7 +239,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 4. **恢复卡 / 运行卡回退**：`app/official_card.py` 的 `OfficialRecoveryCard`（`MC801.upd`）；`tools/runtime_card_updater.py`（29,827 B）的 `update_card` / `restore_card`，独立事务标记 `RTFAIL.TXT`，`restore_transaction()`、`quarantine_core()`、`load_transaction()`、`verify_state()`；`恢复卡使用说明.txt` 明示"仅用于明确匹配的旧版 Luminol 底座……本次未做真机恢复测试"。
 5. **文档内的回滚/恢复约定**（`使用说明.txt` §10、§16）："「原厂 2.9 更新卡」将官方文件 `S5___V29.bin` 写入空闲卡，用于相机正常菜单更新。""「专用恢复卡」仅用于明确匹配的旧版 Luminol 底座应急恢复，目标文件为 `MC801.upd`。请先点击「阅读恢复卡说明」，核对旧底座适用条件。写入前须勾选确认并输入指定口令。"
 
-### 2.7 交互设计（面向小白）
+### 2.7 交互设计（面向普通用户）
 
 - **页面结构**（`Source/Desktop/Pages.cs`、`Shell.cs`、使用说明）：工作台 / 安装向导 / 存储卡 / 插件管理 / 备份与恢复 / 工具与日志 / LUT 转换 / 素材导入 / LUT 画廊；`Ctrl+1..8` 切页、`Ctrl+9` 打开 LUT 画廊、`F1` 离线指南、`F5` 刷新存储卡；顶部统一选卡（右上角列表），多卡时提示"核对盘符、卷标和容量"。
 - **入口分流**（`使用说明.txt` 01、"根据机身状态选入口"）：原厂 2.9 首次安装 → 安装向导；原厂低于 2.9 → 原厂更新卡；已安装旧 NET 底座 → 旧 NET 底座升级 → 制作安装卡；已装 NET 3.0 → 直接用存储卡/插件管理/素材导入；并提醒"原厂 2.0 和装过 NET 底座后显示的 2.0 对应不同流程……无法确定时先查看记录，暂缓更新。"
@@ -334,7 +334,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 2. **素材再分发限制**：`gallery/` 的 210 款 LUT 与 420 张样张来自 Panasonic LUMIX Lab 官方目录，`第三方许可与源码说明.txt` 明说"LUT、照片及相关作品的权利归各自权利人。上述署名和离线缓存不代表获得再分发许可"；`Payload/S5___V29_DEVKIT_NET.bin` 是修改版固件（90 MB）。→ GX9 工具**不打包**第三方 LUT/样片/厂商固件；资产由用户自备并校验哈希（与本仓库 README"引导层资产不随本仓库分发"一致）。
 3. **S5 专属地址与协议不可移植**：`0x8631801A`、`0x88AA0DE4`、`0x866924F4`、13 项门控、`0x5C/0x9B/0x9C` 细节都是 S5 MC801 v2.90 的；**GX9（MC282）绝不套用**；GX9 的 service mode 只读核对用本仓库 `usb/` 工具。
 4. **RAM 解锁自动化不可模仿**：S5 的一键流程会自动改写相机 RAM（签名/版本门控位）并打开固件更新菜单（只是最后刷机由用户确认）。GX9 的持久改动（EEPROM policy 1 字节 + 引导固件刷写）风险更高，**不提供自动化**，只做向导 + 文件准备 + 校验 + 指引。
-5. **固定口令不是好的小白护栏**：`MAKE_RESCUE_V29`、`FIRST_INSTALL_CONFIRM` 的 token 防误触有效，但可复制粘贴绕过；GX9 用"勾选 + 醒目危险说明 + 让用户手动输入机型词（如 `GX9`）或确认词"即可，不必照搬其文案。
+5. **固定口令不是好的安全护栏**：`MAKE_RESCUE_V29`、`FIRST_INSTALL_CONFIRM` 的 token 防误触有效，但可复制粘贴绕过；GX9 用"勾选 + 醒目危险说明 + 让用户手动输入机型词（如 `GX9`）或确认词"即可，不必照搬其文案。
 6. **过重依赖**：508.7 MiB 包含 Python 35.9 MB、Node 91 MB（只给验证脚本用）、两个 90 MB 固件、173 MB gallery。GX9 工具只依赖系统 Python + tkinter，几十 KB～几 MB。
 7. **"未做真机验证"的自述**：S5 多处 `physical_camera_tested: false`。GX9 工具的判据以本仓库**真机验证过的事实**为准（`docs/status.md`、`docs/operations/install.md`、`out/hwlogs/…`），不要把未经本机验证的步骤写进向导。
 8. **隐私**：`GX9F.TXT/GX9A.TXT/GX9U.TXT` 是每台机身唯一校准数据（README/迁移文档明示不可用别人的）；工具日志不记录 EEPROM 内容；备份目录不入 git（本仓库 `.gitignore` 已有 `out/` 等排除）。
@@ -345,9 +345,9 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 
 ### 4.1 目标与体验原则
 
-- 目标用户：只会在 Windows 上点按钮、插读卡器的小白；不懂命令行、不懂哈希。
+- 目标用户：只会在 Windows 上点按钮、插读卡器的普通用户；不懂命令行、不懂哈希。
 - 原则：**只读先行** → **状态分流** → **一次一屏** → **说人话** → **危险步骤不代劳** → **任何写操作可预览、可撤销** → **失败可还原**。
-- 现有部署链（本仓库 README / `docs/operations/install.md`）：原厂 GX9 v1.5 → 工程菜单 `ROM BACKUP → DSC→SD` 备份 `GX9F/GX9A/GX9U.TXT` → `gx9_setpolicy.py` 把 `0xc00d` policy word 从 `0x0000` 改为 `0x0001` → 卡根放解锁版 `GX9F.TXT` + 原版 `GX9A.TXT` + `GX9U.TXT`（三件套齐全）→ 工程菜单 `ROM BACKUP → SD→DSC` 写回 → 删卡上 TXT → 卡根放 `GX9__V15.bin`（Ver 1.6，`e74d9bc9…`）→ **按住回放键 ▶ 开机** → 屏幕提示 Ver 1.6 更新 → 约 2 分钟 → 自动重启（菜单仍显示 1.5 正常）→ 删卡上 `GX9__V15.bin` → 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（+ `LUTS/`）→ **拔电池约 30 秒冷启动** → 长按 `MENU/SET` ≥ 0.5 秒；长按 `AF/AE` ≥ 0.6 秒。回滚：原厂母版 `GX9F.TXT` 写回 + 刷回官方 v1.5。
+- 现有部署链（本仓库 README / `docs/operations/install.md`）：原厂 GX9 v1.5 → 服务菜单 `ROM BACKUP → DSC→SD` 备份 `GX9F/GX9A/GX9U.TXT` → `gx9_setpolicy.py` 把 `0xc00d` policy word 从 `0x0000` 改为 `0x0001` → 卡根放解锁版 `GX9F.TXT` + 原版 `GX9A.TXT` + `GX9U.TXT`（三件套齐全）→ 服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` 写回 → 删卡上 TXT → 卡根放 `GX9__V15.bin`（Ver 1.6，`e74d9bc9…`）→ **按住回放键 ▶ 开机** → 屏幕提示 Ver 1.6 更新 → 约 2 分钟 → 自动重启（菜单仍显示 1.5 正常）→ 删卡上 `GX9__V15.bin` → 卡根放 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（+ `LUTS/`）→ **拔电池约 30 秒冷启动** → 长按 `MENU/SET` ≥ 0.5 秒；长按 `AF/AE` ≥ 0.6 秒。回滚：原厂母版 `GX9F.TXT` 写回 + 刷回官方 v1.5。
 
 ### 4.2 形态与平台（建议）
 
@@ -373,7 +373,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 | `NOVAUI.BIN` | 321,924 B | `209808f15dab6429…` | `xwx-maker/nova` v12.0 release |
 | `NOVALUTS.BIN` | 721,120 B | `bd14acf9eec5be24…` | `xwx-maker/nova` v12.0 release |
 | 官方固件 `firmware/GX9__V15.bin`（官方 1.5 明文） | — | `c08354c9…` | 回滚/造包用（仓库 `firmware/` 本地目录） |
-| `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT` | — | 由用户机身备份产生 | 用户自己的工程菜单 `ROM BACKUP → DSC→SD` 导出；**不得用别人的** |
+| `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT` | — | 由用户机身备份产生 | 用户自己的服务菜单 `ROM BACKUP → DSC→SD` 导出；**不得用别人的** |
 
 规则：默认只接受哈希锚点内的资产；用户提供自定义构建时允许写入但必须显示其 SHA-256 并二次确认（"不在已知列表内的 GX9LDR.BIN，已记录哈希 `…`，是否继续？"）；`--verify-assets` 输出逐项 PASS/FAIL 表。
 
@@ -394,9 +394,9 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 | 步骤 | 工具做什么（自动） | 用户做什么（相机/电脑） | 完成判据 |
 |---|---|---|---|
 | 1 核对机身 | 显示检查清单与确认按钮；记录 `firmware=1.5` 为"已由用户确认" | 相机菜单 **设置 → 版本显示**：确认官方固件严格 **Ver. 1.5**；电池满电（3 格）；先把卡在相机内格式化；模式转盘拨到 **P** | 用户点"已确认" |
-| 2 备份 EEPROM | 读卡器检测 `GX9F.TXT`/`GX9A.TXT`/`GX9U.TXT` 三件套是否齐全、大小是否合理；复制到电脑备份目录（`_backups/gx9-eeprom/<UTC>_<serial>/`）并记录 SHA-256；**永久母版** | 关机插卡；同时按住 **右方向键（WB）+ 回放键（▶）+ AF/AE LOCK** 不放，拨电源开关开机；开机后松开，立即同时按 **AF/AE LOCK + MENU/SET + 左方向键** 进工程菜单；选 **`ROM BACKUP → DSC→SD`**；关机取卡插读卡器 | 三文件齐全 + 已复制备份（哈希记录） |
+| 2 备份 EEPROM | 读卡器检测 `GX9F.TXT`/`GX9A.TXT`/`GX9U.TXT` 三件套是否齐全、大小是否合理；复制到电脑备份目录（`_backups/gx9-eeprom/<UTC>_<serial>/`）并记录 SHA-256；**永久母版** | 关机插卡，转盘拨到 P；按住 **右方向键（WB）+ 回放键（▶）+ AF/AE LOCK** 不放，拨电源开关开机（service mode 黑屏正常）；开机后松开按键，按 MENU/SET 打开服务菜单（第一屏不是菜单），翻到扳手（设置）页最后一页（4/4），选 **`ROM BACKUP → DSC→SD`**；关机取卡插读卡器 | 三文件齐全 + 已复制备份（哈希记录） |
 | 3 生成解锁版 `GX9F.TXT` | 调用用户的 `gx9_setpolicy.py`：`--verify 备份/GX9F.TXT`（期望 policy `0x0000`）→ `--emit-edited 备份/GX9F.TXT 备份/GX9F_policy1.txt` → `--verify GX9F_policy1.txt`（期望 `0x0001`）→ `--locate-policy`；把 `GX9F_policy1.txt` 以 `GX9F.TXT` 名字事务写入卡根（同时确保原版 `GX9A.TXT`/`GX9U.TXT` 在卡根——三件套齐全） | 确认电脑上的永久母版已被安全保存 | `--locate-policy` 输出包含 `0x01`；三件套在卡根 |
-| 4 写回 policy | 写卡前预览；写入后提示；可选代删卡根三件套（需确认） | 满电插卡，再按第 2 步方法进工程菜单；选 **`ROM BACKUP → SD→DSC`**，等写回完成；关机取卡 | 用户点"写回完成"；工具确认卡上三件套已删除 |
+| 4 写回 policy | 写卡前预览；写入后提示；可选代删卡根三件套（需确认） | 满电插卡，再按第 2 步方法进服务菜单；选 **`ROM BACKUP → SDALL→DSC(FORCE)`**，等写回完成；关机取卡 | 用户点"写回完成"；工具确认卡上三件套已删除 |
 | 5 刷引导固件 `GX9__V15.bin` | 校验 `GX9__V15.bin` 哈希 = `e74d9bc9…`；写卡到卡根（预览确认；若卡根还有别的 `.bin`/`.upd` 列出并提示先移走）；刷完后提示并代删卡上 `GX9__V15.bin` | **关机、满电插卡，按住回放键（▶）不放再拨电源开关开机**；屏幕提示 **Ver. 1.6** 更新 → 确认；等约 2 分钟（禁止断电/关机/拔卡/按键）；自动重启后菜单「版本显示」仍显示 **1.5** 属正常；关机取卡 | 用户确认更新完成；工具删除卡上 `GX9__V15.bin` |
 | 6 写运行卡 | 写 `GX9LDR.BIN`（默认 LUT 浮窗 v2 `8448c9ae…`；可选基础 v12.0 或自定义构建）+ `NOVAUI.BIN` + `NOVALUTS.BIN` 到卡根；可选 `LUTS/`（支持烘焙接入）；事务写 + 全量读回 | 插卡；**拔掉电池等约 30 秒**再装回电池开机（冷启动）；取景约 1 秒后**长按 `MENU/SET` ≥ 0.5 秒**；**长按 `AF/AE` ≥ 0.6 秒**唤出 LUT 浮窗 | 读回校验 PASS + 用户确认看到菜单/浮窗 |
 
@@ -418,7 +418,7 @@ S5助手.exe (WPF / .NET Framework 4.8，C# 5)
 |---|---|---|
 | A 临时停用（不写卡） | 拔卡，或删/改名卡根 `GX9LDR.BIN`；或开机时按住 `DISP` 1 秒跳过本次加载 | 只显示步骤 |
 | B 卡内容还原 | 用电脑端最近事务记录还原（`--restore-last`） | 复用 §4.9 事务还原（先预览，再确认） |
-| C 彻底恢复原厂 | 用户自己的原厂母版 `GX9F.TXT`（+ `GX9A.TXT`/`GX9U.TXT`）→ 工程菜单 `ROM BACKUP → SD→DSC` 写回 EEPROM → 刷回官方 v1.5 固件（`firmware/GX9__V15.bin`，哈希 `c08354c9…`，用户自备、命名 `GX9__V15.bin` 放卡根 → 回放键更新） | 只做文件准备 + 校验 + 指引；**永不**使用别人的 EEPROM 文本；对未知哈希的固件包直接拒绝 |
+| C 彻底恢复原厂 | 用户自己的原厂母版 `GX9F.TXT`（+ `GX9A.TXT`/`GX9U.TXT`）→ 服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` 写回 EEPROM → 刷回官方 v1.5 固件（`firmware/GX9__V15.bin`，哈希 `c08354c9…`，用户自备、命名 `GX9__V15.bin` 放卡根 → 回放键更新） | 只做文件准备 + 校验 + 指引；**永不**使用别人的 EEPROM 文本；对未知哈希的固件包直接拒绝 |
 | 变砖/异常 | 引用 `docs/operations/recovery.md` 决策树：拔电池 ≥ 2 分钟 → 卡根放回滚包 → **先插卡** → 按住 `PLAYBACK + Q.MENU` 上电 → 回放模式 → 更新确认；提醒旧三键口径已过时（现行按键区分见 docs/operations/install.md） | 显示指引 + 链接到文档 |
 
 ### 4.8 LUT 烘焙（`tools/gx9_deploy/lut.py`）
@@ -478,7 +478,7 @@ tools/gx9_deploy/tests/        # 合成目录 + FakeCards 平台注入的单元�
 | **P2 升级 + 清理 + LUT** | 升级模式（§4.6）、旧 navv 清理、`lut.py` 接 `bake_s5l_gx9.py --nova-slots`、冲突规则 | 1 天 |
 | **P3 首次安装 / 回滚向导** | `guide.py` 状态机、`policy.py` 包装 `gx9_setpolicy.py`、三件套校验、步骤检查点、回滚指引 | 1–2 天 |
 | **P4 GUI** | tkinter 向导（状态页 → 路径选择 → 预览对话框 → 进度 → 完成/失败 + 复制日志）、`--gui` 可用性自检 | 1–2 天 |
-| **P5 文档与验收** | `docs/operations/gx9-deployer.md`（小白版，含截图可选）、README 入口、`tools/check_docs_links.py`、回归测试、备用卡真机验收（由用户执行） | 0.5–1 天 |
+| **P5 文档与验收** | `docs/operations/gx9-deployer.md`（简化版，含截图可选）、README 入口、`tools/check_docs_links.py`、回归测试、备用卡真机验收（由用户执行） | 0.5–1 天 |
 
 ### 4.12 验收标准
 
@@ -545,7 +545,7 @@ tools/gx9_deploy/tests/        # 合成目录 + FakeCards 平台注入的单元�
 | 维度 | S5 助手 3.2.2（DC-S5） | GX9 现行（nova-gx9） | 对工具设计的含义 |
 |---|---|---|---|
 | 机型 / 基线 | DC-S5（`MC801`），原厂 2.9（`0x0290`） | DC-GX9 / GX7 Mark III（`MC282`），官方 1.5（`0x0151`） | 资产、哈希、判据完全不同 |
-| 相机通信 | 服务模式 USB 04DA:2370（pyusb + libusb + WinUSB/Zadig） | 本仓库 `usb/` 有 service mode 只读工具；**主流程用工程菜单 + 读卡器** | GX9 工具默认读卡器-only |
+| 相机通信 | 服务模式 USB 04DA:2370（pyusb + libusb + WinUSB/Zadig） | 本仓库 `usb/` 有 service mode 只读工具；**主流程用服务菜单 + 读卡器** | GX9 工具默认读卡器-only |
 | 持久改动 | 无（RAM 临时解锁 + 卡上运行包；用户手动刷 `S5___V30.BIN` 安装 NET 底座） | EEPROM policy 1 字节 + 刷 `GX9__V15.bin`（一次性，有风险） | GX9 首次安装必须由用户在相机上完成 |
 | 卡载荷 | `S5_DK.BIN` + `MODS/*.s5p` + `LUT/` + `SPK/` + `MODS/LIST.TXT` | `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN` + `LUTS/` + `GX9CFG.BIN` | 白名单不同 |
 | 写卡 | 事务：preview/backup/marker/readback/rollback/restore | 现状：手工复制 | 直接借鉴事务 |

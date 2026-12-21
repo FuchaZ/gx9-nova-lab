@@ -13,7 +13,7 @@
 | 临时停用卡载荷 | 删除/改名卡根 `GX9LDR.BIN`（先备份），或拔卡 |
 | 3 次启动失败熔断 | `GX9BOOT.RUN` 连续 3 次失败自动跳过加载；排除问题后删除该文件恢复 |
 | 还原卡文件 | 用电脑端备份恢复 `GX9LDR.BIN` / `NOVAUI.BIN` / `GX9CFG.BIN` / `LUTS/`（手动从电脑备份复制） |
-| 彻底恢复原厂 | 用自己的 EEPROM 母版 `GX9F/A/U.TXT` 在工程菜单 `ROM BACKUP → SD→DSC` 写回，再刷回官方 v1.5 固件 |
+| 彻底恢复原厂 | 用自己的 EEPROM 母版 `GX9F/A/U.TXT` 在服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` 写回，再刷回官方 v1.5 固件 |
 
 > **绝不要使用别人的 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT`**：内含本机独有的校准数据。
 > 写回时必须三件套齐全（缺 `GX9A.TXT` / `GX9U.TXT` 会报“读取错误请检查此卡”）。
@@ -39,7 +39,7 @@
 
 > 黑屏救回里的 `PLAYBACK + Q.MENU` 是**异常态紧急流程**，与正常刷机（只按住回放键 ▶ 开机）不同；两者不要混用。
 
-> **按键口径（现行）**：进入 service mode / 工程菜单用「右方向键（WB）+ 回放键（▶）+ AF/AE LOCK」开机，随后「AF/AE LOCK + MENU/SET + 左方向键」；进入刷机 / 固件更新只按住回放键（▶）开机。
+> **按键口径（现行）**：进入 service mode 用「右方向键（WB）+ 回放键（▶）+ AF/AE LOCK」开机，随后按 `MENU/SET` 打开服务菜单（第一屏是信息页，不是菜单；`ROM BACKUP` 在扳手（设置）页最后一页 4/4，备份选 `DSC→SD`，写回选 `SDALL→DSC(FORCE)`）；进入刷机 / 固件更新只按住回放键（▶）开机。旧记录中的 `AF/AE LOCK + MENU/SET + 左方向键` 是循环切页（诊断）组合，不是进入服务菜单的必需步骤。
 
 详细只读核对值、字段与逐项步骤见归档文档：
 [`firmware-identity.md`](../../archive/docs/operations/firmware-identity.md) ·
@@ -55,11 +55,11 @@
 - **进入刷机 / 固件更新**：关机、满电插卡，**只按住回放键（▶）不放，再拨电源开关开机** →
   屏幕提示 Ver. 1.6 更新 → 确认；约 2 分钟，全程禁止断电/关机/拔卡/按键；自动重启。
   菜单「版本显示」仍显示 1.5 是正常现象。刷完立刻删除卡根对应的引导固件文件（`GX9__V15.bin` 或日版 `GX7M3V15.bin`）。
-- **进入 service mode / 工程菜单**：关机、插卡、模式转盘 `P`，按住 **右方向键（WB）+ 回放键（▶）+
-  AF/AE LOCK** 不放，再拨电源开关开机；开机后松开按键，立即按 **AF/AE LOCK + MENU/SET + 左方向键**
-  进入工程菜单（`ROM BACKUP` 等）。service mode 屏幕为黑屏，USB 枚举为 `04DA:2370`。
-- **不要混用**：刷机只按住回放键（▶）开机；service mode / 工程菜单才用「右方向键 + 回放键 + AF/AE LOCK」
-  组合（随后 AF/AE LOCK + MENU/SET + 左方向键）。旧归档中的「三键 ↑」「AF/AE LOCK + PLAYBACK + ↑」
+- **进入 service mode**：关机、插卡、模式转盘 `P`，按住 **右方向键（WB）+ 回放键（▶）+ AF/AE LOCK** 不放，
+  再拨电源开关开机；开机后松开按键。service mode 屏幕为黑屏，USB 枚举为 `04DA:2370`。
+- **打开服务菜单**：按 `MENU/SET`（第一屏是信息页，不是菜单）；翻到扳手（设置）页最后一页（4/4），
+  选 `ROM BACKUP`：备份选 `DSC→SD`，写回选 `SDALL→DSC(FORCE)`（不要选只校验、不写入的 `SDALL→DSC(ID CHECK)`）。
+- **不要混用**：刷机只按住回放键（▶）开机；旧归档中的「三键 ↑」「AF/AE LOCK + PLAYBACK + ↑」
   属于旧开发路线记录，不作为现行操作口径；历史详情见归档 `flash-legacy.md`。
 
 ## 4. 快速判断表
@@ -78,7 +78,7 @@
 
 | 禁止 | 原因 |
 |---|---|
-| 写 EEPROM 校准区 / `ADJFLAG` / `WBADJ`，或 `ROM BACKUP → SDALL→DSC(FORCE)` | 破坏校准 / 永久关闭更新入口 |
+| 写 EEPROM 校准区 / `ADJFLAG` / `WBADJ`，或把未核对/别人的三件套用 `ROM BACKUP → SDALL→DSC(FORCE)` 写回 | 破坏校准 / 永久关闭更新入口 |
 | 刷官方签名包到已刷项目固件的机身 / 跨机型刷写 | 更新会被拒或变砖 |
 | 刷写/写回中途断电、拔卡、开卡仓 | program 写坏后无安全 recovery |
 | 把 service mode 组合键或旧三键 ↑ 当刷机/救命兜底 | 用途不同；旧记录已过时，program 已死时也不可靠 |

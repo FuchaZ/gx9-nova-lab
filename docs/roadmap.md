@@ -1,6 +1,6 @@
 ﻿# 路线与下一步
 
-> 状态：**现行**（2026-12-18）。本文只排顺序；问题细节与判据见
+> 状态：**现行**（2026-12-22）。本文只排顺序；问题细节与判据见
 > [`open-issues.md`](open-issues.md)，现状见 [`status.md`](status.md)。
 > 旧 navv 路线（2026-12-15 前）的详细待办与飞行清单已归档，不再执行。
 
@@ -24,10 +24,19 @@
 | 自定义 LUT 直接 `.cube` | `A:\LUTS\` 任意文件名 `.cube`/`.CUB`（64 槽，UTF-8 TITLE，9³ 推荐）；旧 S5L 兼容；`NOVAUI_M` 单字库 135,022 B |
 | 安装工具 | 按用户指示暂停修改，留待专项优化（旧版仍可用 S5L） |
 
+## 1c. 本轮完成（2026-12-22）
+
+| 里程碑 | 结果 |
+|---|---|
+| Windows 安装助手 `gx9-win/` v1.4.0 | 内置 v15.2 载荷（`GX9LDR.BIN` 118,372 B / `26f1ac35…`、`NOVAUI.BIN` 135,022 B / `ea9d8d8e…`）；自定义 LUT 直接写 `.cube`（移除 S5L 烘焙）；引导固件一键下载校验/就近探测/手动选择；新增「恢复原厂（卸载 NOVA）」向导；相机操作步骤按真机实拍更正为「三键开机 → 按 MENU/SET 打开服务菜单 → 扳手（设置）页最后一页（4/4）→ ROM BACKUP → SDALL→DSC(FORCE)」并补充“请关闭相机，然后重新打开”正常提示；文案精简并移除“小白”字样；`/selftest` + `/uitest` 通过 |
+| 文档收敛 | 删除 7 篇上游 GX80 英文残留文档；重写 `gx9-win/assets/使用说明.txt`（同步 `res/usage.txt`）与 `gx9-win/README.md`；根 `README.md` / `docs/operations/install.md` / `docs/architecture.md` / `docs/README.md` 同步；`tools/check_docs_links.py` 0 broken |
+| 待办 | Windows 助手真机端到端：恢复原厂 → 首次安装 → v15.2 验收；`gx9-mac/` 仍 v1.3.1 未同步；在线下载本机未验收 |
+
 ## 2. 下一步
 
 1. **维护当前构建**：任何新构建先过 `build.sh`、`verify_gxld.py`、host 测试与真机验证，再更新
    README、[`status.md`](status.md) 与 Release；`gx9-win/` 官方安装工具的载荷锚点随当前构建同步。预算维持 `__bss_end ≤ 0x047df000`。
+   下一步优先：Windows 助手 v1.4.0 真机端到端验收（恢复原厂 → 首次安装 → v15.2 验收）；`gx9-mac/` 同步 1.4.0 另行安排。
 2. **结合 luminol**：读 [`analysis/luminol.md`](analysis/luminol.md) 与缺口清单
    [`analysis/luminol-gaps-2026-12-15.md`](analysis/luminol-gaps-2026-12-15.md)，在 nova-gx9 基座上
    选择可移植的软件层模式；FDL 文字接口（M3）是已知真缺口。

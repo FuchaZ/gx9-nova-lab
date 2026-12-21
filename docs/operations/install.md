@@ -1,7 +1,7 @@
 ﻿# 安装、升级与用卡（现行）
 
 > 状态：**现行**。本文是现行 nova-gx9 基座上部署流程的技术速查；
-> **面向小白 / 普通用户的官方安装工具**见 [`gx9-win/`](../../gx9-win/README.md)（「NOVA GX9 固件刷入助手」v1.3.1，Windows 原生向导，支持 DC-GX9 / 日版 DC-GX7MK3）；
+> **面向普通用户的官方安装工具**见 [`gx9-win/`](../../gx9-win/README.md)（「NOVA GX9 固件刷入助手」v1.4.0，Windows 原生向导，支持 DC-GX9 / 日版 DC-GX7MK3）；
 > 带完整操作说明与 AI Agent 提示词的面向用户版见根目录 [`README.md`](../../README.md)
 > 的 [部署方式总览](../../README.md#deploy-overview)、[升级/更新](../../README.md#upgrade)、
 > [首次安装](../../README.md#first-install) 与 [AI 提示词](../../README.md#ai-deploy)。
@@ -52,21 +52,25 @@
 ## 5. 写卡与回滚
 
 - 手动：先备份卡上将被覆盖的文件 → 复制到卡根（不能套文件夹）→ 安全弹出 → 插回相机 → 冷启动。
-- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.3.1**（C# WinForms，Windows 10/11）与 **`gx9-mac/`「NOVA GX9 固件刷入助手」v1.3.1**（纯 Python 标准库 + Tkinter，macOS 12+，Apple Silicon / Intel）：
-  - 首次安装 10 步 / 已解锁升级向导，内置 `GX9LDR.BIN` v15.0（含 DC-GX7MK3 机型白名单）、`NOVAUI.BIN`、解锁脚本与 LUT 烘焙；引导固件从 exe 附近（分享包 `03-首次安装（仅未解锁机身）/1-修改版引导层（必须先刷）` 等，递归深度 3）自动查找或手动选择；引导固件可为 `GX9__V15.bin` 或 `GX7M3V15.bin`；首次安装刷写页选择相机机型后，DC-GX9 写入卡根 `GX9__V15.bin`，日版 DC-GX7MK3 自动写入 `GX7M3V15.bin`（内容相同）；
-  - 只读选卡护栏（FAT32/exFAT 可移动盘，不写探测文件）、卷身份绑定、写前自动备份、写后读回校验、失败自动回滚；工具箱可恢复到任意一次写卡前；
-  - 集成独立 LUT 转换工具功能（顶栏独立「LUT 转换」入口 + 工具箱；拖拽、改名、照片格调、批次 `S5L.TXT`/`MAP.TXT`）；
-  - 工具箱可从 GitHub Release 检查/下载/校验最新 `GX9LDR.BIN`/`NOVAUI.BIN`（SHA-256 校验后启用，可启动时自动检查；只接受比当前载荷标签更新的 Release，不会降级到旧标签）；
-  - 构建：Windows 用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`；macOS 用 `PYTHON=<带 Tk 的 Python 3.12> bash gx9-mac/build-mac.sh` → `gx9-mac/dist/NOVA GX9 固件刷入助手.app`（GitHub Actions 工作流 `build-mac.yml` 分别构建 arm64 / x64 zip）；
+- **当前推荐安装工具：`gx9-win/`「NOVA GX9 固件刷入助手」v1.4.0**（C# WinForms，Windows 10/11）与 **`gx9-mac/`「NOVA GX9 固件刷入助手」v1.3.1**（纯 Python 标准库 + Tkinter，macOS 12+；尚未同步 1.4.0 改动）：
+  - 首次安装 / 已解锁升级 / 恢复原厂（卸载 NOVA）向导；Windows 版内置 `GX9LDR.BIN` v15.2 移植版（118,372 B / `26f1ac35…`，支持 DC-GX9 / 日版 DC-GX7MK3）、`NOVAUI.BIN`（135,022 B / `ea9d8d8e…`）、解锁脚本；
+  - 引导固件：Windows 版可从 `hoangphi01/novax9` v0.1.0 一键下载并校验 `GX9__V15.bin`（约 98 MB），也可自动探测程序旁（`素材\引导固件-修改版` 等，递归深度 3）或手动选择；按机型写入 `GX9__V15.bin` / 日版 `GX7M3V15.bin`；
+  - 自定义 LUT：Windows 版直接把 `.cube` 写入卡根 `LUTS\`（任意文件名，最多 64，写入 `TITLE` 作机内名称）；macOS 版仍为 S5L 烘焙；
+  - 只读选卡护栏（FAT32/exFAT 可移动盘，不写探测文件）、卷身份绑定、写前自动备份、写后读回核对、失败自动回滚；工具箱可恢复到任意一次写卡前；
+  - 自动更新：从 GitHub Release 下载并校验 `GX9LDR.BIN` / `NOVAUI.BIN`（只接受比当前载荷标签更新的 Release；不替换 exe，不下载引导固件）；
+  - 构建：Windows 用 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`（1.4.0 尚未发布 Release）；macOS 用 `PYTHON=<带 Tk 的 Python 3.12> bash gx9-mac/build-mac.sh` → `gx9-mac/dist/NOVA GX9 固件刷入助手.app`（GitHub Actions `build-mac.yml` 分别构建 arm64 / x64 zip）；
   - macOS 版使用 `/Volumes` + `diskutil info -plist` 只读探测 FAT32/exFAT 可移动卡，卷身份用 `VolumeUUID`/`DiskUUID` + 格式 + 容量绑定；未做 Apple 公证，首次打开需右键 → 打开或 `xattr -dr com.apple.quarantine`；LUT 用文件/文件夹选择（无拖拽）；
-  - 仍需在真实 SD 卡/真机做首次写入验证；首次真机使用请先用备用卡走一遍。
+  - Windows 版 1.4.0 仍需在真实 SD 卡/真机验证 v15.2 载荷与恢复原厂向导；首次真机使用请先备份卡并用备用卡走一遍。
 - 手动流程与 AI 提示词继续作为备用 / 高级方案保留；旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考。
 - 回滚/救回见 [`recovery.md`](recovery.md)。
 
 ## 6. 按键区分（service mode vs 刷机）
 
-- **进入 service mode / 工程菜单**：关机、插卡、模式转盘 `P`；按住 **右方向键（WB）+ 回放键（▶）+
-  AF/AE LOCK** 不放，再拨电源开关开机（service mode 为黑屏、USB `04DA:2370`）；开机后松开按键，
-  立即同时按 **AF/AE LOCK + MENU/SET + 左方向键** 进入工程菜单（`ROM BACKUP` 等）。
+- **进入 service mode**：关机、插卡、模式转盘 `P`；按住 **右方向键（WB）+ 回放键（▶）+
+  AF/AE LOCK** 不放，再拨电源开关开机（service mode 为黑屏、USB `04DA:2370`）；开机后松开按键。
+- **打开服务菜单**：按 `MENU/SET`（第一屏是信息页，不是菜单）；翻到扳手（设置）页最后一页（4/4），
+  选 `ROM BACKUP`：备份选 **`DSC→SD`**，写回选 **`SDALL→DSC(FORCE)`**
+  （不要选只校验、不写入的 `SDALL→DSC(ID CHECK)`；其他项不要点）。
 - **进入刷机 / 固件更新**：关机、满电插卡；**只按住回放键（▶）不放**，再拨电源开关开机 → 屏幕提示
   Ver. 1.6 更新 → 确认。**不要**用 service mode 的按键组合来触发刷机。
+- 旧记录中的 `AF/AE LOCK + MENU/SET + 左方向键` 是 service mode 的循环切页（诊断）组合，不是打开服务菜单的必需步骤。

@@ -44,8 +44,9 @@ namespace NovaGx9
                     Consts.IsBootFilename("GX7M3V15.bin") &&
                     !Consts.IsBootFilename("GX9__V16.bin") &&
                     !Consts.IsBootFilename("GX9LDR.BIN"), "");
+                Check("boot download target", BootDownload.TargetPath.EndsWith(Path.Combine("素材", "引导固件-修改版", Consts.BootName), StringComparison.OrdinalIgnoreCase) &&
+                    BootDownload.DirectUrl.EndsWith("/v0.1.0/GX9__V15.bin", StringComparison.Ordinal), BootDownload.TargetPath);
                 Check("embedded policy script", Assets.Has(Assets.ResPolicy) && Assets.Get(Assets.ResPolicy).Length == 15743, "");
-                Check("embedded bake script", Assets.Has(Assets.ResBake) && Assets.Get(Assets.ResBake).Length == 15388, "");
                 Check("embedded usage text", Assets.Has(Assets.ResHelp), "");
 
                 string extracted = Assets.EnsurePayloadExtracted();
@@ -68,19 +69,47 @@ namespace NovaGx9
                 Check("policy byte diff count", er.ChangedBytes == 1, er.ChangedBytes + " byte(s)");
                 Check("policy length preserved", new FileInfo(fixPath).Length == new FileInfo(unlocked).Length, "");
 
-                // ---- LUT baker ----
+                // ---- .cube direct LUT (v15.2 firmware reads LUTS\*.cube / *.CUB) ----
                 string cubePath = Path.Combine(outDir, "test-pattern.cube");
                 WriteTestCube(cubePath, 5);
-                LutBaker.Cube cube = LutBaker.ReadCube(cubePath);
-                Check("cube parse", cube.Size == 5 && cube.Rows.Count == 125, "size " + cube.Size);
-                byte[] blob = LutBaker.MakeS5L(cube, "Test Pattern", 17, cube.PhotoStyle);
-                string s5lPath = Path.Combine(outDir, "test.S5L");
-                File.WriteAllBytes(s5lPath, blob);
-                Check("S5L size", blob.Length == Consts.S5L17Size, blob.Length + " B");
-                LutBaker.InspectResult info = LutBaker.Inspect(s5lPath);
-                Check("S5L inspect", info.Ok, info.Text);
-                byte[] again = LutBaker.MakeS5L(LutBaker.ReadCube(cubePath), "Test Pattern", 17, 0);
-                Check("S5L deterministic", Fs.EqualsHash(Fs.Sha256Bytes(blob), Fs.Sha256Bytes(again)), Fs.ShortHash(Fs.Sha256Bytes(blob)));
+                CubeInfo cube = CubeFile.Read(cubePath);
+                Check("cube parse", cube.Size == 5 && cube.Rows == 125 && cube.Title == "Test Pattern",
+                    "size " + cube.Size + " title=" + cube.Title);
+                byte[] titled = CubeFile.WithTitle(File.ReadAllBytes(cubePath), "My Warm Look");
+                string titledPath = Path.Combine(outDir, "test-titled.cube");
+                File.WriteAllBytes(titledPath, titled);
+                CubeInfo titledInfo = CubeFile.Read(titledPath);
+                Check("cube title replace", titledInfo.Title == "My Warm Look" && titledInfo.Size == 5 && titledInfo.Rows == 125,
+                    titledInfo.Title);
+                string titledText = Encoding.UTF8.GetString(titled);
+                int titleCount = 0;
+                for (int ti = titledText.IndexOf("TITLE \"", StringComparison.Ordinal); ti >= 0; ti = titledText.IndexOf("TITLE \"", ti + 1, StringComparison.Ordinal))
+                    titleCount++;
+                Check("cube title line is unique", titleCount == 1, titleCount + " line(s)");
+                string noTitlePath = Path.Combine(outDir, "no-title.cube");
+                string noTitleText = Encoding.UTF8.GetString(File.ReadAllBytes(cubePath))
+                    .Replace("TITLE \"Test Pattern\"\r\n", "").Replace("TITLE \"Test Pattern\"\n", "");
+                File.WriteAllText(noTitlePath, noTitleText, new UTF8Encoding(false));
+                byte[] inserted = CubeFile.WithTitle(File.ReadAllBytes(noTitlePath), "Inserted");
+                string insertedPath = Path.Combine(outDir, "inserted.cube");
+                File.WriteAllBytes(insertedPath, inserted);
+                Check("cube title insert", CubeFile.Read(insertedPath).Title == "Inserted", "");
+                Check("cube title insert keeps data bytes",
+                    inserted.Length == File.ReadAllBytes(noTitlePath).Length + "TITLE \"Inserted\"\n".Length,
+                    inserted.Length + " B");
+                string longName = "很长的中文机内名称测试超过二十五个字节";
+                string expectedTitle = CubeFile.ExpectedTitle(longName);
+                Check("cube title truncates to 25 UTF-8 bytes",
+                    Encoding.UTF8.GetByteCount(expectedTitle) <= CubeFile.TitleMaxBytes && expectedTitle.Length > 0,
+                    expectedTitle + " bytes=" + Encoding.UTF8.GetByteCount(expectedTitle));
+                Check("cube card filename rules",
+                    CubeFile.IsValidCardName("1.cube") && CubeFile.IsValidCardName("Kodak 2383.CUB") &&
+                    CubeFile.IsValidCardName("1.CUB") &&
+                    CubeFile.IsValidCardName(new string('a', 50) + ".cube") &&
+                    !CubeFile.IsValidCardName(".cube") && !CubeFile.IsValidCardName("x.txt") &&
+                    !CubeFile.IsValidCardName("a/b.cube") &&
+                    !CubeFile.IsValidCardName(new string('a', 52) + ".cube"),
+                    "");
 
                 // ---- card operations on a fake card root ----
                 string card = Path.Combine(outDir, "fake-sd");
@@ -99,11 +128,13 @@ namespace NovaGx9
                 Check("runtime write", written.Count == 2 &&
                     Fs.EqualsHash(written[0].Sha, Consts.LdrSha) && Fs.EqualsHash(written[1].Sha, Consts.UiSha),
                     Fs.ShortHash(written[0].Sha) + " / " + Fs.ShortHash(written[1].Sha));
-                CardOps.WriteS5L(card, 3, blob);
-                string lutPath = Path.Combine(card, "LUTS", "3.S5L");
-                Check("LUT write", File.Exists(lutPath) && new FileInfo(lutPath).Length == Consts.S5L17Size, "");
-                CardOps.WriteLutManifest(card);
-                Check("LUT manifest", File.ReadAllText(Path.Combine(card, "LUTS", "S5L.TXT")).Contains("3.S5L"), "");
+                Fs.EnsureDir(Path.Combine(card, "LUTS"));
+                string lutPath = Path.Combine(card, "LUTS", "3.cube");
+                File.WriteAllBytes(lutPath, titled);
+                Check("LUT write", File.Exists(lutPath) && CubeFile.Read(lutPath).Title == "My Warm Look", "");
+                int cubeCount, s5lCount;
+                CardOps.LutCounts(card, out cubeCount, out s5lCount);
+                Check("LUT counts", cubeCount == 1 && s5lCount == 0, cubeCount + " cube / " + s5lCount + " s5l");
                 Check("occupied slots", CardOps.OccupiedSlots(card).Contains(3), "");
 
                 // ---- read-only guard + transaction backup / rollback / restore ----
@@ -117,11 +148,11 @@ namespace NovaGx9
                 {
                     File.WriteAllText(Path.Combine(card, "GX9LDR.BIN"), "before-tx");
                     File.WriteAllText(Path.Combine(card, "NOVAUI.CFG"), "legacy-before-tx");
-                    string skip = Path.Combine(card, "LUTS", "9.S5L");
+                    string skip = Path.Combine(card, "LUTS", "9.cube");
                     if (File.Exists(skip)) File.Delete(skip);
                     CardTx tx = CardTx.Begin(card, "selftest 写卡事务", true);
                     tx.WriteBytes("GX9LDR.BIN", Encoding.UTF8.GetBytes("tx-new-ldr"));
-                    tx.WriteBytes("LUTS/9.S5L", blob);
+                    tx.WriteBytes("LUTS/9.cube", titled);
                     tx.Delete("NOVAUI.CFG");
                     tx.Commit();
                     Check("tx write + commit",
@@ -131,12 +162,12 @@ namespace NovaGx9
 
                     CardTx tx2 = CardTx.Begin(card, "selftest 回滚", true);
                     tx2.WriteBytes("GX9LDR.BIN", Encoding.UTF8.GetBytes("will-rollback"));
-                    tx2.WriteBytes("LUTS/10.S5L", blob);
+                    tx2.WriteBytes("LUTS/10.cube", titled);
                     List<string> rbErr = tx2.Rollback();
                     Check("tx rollback restores old bytes",
                         rbErr.Count == 0 &&
                         File.ReadAllText(Path.Combine(card, "GX9LDR.BIN")) == "tx-new-ldr" &&
-                        !File.Exists(Path.Combine(card, "LUTS", "10.S5L")),
+                        !File.Exists(Path.Combine(card, "LUTS", "10.cube")),
                         rbErr.Count == 0 ? "ok" : string.Join(";", rbErr.ToArray()));
 
                     string restoreMsg;
@@ -150,7 +181,11 @@ namespace NovaGx9
                     Check("whitelist rejects unknown paths",
                         !CardTx.IsWhitelisted("..\\evil.txt") &&
                         !CardTx.IsWhitelisted("GX9CFG.TXT") &&
+                        !CardTx.IsWhitelisted("LUTS/notes.txt") &&
+                        !CardTx.IsWhitelisted("LUTS/.cube") &&
                         CardTx.IsWhitelisted("LUTS/64.S5L") &&
+                        CardTx.IsWhitelisted("LUTS/3.cube") &&
+                        CardTx.IsWhitelisted("LUTS/My Warm Look.CUB") &&
                         CardTx.IsWhitelisted("GX9LDR.BIN"), "");
                     Check("JP boot filenames whitelisted",
                         CardTx.IsWhitelisted("GX9__V15.bin") &&
@@ -171,35 +206,31 @@ namespace NovaGx9
                     CardTx.TxRootOverride = "";
                 }
 
-                // ---- integrated LUT naming / style rules ----
+                // ---- LUT title naming rules (25-byte UTF-8, -2/-3 disambiguation) ----
                 string cube2 = Path.Combine(outDir, "naming-test.cube");
                 File.Copy(cubePath, cube2, true);
                 string rawCube = File.ReadAllText(cube2, Encoding.UTF8);
                 rawCube = rawCube.Replace("Test Pattern", "Warm (STD)");
                 File.WriteAllText(cube2, rawCube, new UTF8Encoding(false));
-                LutTitlePlan meta = LutNaming.ReadCubeMeta(cube2);
-                Check("LUT name/style meta", meta.DefaultTitle == "Warm (STD)" && meta.AutoStyle == LutBaker.StyleFromToken("STD"),
-                    meta.DefaultTitle + " style=" + meta.AutoStyle);
+                LutTitlePlan meta = LutNaming.ReadMeta(cube2);
+                Check("LUT name meta", meta.DefaultTitle == "Warm (STD)", meta.DefaultTitle);
                 Dictionary<string, string> noOverrides = new Dictionary<string, string>();
-                Dictionary<string, string> clearStyle = new Dictionary<string, string>();
-                clearStyle[LutNaming.Key(cube2)] = "NONE";
-                List<LutTitlePlan> clearPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2 }), noOverrides, clearStyle);
-                Check("LUT style none clears title suffix", clearPlans[0].Title == "Warm" && clearPlans[0].StyleCode == 0,
-                    clearPlans[0].Title + " style=" + clearPlans[0].StyleCode);
+                List<LutTitlePlan> plainPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2 }), noOverrides);
+                Check("LUT default title", plainPlans[0].Title == "Warm (STD)", plainPlans[0].Title);
                 string cube3 = Path.Combine(outDir, "naming-test2.cube");
                 File.Copy(cube2, cube3, true);
                 Dictionary<string, string> dupTitles = new Dictionary<string, string>();
                 dupTitles[LutNaming.Key(cube2)] = "SameName";
                 dupTitles[LutNaming.Key(cube3)] = "SameName";
-                List<LutTitlePlan> dupPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2, cube3 }), dupTitles, noOverrides);
+                List<LutTitlePlan> dupPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2, cube3 }), dupTitles);
                 Check("LUT duplicate titles get -2", dupPlans[0].Title == "SameName" && dupPlans[1].Title == "SameName-2",
                     dupPlans[0].Title + " / " + dupPlans[1].Title);
-                string longTitle = "很长的中文机内名称测试超过二十三个字节";
+                string longTitle2 = "很长的中文机内名称测试超过二十五个字节";
                 Dictionary<string, string> longTitles = new Dictionary<string, string>();
-                longTitles[LutNaming.Key(cube2)] = longTitle;
-                List<LutTitlePlan> longPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2 }), longTitles, noOverrides);
-                Check("LUT title truncates to 23 UTF-8 bytes",
-                    Encoding.UTF8.GetByteCount(longPlans[0].Title) <= 23 && longPlans[0].Title.Length > 0,
+                longTitles[LutNaming.Key(cube2)] = longTitle2;
+                List<LutTitlePlan> longPlans = LutNaming.BuildPlans(new List<string>(new string[] { cube2 }), longTitles);
+                Check("LUT title truncates to 25 UTF-8 bytes",
+                    Encoding.UTF8.GetByteCount(longPlans[0].Title) <= 25 && longPlans[0].Title.Length > 0,
                     longPlans[0].Title + " bytes=" + Encoding.UTF8.GetByteCount(longPlans[0].Title));
 
                 // ---- firmware classification (only when a payload is present) ----
@@ -289,6 +320,7 @@ namespace NovaGx9
                 Application.SetCompatibleTextRenderingDefault(false);
                 Shoot(InstallMode.Upgrade, outDir, "upgrade", boot);
                 Shoot(InstallMode.FirstInstall, outDir, "first", boot);
+                Shoot(InstallMode.Restore, outDir, "restore", boot);
                 Console.WriteLine("UI TEST DONE -> " + outDir);
                 return 0;
             }
@@ -408,25 +440,6 @@ namespace NovaGx9
                 catch (Exception ex)
                 {
                     LogException(outDir, prefix + "-tools", ex);
-                }
-                try
-                {
-                    using (LutBatchForm lf = new LutBatchForm())
-                    {
-                        lf.Show();
-                        Application.DoEvents();
-                        Thread.Sleep(250);
-                        using (Bitmap bmp = new Bitmap(lf.Width, lf.Height))
-                        {
-                            lf.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
-                            bmp.Save(Path.Combine(outDir, prefix + "-luttool.png"), ImageFormat.Png);
-                        }
-                        lf.Close();
-                    }
-                }
-                catch (Exception ex)
-                {
-                    LogException(outDir, prefix + "-luttool", ex);
                 }
                 f.Close();
             }

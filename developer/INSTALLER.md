@@ -1,7 +1,7 @@
 # The NOVA Installer, for developers
 
 How the installer is built, what it does to a camera, the rules that keep that safe, and how to rebuild and test it.
-The user guide is [docs/installation-first-time.md](../docs/installation-first-time.md); the rest of the developer
+The user guide is [docs/installation-first-time.md](https://github.com/frxncyyy/nova/blob/main/docs/installation-first-time.md) (upstream); the rest of the developer
 documentation is [DEVELOPERS.md](DEVELOPERS.md).
 
 > The installer **rewrites a camera's firmware**. Keep the rules in [section 4](#4-the-safety-rules): read-only until

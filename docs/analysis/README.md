@@ -9,6 +9,7 @@
 | 文档 | 内容 |
 |---|---|
 | [`nova-gx9.md`](nova-gx9.md) | 基座 NOVA GX9 v15.0（`xwx-maker/nova` `nova-gx9`）与底包来源 hash 核对（§3.1 / §5） |
+| [`upstream-v15.3-gaps.md`](upstream-v15.3-gaps.md) | 上游 NOVA GX9 v15.3 相对 v15.2 的改动盘点、与本地 v15.2-port 的冲突面与逐项移植评估（只读分析） |
 | [`lut-float-nova-gx9.md`](lut-float-nova-gx9.md) | 现行 LUT 浮窗 v2：接入点、渲染/按键/数据/清理、纯自定义 LUT 记录与真机验证 |
 | [`s5l-lut.md`](s5l-lut.md) | S5L 17³ → GX9 9³ 烘焙、子集与切表 |
 | [`s5-helper-research-2026-12-15.md`](s5-helper-research-2026-12-15.md) | S5 助手 3.2.2 只读调研（`gx9-tool` 方案参考） |

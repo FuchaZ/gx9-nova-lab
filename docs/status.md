@@ -1,8 +1,8 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-20 更新：`feat/v15.2-port` 分支完成上游 NOVA GX9 **v15.2** 移植与自定义 LUT 直接 `.cube` 化；
+> 状态：**现行**（2026-12-22 更新：`feat/v15.2-port` 分支完成上游 NOVA GX9 **v15.2** 移植与自定义 LUT 直接 `.cube` 化；
 > 本地构建 `GX9LDR.BIN` 118,372 B / `26f1ac35…`、`NOVAUI.BIN` 135,022 B / `ea9d8d8e…`；host / ARM 模拟 / 模拟器全部通过，**待真机复测**。
-> 安装工具当前保持原状（旧助手仍烘焙 S5L，固件兼容读取）；安装工具专项优化另行安排。
+> **Windows 安装助手 `gx9-win/` 已升级 v1.4.0**（v15.2 载荷、直接 `.cube`、引导固件一键下载/就近探测/手动选择、恢复原厂向导、文案精简）；`gx9-mac/` 暂未同步（仍 v1.3.1、S5L 烘焙）。下一步：真机端到端（恢复原厂 → 首次安装 → v15.2 验收）。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0. 当前路线
@@ -21,8 +21,8 @@
   距 `0x047df000` 余 **92,432 B**（距 `0x047e0000` 余 96,528 B）。
 - **配套 UI**：`NOVAUI.BIN`（单一大字库 M：MiSans-Medium 629 汉字 / 737 字形，2-bit AA，F0=F1=F2）
   `ea9d8d8e05ec9a8ccd60bd49e055c980661c018a91cce4b1bc63d7ec1d13e976` / 135,022 B；`check_v14` 0 缺字。
-- **安装工具**：`gx9-win/`、`gx9-mac/` 本轮**未修改**（旧版仍写入 `N.S5L`，新固件兼容读取；其大量已知问题与直接 `.cube`/TITLE 等改动留待专项优化）。
-- **发布**：尚未发布 v15.2 新 Release；GitHub Release `gx9-nova-v15.0.1` 仍是 v15.0 移植版。
+- **安装工具**：**Windows `gx9-win/` 已升级到 1.4.0**（`/selftest` + `/uitest` 通过，2026-12-22）：内置 v15.2 载荷；自定义 LUT 直接写 `.cube`（移除 S5L 烘焙）；引导固件一键下载校验/就近探测/手动选择；新增「恢复原厂（卸载 NOVA）」向导；解锁安全策略页按真机改用服务菜单步骤（三键开机 → 按 MENU/SET 打开服务菜单 → 扳手（设置）页最后一页（4/4）→ ROM BACKUP → SDALL→DSC(FORCE)）并补充“请关闭相机，然后重新打开”正常重启提示；文案精简。`gx9-mac/` 暂未同步（仍 v1.3.1、S5L 烘焙、旧 v15.0.1 载荷）。
+- **发布**：尚未发布 v15.2 新 Release，Windows 助手 1.4.0 也未发新 Release；GitHub Release `gx9-nova-v15.0.1` 仍是 v15.0 移植版。
 
 ## 1. 固件与加载
 
@@ -31,7 +31,7 @@
 | 相机 | Panasonic Lumix DC-GX9 / DC-GX7MK3（GX7 Mark III，`MC282`；基座在国行 DC-GX9 单台验证） |
 | 官方固件 | v1.5（`0x0151`；`firmware/GX9__V15.bin`，SHA-256 `c08354c9…`） |
 | 现行 flash | 修改版持久化引导固件：DC-GX9 用 `GX9__V15.bin`，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线；Ver 1.6 包头 `0x0160` / `e74d9bc9…`） |
-| EEPROM | policy `0x0001`（`gx9_setpolicy.py` 解锁 1 字节后 `ROM BACKUP → SD→DSC` 写回） |
+| EEPROM | policy `0x0001`（`gx9_setpolicy.py` 解锁 1 字节后，服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` 写回） |
 | 运行载荷 | `A:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C | 1`；无自搬运） |
 
 ### 卡上运行时文件（2026-12-20 本地构建，v15.2 移植版，待真机复测）
@@ -70,7 +70,7 @@
 - 33³/65³ `.cube` 解析较慢（9³ 推荐、17³ 可用）；UI 已移除「界面大小」并固定最大字号。
 - 水平仪 HUD 开关仅四向姿态有效；EVF/HDMI 非 1:1 不绘制浮窗。
 - 屏显校色参数仅本次会话有效；极简 HUD 直方图需开启原厂直方图显示。
-- 安装工具（gx9-win / gx9-mac）本轮未改，仍烘焙 S5L；待专项优化（见 roadmap）。
+- 安装工具：Windows `gx9-win/` 1.4.0 已改为直接 `.cube` + 引导固件下载/探测 + 恢复原厂向导（`/selftest` + `/uitest` 通过，待真机端到端验收）；`gx9-mac/` 仍 v1.3.1（S5L 烘焙，未同步）。
 - 单台国行 GX9 / 官方 v1.5 验证；不保证其他区域或批次。
 
 ## 5. 证据与入口

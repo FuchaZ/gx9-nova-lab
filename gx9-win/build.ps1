@@ -17,8 +17,9 @@ $res = @(
   "/resource:$resDir\GX9LDR.BIN,res.GX9LDR.BIN",
   "/resource:$resDir\NOVAUI.BIN,res.NOVAUI.BIN",
   "/resource:$resDir\gx9_setpolicy.py,res.gx9_setpolicy.py",
-  "/resource:$resDir\bake_s5l_gx9.py,res.bake_s5l_gx9.py",
   "/resource:$resDir\usage.txt,res.usage.txt",
+  "/resource:$resDir\demo-rom-backup-menu.jpg,res.demo-rom-backup-menu.jpg",
+  "/resource:$resDir\demo-rom-backup-submenu.jpg,res.demo-rom-backup-submenu.jpg",
   "/resource:$PSScriptRoot\app.ico,res.app.ico"
 )
 foreach ($r in $res) {

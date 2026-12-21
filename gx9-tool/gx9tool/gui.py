@@ -70,9 +70,9 @@ PIPE_UPDATE_STEPS = (
 )
 PIPE_INSTALL_STEPS = (
     ("确认相机与 SD 卡", "机型 / 固件 / 满电 / 格式化"),
-    ("相机导出原始数据", "工程菜单备份 EEPROM 到 SD 卡"),
+    ("相机导出原始数据", "服务菜单备份 EEPROM 到 SD 卡"),
     ("生成解锁文件并写入 SD 卡", "自动生成解锁版 GX9F + 三件套"),
-    ("相机写回解锁状态", "工程菜单 SD → DSC，然后清理卡上数据"),
+    ("相机写回解锁状态", "服务菜单 SDALL→DSC(FORCE)，然后清理卡上数据"),
     ("写入修改版引导固件", "把 GX9__V15.bin 写到 SD 卡"),
     ("相机刷写 Ver 1.6", "只按回放键开机，等待约 2 分钟"),
     ("写入运行程序", "GX9LDR.BIN + NOVAUI.BIN（可选 LUT）"),
@@ -97,7 +97,7 @@ GUIDE_DESCS = {
     1: "确认相机型号是 DC-GX9 / GX7 Mark III，固件版本是 Ver. 1.5；电池满电；先在相机里格式化 SD 卡。",
     2: "把相机导出的 GX9F.TXT、GX9A.TXT、GX9U.TXT 三个文件备份到电脑，永久保存。",
     3: "用你的解锁脚本把 GX9F.TXT 里的一个字节改成解锁状态，然后把三个文件写回 SD 卡。",
-    4: "在相机工程菜单里选择 ROM BACKUP → SD→DSC，把解锁状态写回相机；完成后由程序帮你删除 SD 卡上的三个文件。",
+    4: "在相机服务菜单里选择 ROM BACKUP → SDALL→DSC(FORCE)，把解锁状态写回相机；完成后由程序帮你删除 SD 卡上的三个文件。",
     5: "程序把 GX9__V15.bin 写入 SD 卡；你在相机上按住回放键开机，确认 Ver. 1.6 更新。刷写约 2 分钟，完成后删除 SD 卡上的固件文件。",
     6: "程序把 GX9LDR.BIN、NOVAUI.BIN 等写入 SD 卡并清理旧版遗留文件；拔掉电池约 30 秒再开机，长按 MENU/SET 进入 NOVA GX9。",
 }
@@ -925,7 +925,7 @@ class Gx9ToolApp:
         self.pipe_secondary_btn.pack(anchor="w", pady=(5, 0))
         self.pipe_secondary_btn.pack_forget()
         _label(rb, "写卡前会先显示清单并自动备份到电脑；写完自动核对，失败自动还原。"
-                   "相机上的工程菜单写回和刷机由你按提示手动操作，程序不会自动刷写。",
+                   "相机上的服务菜单写回和刷机由你按提示手动操作，程序不会自动刷写。",
                8, False, MUTED, CARD_BG, wraplength=1100).pack(anchor="w", pady=(5, 0))
         self.pipe_start_frame = self.pipe_setup_frame
 
@@ -1272,7 +1272,7 @@ class Gx9ToolApp:
         cC = _card(grid); cC.grid(row=0, column=2, sticky="nsew", padx=(6, 0), pady=0)
         bC = _card_body(cC, padx=14, pady=12)
         _label(bC, "C · 彻底恢复原厂", 12, True, TEXT, CARD_BG).pack(anchor="w")
-        _label(bC, "先把你自己备份的相机原始数据写回 SD 卡，在相机工程菜单选 ROM BACKUP → SD→DSC 写回；"
+        _label(bC, "先把你自己备份的相机原始数据写回 SD 卡，在相机服务菜单选 ROM BACKUP → SDALL→DSC(FORCE) 写回；"
                    "然后刷回松下官方 v1.5 固件。注意：不要使用别人的备份文件。", 9, False, MUTED, CARD_BG, wraplength=310).pack(anchor="w", pady=(6, 10))
         _btn(bC, "准备相机原始数据写回文件…", self.recovery_trio_flow, "primary", small=True).pack(fill="x", pady=(0, 5))
         _btn(bC, "准备官方 v1.5 固件…", self.recovery_official_flow, "secondary", small=True).pack(fill="x")
@@ -1318,9 +1318,9 @@ class Gx9ToolApp:
             ]),
             ("首次安装（8 步流水线）", [
                 "01 确认相机是 DC-GX9 / GX7 Mark III、固件 Ver 1.5、电池满电、卡已格式化；",
-                "02 相机工程菜单 ROM BACKUP → DSC→SD 导出数据，回电脑点按钮备份；",
+                "02 相机服务菜单 ROM BACKUP → DSC→SD 导出数据，回电脑点按钮备份；",
                 "03 点按钮自动生成解锁版 GX9F.TXT 并写入 SD 卡三件套；",
-                "04 相机工程菜单 ROM BACKUP → SD→DSC 写回，回电脑点按钮清理三件套；",
+                "04 相机服务菜单 ROM BACKUP → SDALL→DSC(FORCE) 写回，回电脑点按钮清理三件套；",
                 "05 点按钮把修改版引导固件写入 SD 卡；",
                 "06 相机上按住回放键 ▶ 开机确认 Ver. 1.6 更新（约 2 分钟），回电脑点按钮删除固件；",
                 "07 点按钮把运行程序（以及可选的分享包 LUT）写入 SD 卡；",
@@ -1329,7 +1329,7 @@ class Gx9ToolApp:
             ("需要还原时", [
                 "· 想暂时不用：拔掉 SD 卡，或者开机时按住 DISP 约 1 秒。",
                 "· 想还原 SD 卡：到“回滚与恢复”点“恢复到最近一次写卡前…”。",
-                "· 想彻底恢复原厂：准备你备份的相机原始数据，在相机工程菜单里写回，然后刷回官方 v1.5 固件。",
+                "· 想彻底恢复原厂：准备你备份的相机原始数据，在相机服务菜单里写回，然后刷回官方 v1.5 固件。",
                 "· 相机黑屏或反复重启：拔掉电池至少 2 分钟，再按 docs/operations/recovery.md 的步骤处理。",
             ]),
             ("备份和日志", [
@@ -2765,7 +2765,7 @@ class Gx9ToolApp:
             if res.get("result"):
                 msg += f"\n\n已自动备份到电脑：{res['result'].get('backup_dir')}"
             if res.get("ok"):
-                messagebox.showinfo("第 3 步完成", msg + "\n\n下一步：把 SD 卡插回相机，在工程菜单选 ROM BACKUP → SD→DSC 写回。", parent=self.root)
+                messagebox.showinfo("第 3 步完成", msg + "\n\n下一步：把 SD 卡插回相机，在服务菜单选 ROM BACKUP → SDALL→DSC(FORCE) 写回。", parent=self.root)
             else:
                 messagebox.showwarning("第 3 步没有完成", msg, parent=self.root)
 
@@ -2776,12 +2776,12 @@ class Gx9ToolApp:
         self._select_guide_step(4)
         if not messagebox.askyesno(
             "第 4 步：确认已经写回",
-            "请确认：你已经在相机工程菜单完成 ROM BACKUP → SD→DSC 写回，并且相机已关机取卡。\n\n"
+            "请确认：你已经在相机服务菜单完成 ROM BACKUP → SDALL→DSC(FORCE) 写回，并且相机已关机取卡。\n\n"
             "如果还没有完成，请先点“否”去相机上操作。已经完成写回了吗？",
             parent=self.root,
         ):
             return
-        self._guide_mark(4, "用户确认相机 SD→DSC 写回完成")
+        self._guide_mark(4, "用户确认相机 SDALL→DSC(FORCE) 写回完成")
         if not messagebox.askyesno(
             "删除 SD 卡上的三个文件",
             "现在删除 SD 卡上的 GX9F.TXT、GX9A.TXT、GX9U.TXT 吗？\n"
@@ -2971,7 +2971,7 @@ class Gx9ToolApp:
             "",
             "将把你备份的 GX9F.TXT、GX9A.TXT、GX9U.TXT 写入 SD 卡（先备份现有文件，写完后核对）。",
             "⚠ 只能使用你自己的原厂备份，不要使用别人的备份文件！",
-            "写卡后请把 SD 卡插回相机，在工程菜单选 ROM BACKUP → SD→DSC 写回；完成后删除 SD 卡上的三个数据文件。",
+            "写卡后请把 SD 卡插回相机，在服务菜单选 ROM BACKUP → SDALL→DSC(FORCE) 写回；完成后删除 SD 卡上的三个数据文件。",
         ]
         if ps:
             try:
@@ -2991,7 +2991,7 @@ class Gx9ToolApp:
             if res.get("result"):
                 msg += f"\n\n已自动备份到电脑：{res['result'].get('backup_dir')}"
             if res.get("ok"):
-                messagebox.showinfo("相机原始数据写回文件已准备", msg + "\n\n下一步：把 SD 卡插回相机，在工程菜单选 ROM BACKUP → SD→DSC 写回；"
+                messagebox.showinfo("相机原始数据写回文件已准备", msg + "\n\n下一步：把 SD 卡插回相机，在服务菜单选 ROM BACKUP → SDALL→DSC(FORCE) 写回；"
                                     "完成后删除 SD 卡上的三个数据文件。", parent=self.root)
             else:
                 messagebox.showwarning("准备相机原始数据写回文件", msg, parent=self.root)
@@ -3459,10 +3459,10 @@ class Gx9ToolApp:
                 "title": "在相机上导出原始数据",
                 "body": "现在操作相机（跟着按一遍）：\n\n"
                         "1. 关机，插入 SD 卡，模式转盘拨到 P。\n"
-                        "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机。\n"
-                        "3. 屏幕黑屏后，松开所有按键。\n"
-                        "4. 立即同时按 [AF/AE LOCK] + [MENU/SET] + [左方向键] → 进入工程菜单。\n"
-                        "5. 用方向键选择「ROM BACKUP」→「DSC → SD」。\n"
+                        "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机（进入 service mode，黑屏正常）。\n"
+                        "3. 开机后松开所有按键，按 [MENU/SET] 打开服务菜单（第一屏是信息页，不是菜单）。\n"
+                        "4. 翻到扳手（设置）页最后一页（4/4），选择「ROM BACKUP」。\n"
+                        "5. 选择「DSC → SD」。\n"
                         "6. 等完成后关机，取出 SD 卡，插到电脑读卡器。\n\n"
                         "然后点下面按钮：程序会读取卡上的 GX9F.TXT / GX9A.TXT / GX9U.TXT，并永久备份到电脑。",
                 "action_text": "已导出，读取并备份到电脑",
@@ -3485,9 +3485,9 @@ class Gx9ToolApp:
                 "title": "在相机上写回解锁状态",
                 "body": "把 SD 卡插回相机，完成解锁写回：\n\n"
                         "1. 关机，插入 SD 卡，模式转盘拨到 P，电池满电。\n"
-                        "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机。\n"
-                        "3. 屏幕黑屏后松开，立即同时按 [AF/AE LOCK] + [MENU/SET] + [左方向键] 进入工程菜单。\n"
-                        "4. 选择「ROM BACKUP」→「SD → DSC」，等待写回完成（不要断电/拔卡）。\n"
+                        "2. 同时按住 [右方向键 WB] + [回放键 ▶] + [AF/AE LOCK] 不放，再拨电源开关开机（进入 service mode，黑屏正常）。\n"
+                        "3. 开机后松开按键，按 [MENU/SET] 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）。\n"
+                        "4. 选择「ROM BACKUP」→「SDALL → DSC(FORCE)」（不要选只校验、不写入的「SDALL → DSC(ID CHECK)」），等待写回完成（不要断电/拔卡）。\n"
                         "5. 写回完成后关机，取出 SD 卡，插回电脑读卡器。\n\n"
                         "完成后点下面按钮：程序会先备份，再删除 SD 卡上的 GX9F.TXT / GX9A.TXT / GX9U.TXT"
                         "（电脑里的母版永久保留）。",
@@ -3915,7 +3915,7 @@ class Gx9ToolApp:
         lines = [
             "SD 卡：" + self._pipe_target_desc(),
             "",
-            "请确认：你已经在相机工程菜单完成「ROM BACKUP → SD → DSC」写回，并且相机已关机取卡、把卡插回电脑。",
+            "请确认：你已经在相机服务菜单完成「ROM BACKUP → SDALL→DSC(FORCE)」写回，并且相机已关机取卡、把卡插回电脑。",
             "",
             "点确认后，程序会先备份，再删除 SD 卡上的 GX9F.TXT / GX9A.TXT / GX9U.TXT。",
             "电脑里的原始数据母版不会被删除。",

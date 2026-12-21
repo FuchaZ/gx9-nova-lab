@@ -91,7 +91,6 @@ namespace NovaGx9
             tabs.Font = T.FBody;
             tabs.Padding = new Point(S(20), S(6));
 
-            tabs.TabPages.Add(BuildLutTab());
             tabs.TabPages.Add(BuildPolicyTab());
             tabs.TabPages.Add(BuildHashTab());
             tabs.TabPages.Add(BuildScriptTab());
@@ -144,29 +143,6 @@ namespace NovaGx9
             return b;
         }
 
-        TabPage BuildLutTab()
-        {
-            TabPage p = NewTab("LUT 烘焙");
-            int m = S(20);
-            int width = S(w) - m * 2;
-            p.Controls.Add(Lbl("LUT 转换工具（cube → S5L，已集成独立版功能）", m, S(18), width, true));
-            Label desc = Lbl("支持把 .cube 文件 / 文件夹拖进窗口；逐行修改机内名称（23 字节上限，重名自动 -2/-3）；" +
-                "照片格调保留原标注 / 不标注 / 16 种指定；每批自动新建 S5L_日期_时间 输出目录并生成 N.S5L + S5L.TXT + MAP.TXT。只做本地转换，不写 SD 卡。",
-                m, S(56), width, false);
-            desc.Height = S(70);
-            p.Controls.Add(desc);
-            RButton open = Btn("打开 LUT 转换工具…", m, S(140), S(260), true);
-            open.Click += delegate
-            {
-                using (LutBatchForm f = new LutBatchForm()) f.ShowDialog(this);
-            };
-            p.Controls.Add(open);
-            Label tip = Lbl("首次安装 / 已解锁升级流程中的「自定义 LUT」页面也支持命名、格调与拖拽，并直接写入 SD 卡（写前自动备份，失败自动回滚）。", m, S(200), width, false);
-            tip.Height = S(54);
-            p.Controls.Add(tip);
-            return p;
-        }
-
         TabPage BuildPolicyTab()
         {
             TabPage p = NewTab("EEPROM 解锁");
@@ -174,7 +150,7 @@ namespace NovaGx9
             int browseW = S(104);
             int fieldW = S(w) - m * 2 - browseW - S(10);
 
-            p.Controls.Add(Lbl("检查 GX9F.TXT，并把 policy 0x0000 改成 0x0001（只改磁盘上的副本）", m, S(18), S(w) - m * 2, true));
+            p.Controls.Add(Lbl("检查 GX9F.TXT 并生成解锁版（只改磁盘上的副本）", m, S(18), S(w) - m * 2, true));
             p.Controls.Add(Lbl("GX9F.TXT", m, S(58), fieldW, false));
             TextBox src = Txt("", m, S(84), fieldW);
             p.Controls.Add(src);
@@ -304,14 +280,6 @@ namespace NovaGx9
             TabPage p = NewTab("原始脚本");
             int m = S(20);
 
-            ComboBox pick = new ComboBox();
-            pick.DropDownStyle = ComboBoxStyle.DropDownList;
-            pick.Font = T.FBody;
-            pick.Items.Add("gx9_setpolicy.py（EEPROM 解锁脚本）");
-            pick.Items.Add("bake_s5l_gx9.py（LUT 烘焙脚本）");
-            pick.SelectedIndex = 0;
-            pick.SetBounds(m, S(58), S(380), S(30));
-
             TextBox view = new TextBox();
             view.Multiline = true;
             view.ReadOnly = true;
@@ -322,26 +290,20 @@ namespace NovaGx9
             view.SetBounds(m, S(102), S(w) - m * 2, S(452));
             view.Text = Encoding.UTF8.GetString(Assets.Get(Assets.ResPolicy));
 
-            pick.SelectedIndexChanged += delegate
-            {
-                view.Text = Encoding.UTF8.GetString(Assets.Get(pick.SelectedIndex == 0 ? Assets.ResPolicy : Assets.ResBake));
-            };
-
             RButton export = Btn("导出为 .py 文件…", m + S(396), S(54), S(190), false);
             export.Click += delegate
             {
                 using (SaveFileDialog d = new SaveFileDialog())
                 {
-                    d.FileName = pick.SelectedIndex == 0 ? "gx9_setpolicy.py" : "bake_s5l_gx9.py";
+                    d.FileName = "gx9_setpolicy.py";
                     d.Filter = "Python 脚本 (*.py)|*.py|所有文件 (*.*)|*.*";
                     if (d.ShowDialog(this) != DialogResult.OK) return;
-                    File.WriteAllBytes(d.FileName, Assets.Get(pick.SelectedIndex == 0 ? Assets.ResPolicy : Assets.ResBake));
+                    File.WriteAllBytes(d.FileName, Assets.Get(Assets.ResPolicy));
                     MessageBox.Show(this, "已导出：" + d.FileName, "完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             };
 
-            p.Controls.Add(Lbl("两个小程序已集成在 exe 中；这里可以查看和导出原始脚本。", m, S(20), S(w) - m * 2, true));
-            p.Controls.Add(pick);
+            p.Controls.Add(Lbl("gx9_setpolicy.py 已集成在 exe 中；这里可以查看和导出原始脚本。", m, S(20), S(w) - m * 2, true));
             p.Controls.Add(export);
             p.Controls.Add(view);
             return p;
@@ -353,7 +315,7 @@ namespace NovaGx9
             int m = S(18);
             int width = S(w) - m * 2;
             p.Controls.Add(Lbl("写卡自动备份与恢复（恢复前会再次自动备份当前卡内容）", m, S(14), width, true));
-            Label tip = Lbl("每次写入/删除 SD 卡文件前，工具都会自动把旧文件备份到「文档\\NOVA-GX9 备份\\自动备份」。选择一条记录可恢复到该次写卡前状态；只能恢复到同一张卷身份的 SD 卡。", m, S(44), width, false);
+            Label tip = Lbl("每次写卡前会自动把旧文件备份到「文档\\NOVA-GX9 备份\\自动备份」。选一条记录可恢复到那次写卡前（只能恢复到同一张卡）。", m, S(44), width, false);
             tip.Height = S(52);
             p.Controls.Add(tip);
 
@@ -467,7 +429,7 @@ namespace NovaGx9
             auto.CheckedChanged += delegate { UpdateService.AutoCheckEnabled = auto.Checked; };
             p.Controls.Add(auto);
 
-            Label hint = Lbl("更新来源：GitHub 仓库 FuchaZ/gx9-nova-lab 的最新 Release。只下载 GX9LDR.BIN / NOVAUI.BIN 并用 Release SHA-256 校验，校验不过不会启用；不会替换本 exe，也不会自动下载 102 MB 引导固件。", m, S(106), width, false);
+            Label hint = Lbl("从 FuchaZ/gx9-nova-lab 的最新 Release 下载 GX9LDR.BIN / NOVAUI.BIN 并校验；不替换 exe，也不下载引导固件。", m, S(106), width, false);
             hint.Height = S(48);
             p.Controls.Add(hint);
 
@@ -574,9 +536,8 @@ namespace NovaGx9
                 "安装内容：" + Consts.NovaVersion + "\r\n" +
                 "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\r\n\r\n" +
                 "本工具把 gx9-nova-lab 的安装流程做成了向导，并集成：\r\n" +
-                "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v15.0 与本项目修改）\r\n" +
-                "· gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\r\n" +
-                "· bake_s5l_gx9.py（AGPL-3.0，gx9-nova-lab）\r\n\r\n" +
+                "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v15.2 与本项目修改）\r\n" +
+                "· gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\r\n\r\n" +
                 "首次安装涉及 EEPROM 修改和修改版引导固件刷写，风险由使用者自行承担。";
             p.Controls.Add(l);
 

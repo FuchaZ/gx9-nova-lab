@@ -41,15 +41,15 @@ namespace NovaGx9
                     return 1;
                 }
             }
-            if (cmd == "/bake" && args.Length > 2)
+            if (cmd == "/bootdl" || cmd == "--bootdl")
             {
                 try
                 {
-                    LutBaker.Cube cube = LutBaker.ReadCube(args[1]);
-                    string title = args.Length > 3 ? args[3] : null;
-                    byte[] blob = LutBaker.MakeS5L(cube, title, 17, cube.PhotoStyle);
-                    File.WriteAllBytes(args[2], blob);
-                    Console.WriteLine("OK " + blob.Length);
+                    string path = BootDownload.Download(delegate (int pct, long bytes)
+                    {
+                        if (pct % 10 == 0) Console.WriteLine("bootdl " + pct + "%");
+                    });
+                    Console.WriteLine("OK " + path + " " + Fs.Sha256File(path));
                     return 0;
                 }
                 catch (Exception ex)
