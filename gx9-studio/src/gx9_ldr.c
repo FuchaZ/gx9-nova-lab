@@ -1642,8 +1642,10 @@ static void gx9_hud_refresh_state(void)
                             *(const volatile i16 *)GX9_ST_S_MANUAL_AV,
                             *(const volatile i16 *)GX9_ST_S_MANUAL_TV,
                             &g_hud_st.exif, ev3);
-        ev3 = gx9_scene_ev(*(const volatile i16 *)(GX9_AE_LIVE_BASE+0x3cu),
-                           *(const volatile i16 *)GX9_AE_LIVE_BASE,&g_hud_st.exif,ev3);
+        ev3 = gx9_oem_manual_ev(*(const volatile i8 *)(GX9_AE_LIVE_BASE + GX9_AE_EV3_OFF),
+                                *(const volatile i16 *)GX9_AE_LIVE_BASE,
+                                *(const volatile i16 *)(GX9_AE_LIVE_BASE + GX9_AE_SV_OFF),
+                                &g_hud_st.exif, ev3);
     }
     if (ev3 >  15) ev3 =  15;
     if (ev3 < -15) ev3 = -15;
@@ -2697,8 +2699,9 @@ static shot_diag_t     g_shot_diag;
 static int capture_ev;
 static void sample_grain_exposure(void)
 {
-    capture_ev=gx9_scene_ev(*(const volatile i16 *)(GX9_AE_LIVE_BASE+0x3cu),
-                            *(const volatile i16 *)GX9_AE_LIVE_BASE,&g_shot_exif,0);
+    capture_ev=gx9_scene_ev(*(const volatile i16 *)GX9_AE_LIVE_BASE,
+                            *(const volatile i16 *)(GX9_AE_LIVE_BASE + GX9_AE_SV_OFF),
+                            &g_shot_exif,0);
 }
 
 static u32 active_grain(void)
@@ -4033,7 +4036,17 @@ static int gx9_ldr_step(void)
     }
 
     if (g_ldr.open) {
-        int dial = fdial + rdial;
+        /* Physical front changes values. Physical rear moves between rows. */
+        if (!g_ui.peek && g_ui.page != UI_PAGE_COLOR) {
+            if (g_ui.page == UI_PAGE_HOME && rdial) {
+                g_ui.home_focus = ((int)g_ui.home_focus + (rdial > 0 ? 1 : -1) + HOME_FOCUS_COUNT) % HOME_FOCUS_COUNT;
+                dirty = DIRTY_FULL;
+            } else if (g_ui.page != UI_PAGE_HOME) {
+                ud += (rdial > 0) - (rdial < 0);
+            }
+            rdial = 0;
+        }
+        int dial = fdial;
         int adj = lr + dial;
 
         if(g_ui.page==UI_PAGE_STUDIO){
@@ -4142,8 +4155,12 @@ static int gx9_ldr_step(void)
                         set_toast_bi("请先在 LUT 按 AE锁 收藏", "Press AE Lock on a LUT to Favorite");
                     }
                     dirty = DIRTY_FULL;
-                } else if (ud != 0 || dial != 0) {
-                    gx9_browse_step_category(ud ? ud : dial);
+                } else if (dial != 0 && g_ui.shelf_tile_count > 0u) {
+                    g_ui.shelf_focus_cat = 0u;
+                    gx9_browse_step_film(dial);
+                    dirty = DIRTY_FULL;
+                } else if (ud != 0) {
+                    gx9_browse_step_category(ud);
                     dirty = DIRTY_FULL;
                 }
             } else {
@@ -4160,8 +4177,8 @@ static int gx9_ldr_step(void)
                     g_ui.shelf_focus_cat = 0u;
                     g_ui.page = UI_PAGE_HOME;
                     dirty = DIRTY_FULL;
-                } else if (dial != 0) {
-                    gx9_browse_step_category(dial);
+                } else if (dial != 0 && g_ui.shelf_tile_count > 0u) {
+                    gx9_browse_step_film(dial);
                     dirty = DIRTY_FULL;
                 } else if (lr < 0 && ((g_ui.shelf_sel_in_page % SHELF_COLS) == 0u || g_ui.shelf_tile_count == 0u)) {
                     g_ui.shelf_focus_cat = 1u;
@@ -4526,17 +4543,13 @@ static int gx9_ldr_step(void)
             }
         }
     } else if (g_ldr.flt) {
-        int dial = fdial + rdial;
-        if (ud != 0) {
-            int n = ud;
+        /* Front dial adjusts strength; rear dial moves rows (same as keys). */
+        if (ud != 0 || rdial != 0) {
+            int n = ud + rdial;
             while (n != 0) { gx9_float_move(n > 0 ? 1 : -1); n += (n > 0 ? -1 : 1); }
         }
-        if (dial != 0) {
-            int n = dial;
-            while (n != 0) { gx9_float_move(n > 0 ? 1 : -1); n += (n > 0 ? -1 : 1); }
-        }
-        if (lr != 0) {
-            int n = lr;
+        if (fdial != 0 || lr != 0) {
+            int n = fdial + lr;
             while (n != 0) { gx9_float_strength_step(n > 0 ? 10 : -10); n += (n > 0 ? -1 : 1); }
         }
         if (btn_disp) {

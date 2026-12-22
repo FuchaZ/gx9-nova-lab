@@ -68,6 +68,13 @@ int main(void) {
   if(grain_scale<lo)lo=grain_scale;if(grain_scale>hi)hi=grain_scale;n++;
  }
  assert(n==16&&hi>lo);
+ /* Negative Sv (rel ISO100) is valid down to -512; out-of-range fails closed. */
+ {
+  gx9_live_exif_t ex={.av_ok=1,.tv_ok=1,.av_apex256=512,.tv_apex256=2048};
+  assert(gx9_scene_ev(512+2048+512,-512,&ex,99)==0);
+  assert(gx9_scene_ev(0,-512,&ex,99)==-15);
+  assert(gx9_scene_ev(0,-513,&ex,99)==99);
+ }
  gx9_grain_exposure(0,100,0); assert(grain_scale==100);
  printf("PASS shoulder, wheels neutral, HDF, chroma and %d synthetic EV samples, grain scale %d..%d\n",n,lo,hi);
 }
