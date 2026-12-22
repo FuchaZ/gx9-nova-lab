@@ -254,6 +254,7 @@ static u32            g_lut_serial;
 static u32            g_loaded_slot;
 static u32            g_data_offset;
 static u32            g_pack_lut_count;
+static u8             g_lut_recheck_pending;
 #include "gx9_catalog.h"
 #include "gx9_index.h"
 
@@ -3378,6 +3379,40 @@ static int gx9_load_nlut_pack(const char *path)
     return 0;
 }
 
+/* Load built-in pack metadata from A:\GX9LUTS.BIN (v2 legacy pack) or
+ * A:\NOVALUTS.BIN. Always clear previous pack state first so deleting
+ * NOVALUTS.BIN drops every built-in slot/category immediately instead of
+ * leaving stale RAM metadata that fails to stream. */
+static void gx9_load_pack_meta(void)
+{
+    g_ldr.cat_count  = 0u;
+    g_ldr.lut_count  = 0u;
+    g_pack_lut_count = 0u;
+    g_ldr.pack_fmt   = 0u;
+    g_data_offset    = 0u;
+
+    void *fp = fw_fopen(LUT_PATH_SD, "r");
+    if (fp) {
+        gx9_lut_hdr_v2_t hdr;
+        if (fw_fread(&hdr, sizeof(hdr), fp) == sizeof(hdr) &&
+            hdr.magic == LUT_PACK_MAGIC && hdr.version == LUT_PACK_VER &&
+            hdr.cat_count > 0u && hdr.cat_count <= MAX_CATS &&
+            hdr.lut_count > 0u && hdr.lut_count <= MAX_LUTS) {
+            u32 cb = hdr.cat_count * (u32)sizeof(gx9_cat_t);
+            u32 db = hdr.lut_count * (u32)sizeof(gx9_lut_meta_t);
+            if (fw_fread(g_cats, cb, fp) == cb && fw_fread(g_lut_meta, db, fp) == db) {
+                g_data_offset    = (u32)sizeof(hdr) + cb + db;
+                g_ldr.cat_count  = hdr.cat_count;
+                g_ldr.lut_count  = hdr.lut_count;
+                g_pack_lut_count = hdr.lut_count;
+                g_ldr.pack_fmt   = 1u;
+            }
+        }
+        fw_fclose(fp);
+    }
+    if (g_ldr.pack_fmt == 0u) gx9_load_nlut_pack(NLUT_PATH_SD);
+}
+
 /* Case-insensitive alphabetical sort of My LUTs by display name, remapping all slot refs! */
 static void gx9_swap_cube_entries(u32 a, u32 b)
 {
@@ -3438,11 +3473,98 @@ static void gx9_fill_default_cube_name(u32 ci, char *out_name, u8 *out_size)
     }
 }
 
-/* Collect filenames under lock, then open files only after find_end. */
-static u32 gx9_scan_custom_cubes(void)
+/* Remap slot indices when built-in pack presence changes (e.g. deleting NOVALUTS.BIN):
+ * built-ins keep [0,new_pack); old custom .cube slots shift by (new_pack - old_pack).
+ * Returns 0xffffffff when the old slot has no equivalent in the new layout. */
+static u32 gx9_pack_slot_map(u32 s, u32 old_pack, u32 new_pack)
+{
+    if (s < old_pack) return (s < new_pack) ? s : 0xffffffffu;
+    u32 m = new_pack + (s - old_pack);
+    return (m < MAX_LUTS) ? m : 0xffffffffu;
+}
+
+/* Move per-LUT recipes/effects along with shifted custom slots, clearing vacated entries. */
+static void gx9_shift_pack_slot_data(u32 old_pack, u32 old_lut_count, u32 new_pack)
+{
+    u32 custom = (old_lut_count > old_pack) ? (old_lut_count - old_pack) : 0u;
+    if (new_pack < old_pack) {
+        if (custom > MAX_LUTS - new_pack) custom = MAX_LUTS - new_pack;
+        for (u32 i = 0u; i < custom; i++) {
+            g_recipes[new_pack + i] = g_recipes[old_pack + i];
+            film_fx[new_pack + i] = film_fx[old_pack + i];
+        }
+        for (u32 i = new_pack + custom; i < MAX_LUTS; i++) {
+            gx9_recipe_reset(&g_recipes[i]);
+            for (int j = 0; j < FX_COUNT; j++) film_fx[i].value[j] = 0;
+        }
+    } else if (new_pack > old_pack) {
+        if (custom > MAX_LUTS - new_pack) custom = MAX_LUTS - new_pack;
+        for (u32 i = custom; i > 0u; i--) {
+            g_recipes[new_pack + i - 1u] = g_recipes[old_pack + i - 1u];
+            film_fx[new_pack + i - 1u] = film_fx[old_pack + i - 1u];
+        }
+        for (u32 i = old_pack; i < new_pack; i++) {
+            gx9_recipe_reset(&g_recipes[i]);
+            for (int j = 0; j < FX_COUNT; j++) film_fx[i].value[j] = 0;
+        }
+        for (u32 i = new_pack + custom; i < MAX_LUTS; i++) {
+            gx9_recipe_reset(&g_recipes[i]);
+            for (int j = 0; j < FX_COUNT; j++) film_fx[i].value[j] = 0;
+        }
+    }
+}
+
+static void gx9_remap_after_pack_change(u32 old_pack, u32 old_lut_count, u32 new_pack)
+{
+    if (old_pack != new_pack) gx9_shift_pack_slot_data(old_pack, old_lut_count, new_pack);
+    if (g_loaded_slot != 0xffffffffu) g_loaded_slot = 0xffffffffu;
+    if (old_lut_count == 0u) return;
+
+    u32 s;
+    if (g_ldr.active_slot < old_lut_count) {
+        s = gx9_pack_slot_map(g_ldr.active_slot, old_pack, new_pack);
+        g_ldr.active_slot = (s == 0xffffffffu) ? 0u : s;
+    } else {
+        g_ldr.active_slot = 0u;
+    }
+    if (g_browse_slot < old_lut_count) {
+        s = gx9_pack_slot_map(g_browse_slot, old_pack, new_pack);
+        g_browse_slot = (s == 0xffffffffu) ? 0u : s;
+    } else {
+        g_browse_slot = 0u;
+    }
+    u32 fc = g_ldr.fav_count;
+    if (fc > MAX_FAVS) fc = MAX_FAVS;
+    u32 w = 0u;
+    for (u32 i = 0u; i < fc; i++) {
+        u32 fs = g_favs[i];
+        if (fs >= old_lut_count) continue;
+        s = gx9_pack_slot_map(fs, old_pack, new_pack);
+        if (s != 0xffffffffu) g_favs[w++] = (u16)s;
+    }
+    g_ldr.fav_count = w;
+}
+
+/* Collect filenames under lock, then open files only after find_end.
+ * reload_pack!=0 re-reads A:\NOVALUTS.BIN / A:\GX9LUTS.BIN metadata first so a
+ * runtime rescan (or wake check) drops built-in slots after NOVALUTS.BIN removal. */
+static u32 gx9_scan_custom_cubes_ex(int reload_pack)
 {
     if(!gx9_nova_fs_ok())return 0;
     g_ldr.heartbeat=0;
+    u32 old_pack = g_pack_lut_count;
+    u32 old_lut_count = g_ldr.lut_count;
+    u32 old_cat_count = g_ldr.cat_count;
+    if (reload_pack) gx9_load_pack_meta();
+    u32 new_pack = g_pack_lut_count;
+    int pack_changed = reload_pack && (old_pack != new_pack || old_cat_count != g_ldr.cat_count);
+    if (pack_changed) {
+        gx9_remap_after_pack_change(old_pack, old_lut_count, new_pack);
+        if (g_ldr.active_cat != CAT_FAV_ID && g_ldr.active_cat != CAT_MYLUT_ID &&
+            g_ldr.active_cat >= g_ldr.cat_count) g_ldr.active_cat = CAT_MYLUT_ID;
+        if (g_browse_cat != CAT_FAV_ID && g_browse_cat != CAT_MYLUT_ID &&
+            g_browse_cat >= g_ldr.cat_count) g_browse_cat = CAT_MYLUT_ID;
+    }
     g_ui.native_count=gx9_read_directory();
     gx9_index_read();
     gx9_cube_progress();
@@ -3475,7 +3597,8 @@ static u32 gx9_scan_custom_cubes(void)
         gx9_fill_default_cube_name(found, m->name, &g_cube_sizes[found]);
         const char *rn = lmgr_find_name(lmgr_path_hash(found));
         if (rn) {
-            u32 j = 0u; while (j < 26u && rn[j]) { m->name[j] = rn[j]; j++; } m->name[j] = '\0';
+            u32 j = 0u; while (j < 26u && rn[j]) { m->name[j] = rn[j]; j++; }
+            m->name[j] = '\0';
         }
         found++;
     }
@@ -3504,7 +3627,8 @@ static u32 gx9_scan_custom_cubes(void)
         g_cube_sizes[found] = (u8)((csz >= 2 && csz <= 65) ? csz : 0);
         const char *rn = lmgr_find_name(lmgr_path_hash(found));
         if (rn) {
-            u32 j = 0u; while (j < 26u && rn[j]) { m->name[j] = rn[j]; j++; } m->name[j] = '\0';
+            u32 j = 0u; while (j < 26u && rn[j]) { m->name[j] = rn[j]; j++; }
+            m->name[j] = '\0';
         }
         g_ldr.lut_count++;
         found++;
@@ -3513,10 +3637,49 @@ static u32 gx9_scan_custom_cubes(void)
     g_ldr.cube_count = found;
     gx9_sort_custom_cubes_by_name();
     lmgr_rebuild_mask();
-    if (g_ldr.active_slot >= g_ldr.lut_count && g_ldr.lut_count > 0u) {
+    /* Drop favorite refs that no longer exist, and clamp cursors after rescan. */
+    if (g_ldr.fav_count > MAX_FAVS) g_ldr.fav_count = MAX_FAVS;
+    u32 wf = 0u;
+    for (u32 i = 0u; i < g_ldr.fav_count; i++) {
+        if (g_favs[i] < g_ldr.lut_count) g_favs[wf++] = g_favs[i];
+    }
+    g_ldr.fav_count = wf;
+    if (g_ldr.lut_count > 0u) {
+        if (g_ldr.active_slot >= g_ldr.lut_count) g_ldr.active_slot = 0u;
+        if (g_browse_slot >= g_ldr.lut_count) g_browse_slot = g_ldr.active_slot;
+    } else {
         g_ldr.active_slot = 0u;
+        g_browse_slot = 0u;
+    }
+
+    if (pack_changed) {
+        if (g_ldr.active_cat != CAT_FAV_ID && g_ldr.active_cat != CAT_MYLUT_ID &&
+            g_ldr.active_cat >= g_ldr.cat_count)
+            g_ldr.active_cat = (g_ldr.lut_count > 0u) ? g_lut_meta[g_ldr.active_slot].cat_id : 0u;
+        if (g_browse_cat != CAT_FAV_ID && g_browse_cat != CAT_MYLUT_ID &&
+            g_browse_cat >= g_ldr.cat_count)
+            g_browse_cat = (g_ldr.lut_count > 0u) ? g_lut_meta[g_browse_slot].cat_id : 0u;
+        if (g_ldr.active_cat == CAT_MYLUT_ID && g_ldr.cube_count == 0u && g_ldr.lut_count > 0u)
+            g_ldr.active_cat = g_lut_meta[g_ldr.active_slot].cat_id;
+        if (g_browse_cat == CAT_MYLUT_ID && g_ldr.cube_count == 0u && g_ldr.lut_count > 0u)
+            g_browse_cat = g_lut_meta[g_browse_slot].cat_id;
+        if (g_ldr.lut_count > 0u) {
+            g_loaded_slot = 0xffffffffu;
+            recipe_load_slot(g_ldr.active_slot);
+            gx9_stream_lut_blob(g_ldr.active_slot);
+            gx9_build_graded_lut();
+        } else {
+            g_ldr.lut_enabled = 0u;
+            gx9_recipe_reset(&g_cur_rec);
+        }
+        gx9_sync_isp_state();
     }
     return found;
+}
+
+static u32 gx9_scan_custom_cubes(void)
+{
+    return gx9_scan_custom_cubes_ex(1);
 }
 
 static int gx9_load_luts_from_sd(void)
@@ -3536,29 +3699,9 @@ static int gx9_load_luts_from_sd(void)
     g_active_buf      = 0u;
     g_loaded_slot     = 0xffffffffu;
 
-    void *fp = fw_fopen(LUT_PATH_SD, "r");
-    if (fp) {
-        gx9_lut_hdr_v2_t hdr;
-        if (fw_fread(&hdr, sizeof(hdr), fp) == sizeof(hdr) &&
-            hdr.magic == LUT_PACK_MAGIC && hdr.version == LUT_PACK_VER &&
-            hdr.cat_count > 0u && hdr.cat_count <= MAX_CATS &&
-            hdr.lut_count > 0u && hdr.lut_count <= MAX_LUTS) {
-            u32 cb = hdr.cat_count * (u32)sizeof(gx9_cat_t);
-            u32 db = hdr.lut_count * (u32)sizeof(gx9_lut_meta_t);
-            if (fw_fread(g_cats, cb, fp) == cb && fw_fread(g_lut_meta, db, fp) == db) {
-                g_data_offset    = (u32)sizeof(hdr) + cb + db;
-                g_ldr.cat_count  = hdr.cat_count;
-                g_ldr.lut_count  = hdr.lut_count;
-                g_pack_lut_count = hdr.lut_count;
-                g_ldr.pack_fmt   = 1u;
-            }
-        }
-        fw_fclose(fp);
-    }
-    if (g_ldr.pack_fmt == 0u) gx9_load_nlut_pack(NLUT_PATH_SD);
-
+    gx9_load_pack_meta();
     lmgr_load();
-    gx9_scan_custom_cubes();
+    gx9_scan_custom_cubes_ex(0);
     if (g_ldr.lut_count == 0u) return -2;
 
     gx9_stream_lut_blob(0u);
@@ -3570,6 +3713,42 @@ static int gx9_load_luts_from_sd(void)
     gx9_ui_refresh_state();
     gx9_hud_refresh_state();
     return (int)g_ldr.lut_count;
+}
+
+/* Cheap presence probe: true when the currently loaded built-in pack state no
+ * longer matches what is on the SD card (e.g. NOVALUTS.BIN was deleted while
+ * camera RAM was kept alive across Eco-Sleep / soft power cycle). */
+static int gx9_pack_meta_stale(void)
+{
+    if (g_ldr.pack_fmt == 2u) {
+        void *fp = fw_fopen(NLUT_PATH_SD, "r");
+        if (!fp) return 1;
+        fw_fclose(fp);
+        return 0;
+    }
+    if (g_ldr.pack_fmt == 1u) {
+        void *fp = fw_fopen(LUT_PATH_SD, "r");
+        if (!fp) return 1;
+        fw_fclose(fp);
+        return 0;
+    }
+    void *fp = fw_fopen(LUT_PATH_SD, "r");
+    if (fp) { fw_fclose(fp); return 1; }
+    fp = fw_fopen(NLUT_PATH_SD, "r");
+    if (fp) { fw_fclose(fp); return 1; }
+    return 0;
+}
+
+static void gx9_reconcile_pack_meta_if_changed(void)
+{
+    if (!gx9_nova_fs_ok()) return;
+    if (!gx9_pack_meta_stale()) return;
+    gx9_scan_custom_cubes();
+    gx9_sync_isp_state();
+    gx9_ui_refresh_state();
+    gx9_hud_refresh_state();
+    gx9_level_invalidate_front();
+    g_ui_force_repaint = 1u;
 }
 
 /* ---- 8. Hardware 3D LUT Hook + Still JPEG Grain / Radial Vignette / Direct-Out Watermark ---- */
@@ -4105,6 +4284,7 @@ static void gx9_step_film_home(int delta)
 /* Non-destructive Film Shelf browsing (NEVER applies LUT until user presses SET!) */
 static void gx9_enter_shelf(void)
 {
+    gx9_reconcile_pack_meta_if_changed();
     g_browse_cat  = g_ldr.active_cat;
     g_browse_slot = g_ldr.active_slot;
     if (g_browse_cat == CAT_MYLUT_ID) {
@@ -5118,6 +5298,7 @@ static int gx9_ldr_step(void)
         if (g_ldr.lut_enabled && g_ldr.sd_reads > 0u) gx9_bump_lut_signature();
         g_ui_force_repaint = 1u;
         g_ldr.wake_heals++;
+        g_lut_recheck_pending = 1u;
         if (tick_wake) {
             g_wake_last_reason = 1u;
             g_wake_last_screen = (u32)s_prev_screen;
@@ -5207,6 +5388,16 @@ static int gx9_ldr_step(void)
         g_lv_gest.zone = GX9_GEST_NONE;
         g_lv_gest.fired = 0u;
         return 0;
+    }
+
+    /* Re-check Sd pack presence after warm wake / re-entry without forcing a battery pull.
+     * NOVALUTS.BIN may have been added or deleted while RAM kept the old metadata. */
+    if (g_lut_recheck_pending && !g_ldr.open && !g_ctrl.active &&
+        !(g_drag.active && g_drag.started) &&
+        gx9_st_plain_liveview() && gx9_nova_fs_ok() && !gx9_st_recording() &&
+        !(g_ldr.raw_keys & (GX9_K_SHUTTER_HALF | GX9_K_SHUTTER_FULL))) {
+        g_lut_recheck_pending = 0u;
+        gx9_reconcile_pack_meta_if_changed();
     }
 
     u32 ev;
@@ -5456,6 +5647,7 @@ static int gx9_ldr_step(void)
         g_peek_ret_page = UI_PAGE_HOME;
         g_ft_from_peek = 0u;
         gx9_vis_reapply_all();
+        gx9_reconcile_pack_meta_if_changed();
         gx9_ui_refresh_state();
         gx9_play_open_animation();
         return 1;
@@ -5468,6 +5660,7 @@ static int gx9_ldr_step(void)
         g_ctrl.drag_mode = 0u;
         g_dual_peek_down = 0u;
         gx9_vis_reapply_all();
+        gx9_reconcile_pack_meta_if_changed();
         gx9_ui_refresh_state();
         gx9_play_ctrl_open_animation();
         return 1;
@@ -5484,6 +5677,7 @@ static int gx9_ldr_step(void)
         g_ctrl.drag_mode = 0u;
         g_dual_peek_down = 0u;
         gx9_vis_reapply_all();
+        gx9_reconcile_pack_meta_if_changed();
         gx9_ui_refresh_state();
         gx9_play_dual_open_animation();
         return 1;
@@ -5579,6 +5773,7 @@ static int gx9_ldr_step(void)
         g_peek_ret_page = UI_PAGE_HOME;
         g_ft_from_peek = 0u;
         gx9_vis_reapply_all();
+        gx9_reconcile_pack_meta_if_changed();
         gx9_ui_refresh_state();
         gx9_clear_fullscreen_both();
         gx9_paint_dirty(DIRTY_PEEK_BAR);
@@ -7064,6 +7259,7 @@ static void gx9_sd_boot_task(u32 exinf)
         if (was_open) gx9_vis_reapply_all();
         if (!g_ldr.ui_assets_ok) gx9_load_ui_assets_from_sd();
         if (g_ldr.lut_count == 0u) gx9_load_luts_from_sd();
+        else gx9_reconcile_pack_meta_if_changed();
         gx9_sync_isp_state();
         if (g_ldr.lut_enabled && g_ldr.sd_reads > 0u) gx9_bump_lut_signature();
         gx9_ui_refresh_state();
@@ -7187,6 +7383,7 @@ int gx9_sd_entry(void *arg)
         gx9_level_invalidate_front();
         g_ui_force_repaint = 1u;
         g_ldr.wake_heals++;
+        g_lut_recheck_pending = 1u;
         return 0;
     }
     u32 keys = gx9_sample_boot_keys();
