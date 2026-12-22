@@ -199,11 +199,10 @@ namespace NovaGx9
                 {
                     string line = raw.Trim();
                     int idx = line.IndexOf(" *");
-                    int skip = 1;
-                    if (idx < 0) { idx = line.IndexOf("  "); skip = 2; }
+                    if (idx < 0) idx = line.IndexOf("  ");
                     if (idx <= 0) continue;
                     string hash = line.Substring(0, idx).Trim();
-                    string name = line.Substring(idx + skip).Trim();
+                    string name = line.Substring(idx + 2).Trim();
                     if (name.StartsWith("./")) name = name.Substring(2);
                     if (Regex.IsMatch(hash, "^[0-9a-fA-F]{64}$"))
                         map[Path.GetFileName(name)] = hash.ToLowerInvariant();

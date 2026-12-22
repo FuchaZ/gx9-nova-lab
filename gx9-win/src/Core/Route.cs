@@ -107,6 +107,20 @@ namespace NovaGx9
                         return spec.Label + " 的 " + f.Name + "（" + f.Desc + "，" + spec.Tag + "）";
                 }
             }
+            foreach (NovaRoute route in new NovaRoute[] { NovaRoute.Lite, NovaRoute.Max })
+            {
+                try
+                {
+                    RouteSpec spec = For(route);
+                    foreach (RouteFileSpec f in spec.Files)
+                    {
+                        PayloadInfo pi = Payload.GetInfo(route, f.Name);
+                        if (pi != null && pi.Data != null && Fs.EqualsHash(sha, pi.Sha))
+                            return spec.Label + " 的 " + f.Name + "（" + f.Desc + "，" + pi.Tag + "）";
+                    }
+                }
+                catch { }
+            }
             return "";
         }
 
