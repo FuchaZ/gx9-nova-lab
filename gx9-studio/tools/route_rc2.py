@@ -1,9 +1,11 @@
 from pathlib import Path
 s=Path('src/gx9_ldr.c').read_text()
 a=s.index('        /* Physical front changes values.')
-b=s.index('        if(g_ui.page==UI_PAGE_STUDIO){',a)
-c=s.index('        } else if(g_ui.page==UI_PAGE_COLOR){',b)
-d=s.index('        /* === Page 0:',c)
+e=s.index('        int adj = lr + dial;',a)+len('        int adj = lr + dial;')
+b=s.index('if(g_ui.page==UI_PAGE_STUDIO){',e)+len('if(g_ui.page==UI_PAGE_STUDIO){')
+c0=s.index('        } else if(g_ui.page==UI_PAGE_COLOR){',b)
+d=s.index('        /* === Page 0:',c0)
+c=c0+len('        } else if(g_ui.page==UI_PAGE_COLOR){')
 Path('out/route.c').write_text('''#define GX9_HOST_TEST 1
 #include "gx9_ui.h"
 #include "gx9_live.h"
@@ -14,12 +16,11 @@ static gx9_ui_state_t g_ui;gx9_effects_t gx9_fx;
 #define DIRTY_FULL 1
 #define gx9_mark_recipe_edited() ((void)0)
 static int clamp_i(int a,int lo,int hi){return a<lo?lo:a>hi?hi:a;}
+static void palette_enter(u32 r){(void)r;}
 static int route(int fdial,int rdial){
- int lr=0,ud=0,dirty=0,btn_del=0,btn_afae=0;
-'''+s[a:b]+'''
- if(0){
-'''+s[c:d]+'''
- }
+ int lr=0,ud=0,dirty=0,btn_del=0,btn_afae=0,btn_set=0;
+'''+s[a:e]+'''
+ if (g_ui.page == UI_PAGE_STUDIO) {'''+s[b:c0]+'''} else if (g_ui.page == UI_PAGE_COLOR) {'''+s[c:d]+'''}
  return 100*ud+adj;
 }
 static void test_decode(void){
