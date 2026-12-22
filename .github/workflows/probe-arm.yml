@@ -1,0 +1,11 @@
+name: probe-arm
+on: [push, workflow_dispatch]
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26, macos-15-xlarge]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - run: uname -m; sw_vers
