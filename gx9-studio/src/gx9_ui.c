@@ -54,6 +54,8 @@ static const char * const g_nav_names_cn[UI_NAV_COUNT] = { "完整", "精简", "
 static const char * const g_nav_names_en[UI_NAV_COUNT] = { "Full", "Mini", "Hide" };
 static const char * const g_assist_names_cn[ASSIST_COUNT] = { "关闭", "伪色测光", "过曝警告", "夜间红屏" };
 static const char * const g_assist_names_en[ASSIST_COUNT] = { "Off", "False Color", "Clipping", "Night Red" };
+static const char * const g_grid_cn[HUD_GRID_COUNT] = { "关闭", "三分法", "4x4 网格", "对角线", "黄金分割" };
+static const char * const g_grid_en[HUD_GRID_COUNT] = { "Off", "Thirds", "4x4 Grid", "Diagonals", "Golden" };
 static const char * const g_grain_cn[GX9_GRAIN_COUNT] = { "关闭", "细 · 弱", "细 · 中", "细 · 强", "粗 · 弱", "粗 · 中", "粗 · 强" };
 static const char * const g_grain_en[GX9_GRAIN_COUNT] = { "Off", "Fine Lo", "Fine Mid", "Fine Hi", "Coarse Lo", "Coarse Mid", "Coarse Hi" };
 static const char * const g_tone_cn[GX9_TONE_PRESET_COUNT] = { "原厂", "电影 S", "深沉", "哑光", "黑白", "暗影", "鲜艳", "V-Log" };
@@ -2718,9 +2720,12 @@ static void render_page_tools(cv_t *cv, const gx9_ui_state_t *st)
             draw_text_right(cv, f_sm, rx + rw - 18, y + (rh - font_lh(f_sm)) / 2,
                             "24 / sRGB  ▶", foc ? cv->accent : C_TXT_SUB);
         } else if (row == 2u) {
-            draw_text_right(cv, f_md, rx + rw - 18, ty_c,
-                            ui_is_en(st) ? g_assist_names_en[st->assist_mode % ASSIST_COUNT]
-                                         : g_assist_names_cn[st->assist_mode % ASSIST_COUNT],
+            char ab[40]; char *ap = ab;
+            ap = append_str(ap, ui_is_en(st) ? g_assist_names_en[st->assist_mode % ASSIST_COUNT]
+                                             : g_assist_names_cn[st->assist_mode % ASSIST_COUNT], ab + 34);
+            ap = append_str(ap, "  ▶", ab + 38);
+            *ap = '\0';
+            draw_text_right(cv, f_sm, rx + rw - 18, y + (rh - font_lh(f_sm)) / 2, ab,
                             (st->assist_mode != ASSIST_OFF) ? C_RED : (foc ? cv->accent : C_TXT_SUB));
         } else if (row == 3u) {
             draw_text_right(cv, f_md, rx + rw - 18, ty_c,
@@ -2736,6 +2741,165 @@ static void render_page_tools(cv_t *cv, const gx9_ui_state_t *st)
                  L(st, "←→/波轮", "←→/Dial"), L(st, "切换", "Cycle"),
                  "SET",   L(st, "执行", "Run"),
                  "DEL",   L(st, "返回", "Back"));
+}
+
+/* ---- 15a. Page 14: SHOOTING ASSIST (拍摄辅助: 伪色/裁切/夜视红 + HUD 水平仪 + 构图线入口) ---- */
+static void draw_assist_grid_lines(cv_t *cv, int fx, int fy, int fw, int fh, u8 hud_grid)
+{
+    u32 gc = RGBA(248, 250, 254, 150);
+    if (hud_grid == HUD_GRID_THIRDS) {
+        fill_rect(cv, fx + fw / 3, fy, 1, fh, gc);
+        fill_rect(cv, fx + (fw * 2) / 3, fy, 1, fh, gc);
+        fill_rect(cv, fx, fy + fh / 3, fw, 1, gc);
+        fill_rect(cv, fx, fy + (fh * 2) / 3, fw, 1, gc);
+    } else if (hud_grid == HUD_GRID_GRID16) {
+        for (int k = 1; k <= 3; k++) {
+            fill_rect(cv, fx + (fw * k) / 4, fy, 1, fh, gc);
+            fill_rect(cv, fx, fy + (fh * k) / 4, fw, 1, gc);
+        }
+    } else if (hud_grid == HUD_GRID_GOLDEN) {
+        fill_rect(cv, fx + (fw * 382) / 1000, fy, 1, fh, gc);
+        fill_rect(cv, fx + (fw * 618) / 1000, fy, 1, fh, gc);
+        fill_rect(cv, fx, fy + (fh * 382) / 1000, fw, 1, gc);
+        fill_rect(cv, fx, fy + (fh * 618) / 1000, fw, 1, gc);
+    } else if (hud_grid == HUD_GRID_DIAG) {
+        draw_line(cv, fx, fy, fx + fw - 1, fy + fh - 1, 1, gc);
+        draw_line(cv, fx + fw - 1, fy, fx, fy + fh - 1, 1, gc);
+    }
+}
+
+static void render_page_assist(cv_t *cv, const gx9_ui_state_t *st)
+{
+    draw_header(cv, st, L(st, "拍摄辅助", "Assist"), 0);
+    int sc = ui_scale_val(st);
+    int big = (sc >= 1) ? 1 : 0;
+    u32 f_md = (sc >= 2) ? 2u : (big ? 2u : 1u);
+    u32 f_sm = big ? 1u : 0u;
+
+    /* Left Card: Miniature 4:3 Assist + Grid + Edge Level Preview */
+    int lx = 18, ly = 54, lw = 318, lh = 380;
+    fill_rrect(cv, lx, ly, lw, lh, 14, C_CARD);
+    stroke_rrect(cv, lx, ly, lw, lh, 14, 1, C_BORDER);
+
+    int mx = lx + 18, my = ly + 22, mw = lw - 36, mh = 180;
+    fill_rrect(cv, mx, my, mw, mh, 10, RGBA(8, 10, 14, 255));
+    int pb = 18, fx = mx + pb, fw = mw - pb * 2, fy = my + 8, fh = mh - 16;
+    u32 bg_lv = (st->assist_mode == ASSIST_NIGHT_RED) ? RGBA(56, 22, 24, 255) : RGBA(38, 48, 62, 255);
+    fill_rect(cv, fx, fy, fw, fh, bg_lv);
+
+    if (st->assist_mode == ASSIST_FALSE_COLOR) {
+        static const u32 fc[4] = { RGBA(62,126,220,170), RGBA(72,196,120,170), RGBA(240,196,68,170), RGBA(224,78,72,170) };
+        for (int b = 0; b < 4; b++) fill_rect(cv, fx + 18 + b * (fw - 36) / 4, fy + fh - 44, (fw - 36) / 4 - 2, 16, fc[b]);
+    } else if (st->assist_mode == ASSIST_CLIPPING) {
+        for (int z = 0; z < 6; z++) fill_rect(cv, fx + 24 + z * 16, fy + 24 + (z & 1) * 8, 8, 14, RGBA(232, 82, 76, 210));
+    }
+
+    draw_assist_grid_lines(cv, fx, fy, fw, fh, st->hud_grid);
+
+    if (st->hud_level_on) {
+        u32 lc = RGBA(48, 209, 88, 235);
+        int lcx = fx + fw / 2, lcy = fy + fh - 16;
+        fill_rect(cv, lcx - 48, lcy, 96, 1, lc);
+        stroke_circle(cv, lcx, lcy, 6, lc);
+        fill_circle(cv, lcx, lcy, 2, lc);
+        int rvx = fx + fw - 12, rvy = fy + fh / 2;
+        fill_rect(cv, rvx, rvy - 34, 1, 68, lc);
+        stroke_circle(cv, rvx, rvy, 6, lc);
+        fill_circle(cv, rvx, rvy, 2, lc);
+    }
+
+    draw_text(cv, f_sm, lx + 20, ly + 220, L(st, "当前状态", "Active Status"), C_TXT_SUB);
+    fill_rrect(cv, lx + 18, ly + 254, lw - 36, 106, 10, C_WELL);
+    stroke_rrect(cv, lx + 18, ly + 254, lw - 36, 106, 10, 1, C_BORDER);
+    draw_text(cv, 0u, lx + 30, ly + 266, L(st, "测光辅助", "Assist"), C_TXT_DIM);
+    draw_text_right(cv, 0u, lx + lw - 30, ly + 266,
+                    ui_is_en(st) ? g_assist_names_en[st->assist_mode % ASSIST_COUNT]
+                                 : g_assist_names_cn[st->assist_mode % ASSIST_COUNT],
+                    (st->assist_mode != ASSIST_OFF) ? C_RED : C_TXT_SUB);
+    draw_text(cv, 0u, lx + 30, ly + 296, L(st, "水平仪", "Level"), C_TXT_DIM);
+    draw_text_right(cv, 0u, lx + lw - 30, ly + 296,
+                    st->hud_level_on ? L(st, "开启", "On") : L(st, "关闭", "Off"),
+                    st->hud_level_on ? C_GREEN : C_TXT_SUB);
+    draw_text(cv, 0u, lx + 30, ly + 326, L(st, "构图线", "Grid"), C_TXT_DIM);
+    draw_text_right(cv, 0u, lx + lw - 30, ly + 326,
+                    ui_is_en(st) ? g_grid_en[st->hud_grid % HUD_GRID_COUNT]
+                                 : g_grid_cn[st->hud_grid % HUD_GRID_COUNT],
+                    (st->hud_grid != HUD_GRID_OFF) ? cv->accent : C_TXT_SUB);
+
+    for (u32 row = 0u; row < 5u; row++) {
+        int y = 54 + (int)row * 78;
+        int focus = (st->assist_row == row);
+        fill_rrect(cv, 352, y, 494, 68, 12, focus ? C_CARD_HI : C_CARD);
+        stroke_rrect(cv, 352, y, 494, 68, 12, focus ? 2 : 1, focus ? cv->accent : C_BORDER);
+        const char *title = (row < 3u) ? (ui_is_en(st) ? g_assist_names_en[row + 1u] : g_assist_names_cn[row + 1u]) :
+                            (row == 3u) ? L(st, "HUD 水平仪", "HUD Level") :
+                                          L(st, "构图线", "Grid Lines");
+        draw_text(cv, f_md, 372, y + (68 - font_lh(f_md)) / 2, title, C_TXT);
+        if (row < 4u) {
+            int on = (row < 3u) ? (st->assist_mode == row + 1u) : (st->hud_level_on ? 1 : 0);
+            draw_toggle(cv, 846 - (big ? 74 : 70), y + (68 - (big ? 28 : 26)) / 2, on, cv->accent, big);
+        } else {
+            char gb[32];
+            char *gp = append_str(gb, ui_is_en(st) ? g_grid_en[st->hud_grid % HUD_GRID_COUNT]
+                                                   : g_grid_cn[st->hud_grid % HUD_GRID_COUNT], gb + 24);
+            gp = append_str(gp, "  ▶", gb + 30);
+            *gp = '\0';
+            draw_text_right(cv, f_sm, 828, y + (68 - font_lh(f_sm)) / 2, gb,
+                            (st->hud_grid != HUD_GRID_OFF || focus) ? cv->accent : C_TXT_SUB);
+        }
+    }
+
+    draw_nav_bar(cv, st,
+                 "↑↓",          L(st, "选择", "Select"),
+                 L(st, "←→/波轮", "←→/Dial"), L(st, "切换", "Change"),
+                 "SET",         L(st, "开关/进入", "Toggle/Open"),
+                 "DEL",         L(st, "返回", "Back"));
+}
+
+/* ---- 15a2. Page 15: COMPOSITION GRID SUB-MENU (构图线: 关闭/三分法/4x4网格/对角线/黄金分割) ---- */
+static void render_page_grid(cv_t *cv, const gx9_ui_state_t *st)
+{
+    draw_header(cv, st, L(st, "构图线", "Grid Lines"), 0);
+    int sc = ui_scale_val(st);
+    int big = (sc >= 1) ? 1 : 0;
+    u32 f_md = (sc >= 2) ? 2u : (big ? 2u : 1u);
+    u32 f_sm = big ? 1u : 0u;
+
+    int lx = 18, ly = 54, lw = 318, lh = 380;
+    fill_rrect(cv, lx, ly, lw, lh, 14, C_CARD);
+    stroke_rrect(cv, lx, ly, lw, lh, 14, 1, C_BORDER);
+
+    int mx = lx + 18, my = ly + 22, mw = lw - 36, mh = 180;
+    fill_rrect(cv, mx, my, mw, mh, 10, RGBA(8, 10, 14, 255));
+    int pb = 18, fx = mx + pb, fw = mw - pb * 2, fy = my + 8, fh = mh - 16;
+    fill_rect(cv, fx, fy, fw, fh, RGBA(38, 48, 62, 255));
+    draw_assist_grid_lines(cv, fx, fy, fw, fh, st->hud_grid);
+
+    draw_text(cv, f_sm, lx + 20, ly + 220, L(st, "当前构图线", "Active Grid"), C_TXT_SUB);
+    fill_rrect(cv, lx + 18, ly + 254, lw - 36, 106, 10, C_WELL);
+    stroke_rrect(cv, lx + 18, ly + 254, lw - 36, 106, 10, 1, st->hud_grid ? cv->accent : C_BORDER);
+    draw_text(cv, f_md, lx + 30, ly + 272,
+              ui_is_en(st) ? g_grid_en[st->hud_grid % HUD_GRID_COUNT]
+                           : g_grid_cn[st->hud_grid % HUD_GRID_COUNT],
+              st->hud_grid ? cv->accent : C_TXT);
+    draw_text(cv, 0u, lx + 30, ly + 320, L(st, "实装于取景 HUD 叠层", "Displayed on Live View HUD"), C_TXT_DIM);
+
+    for (u32 row = 0u; row < HUD_GRID_COUNT; row++) {
+        int y = 54 + (int)row * 78;
+        int focus = (st->grid_row == row);
+        int on = (st->hud_grid == row);
+        fill_rrect(cv, 352, y, 494, 68, 12, focus ? C_CARD_HI : C_CARD);
+        stroke_rrect(cv, 352, y, 494, 68, 12, focus ? 2 : 1, focus ? cv->accent : C_BORDER);
+        draw_text(cv, f_md, 372, y + (68 - font_lh(f_md)) / 2,
+                  ui_is_en(st) ? g_grid_en[row] : g_grid_cn[row], C_TXT);
+        draw_toggle(cv, 846 - (big ? 74 : 70), y + (68 - (big ? 28 : 26)) / 2, on, cv->accent, big);
+    }
+
+    draw_nav_bar(cv, st,
+                 "↑↓",          L(st, "选择", "Select"),
+                 L(st, "←→/波轮", "←→/Dial"), L(st, "切换", "Cycle"),
+                 "SET",         L(st, "确认", "Select"),
+                 "DEL",         L(st, "返回", "Back"));
 }
 
 /* ---- 15b. Page 10: SD CARD LUT MANAGER (LUT 管理: 启用筛选 + 一键 33位->17/9位 加速转换!) ---- */
@@ -3035,6 +3199,22 @@ int gx9_ui_hit_test(const gx9_ui_state_t *st, int tx, int ty, gx9_ui_hit_t *out)
         return 0;
     }
 
+    if (st->page == UI_PAGE_ASSIST) {
+        for (u32 row = 0u; row < 5u; row++) {
+            int y = 54 + (int)row * 78;
+            if (in_rect(tx, ty, 352, y, 494, 68)) { out->kind = UI_HIT_ROW; out->param = row; return 1; }
+        }
+        return 0;
+    }
+
+    if (st->page == UI_PAGE_GRID) {
+        for (u32 row = 0u; row < HUD_GRID_COUNT; row++) {
+            int y = 54 + (int)row * 78;
+            if (in_rect(tx, ty, 352, y, 494, 68)) { out->kind = UI_HIT_ROW; out->param = row; return 1; }
+        }
+        return 0;
+    }
+
     if (st->page == UI_PAGE_INTERFACE) {
         for (u32 row = 0u; row < 6u; row++) {
             int y = 54 + (int)row * 64;
@@ -3151,6 +3331,8 @@ void gx9_ui_render_rect(const gx9_ui_state_t *st, u32 rx, u32 ry, u32 rw, u32 rh
         case UI_PAGE_ADJUST:    render_page_adjust(&cv, st);    break;
         case UI_PAGE_HSL:       render_page_hsl(&cv, st);       break;
         case UI_PAGE_INTERFACE: render_page_interface(&cv, st); break;
+        case UI_PAGE_ASSIST:    render_page_assist(&cv, st);    break;
+        case UI_PAGE_GRID:      render_page_grid(&cv, st);      break;
         case UI_PAGE_PERSONAL:  render_page_personal(&cv, st);  break;
         case UI_PAGE_WATERMARK: render_page_watermark(&cv, st); break;
         case UI_PAGE_RENAME:    render_page_rename(&cv, st);    break;
