@@ -29,7 +29,8 @@
 #define PEEK_W         248u
 #define PEEK_H         432u
 #define PEEK_VISIBLE     7u
-#define GX9_LMGR_MAX    64u  /* custom .cube slots (64-bit enable mask) */
+#define GX9_LMGR_MAX    96u  /* custom .cube slots (max total LUT slots) */
+#define GX9_LMGR_WORDS  ((GX9_LMGR_MAX + 31u) / 32u)
 
 /* Hardware OSD Alpha=0x00 transparent Live View window inside UI_PAGE_ADJUST (bottom-left 1/4) */
 #define ADJ_LV_X        18u
@@ -249,7 +250,7 @@ typedef struct {
     u32 lmgr_scroll;
     u32 lmgr_count;
     u32 lmgr_enabled_cnt;
-    unsigned long long lmgr_en_mask;
+    u32 lmgr_en_mask[GX9_LMGR_WORDS];
     u8  lmgr_target_n;    /* Target convert grid: 17 or 9 (0 defaults to 17) */
     u32 lmgr_hi_cnt;      /* Count of SD cubes with size > target */
     u8  lmgr_sizes[GX9_LMGR_MAX];   /* Parsed LUT_3D_SIZE per SD cube (e.g. 33, 17, 9) */

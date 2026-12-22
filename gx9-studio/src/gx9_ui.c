@@ -3281,7 +3281,7 @@ static void render_page_lut_mgr(cv_t *cv, const gx9_ui_state_t *st)
             if (idx >= st->lmgr_count) break;
             int y = ry0 + (int)vi * (rh + gap);
             int foc = (st->lmgr_row == idx);
-            int on  = ((st->lmgr_en_mask >> idx) & 1u) ? 1 : 0;
+            int on  = (int)((st->lmgr_en_mask[idx >> 5] >> (idx & 31u)) & 1u);
             u32 sz  = st->lmgr_sizes[idx];
             fill_rrect(cv, rx, y, rw, rh, 10, foc ? C_CARD_HI : C_CARD);
             stroke_rrect(cv, rx, y, rw, rh, 10, foc ? 2 : 1, foc ? cv->accent : C_BORDER);

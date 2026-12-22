@@ -36,10 +36,10 @@ int main(void){
     }
     gx9_sort_catalog();
     assert(opens==1 && catalog_count==5 && !strcmp(g_cube_paths[1]+8,"16.CUB") && !strcmp(g_cube_paths[3]+8,"Street 1.cUbE"));
-    for(int i=1;i<100;i++){
+    for(int i=1;i<130;i++){
         char s[16];snprintf(s,sizeof s,"File-%d.cube",i);gx9_catalog_add(s,strlen(s));
     }
-    assert(catalog_count==64);
+    assert(catalog_count==96);
     group_file f={.magic=0x31505247,.shortcut=1,.name={"FILM"}};
     for(u32 k=1;k<=24;k++)assert(group_toggle(f.ids[0],k));
     assert(!group_toggle(f.ids[0],25));assert(group_toggle(f.ids[0],4));

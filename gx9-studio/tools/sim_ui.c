@@ -801,7 +801,8 @@ int main(int argc, char **argv)
     render_full(&st, "out/v15_1_finetune.ppm", NULL);
     st.page = UI_PAGE_PERSONAL; st.personal_row = 0u;
     render_full(&st, "out/v15_1_personal.ppm", NULL);
-    st.page = UI_PAGE_LUT_MGR; st.lmgr_count = 4u; st.lmgr_enabled_cnt = 3u; st.lmgr_en_mask = 0x0bu;
+    st.page = UI_PAGE_LUT_MGR; st.lmgr_count = 4u; st.lmgr_enabled_cnt = 3u;
+    st.lmgr_en_mask[0] = 0x0bu; st.lmgr_en_mask[1] = 0u; st.lmgr_en_mask[2] = 0u;
     st.lmgr_target_n = 17u; st.lmgr_hi_cnt = 3u;
     st.lmgr_names[0] = "5207E V3"; st.lmgr_names[1] = "5219T V2 Plady"; st.lmgr_names[2] = "CCV2-Plady"; st.lmgr_names[3] = "Gold200";
     st.lmgr_sizes[0] = 33u; st.lmgr_sizes[1] = 33u; st.lmgr_sizes[2] = 17u; st.lmgr_sizes[3] = 33u;

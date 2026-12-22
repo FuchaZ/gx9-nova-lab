@@ -65,9 +65,9 @@ static edge_angles edge;
                           GX9_K_Q_MENU | GX9_K_AF_AE_LOCK | GX9_K_FN1)
 
 #define MAX_CATS        16u
-#define MAX_LUTS        96u         /* 56 curated + up to 40 custom, or up to 64 custom without NOVALUTS */
+#define MAX_LUTS        96u         /* 56 curated + up to 40 custom, or up to 96 custom without NOVALUTS */
 #define MAX_FAVS        32u
-#define MAX_SD_CUBES    GX9_LMGR_MAX /* 64 custom .cube slots */
+#define MAX_SD_CUBES    GX9_LMGR_MAX /* 96 custom .cube slots */
 #define CAT_FAV_ID      0xffu
 #define CAT_MYLUT_ID    0xfeu
 
@@ -421,7 +421,11 @@ static u32  g_browse_slot;
 static u8   g_peek_from_lv;
 static u8   g_peek_ret_page;
 static u8   g_ft_from_peek;
-static unsigned long long g_cube_en_mask = ~0ull;
+static u32  g_cube_en_mask[GX9_LMGR_WORDS] = { 0xffffffffu, 0xffffffffu, 0xffffffffu };
+static inline int cube_enabled(u32 i)
+{
+    return (int)((g_cube_en_mask[i >> 5] >> (i & 31u)) & 1u);
+}
 static u8   g_cube_sizes[MAX_SD_CUBES];
 static u8   g_lmgr_target_n = 17u;
 static u32  g_lmgr_dis_hashes[MAX_SD_CUBES];
@@ -1444,12 +1448,11 @@ static int lmgr_hash_disabled(u32 h)
 
 static void lmgr_rebuild_mask(void)
 {
-    unsigned long long mask = 0u;
+    for (u32 w = 0u; w < GX9_LMGR_WORDS; w++) g_cube_en_mask[w] = 0u;
     for (u32 i = 0u; i < g_ldr.cube_count && i < MAX_SD_CUBES; i++) {
         u32 h = lmgr_path_hash(i);
-        if (!lmgr_hash_disabled(h)) mask |= (1ull << i);
+        if (!lmgr_hash_disabled(h)) g_cube_en_mask[i >> 5] |= (1u << (i & 31u));
     }
-    g_cube_en_mask = mask;
 }
 
 static void lmgr_load(void)
@@ -1567,7 +1570,7 @@ static void lmgr_toggle_idx(u32 ci)
 {
     if (ci >= g_ldr.cube_count || ci >= MAX_SD_CUBES) return;
     u32 h = lmgr_path_hash(ci);
-    int cur_on = ((g_cube_en_mask >> ci) & 1u) ? 1 : 0;
+    int cur_on = cube_enabled(ci) ? 1 : 0;
     lmgr_set_disabled_hash(h, cur_on ? 1 : 0);
     lmgr_rebuild_mask();
     lmgr_save();
@@ -1578,7 +1581,7 @@ static void lmgr_toggle_all(void)
     if (g_ldr.cube_count == 0u) return;
     u32 en = 0u;
     for (u32 i = 0u; i < g_ldr.cube_count && i < MAX_SD_CUBES; i++) {
-        if ((g_cube_en_mask >> i) & 1u) en++;
+        if (cube_enabled(i)) en++;
     }
     int disable_all = (en == g_ldr.cube_count) ? 1 : 0;
     g_lmgr_dis_cnt = 0u;
@@ -1595,7 +1598,7 @@ static u32 gx9_enabled_cube_count(void)
 {
     u32 cnt = 0u;
     for (u32 i = 0u; i < g_ldr.cube_count && i < MAX_SD_CUBES; i++) {
-        if ((g_cube_en_mask >> i) & 1u) cnt++;
+        if (cube_enabled(i)) cnt++;
     }
     return cnt;
 }
@@ -1604,7 +1607,7 @@ static u32 gx9_enabled_cube_slot_at(u32 idx)
 {
     u32 k = 0u;
     for (u32 i = 0u; i < g_ldr.cube_count && i < MAX_SD_CUBES; i++) {
-        if ((g_cube_en_mask >> i) & 1u) {
+        if (cube_enabled(i)) {
             if (k == idx) return g_pack_lut_count + i;
             k++;
         }
@@ -1619,7 +1622,7 @@ static int gx9_enabled_cube_pos_of(u32 slot)
     if (target >= g_ldr.cube_count || target >= MAX_SD_CUBES) return -1;
     u32 k = 0u;
     for (u32 i = 0u; i < g_ldr.cube_count && i < MAX_SD_CUBES; i++) {
-        if ((g_cube_en_mask >> i) & 1u) {
+        if (cube_enabled(i)) {
             if (i == target) return (int)k;
             k++;
         }
@@ -1666,7 +1669,7 @@ static void gx9_ui_refresh_state(void)
     u8 tgt_n = (g_lmgr_target_n == 9u) ? 9u : 17u;
     g_ui.lmgr_count       = (g_ldr.cube_count <= MAX_SD_CUBES) ? g_ldr.cube_count : MAX_SD_CUBES;
     g_ui.lmgr_enabled_cnt = en_cubes;
-    g_ui.lmgr_en_mask     = g_cube_en_mask;
+    for (u32 w = 0u; w < GX9_LMGR_WORDS; w++) g_ui.lmgr_en_mask[w] = g_cube_en_mask[w];
     g_ui.lmgr_target_n    = tgt_n;
     u32 hi_cnt = 0u;
     for (u32 i = 0u; i < g_ui.lmgr_count; i++) {
