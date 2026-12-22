@@ -1,83 +1,77 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-22 更新：`feat/v15.2-port` 分支完成上游 NOVA GX9 **v15.2** 移植与自定义 LUT 直接 `.cube` 化；
-> 本地构建 `GX9LDR.BIN` 118,372 B / `26f1ac35…`、`NOVAUI.BIN` 135,022 B / `ea9d8d8e…`；host / ARM 模拟 / 模拟器全部通过，**待真机复测**。
-> **Windows 安装助手 `gx9-win/` 已升级 v1.5.0**（开始页可选 NOVA Lite（本项目，内置 v15.2 载荷）/ NOVA Max（xwx-maker/nova 上游 v15.3 三件套，附近文件自动检测或从上游 Release 下载校验）；底包相同，只互换卡根运行文件；直接 `.cube`、引导固件下载/探测、恢复原厂向导、文案精简）；`gx9-mac/` 暂未同步（仍 v1.3.1、S5L 烘焙）。下一步：真机端到端（恢复原厂 → 首次安装 → v15.2 / v15.3 验收）。
+> 状态：**现行**（2026-12-23 更新）。当前分支 `feat/v15.4-port`；固件基于上游 `nova-gx9-v15.4`，
+> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 已支持双路线动态更新。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
-## 0. 当前路线
-
-- **现行基座**：`xwx-maker/nova` 的 `nova-gx9` v15.2（tag `nova-gx9-v15.2`，2026-12-19）；
-  加载链来自 `hoangphi01/novax9`（`0x047e0000` loader → `A:\GX9LDR.BIN` → `0x04758000`，无自搬运）。
-- **本项目增量**：
-  - LUT 浮窗 v2（长按 `AF/AE` 唤出、`DISP` 进微调、`DEL` 返回）+ 纯自定义 SD LUT（上限 64，**直接读取 `A:\LUTS\*.cube` / `*.CUB` 任意文件名**，推荐 9³；旧 `N.S5L` 兼容）+ 水印中文回退；
-  - v15.2 移植全部：单一大字库（F0/F1/F2 缩放渲染，移除界面大小、锁定最大字号）、栈隔离 16 KiB + 12 KiB；
-  - 调色盘 + 三向色彩分级色轮（阴影/中间调/高光 ±9）、质感页 8 行（浓度/高光滚降/色彩密度/HDF 柔化/胶片颗粒动态 EV·ISO/自动白平衡/仅色度降噪/**本项目保留的胶片光晕 0–9**）；
-  - 极简 HUD 边缘双轴水平仪（四向自适应、±0.5° 变绿、显示设置开关）、原厂水平仪 0 缝隙精修（11 处补丁）、M 档实时 EV、连拍防重入、隐藏 slot-90 视频格式双图标；
-  - 保留 v15.0 移植：胶片光晕、屏显校色、个性化/水印、LUMIX 红 L、胶卷架无感浏览、原厂直方图压缩补丁、原厂取景修复；不移植上游 Fn1 首页全屏预览入口与 DISP peek 菜单；
-  - 日版 DC-GX7MK3 兼容白名单与安装文件名区分保持。
-- **代码工作区**：分支 `feat/v15.2-port`（未提交）；当前 `GX9LDR.BIN` **118,372 B / `26f1ac3529943251f060b0502775925f7a260db5d84f678873acbc2e95f068b9`**；
-  `__image=0x04758000..0x04774e64`（115.6 KiB），`__bss=0x04774e68..0x047c86f0`；
-  距 `0x047df000` 余 **92,432 B**（距 `0x047e0000` 余 96,528 B）。
-- **配套 UI**：`NOVAUI.BIN`（单一大字库 M：MiSans-Medium 629 汉字 / 737 字形，2-bit AA，F0=F1=F2）
-  `ea9d8d8e05ec9a8ccd60bd49e055c980661c018a91cce4b1bc63d7ec1d13e976` / 135,022 B；`check_v14` 0 缺字。
-- **安装工具**：**Windows `gx9-win/` 已升级到 1.5.0**（2026-12-22；`/selftest` + `/uitest` 通过）：开始页顶部可选 NOVA Lite（本项目，内置 v15.2 载荷）/ NOVA Max（xwx-maker/nova 上游 v15.3 的 GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN，自动检测 exe 附近分发目录或从上游 Release 下载并按固定 SHA-256 校验；Lite 写 2 文件并清理旧 NOVALUTS.BIN，Max 写 3 文件）；两条路线底包相同，只互换卡根运行文件；自定义 LUT 直接写 `.cube`（Lite 最多 64 个可改名，Max 最多 24 个保留原名）；引导固件一键下载校验/就近探测/手动选择；恢复原厂向导；解锁安全策略页按真机改用服务菜单步骤（三键开机 → 按 MENU/SET 打开服务菜单 → 扳手（设置）页最后一页（4/4）→ ROM BACKUP → SDALL→DSC(FORCE)）并补充“请关闭相机，然后重新打开”正常重启提示；文案精简。`gx9-mac/` 暂未同步（仍 v1.3.1、S5L 烘焙、旧 v15.0.1 载荷）。
-- **发布**：尚未发布 v15.2 / v15.3 新 Release，Windows 助手 1.5.0 也未发新 Release；GitHub Release `gx9-nova-v15.0.1` 仍是 v15.0 移植版。
-
-## 1. 固件与加载
+## 0. 当前版本
 
 | 项 | 值 |
 |---|---|
-| 相机 | Panasonic Lumix DC-GX9 / DC-GX7MK3（GX7 Mark III，`MC282`；基座在国行 DC-GX9 单台验证） |
-| 官方固件 | v1.5（`0x0151`；`firmware/GX9__V15.bin`，SHA-256 `c08354c9…`） |
-| 现行 flash | 修改版持久化引导固件：DC-GX9 用 `GX9__V15.bin`，日版 DC-GX7MK3 用同内容改名的 `GX7M3V15.bin`（无下划线；Ver 1.6 包头 `0x0160` / `e74d9bc9…`） |
-| EEPROM | policy `0x0001`（`gx9_setpolicy.py` 解锁 1 字节后，服务菜单 `ROM BACKUP → SDALL→DSC(FORCE)` 写回） |
-| 运行载荷 | `A:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C | 1`；无自搬运） |
+| 上游基座 | `xwx-maker/nova` 的 `nova-gx9-v15.4`（tag `nova-gx9-v15.4`，commit `98b67d0`） |
+| 固件源码 | `gx9-studio/`（`feat/v15.4-port`），`sh build.sh` 可重建 |
+| `GX9LDR.BIN` | **149,492 B** / `ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f` |
+| `NOVAUI.BIN` | **219,808 B** / `c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7`（v15.4，519 字形） |
+| `NOVALUTS.BIN` | **721,120 B** / `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8`（可选，56 款内置） |
+| SD 卡升级包 | `gx9-studio/dist/NOVAX9-Studio-v15.4-SDCard.zip`（650,413 B / `e4822ca9…`） |
+| 内存布局 | `__image=0x04758000..0x0477c7f4`，`__bss=0x0477c7f8..0x047db660`；距 `0x047df000` 14,752 B、距 `0x047e0000` 18,848 B；0 FPU/NEON，11 跳板通过 |
+| 引导层 | `hoangphi01/novax9` v0.1.0：`GX9__V15.bin` / 日版 `GX7M3V15.bin`（102,538,240 B / `e74d9bc9…`） |
 
-### 卡上运行时文件（2026-12-20 本地构建，v15.2 移植版，待真机复测）
+### 本项目相对上游 v15.4 的固件差异
+
+1. **96 槽自定义 LUT 容量**：上游 `MAX_SD_CUBES=24` / `GX9_DIR_CAP=24` / 单个 `u32` 启用掩码；
+   本项目 `MAX_SD_CUBES=96` / `GX9_DIR_CAP=96` / 3×`u32` 掩码，LUT 管理列表 96 项。
+   - 有 `NOVALUTS.BIN`：56 内置 + 40 自定义 = 96；
+   - 无 `NOVALUTS.BIN`：最多 96 个自定义 `.cube`，自定义从槽位 0 开始。
+2. **内置包状态修复**：`gx9_scan_custom_cubes()` 每次重扫都重新读取 `NOVALUTS.BIN`/`GX9LUTS.BIN` 元数据；
+   删除 `NOVALUTS.BIN` 后热唤醒/软开机/打开菜单/重扫会清理内置槽位、重映射自定义槽位、收藏与配方，并重新加载当前 LUT。
+3. 构建/测试适配：`build.sh` 支持 Python/工具链回退并默认开启 `GX9_EXPERIMENT`；`test_host` 支持 Windows 二进制模式与 `out/` 路径。
+
+## 1. 固件与加载
+
+- 相机：Panasonic Lumix DC-GX9 / 日版 DC-GX7MK3（`MC282`），官方固件 v1.5（`0x0151`）。
+- 加载链：`hoangphi01/novax9` 持久化引导固件（Ver 1.6 包头 `0x0160`）→ `0x047e0000` loader →
+  `A:\GX9LDR.BIN` → `0x04758000`（12 B GXLD 头，入口 `+0x0C | 1`，无自搬运）。
+- EEPROM：`gx9_setpolicy.py` 修改 1 字节（`0x0000 → 0x0001`）后，服务菜单
+  `ROM BACKUP → SDALL→DSC(FORCE)` 写回；三件套 `GX9F.TXT` / `GX9A.TXT` / `GX9U.TXT` 必须同时在卡根。
+- 卡载荷只改 RAM：拔卡或开机按住 `DISP` 1 秒回到原厂；`GX9BOOT.RUN` 连续 3 次启动失败自动熔断。
+
+### 当前卡上状态（2026-12-23 模拟写入后）
 
 | 文件 | 值 |
 |---|---|
-| `GX9LDR.BIN` | `26f1ac35…`，118,372 B（NOVA GX9 v15.2 基座 + 浮窗 v2 + 直接 `.cube` + P1–P11 移植项；host/模拟通过，**待真机复测**） |
-| `NOVAUI.BIN` | `ea9d8d8e…`，135,022 B（单一大字库 M，MiSans-Medium 629 汉字 / 737 字形，2-bit AA，F0=F1=F2） |
-| `LUTS/` | 直接放任意 `.cube` / `.CUB`（≤64 个，按名排序；推荐 `LUT_3D_SIZE 9`）；`N.CUB` 与旧 `N.S5L` 兼容；旧 `CUSTOM1..8.CUB` 兼容 |
-| `GX9CFG.BIN` | 运行时自动生成/保存（界面、水印、LUT 选择与强度/配方/质感 FX；`GX9CFG` 末尾追加 FX 块，旧版兼容） |
-| `NOVALUTS.BIN` | **不需要**（纯自定义构建；旧 S5L 兼容读取但不再内置） |
+| `GX9LDR.BIN` | `ce195dbf…` / 149,492 B（v15.4 + 96 槽 + 包状态修复） |
+| `NOVAUI.BIN` | `c6ecfb51…` / 219,808 B（v15.4） |
+| `NOVALUTS.BIN` | 当前无（Lite 路线，自定义 LUT 可用 96 槽） |
+| `LUTS/` | 33 个 `.cube` |
+| `GX9CFG.BIN` / `GX9LMGR.BIN` | 保留（5,408 B / 736 B） |
+| 写入前备份 | `out/card-backup-20261223-before-v154-tool-sim/` |
 
-## 2. 构建基线
+待做：在真机上冷启动验证 v15.4 菜单、LUT 转换/应用与 33 个 LUT 显示。
 
-- 源码：`feat/v15.2-port` 的 `gx9-studio/`（NOVA GX9 v15.2 移植 + 自定义项目改动）；`./build.sh`（`-Oz`，自动跑 `tools/verify_gxld.py`）。构建说明：[`operations/build.md`](operations/build.md)。
-- 当前 `GX9LDR.BIN`：**118,372 B / `26f1ac35…`**；`__image=0x04758000..0x04774e64`（115.6 KiB）、`__bss=0x04774e68..0x047c86f0`；
-  距 `0x047df000` 余 **92,432 B**（距 `0x047e0000` 余 96,528 B）；`verify_gxld` PASS（0 FPU/NEON / 11 trampolines）。
-- host / 模拟验证：`test_host`（含机型白名单、cube UTF-8/9³、S5L、水印中文回退、HUD/浮窗）、`test_float`、`test_color`、`test_edge`、`test_effects`、`test_level`（`out/fw15/postboot1.bin`，1151 失配/6 跳转/部分唤醒）、`test_vfmt`、`test_catalog`、`test_lcd`、`sim_ui`（v15.2 新页渲染与触控）、`emu_vfmt`、`emu_edge`（240 组）、`check_v14`（20 站点 + 0 缺字）、Python `test_repack_novaui` / `test_rebuild_novaui_misans` 全部 PASS。
-- 真机验证：**尚未进行 v15.2 移植版真机复测**（上一版 v15.0.1 `97a8f208…` / 120,736 B 于 2026-12-17 验证通过）。
-- `NOVAUI_M.BIN` 重建：`tools/rebuild_novaui_misans.py --in out/novaui-opt/NOVAUI_C.BIN --extra-chars-file out/novaui-opt/misans_extra_chars.txt --out out/novaui-opt/NOVAUI_M.BIN`（默认单一大字库，`--lut-dir` / `--update-extra-file` 可补 LUT 标题缺字）。
+## 2. 安装工具（`gx9-win/` v1.5.0）
 
-## 3. 已验证能力（host / 模拟证据，待真机确认）
+- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（891,904 B；源码工程 `gx9-win/`）。
+- 路线：
+  - **NOVA Lite**（本项目）：内置 v15.4 `GX9LDR.BIN` / `NOVAUI.BIN`，LUT 上限 96。
+  - **NOVA Max**（`xwx-maker/nova` 上游）：三件套 `GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN`，LUT 上限默认 24。
+- 动态更新：
+  - 本地目录自动识别（exe 目录向下 2 层、上级目录 1 层、当前目录 1 层；结构校验 + 可选 `SHA256SUMS.txt` / `version.txt`）；
+  - 在线查询 Lite（`FuchaZ/gx9-nova-lab`）与 Max（`xwx-maker/nova`）各自最新 GitHub Release，动态读取 tag 与 SHA-256 校验后缓存；
+  - 不替换 exe，不下载 98 MB 引导固件。
+- 引导固件仍固定识别修改版哈希 `e74d9bc9…`。
+- 使用说明：`gx9-win/res/usage-lite.txt` / `usage-max.txt` / `usage.txt`；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
+- 验证：`build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）、本地 v15.4 识别、在线 Max 最新 Release 下载校验均通过。
 
-| 能力 | 证据 |
-|---|---|
-| NOVA GX9 v15.2 基座（调色盘/三向色轮、质感 8 行、四向 HUD 水平仪、11 处原厂水平仪精修、M 档 EV、连拍防重入、vfmt 双图标隐藏） | 2026-12-20 host + `sim_ui` + `emu_edge` / `emu_vfmt` + `test_level` / `test_vfmt` / `test_color` / `test_edge` / `test_effects` PASS；**待真机** |
-| LUT 浮窗 v2 | `test_float` + `sim_ui` PASS；v15.0 版真机 2026-12-15/17 |
-| 直接 `.cube` / 任意文件名（含 UTF-8 TITLE / 9³） | `test_host` 9³+UTF-8 TITLE、`test_catalog`（64 槽/LFN/exFAT raw）、模拟器/旧 S5L 兼容测试 PASS；**待真机** |
-| 单一大字库 NOVAUI（F0=F1=F2 缩放） | `rebuild` + `check_v14` + `sim_ui` + `test_host` PASS；**待真机** |
-| 浮窗/HUD 2-bit 与 UTF-8、水印中文回退、机型白名单、胶卷架无感浏览、光晕/校色/个性化/直方图补丁 | 2026-12-17 v15.0 真机 + 本分支 host/模拟回归 |
+## 3. 已验证与待验证
 
-## 4. 当前已知限制（详见 [`open-issues.md`](open-issues.md)）
+- 已通过：`build.sh` + `verify_gxld.py`；`test_host`、`test_catalog`、`sim_ui`、`test_rc`、`test_model`、`test_color`、`test_edge`、`test_card`、`test_thumb`；配置兼容、波轮路由、快捷键绑定、槽位迁移单元测试；`NOVAUI.BIN` 519 字形 0 缺字。
+- 真机：上一版 v15.3 卡载荷已在相机验证；v15.4 卡已写入待相机冷启动复测。
+- 待补：Windows 助手真机端到端走查（恢复原厂/首次安装）、macOS 工具（旧版已归档）。
 
-- BSS 余量 **92,432 B**（距 `0x047df000`，距 `0x047e0000` 96,528 B）。
-- 任意原文件名 `.cube` 依赖 `gx9_read_directory()`（exFAT/FAT 低层路径）；不匹配/失败时回退编号 `1..64.CUB` 与旧 `.S5L`。
-- 33³/65³ `.cube` 解析较慢（9³ 推荐、17³ 可用）；UI 已移除「界面大小」并固定最大字号。
-- 水平仪 HUD 开关仅四向姿态有效；EVF/HDMI 非 1:1 不绘制浮窗。
-- 屏显校色参数仅本次会话有效；极简 HUD 直方图需开启原厂直方图显示。
-- 安装工具：Windows `gx9-win/` 1.5.0 支持 NOVA Lite / NOVA Max 双路线（同一底线，只互换卡根运行文件；Max 运行文件附近自动检测或从上游 Release 下载校验），并保留直接 `.cube` + 引导固件下载/探测 + 恢复原厂向导（`/selftest` + `/uitest` 通过，待真机端到端验收）；`gx9-mac/` 仍 v1.3.1（S5L 烘焙，未同步）。
-- 单台国行 GX9 / 官方 v1.5 验证；不保证其他区域或批次。
+## 4. 工作区整理（2026-12-23）
 
-## 5. 证据与入口
-
-- 底包来源 hash：[`analysis/nova-gx9.md`](analysis/nova-gx9.md) §3.1；项目地图：[`project-map.md`](project-map.md)
-- 架构与目录：[`architecture.md`](architecture.md)
-- LUT 浮窗：[`analysis/lut-float-nova-gx9.md`](analysis/lut-float-nova-gx9.md)；S5L：[`analysis/s5l-lut.md`](analysis/s5l-lut.md)
-- 安装/升级：[`operations/install.md`](operations/install.md)；回滚/救砖：[`operations/recovery.md`](operations/recovery.md)
-- 真机日志与卡包索引：[`../out/README.md`](../out/README.md)；`out/hwlogs/`
-- 旧 navv 路线细节（2026-12-15 前）：[`../archive/README.md`](../archive/README.md) · [`../CHANGELOG.md`](../CHANGELOG.md)
+- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`gx9-mac/`、`lut-tool/`；`gx9-mac.zip` 本地保留。
+- 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`。
+- `usb/` 已整合到 `tools/usb/`。
+- 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../archive/README.md`](../archive/README.md)。

@@ -4,6 +4,29 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-23
+
+### 移植上游 v15.4、96 槽自定义 LUT 与内置包热移除修复
+
+- **上游 v15.4 移植**：`gx9-studio/` 对齐 `xwx-maker/nova` tag `nova-gx9-v15.4`（按键绑定、Fn 抽屉/Q 菜单修复、构图线变淡、HDF +40%、唤醒日志独立缓冲），保留本项目 96 槽自定义 LUT 容量（`MAX_SD_CUBES=96`、`GX9_DIR_CAP=96`、3×u32 掩码、LUT 管理器 96 项）。
+- **删除 NOVALUTS 后残留内置槽位修复**：`gx9_scan_custom_cubes()` 每次重扫重新读取内置包元数据；新增热唤醒/软开机/打开菜单/重扫的包状态校验与槽位/收藏/配方重映射，删除 `NOVALUTS.BIN` 后无需拔电池即可释放内置槽位，恢复后同样自动重载。
+- **产物**：`GX9LDR.BIN` 149,492 B / `ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f`；`NOVAUI.BIN` 219,808 B / `c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7`；`NOVALUTS.BIN` 不变（`bd14acf9…`）；`NOVAX9-Studio-v15.4-SDCard.zip` 已重建。`verify_gxld.py`、host/sim/配置/路由/快捷键/缩略图等测试通过。
+- **卡写入模拟**：按 `gx9-win` Lite 路线写入当前插着的卡并读回校验（`GX9LDR.BIN` / `NOVAUI.BIN` 为 v15.4；保留 `GX9CFG.BIN`、`GX9LMGR.BIN`、33 个 LUT），写入前备份在 `out/card-backup-20261223-before-v154-tool-sim/`。
+
+### Windows 安装助手 `gx9-win/`：动态载荷更新、说明重写与关于页
+
+- **动态载荷更新**：新增 `PayloadResolver.cs`；两条路线均支持本地目录自动识别（exe 目录 2 层、上级/当前目录 1 层；GXLD/NVUI/NLUT 结构校验 + 可选 `SHA256SUMS.txt` / `version.txt` / `lut_limit=`）与在线最新 Release 动态查询/校验下载（Lite：`FuchaZ/gx9-nova-lab`；Max：`xwx-maker/nova`）；启动自动更新可检查两条路线；工具箱「自动更新」可选择路线；CLI 增加 `/payloadinfo`、`/updatecheck`、`/updatedl` 路线参数。
+- **内置 Lite 载荷升级**：`gx9-win/res/` 同步 v15.4（149,492 B / `ce195dbf…` + 219,808 B / `c6ecfb51…`），Lite LUT 上限 96。
+- **使用说明重写**：`res/usage-lite.txt` / `usage-max.txt` / `usage.txt` / `assets/使用说明.txt` 改为分路线、按「电脑上 / 相机上」编号的精简步骤，并加入「读取错误，请检查此卡」排查清单；解锁/恢复页内提示同步。
+- **关于入口与致谢**：开始页新增「关于本工具与致谢」入口；「关于」页加入本项目与上游 GitHub 地址（可点击）并特别感谢 **@JQK** 的工具源码贡献。
+- **验证**：`build.ps1` 成功（891,904 B）；`/selftest` ALL CHECKS PASSED（含动态版本解析、结构校验、Lite/Max 本地 v15.4 识别、刷新回退）；`/uitest` exit 0；本地目录识别与上游 Max 最新 Release 在线下载校验实测通过。
+
+### 工作区整理与归档
+
+- 旧版工具归档到 `archive/legacy-tools/`：`gx9-tool/`、`gx9-mac/`、`lut-tool/`（`gx9-mac.zip` 本地保留）；旧 macOS workflow 归档到该目录。
+- 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 归档到 `archive/gx9-studio-dist/`；当前 `gx9-studio/dist/` 只保留 v15.4 产物与三个 BIN。
+- `usb/` 整合到 `tools/usb/`；根 README 与 `docs/` 索引/状态/路线图/架构/项目地图/操作手册全部同步到当前 v15.4 与动态工具状态；`tools/check_docs_links.py` 0 broken。
+
 ## 2026-12-22
 
 ### Windows 安装助手 `gx9-win/` 1.5.0：NOVA Lite / NOVA Max 双路线选择

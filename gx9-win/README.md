@@ -1,6 +1,6 @@
 ﻿# NOVA GX9 固件刷入助手 · 源码工程（Windows）
 
-> **项目官方 Windows 安装工具**（`gx9-win/`），取代旧版 `gx9-tool/`。
+> **项目官方 Windows 安装工具**（`gx9-win/`），取代旧版工具（已归档到 [`../archive/legacy-tools/`](../archive/legacy-tools/README.md)）。
 
 版本：1.5.0
 适用：Windows 10 / 11（x64）

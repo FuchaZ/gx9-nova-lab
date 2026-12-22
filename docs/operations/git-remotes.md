@@ -1,42 +1,36 @@
-﻿# Git 远端与分支约定
+# Git 远端与分支约定
 
-> 原则：**保留原地址 `origin = FuchaZ/gx9-nova-lab`**；所有我们的工作分支都推到这里；
-> `xwx-maker/nova` 只作为**只读上游**（fetch 用，禁止 push）。不要求成为 nova 的分支或 fork。
+> 原则：`origin = FuchaZ/gx9-nova-lab` 保留为读写主远端；`xwx-maker/nova` 只作只读上游（`nova` remote，禁止 push）。
 
 ## 1. Remotes
 
 | 名称 | URL | 权限 | 用途 |
 |---|---|---|---|
-| `origin` | `https://github.com/FuchaZ/gx9-nova-lab.git` | 读写 | **原地址保留**；文档、工具与代码特性分支都推这里 |
-| `nova` | `https://github.com/xwx-maker/nova.git` | **只读**（`pushurl` 已设为 `no_push`） | 只 `git fetch nova` 取上游 `nova-gx9` 参照 |
-| `fork`（可选） | `https://github.com/FuchaZ/nova.git` | 读写 | 需要向上游发 PR 时才使用 |
+| `origin` | `https://github.com/FuchaZ/gx9-nova-lab.git` | 读写 | 文档、工具与代码分支 |
+| `nova` | `https://github.com/xwx-maker/nova.git` | 只读（`no_push`） | fetch 上游 `nova-gx9` 与 tags |
+| `fork` | `https://github.com/FuchaZ/nova.git` | 可选读写 | 需要向上游发 PR 时使用 |
 
-## 2. 分支拓扑
+## 2. 当前分支
 
-| 分支 | 工作树 | 基于 / 历史 | 跟踪 | 内容 |
-|---|---|---|---|---|
-| `main` | `gx9-nova-lab`（默认分支） | 当前文档/工具基线 | `origin/main` | `README`、`docs/`、`gx9-win/`（官方安装工具）、`gx9-tool/`（旧版参考）、`tools/`、`out/novaui-opt/` 与归档 |
-| `feat/custom-lut-only` | `../gx9-nova-gx9`（代码 worktree） | `nova/nova-gx9` @ `f99a3c0` + 我们的提交（LUT 浮窗、统一 S5L、纯自定义 LUT、字体/水印修复；HEAD `bf252d3` / `c55b8ddd…`） | `origin/feat/custom-lut-only` | 现行可构建源码 `gx9-studio/` 与 `build.sh` |
-| `feat/lut-float` | — | `nova/nova-gx9` @ `f99a3c0` + 浮窗/统一 S5L 历史提交 | `origin/feat/lut-float` | 历史分支（`feat/custom-lut-only` 的父线） |
+| 分支 | 内容 |
+|---|---|
+| `feat/v15.4-port`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win 动态更新/说明/About + 工作区整理 |
+| `feat/v15.3-port` | 上一版 v15.3 + 96 槽扩展 |
+| `backup/local-v15.3-port` | 本地旧版备份 |
+| `main` | 旧文档/工具基线（保留历史） |
+| `feat/custom-lut-only`、`feat/lut-float` 等 | 历史分支（不再作为当前入口） |
 
-- 文档/工具改动提交到 `main`；构建 `GX9LDR.BIN` 的源码改动提交到 `feat/custom-lut-only`。
-  两条历史相互独立，不要交叉发 PR。
-- 若以后要向上游 `xwx-maker/nova` 提 PR：fork `xwx-maker/nova`（例如 `FuchaZ/nova`），
-  把 `feat/custom-lut-only` 的提交推到 fork 的特性分支，再加 remote；**`origin` 原地址保持不变**。
-- 不把构建产物/大二进制（固件、`out/card-*`、exe）提交进 `main`；发布走 GitHub Releases。
+## 3. 工作区结构约定
 
-## 3. 常用命令
+- 现行内容：`gx9-studio/`、`gx9-win/`、`docs/`、`tools/`、`archive/`。
+- 旧工具：`archive/legacy-tools/`（`gx9-tool/`、`gx9-mac/`、`lut-tool/`）；旧 SD 包：`archive/gx9-studio-dist/`。
+- `tools/usb/` 为 service-mode 工具（慎用）。
+- 大二进制、卡备份、固件 dump 不入库；`out/` 仅本地保留。
+
+## 4. 常用命令
 
 ```bash
-# 文档/工具更新（在 gx9-nova-lab，main）
-git add <files> && git commit -m "docs: ..." && git push origin main
-
-# 代码更新（在 ../gx9-nova-gx9；worktree 共享 .git）
-git push origin feat/custom-lut-only
-
-# 只拉上游参考（不会推到上游）
-git fetch nova
-
-# 确认 nova 只读
-git remote -v   # nova ... (push) no_push
+git fetch nova --tags       # 只读拉上游
+git status --short
+git add <files> && git commit -m "..."
 ```

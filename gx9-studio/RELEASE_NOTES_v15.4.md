@@ -19,3 +19,10 @@
 已有兼容加载环境的用户请先备份 SD 卡根目录的 BIN 文件和个人配置，再下载 `NOVAX9-Studio-v15.4-SDCard.zip`，解压后将三个 BIN 文件复制到卡根目录。请保留个人配置和 LUTS 文件夹。使用自定义内置胶卷库的用户可保留原有的 NOVALUTS.BIN，官方胶卷库与 15.3 相同。
 
 已通过离线构建、固件地址核对和主机测试。不同机身上的快捷菜单和闪屏表现仍需实机验证。
+
+## 本分支补充（gx9-nova-lab）
+
+- **自定义 LUT 容量扩至 96 槽**：`MAX_SD_CUBES=96` / `GX9_DIR_CAP=96`，启用掩码扩展为 3×`u32`；有 `NOVALUTS.BIN` 时 56 内置 + 40 自定义，删除 `NOVALUTS.BIN` 后最多 96 个自定义 `.cube`。
+- **删除 `NOVALUTS.BIN` 后热移除内置槽位**：重扫/热唤醒/软开机/打开菜单时重新检查内置包状态，自动清理残留槽位并重映射自定义槽位、收藏与配方；无需拔电池。
+- **当前产物**：`GX9LDR.BIN` 149,492 B / `ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f`；`NOVAUI.BIN` 219,808 B / `c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7`；`NOVALUTS.BIN` 721,120 B / `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8`。
+- **Windows 助手 `gx9-win/`**：已内置本 v15.4 Lite 载荷（96 槽），并支持本地目录/在线 Release 动态识别与更新 Lite / Max 两条路线；说明与关于页同步（含两个 GitHub 地址与 @JQK 致谢）。

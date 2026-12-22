@@ -1,7 +1,8 @@
 # usb · service mode 工具（⚠️ 会连接相机并写 RAM）
 
-> 状态：**现行，慎用**。这里的脚本通过 USB 走 service mode；**会读写相机 RAM**，
-> 不熟悉时只跑 [`../tools/`](../tools/README.md) 的离线命令。
+> 状态：**现行，慎用**（2026-12-23 从仓库根 `usb/` 整合到 `tools/usb/`）。
+> 这里的脚本通过 USB 走 service mode；**会读写相机 RAM**，
+> 不熟悉时只跑 [`../README.md`](../README.md) 的离线命令。
 
 | 脚本 | 作用 |
 |---|---|
@@ -13,4 +14,4 @@
 | `gx9_loader_probe.py` / `gx9_postflash_check.py` | loader 落地检查、刷后核对 |
 
 依赖：`libusb-1.0.dll`。查找顺序 = 环境变量 `GX80_LIBUSB` → 系统 `find_library` → 裸文件名；
-**不写死路径**（见 [`../docs/PROJECT-MAP.md`](../docs/project-map.md) §6）。
+**不写死路径**（见 [`../../docs/project-map.md`](../../docs/project-map.md) §6）。

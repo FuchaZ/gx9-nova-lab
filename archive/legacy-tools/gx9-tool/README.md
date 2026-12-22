@@ -1,12 +1,12 @@
 ﻿# gx9工具（v0.2.1 · 旧版 Python 实验工具）
 
 > **已被取代：本目录不再作为项目推荐的安装工具。** 面向普通用户的官方安装工具是
-> [`../gx9-win/`](../gx9-win/README.md) 的 **「NOVA GX9 固件刷入助手」v1.2.0**（C# WinForms 原生向导，
+> [`../gx9-win/`](../../../gx9-win/README.md) 的 **「NOVA GX9 固件刷入助手」v1.2.0**（C# WinForms 原生向导，
 > 集成写卡安全事务/恢复、LUT 转换和自动更新）。本目录保留仅供开发/参考。
 >
 > **旧状态：实验性 / 未完善，暂不纳入现行刷入与部署方式。** 本工具尚未在真实 SD 卡上执行写卡、未连接真实相机验证
 > （已完成真实 SD 卡只读扫描验证）；当前推荐安装/升级流程见根目录 [`README.md`](../README.md) 与
-> [`docs/operations/install.md`](../docs/operations/install.md)；请勿在主力卡上依赖本工具。
+> [`docs/operations/install.md`](../../../docs/operations/install.md)；请勿在主力卡上依赖本工具。
 
 **gx9工具** 是 DC-GX9 / GX7 Mark III（`MC282`，官方固件 v1.5 / `0x0151`）NOVA GX9 部署链的
 一站式 Windows 程序：图形界面 + 同源命令行，只依赖 Python 3.10+ 标准库（tkinter 仅 GUI 需要）。
@@ -313,8 +313,8 @@ python gx9_tool.py selftest
   已从工具中移除（旧版文档与 `tools/zadig/` 仅作历史/独立 service-mode 工具参考）。没有采用 S5 助手的任何代码、
   文案、地址、opcode 或 RAM 解锁逻辑。
 - **文档缺口（明确列出，未猜造）**：
-  - 首次安装的相机端按键步骤仍需以 [`docs/operations/install.md`](../docs/operations/install.md) 与
-    [`docs/operations/recovery.md`](../docs/operations/recovery.md) 为准（工具只给步骤、检查点与完成判据）；
+  - 首次安装的相机端按键步骤仍需以 [`docs/operations/install.md`](../../../docs/operations/install.md) 与
+    [`docs/operations/recovery.md`](../../../docs/operations/recovery.md) 为准（工具只给步骤、检查点与完成判据）；
   - 旧版需要 `NOVALUTS.BIN` 的构建仍保留锚点与兼容路径，但当前 v14.1 纯自定义 LUT 构建不需要该文件。
 - **未复制调研报告方案中的共享目录**：报告建议 `tools/gx9_deploy/` 与 `docs/operations/gx9-deployer.md`；
   本次并行开发约定只新增 `gx9-tool/`，故全部代码与说明都在本目录，不改动仓库现有 README/CHANGELOG/docs/tools 文件。
@@ -322,11 +322,11 @@ python gx9_tool.py selftest
 ## 12. 参考文档
 
 - 仓库总览与首次安装：[`../README.md`](../README.md)
-- 当前状态：[`../docs/status.md`](../docs/status.md) · 架构：[`../docs/architecture.md`](../docs/architecture.md)
-- 迁移清单：[`../docs/operations/install.md`](../docs/operations/install.md)
-- 刷机/救砖：[`../docs/operations/recovery.md`](../docs/operations/recovery.md)
-- 资产来源哈希对照：[`../docs/analysis/nova-gx9.md`](../docs/analysis/nova-gx9.md)
-- LUT / 统一 S5L 模型：[`../docs/analysis/lut-float-nova-gx9.md`](../docs/analysis/lut-float-nova-gx9.md)
-- 调研报告（只借鉴流程设计，未复制其代码/素材/地址）：[`../docs/analysis/s5-helper-research-2026-12-15.md`](../docs/analysis/s5-helper-research-2026-12-15.md)
-- 烘焙工具与离线工具说明：[`../tools/bake_s5l_gx9.py`](../tools/bake_s5l_gx9.py) · [`../tools/README.md`](../tools/README.md)
-- service mode 只读工具（会连相机，慎用）：[`../usb/README.md`](../usb/README.md)
+- 当前状态：[`../../../docs/status.md`](../../../docs/status.md) · 架构：[`../../../docs/architecture.md`](../../../docs/architecture.md)
+- 迁移清单：[`../../../docs/operations/install.md`](../../../docs/operations/install.md)
+- 刷机/救砖：[`../../../docs/operations/recovery.md`](../../../docs/operations/recovery.md)
+- 资产来源哈希对照：[`../../../docs/analysis/nova-gx9.md`](../../../docs/analysis/nova-gx9.md)
+- LUT / 统一 S5L 模型：[`../../../docs/analysis/lut-float-nova-gx9.md`](../../../docs/analysis/lut-float-nova-gx9.md)
+- 调研报告（只借鉴流程设计，未复制其代码/素材/地址）：[`../../../docs/analysis/s5-helper-research-2026-12-15.md`](../../../docs/analysis/s5-helper-research-2026-12-15.md)
+- 烘焙工具与离线工具说明：[`../../../tools/bake_s5l_gx9.py`](../../../tools/bake_s5l_gx9.py) · [`../../../tools/README.md`](../../../tools/README.md)
+- service mode 只读工具（会连相机，慎用）：[`../../../tools/usb/README.md`](../../../tools/usb/README.md)
