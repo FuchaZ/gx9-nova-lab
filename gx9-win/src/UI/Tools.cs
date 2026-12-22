@@ -35,14 +35,20 @@ namespace NovaGx9
             return t.IndexOf('。') < 0;
         }
 
+        // 复用静态字体，避免每次打开帮助窗口新建 Font 句柄。
+        static readonly Font HelpBody = T.F(10.5f, FontStyle.Regular);
+        static readonly Font HelpTitle = T.F(15f, FontStyle.Bold);
+        static readonly Font HelpHead = T.F(12f, FontStyle.Bold);
+        static readonly Font HelpBold = T.F(10.5f, FontStyle.Bold);
+
         static void FillBox(RichTextBox box, string raw)
         {
             box.Clear();
             string[] lines = Normalize(raw).Split(new string[] { "\r\n" }, StringSplitOptions.None);
-            Font bodyFont = T.F(10.5f, FontStyle.Regular);
-            Font titleFont = T.F(15f, FontStyle.Bold);
-            Font headFont = T.F(12f, FontStyle.Bold);
-            Font boldFont = T.F(10.5f, FontStyle.Bold);
+            Font bodyFont = HelpBody;
+            Font titleFont = HelpTitle;
+            Font headFont = HelpHead;
+            Font boldFont = HelpBold;
             bool firstNonEmpty = true;
             for (int i = 0; i < lines.Length; i++)
             {
@@ -104,7 +110,7 @@ namespace NovaGx9
             box.ScrollBars = RichTextBoxScrollBars.Vertical;
             box.WordWrap = true;
             box.DetectUrls = false;
-            box.Font = T.F(10.5f, FontStyle.Regular);
+            box.Font = HelpBody;
             box.BackColor = Color.White;
             box.ForeColor = T.Text;
             box.TabStop = false;
@@ -121,11 +127,10 @@ namespace NovaGx9
             bottom.Dock = DockStyle.Bottom;
             bottom.Height = T.Px(58);
             bottom.BackColor = Color.White;
+
             RButton close = new RButton();
             close.Text = "关闭";
             close.Size = new Size(T.Px(120), T.Px(38));
-            close.Location = new Point(ClientSize.Width - T.Px(140), T.Px(10));
-            close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             close.Click += delegate { Close(); };
             bottom.Controls.Add(close);
 
@@ -134,13 +139,43 @@ namespace NovaGx9
             tip.Font = T.FSmall;
             tip.ForeColor = T.Muted;
             tip.AutoSize = false;
+            tip.AutoEllipsis = true;
             tip.UseMnemonic = false;
-            tip.SetBounds(T.Px(20), T.Px(18), T.Px(520), T.Px(22));
-            tip.Anchor = AnchorStyles.Top | AnchorStyles.Left;
             bottom.Controls.Add(tip);
+
+            // 底栏构造时还没 Dock 到位（默认 200 宽），不能用 Anchor.Top|Right 定位，
+            // 否则锚点偏移会变成负值把按钮推出窗口外；统一在 bottom.Resize 时按实际宽度重排。
+            EventHandler layoutBottom = delegate
+            {
+                int margin = T.Px(20);
+                close.Location = new Point(Math.Max(margin, bottom.ClientSize.Width - margin - close.Width), T.Px(10));
+                tip.SetBounds(margin, T.Px(18), Math.Max(0, close.Left - T.Px(10) - margin), T.Px(22));
+            };
+            bottom.Resize += layoutBottom;
+            CancelButton = close;
+
+            // 无选区时按 Ctrl+C 复制整段说明文字；有选区时保留默认的复制选区行为。
+            KeyEventHandler copyAll = delegate (object s, KeyEventArgs e)
+            {
+                if (!e.Control || e.KeyCode != Keys.C || box.SelectionLength > 0) return;
+                try
+                {
+                    box.SelectAll();
+                    box.Copy();
+                }
+                catch { }
+                box.Select(0, 0);
+                box.SelectionLength = 0;
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            };
+            KeyPreview = true;
+            KeyDown += copyAll;
+            box.KeyDown += copyAll;
 
             Controls.Add(pad);
             Controls.Add(bottom);
+            layoutBottom(this, EventArgs.Empty);
         }
     }
 
@@ -337,8 +372,8 @@ namespace NovaGx9
                     string sha = Fs.Sha256File(src.Text);
                     long size = new FileInfo(src.Text).Length;
                     string info = "文件：" + src.Text + "\r\n大小：" + size + " 字节（" + Fs.FormatSize(size) + "）\r\n\r\nSHA-256：\r\n" + sha + "\r\n\r\n";
-                    if (Fs.EqualsHash(sha, Consts.LdrSha)) info += "✓ 这是 GX9LDR.BIN 运行引导。";
-                    else if (Fs.EqualsHash(sha, Consts.UiSha)) info += "✓ 这是 NOVAUI.BIN 界面文件。";
+                    string routeKind = RouteSpec.DescribeHash(sha);
+                    if (routeKind != "") info += "✓ " + routeKind + "。";
                     else if (Fs.EqualsHash(sha, Consts.BootSha)) info += "✓ 这是修改版引导固件（DC-GX9 用 GX9__V15.bin，日版 DC-GX7MK3 用 GX7M3V15.bin）。";
                     else if (Fs.EqualsHash(sha, Consts.OfficialSha)) info += "✓ 这是官方原厂 v1.5 固件（不能当引导固件用）。";
                     else info += "未匹配已知文件。";
@@ -498,16 +533,16 @@ namespace NovaGx9
                 {
                     PayloadInfo ldr = Payload.GetLdrInfo();
                     PayloadInfo ui = Payload.GetUiInfo();
-                    current.Text = "当前载荷：" + ldr.Source + " · " + ldr.Tag +
-                        "\r\nGX9LDR.BIN  " + Fs.ShortHash(ldr.Sha) + "  " + Fs.FormatSize(ldr.Size) +
-                        "　NOVAUI.BIN  " + Fs.ShortHash(ui.Sha) + "  " + Fs.FormatSize(ui.Size);
+                    current.Text = "NOVA Lite：" + ldr.Source + " · " + ldr.Tag +
+                        "（LDR " + Fs.ShortHash(ldr.Sha) + " / UI " + Fs.ShortHash(ui.Sha) + "）" +
+                        "\r\nNOVA Max v15.3：" + Payload.MaxStatusText();
                 }
                 catch (Exception ex) { current.Text = "读取当前载荷失败：" + ex.Message; }
             };
             refreshCurrent();
 
             CheckBox auto = new CheckBox();
-            auto.Text = "启动时自动检查并下载最新运行卡载荷（需要联网）";
+            auto.Text = "启动时自动检查并下载最新 NOVA Lite 运行卡载荷（需要联网）";
             auto.Font = T.FBody;
             auto.AutoSize = false;
             auto.Checked = UpdateService.AutoCheckEnabled;
@@ -515,7 +550,7 @@ namespace NovaGx9
             auto.CheckedChanged += delegate { UpdateService.AutoCheckEnabled = auto.Checked; };
             p.Controls.Add(auto);
 
-            Label hint = Lbl("从 FuchaZ/gx9-nova-lab 的最新 Release 下载 GX9LDR.BIN / NOVAUI.BIN 并校验；不替换 exe，也不下载引导固件。", m, S(106), width, false);
+            Label hint = Lbl("下面只更新 NOVA Lite（本项目 Release 的 GX9LDR.BIN / NOVAUI.BIN）；不替换 exe，也不下载引导固件。NOVA Max v15.3 固定来自 xwx-maker/nova，可在「检查安装文件」页自动检测附近文件或点下载。", m, S(106), width, false);
             hint.Height = S(48);
             p.Controls.Add(hint);
 
@@ -534,7 +569,7 @@ namespace NovaGx9
             log.Font = T.FMono;
             log.BackColor = Color.White;
             log.SetBounds(m, S(212), width, S(360));
-            log.Text = "点击「检查最新 Release」开始。当前程序 v" + Consts.AppVersion + "，内置载荷 " + Consts.EmbeddedReleaseTag + "。";
+            log.Text = "点击「检查最新 Release」开始（只检查 NOVA Lite 载荷）。当前程序 v" + Consts.AppVersion + "，NOVA Lite 内置载荷 " + Consts.EmbeddedReleaseTag + "；NOVA Max 使用上游 " + RouteSpec.MaxTag + "。";
             p.Controls.Add(log);
 
             ReleaseInfo latest = null;
@@ -619,11 +654,14 @@ namespace NovaGx9
             l.SetBounds(m, S(22), S(w) - m * 2, S(430));
             l.Text =
                 Consts.AppName + "  v" + Consts.AppVersion + "\r\n\r\n" +
-                "安装内容：" + Consts.NovaVersion + "\r\n" +
+                "可选两条固件路线（底包相同，只互换 SD 卡根运行文件）：\r\n" +
+                "· NOVA Lite（本项目）：" + Consts.NovaVersion + "\r\n" +
+                "  GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，内置于程序）\r\n" +
+                "· NOVA Max（上游 xwx-maker/nova）：NOVA GX9 v15.3\r\n" +
+                "  GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN（AGPL-3.0，运行时检测附近文件或从上游 Release 下载）\r\n" +
                 "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\r\n\r\n" +
-                "本工具把 gx9-nova-lab 的安装流程做成了向导，并集成：\r\n" +
-                "· GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，来自 xwx-maker/nova nova-gx9 v15.2 与本项目修改）\r\n" +
-                "· gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\r\n\r\n" +
+                "另集成：gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\r\n" +
+                "上游项目：" + RouteSpec.MaxProjectUrl + "\r\n\r\n" +
                 "首次安装涉及 EEPROM 修改和修改版引导固件刷写，风险由使用者自行承担。";
             p.Controls.Add(l);
 

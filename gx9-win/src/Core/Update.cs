@@ -4,6 +4,7 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace NovaGx9
 {
@@ -17,11 +18,12 @@ namespace NovaGx9
         public string Tag = "";
     }
 
-    /// <summary>当前实际使用的运行卡载荷：优先使用已下载并校验的外部更新，否则回退到内置资源。</summary>
+    /// <summary>运行卡载荷：NOVA Lite 优先用已下载更新否则内置；NOVA Max 用本地缓存/附近分发目录，未找到时返回未就绪。</summary>
     static class Payload
     {
-        static PayloadInfo cachedLdr;
-        static PayloadInfo cachedUi;
+        static readonly Dictionary<string, PayloadInfo> cache = new Dictionary<string, PayloadInfo>(StringComparer.OrdinalIgnoreCase);
+        static bool maxNearbyScanned;
+        static string maxNearbyDir = "";
 
         public static string UpdateRoot
         {
@@ -45,17 +47,45 @@ namespace NovaGx9
             return map;
         }
 
-        static PayloadInfo Load(string embeddedRes, string name, string embeddedSha, long embeddedSize)
+        static PayloadInfo MakeInfo(RouteFileSpec spec, byte[] data, string source, string tag)
+        {
+            PayloadInfo info = new PayloadInfo();
+            info.Name = spec.Name;
+            info.Size = data != null ? data.Length : spec.Size;
+            info.Sha = data != null ? Fs.Sha256Bytes(data) : spec.Sha;
+            info.Data = data;
+            info.Source = source;
+            info.Tag = tag;
+            return info;
+        }
+
+        static bool TryReadVerified(string path, RouteFileSpec spec, out byte[] data)
+        {
+            data = null;
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+                if (new FileInfo(path).Length != spec.Size) return false;
+                byte[] bytes = File.ReadAllBytes(path);
+                if (!Fs.EqualsHash(Fs.Sha256Bytes(bytes), spec.Sha)) return false;
+                data = bytes;
+                return true;
+            }
+            catch { data = null; return false; }
+        }
+
+        static PayloadInfo LoadLite(RouteFileSpec spec)
         {
             Dictionary<string, string> m = ReadActive();
             string tag = m.ContainsKey("tag") ? m["tag"] : "";
-            string prefix = name.Equals("GX9LDR.BIN", StringComparison.OrdinalIgnoreCase) ? "ldr" : "ui";
+            bool isLdr = spec.Name.Equals(Consts.LdrName, StringComparison.OrdinalIgnoreCase);
+            string prefix = isLdr ? "ldr" : "ui";
             string sha = m.ContainsKey(prefix + "_sha") ? m[prefix + "_sha"] : "";
             long size = 0;
             if (m.ContainsKey(prefix + "_size")) long.TryParse(m[prefix + "_size"], out size);
             if (!string.IsNullOrEmpty(sha) && size > 0)
             {
-                string ext = Path.Combine(UpdateRoot, "payload", name);
+                string ext = Path.Combine(UpdateRoot, "payload", spec.Name);
                 try
                 {
                     if (File.Exists(ext) && new FileInfo(ext).Length == size)
@@ -64,7 +94,7 @@ namespace NovaGx9
                         if (Fs.EqualsHash(Fs.Sha256Bytes(data), sha))
                         {
                             PayloadInfo info = new PayloadInfo();
-                            info.Name = name;
+                            info.Name = spec.Name;
                             info.Size = data.Length;
                             info.Sha = sha;
                             info.Data = data;
@@ -76,36 +106,94 @@ namespace NovaGx9
                 }
                 catch { }
             }
-            byte[] emb = Assets.Get(embeddedRes);
-            PayloadInfo fallback = new PayloadInfo();
-            fallback.Name = name;
-            fallback.Size = emb.Length;
-            fallback.Sha = Fs.Sha256Bytes(emb);
-            fallback.Data = emb;
-            fallback.Source = "内置";
-            fallback.Tag = Consts.EmbeddedReleaseTag;
-            return fallback;
+            byte[] emb = Assets.Get(isLdr ? Assets.ResLdr : Assets.ResUi);
+            return MakeInfo(spec, emb, "内置", Consts.EmbeddedReleaseTag);
         }
 
-        public static PayloadInfo GetLdrInfo()
+        static void DetectMaxNearby()
         {
-            if (cachedLdr == null) cachedLdr = Load(Assets.ResLdr, Consts.LdrName, Consts.LdrSha, Consts.LdrSize);
-            return cachedLdr;
+            if (maxNearbyScanned) return;
+            maxNearbyScanned = true;
+            string note;
+            maxNearbyDir = Locator.FindMaxPayloadDir(out note);
         }
 
-        public static PayloadInfo GetUiInfo()
+        static string DisplayDir(string dir)
         {
-            if (cachedUi == null) cachedUi = Load(Assets.ResUi, Consts.UiName, Consts.UiSha, Consts.UiSize);
-            return cachedUi;
+            try
+            {
+                string exe = Fs.ExeDir.TrimEnd('\\');
+                if (dir.Equals(exe, StringComparison.OrdinalIgnoreCase)) return "本目录";
+                if (dir.StartsWith(exe + "\\", StringComparison.OrdinalIgnoreCase)) return "本目录\\" + dir.Substring(exe.Length + 1);
+                string parent = Path.GetDirectoryName(exe);
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    if (dir.Equals(parent, StringComparison.OrdinalIgnoreCase)) return "上级目录";
+                    if (dir.StartsWith(parent + "\\", StringComparison.OrdinalIgnoreCase)) return "上级目录\\" + dir.Substring(parent.Length + 1);
+                }
+            }
+            catch { }
+            return Fs.ShortPath(dir);
         }
 
+        static PayloadInfo LoadMax(RouteFileSpec spec)
+        {
+            byte[] data;
+            string cacheDir = Path.Combine(UpdateRoot, "nova-max");
+            if (TryReadVerified(Path.Combine(cacheDir, spec.Name), spec, out data))
+                return MakeInfo(spec, data, "已下载（缓存）", RouteSpec.MaxTag);
+            DetectMaxNearby();
+            if (!string.IsNullOrEmpty(maxNearbyDir))
+            {
+                string p = Fs.ResolveLoose(maxNearbyDir, spec.Name);
+                if (TryReadVerified(p, spec, out data))
+                    return MakeInfo(spec, data, "邻近目录（" + DisplayDir(maxNearbyDir) + "）", RouteSpec.MaxTag);
+            }
+            return MakeInfo(spec, null, "未找到", RouteSpec.MaxTag);
+        }
+
+        public static PayloadInfo GetInfo(NovaRoute route, string fileName)
+        {
+            RouteSpec spec = RouteSpec.For(route);
+            RouteFileSpec file = spec.FindFile(fileName);
+            if (file == null) return null;
+            string key = spec.Id + ":" + file.Name;
+            PayloadInfo info;
+            if (cache.TryGetValue(key, out info)) return info;
+            info = route == NovaRoute.Max ? LoadMax(file) : LoadLite(file);
+            cache[key] = info;
+            return info;
+        }
+
+        public static List<PayloadInfo> GetRouteInfos(NovaRoute route)
+        {
+            List<PayloadInfo> list = new List<PayloadInfo>();
+            foreach (RouteFileSpec f in RouteSpec.For(route).Files) list.Add(GetInfo(route, f.Name));
+            return list;
+        }
+
+        public static string MaxStatusText()
+        {
+            List<PayloadInfo> infos = GetRouteInfos(NovaRoute.Max);
+            foreach (PayloadInfo i in infos)
+            {
+                if (i == null || i.Data == null || i.Data.Length == 0)
+                    return "未就绪（在「检查安装文件」页自动检测附近文件或点下载）";
+            }
+            return "已就绪（" + infos[0].Source + "）";
+        }
+
+        public static PayloadInfo GetLdrInfo() { return GetInfo(NovaRoute.Lite, Consts.LdrName); }
+        public static PayloadInfo GetUiInfo() { return GetInfo(NovaRoute.Lite, Consts.UiName); }
         public static byte[] LdrBytes() { return GetLdrInfo().Data; }
         public static byte[] UiBytes() { return GetUiInfo().Data; }
 
         public static void Refresh()
         {
-            cachedLdr = null;
-            cachedUi = null;
+            cache.Clear();
+            maxNearbyScanned = false;
+            maxNearbyDir = "";
+            Locator.Forget();
         }
     }
 
@@ -492,6 +580,123 @@ namespace NovaGx9
                 "（" + Fs.FormatSize(ldrData.Length) + "）\r\nNOVAUI.BIN  " + Fs.ShortHash(uiSha) +
                 "（" + Fs.FormatSize(uiData.Length) + "）\r\n保存位置：" + payloadDir +
                 "\r\n后续写入 SD 卡会自动使用这套已校验的新载荷。";
+        }
+
+        /// <summary>从上游 xwx-maker/nova 固定 v15.3 Release 下载 NOVA Max 三件套；支持断点续传（HTTP Range）与逐个大小/SHA-256 校验，保存到更新目录的 nova-max\。</summary>
+        public static string DownloadMaxPayload(Action<string> status)
+        {
+            RouteSpec spec = RouteSpec.Max;
+            string maxDir = Path.Combine(UpdateRoot, "nova-max");
+            try
+            {
+                Directory.CreateDirectory(maxDir);
+                foreach (RouteFileSpec f in spec.Files)
+                {
+                    string dst = Path.Combine(maxDir, f.Name);
+                    string part = dst + ".part";
+                    if (File.Exists(dst) && new FileInfo(dst).Length == f.Size && Fs.EqualsHash(Fs.Sha256File(dst), f.Sha))
+                    {
+                        if (status != null) status(f.Name + " 已存在且校验通过，跳过下载");
+                        continue;
+                    }
+                    if (File.Exists(part) && new FileInfo(part).Length > f.Size) File.Delete(part);
+                    if (status != null)
+                    {
+                        long have = File.Exists(part) ? new FileInfo(part).Length : 0;
+                        status("正在下载 NOVA Max " + f.Name + "（" + Fs.FormatSize(f.Size) + "）" + (have > 0 ? " 续传 " + Fs.FormatSize(have) : "") + "…");
+                    }
+                    string url = RouteSpec.MaxDownloadUrl(f.Name);
+                    int lastPct = -100;
+                    int stall = 0;
+                    while (true)
+                    {
+                        long before = File.Exists(part) ? new FileInfo(part).Length : 0;
+                        Exception err = null;
+                        try
+                        {
+                            DownloadFileResumable(url, part, f.Size, delegate (long have)
+                            {
+                                int pct = (int)Math.Min(100, have * 100 / f.Size);
+                                if (status != null && (pct == 100 || pct - lastPct >= 5))
+                                {
+                                    lastPct = pct;
+                                    status("正在下载 " + f.Name + " … " + pct + "%");
+                                }
+                            });
+                        }
+                        catch (Exception ex) { err = ex; }
+                        long got = File.Exists(part) ? new FileInfo(part).Length : 0;
+                        if (got >= f.Size) break;
+                        if (got > before) stall = 0;
+                        else
+                        {
+                            stall++;
+                            if (stall >= 3)
+                                throw new ToolException(f.Name + " 下载失败：" + (err == null ? "连接没有返回数据" : err.Message));
+                        }
+                        if (status != null) status(f.Name + " 下载中断（" + got + " / " + f.Size + " 字节），正在续传…");
+                        try { Thread.Sleep(500 + stall * 500); } catch { }
+                    }
+                    if (new FileInfo(part).Length != f.Size)
+                        throw new ToolException(f.Name + " 下载后大小不符合预期（应为 " + f.Size + " 字节，实际 " + new FileInfo(part).Length + " 字节），已停止。");
+                    if (!Fs.EqualsHash(Fs.Sha256File(part), f.Sha))
+                    {
+                        try { File.Delete(part); } catch { }
+                        throw new ToolException(f.Name + " 下载后 SHA-256 与 NOVA Max v15.3 固定校验值不一致，已删除下载缓存并停止。");
+                    }
+                    if (File.Exists(dst)) File.Delete(dst);
+                    File.Move(part, dst);
+                    if (status != null) status(f.Name + " 已下载并通过校验");
+                }
+            }
+            catch (ToolException) { throw; }
+            catch (Exception ex)
+            {
+                throw new ToolException("下载 NOVA Max 运行文件失败：" + ex.Message +
+                    "\r\n也可以把 GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN 放到程序旁或上级目录的文件夹，工具会自动检测。");
+            }
+            Payload.Refresh();
+            return "NOVA Max v15.3 运行文件已下载并通过校验（3 个），保存在 " + maxDir + "。";
+        }
+
+        /// <summary>续传式下载到文件：从已存在的 .part 长度开始用 HTTP Range 续传；连接中断时抛出异常，由调用方按已落盘字节继续。</summary>
+        static void DownloadFileResumable(string url, string partPath, long expectedSize, Action<long> onBytes)
+        {
+            EnableTls();
+            long have = File.Exists(partPath) ? new FileInfo(partPath).Length : 0;
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "NovaGx9Assistant/" + Consts.AppVersion + " (+" + RepoUrl + ")";
+            req.Timeout = 60000;
+            req.ReadWriteTimeout = 120000;
+            req.AllowAutoRedirect = true;
+            if (have > 0) req.AddRange(have);
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream s = resp.GetResponseStream())
+            {
+                FileMode mode;
+                if (have > 0 && resp.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    mode = FileMode.Append;
+                }
+                else
+                {
+                    have = 0;
+                    mode = FileMode.Create;
+                }
+                using (FileStream fs = new FileStream(partPath, mode, FileAccess.Write, FileShare.None))
+                {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        fs.Write(buf, 0, n);
+                        have += n;
+                        if (onBytes != null) onBytes(have);
+                        if (have >= expectedSize) break;
+                    }
+                    fs.Flush();
+                }
+            }
         }
 
         public static string ActiveTag()

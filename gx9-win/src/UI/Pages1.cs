@@ -9,6 +9,8 @@ namespace NovaGx9
 {
     class StartPage : WizardPage
     {
+        OptionCard routeLite;
+        OptionCard routeMax;
         OptionCard upgrade;
         OptionCard first;
         OptionCard probe;
@@ -18,15 +20,25 @@ namespace NovaGx9
 
         public StartPage(MainForm m) : base(m)
         {
-            PageTitle = "把 NOVA GX9 装进你的相机";
+            PageTitle = "把 NOVA 装进你的相机";
             PageSubtitle = "适用 DC-GX9 / GX7 Mark III（MC282）· 官方固件必须为 Ver. 1.5";
-            Hint = "首次安装有风险，请先读完本页提醒再继续。";
+            Hint = "先选固件路线：NOVA Lite（本项目）或 NOVA Max（xwx-maker/nova 上游）；两条路线底包相同，只互换卡根运行文件。";
             Build();
         }
 
         void Build()
         {
-            P("按提示一步一步做即可。先选择你相机的情况：");
+            H2("选择固件路线");
+            routeLite = new OptionCard("NOVA Lite（本项目 · 默认）",
+                "v15.2 移植版 + LUT 浮窗 v2；.cube 直接放 LUTS\\（最多 64 个）；运行文件已内置，可离线使用。", 82);
+            routeMax = new OptionCard("NOVA Max（xwx-maker/nova 上游）",
+                "上游 v15.3：控制中心/双面板/三边手势/构图线 + NOVALUTS.BIN；.cube 最多 24 个；自动检测附近文件或联网下载。", 82);
+            Add(routeLite, 82);
+            Add(routeMax, 82);
+            routeLite.SelectedChanged += delegate { PickRoute(NovaRoute.Lite); };
+            routeMax.SelectedChanged += delegate { PickRoute(NovaRoute.Max); };
+            if (S.Route == NovaRoute.Max) routeMax.SetSelectedNoEvent(true); else routeLite.SetSelectedNoEvent(true);
+            Muted("两条路线底包相同（引导固件 / EEPROM 步骤完全一致），只互换 SD 卡根的运行文件；以后也可以直接互换卡根文件切换。");
 
             previewBtn = Secondary("预览全部界面（演示模式 · 不写卡）", 340);
             previewBtn.Click += delegate
@@ -48,17 +60,17 @@ namespace NovaGx9
             Muted("预览模式只模拟界面：不会访问 SD 卡、不会下载固件、不会刷写相机。");
 
             H2("你的相机之前安装过 NOVA 吗？");
-            upgrade = new OptionCard("已经装过 NOVA（推荐）",
-                "开机长按 MENU/SET 能看到 NOVA GX9 菜单（以前装过）。只需写入 SD 卡，约 5 分钟。", 82);
             first = new OptionCard("从来没有装过（首次安装）",
                 "从来没装过（原厂机身）。需要改相机设置并刷一次固件，有风险，约 30 分钟。", 82);
+            upgrade = new OptionCard("已经装过 NOVA",
+                "开机长按 MENU/SET 能看到 NOVA GX9 菜单（以前装过）。只需写入 SD 卡，约 5 分钟。", 82);
             probe = new OptionCard("我不确定",
                 "先写入 SD 卡插回相机试一下：能进 NOVA 菜单说明装过；不能就从头安装。", 76);
             restore = new OptionCard("恢复原厂（卸载 NOVA）",
                 "把相机恢复成原厂，并刷回松下官方 v1.5 固件。需要电脑里还留着自己相机的原厂备份。", 82);
 
-            Add(upgrade, 82);
             Add(first, 82);
+            Add(upgrade, 82);
             Add(probe, 76);
             Add(restore, 82);
 
@@ -87,6 +99,14 @@ namespace NovaGx9
             Info("如果相机固件低于 1.5：先用官方 v1.5 升级后再使用本工具。");
         }
 
+        void PickRoute(NovaRoute route)
+        {
+            routeLite.SetSelectedNoEvent(route == NovaRoute.Lite);
+            routeMax.SetSelectedNoEvent(route == NovaRoute.Max);
+            M.SetRoute(route);
+            UpdateNav();
+        }
+
         void Pick(InstallMode mode)
         {
             S.Mode = mode;
@@ -100,6 +120,8 @@ namespace NovaGx9
 
         public override void OnEnter()
         {
+            routeLite.SetSelectedNoEvent(S.Route == NovaRoute.Lite);
+            routeMax.SetSelectedNoEvent(S.Route == NovaRoute.Max);
             upgrade.SetSelectedNoEvent(S.Mode == InstallMode.Upgrade);
             first.SetSelectedNoEvent(S.Mode == InstallMode.FirstInstall);
             probe.SetSelectedNoEvent(S.Mode == InstallMode.Probe);
@@ -265,10 +287,16 @@ namespace NovaGx9
                 writable = true;
                 writeError = "";
                 detail.ForeColor = T.Text2;
+                string previewNames = "";
+                foreach (RouteFileSpec f in RouteSpec.For(S.Route).Files)
+                {
+                    if (previewNames != "") previewNames += "、";
+                    previewNames += f.Name;
+                }
                 detail.Text = "盘符：" + pc.Root + "      卷标：" + pc.Label + "\r\n" +
                     "文件系统：" + pc.Format + "      总容量：" + Fs.FormatSize(pc.Total) + "      可用：" + Fs.FormatSize(pc.Free) + "\r\n" +
                     "检查通过（预览模拟：未向卡写入任何文件）\r\n" +
-                    "卡根已有：GX9LDR.BIN、NOVAUI.BIN、GX9CFG.BIN，LUTS 2 个";
+                    "卡根已有：" + previewNames + "、GX9CFG.BIN，LUTS 2 个";
                 confirm.Enabled = true;
                 confirm.Checked = true;
                 UpdateNav();
@@ -347,18 +375,22 @@ namespace NovaGx9
     {
         AssetRowUI ldrRow;
         AssetRowUI uiRow;
+        AssetRowUI lutsRow;
         AssetRowUI policyRow;
         AssetRowUI bootRow;
         Label noteLabel;
         RButton downloadButton;
+        Panel maxRow;
+        RButton downloadMaxButton;
         bool downloadedBusy;
+        bool maxBusy;
         bool embeddedOk;
         bool bootOk;
 
         public AssetsPage(MainForm m) : base(m)
         {
             PageTitle = "检查安装文件";
-            PageSubtitle = "下面三个小文件已内置；引导固件（约 98 MB）需要下载或放到程序旁边。";
+            PageSubtitle = "NOVA Lite 的运行文件已内置；引导固件（约 98 MB）需要下载或放到程序旁边。";
             Hint = "第 3 步只会检查，不会写卡。";
             Build();
         }
@@ -366,8 +398,9 @@ namespace NovaGx9
         void Build()
         {
             P("安装需要的文件：");
-            ldrRow = Row(Consts.LdrName, "运行引导 · 内置", Consts.LdrSize, "？");
-            uiRow = Row(Consts.UiName, "界面与中文字库 · 内置", Consts.UiSize, "？");
+            ldrRow = Row(Consts.LdrName, "运行引导", Consts.LdrSize, "？");
+            uiRow = Row(Consts.UiName, "界面与中文字库", Consts.UiSize, "？");
+            lutsRow = Row(Consts.LutsName, "内置胶卷 LUT 库（NOVA Max 需要）", 0, "？");
             policyRow = Row("gx9_setpolicy.py", "EEPROM 解锁脚本 · 内置", 0, "—");
             bootRow = Row(Consts.BootName, "修改版引导固件 · 需自备（首次安装用）", 0, "？");
 
@@ -386,6 +419,15 @@ namespace NovaGx9
             downloadButton.Click += delegate { DownloadBoot(); };
             btns.Controls.Add(downloadButton);
             AddRaw(btns, 44, 10);
+
+            maxRow = new Panel();
+            maxRow.BackColor = Color.Transparent;
+            downloadMaxButton = Secondary("下载 NOVA Max 运行文件（约 1.1 MB）", 340);
+            downloadMaxButton.Location = new Point(0, 0);
+            downloadMaxButton.Click += delegate { DownloadMax(); };
+            maxRow.Controls.Add(downloadMaxButton);
+            maxRow.Visible = false;
+            AddRaw(maxRow, 44, 8);
 
             noteLabel = Label("", T.FSmall, T.Text2);
             AddRaw(noteLabel, 72, 4);
@@ -443,14 +485,24 @@ namespace NovaGx9
 
         void CheckAll()
         {
+            RouteSpec spec = RouteSpec.For(S.Route);
+            bool max = S.Route == NovaRoute.Max;
+            PageSubtitle = max
+                ? "NOVA Max 需要 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN：自动检测程序附近的文件，也可一键从上游下载。"
+                : "NOVA Lite 的运行文件已内置；引导固件（约 98 MB）需要下载或放到程序旁边。";
+            ApplyTexts();
+            maxRow.Visible = max;
+
             Cursor = Cursors.WaitCursor;
             try
             {
                 if (S.Preview)
                 {
                     embeddedOk = true;
-                    embeddedOk &= CheckPayload(ldrRow, Payload.GetLdrInfo(), "运行引导");
-                    embeddedOk &= CheckPayload(uiRow, Payload.GetUiInfo(), "界面与中文字库");
+                    SetPreviewPayloadRow(ldrRow, spec, Consts.LdrName, "运行引导");
+                    SetPreviewPayloadRow(uiRow, spec, Consts.UiName, "界面与中文字库");
+                    if (max) SetPreviewPayloadRow(lutsRow, spec, Consts.LutsName, "内置胶卷 LUT 库");
+                    else SetLiteLutsRow();
                     SetEmbeddedScript(policyRow, Assets.ResPolicy);
                     bootOk = true;
                     bootRow.Size.Text = Fs.FormatSize(Consts.BootSize);
@@ -458,13 +510,16 @@ namespace NovaGx9
                     bootRow.Desc.Text = "修改版引导固件 · 预览示例（" + Consts.BootName + "）";
                     SetPill(bootRow, "✓ 已找到", true);
                     noteLabel.ForeColor = T.Success;
-                    noteLabel.Text = "引导固件已校验，可以继续。（预览模式：以上为演示数据，不会访问真实文件）";
+                    noteLabel.Text = "所需文件已校验，可以继续。（预览模式：以上为演示数据，不会访问真实文件）";
                     UpdateNav();
                     return;
                 }
                 embeddedOk = true;
-                embeddedOk &= CheckPayload(ldrRow, Payload.GetLdrInfo(), "运行引导");
-                embeddedOk &= CheckPayload(uiRow, Payload.GetUiInfo(), "界面与中文字库");
+                embeddedOk &= CheckPayload(ldrRow, Payload.GetInfo(S.Route, Consts.LdrName), "运行引导");
+                embeddedOk &= CheckPayload(uiRow, Payload.GetInfo(S.Route, Consts.UiName), "界面与中文字库");
+                if (max) embeddedOk &= CheckPayload(lutsRow, Payload.GetInfo(S.Route, Consts.LutsName), "内置胶卷 LUT 库");
+                else SetLiteLutsRow();
+                bool payloadOk = embeddedOk;
                 SetEmbeddedScript(policyRow, Assets.ResPolicy);
 
                 bootOk = false;
@@ -516,22 +571,52 @@ namespace NovaGx9
                         noteLabel.ForeColor = T.Danger;
                     }
                 }
-                if (bootOk) noteLabel.Text = "引导固件已校验，可以继续。";
-                else if (noteLabel.Text == "") noteLabel.Text = "首次安装还需要修改版引导固件（约 98 MB）。";
-                if (!bootOk && S.Mode != InstallMode.FirstInstall)
+                if (!payloadOk)
+                {
+                    noteLabel.ForeColor = T.Danger;
+                    noteLabel.Text = "还没找到 NOVA Max 运行文件（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN）。点「下载 NOVA Max 运行文件」，或把三个文件放到程序旁/上级目录的文件夹（工具会自动检测）。";
+                }
+                else if (!bootOk && S.Mode != InstallMode.FirstInstall)
                 {
                     SetPill(bootRow, "可选", true);
                     bootRow.Pill.Set("可选", Color.FromArgb(241, 245, 249), T.Text2);
                     noteLabel.Text = "已解锁机身升级不需要引导固件。";
                     noteLabel.ForeColor = T.Text2;
                 }
-                else if (bootOk) noteLabel.ForeColor = T.Success;
+                else if (bootOk)
+                {
+                    noteLabel.ForeColor = T.Success;
+                    noteLabel.Text = "所需文件都已校验，可以继续。";
+                }
+                else if (noteLabel.Text == "")
+                {
+                    noteLabel.ForeColor = T.Danger;
+                    noteLabel.Text = "首次安装还需要修改版引导固件（约 98 MB）。";
+                }
                 UpdateNav();
             }
             finally
             {
                 Cursor = Cursors.Default;
             }
+        }
+
+        void SetLiteLutsRow()
+        {
+            lutsRow.Size.Text = "—";
+            lutsRow.Sha.Text = "—";
+            lutsRow.Desc.Text = "内置胶卷 LUT 库 · NOVA Lite 不需要（直接读取 LUTS\\*.cube）";
+            SetPill(lutsRow, "不需要", true);
+        }
+
+        void SetPreviewPayloadRow(AssetRowUI row, RouteSpec spec, string name, string label)
+        {
+            RouteFileSpec f = spec.FindFile(name);
+            if (f == null) return;
+            row.Size.Text = Fs.FormatSize(f.Size);
+            row.Sha.Text = Fs.ShortHash(f.Sha);
+            row.Desc.Text = label + " · 预览（演示）";
+            SetPill(row, "✓ 演示可用", true);
         }
 
         static string ShortPath(string path)
@@ -549,14 +634,23 @@ namespace NovaGx9
         {
             try
             {
-                if (info == null || info.Data == null || info.Data.Length == 0)
-                    throw new ToolException("载荷内容为空");
+                if (info == null)
+                    throw new ToolException("未知的运行文件");
+                if (info.Data == null || info.Data.Length == 0)
+                {
+                    row.Size.Text = Fs.FormatSize(info.Size);
+                    row.Sha.Text = Fs.ShortHash(info.Sha);
+                    row.Desc.Text = label + " · 未找到（" + info.Source + "）";
+                    SetPill(row, "未找到", false);
+                    return false;
+                }
                 string actual = Fs.Sha256Bytes(info.Data);
                 row.Size.Text = Fs.FormatSize(info.Size);
                 row.Sha.Text = Fs.ShortHash(actual);
                 bool ok = Fs.EqualsHash(actual, info.Sha);
                 row.Desc.Text = label + " · " + info.Source + (info.Tag == "" ? "" : " · " + info.Tag);
-                SetPill(row, ok ? (info.Source == "内置" ? "✓ 已内置" : "✓ 已更新并校验") : "校验失败", ok);
+                string pill = !ok ? "校验失败" : (info.Source == "内置" ? "✓ 已内置" : "✓ 已找到并校验");
+                SetPill(row, pill, ok);
                 return ok;
             }
             catch (Exception ex)
@@ -587,7 +681,7 @@ namespace NovaGx9
         void SetPill(AssetRowUI row, string text, bool ok)
         {
             row.Pill.Set(text, ok ? T.SuccessBg : T.DangerBg, ok ? T.Success : T.Danger);
-            row.Pill.Location = new Point(T.U(560), T.U(17));
+            row.Pill.Location = new Point(Math.Max(0, row.Card.Width - row.Pill.Width - T.U(24)), T.U(17));
         }
 
         void PickBoot()
@@ -654,6 +748,71 @@ namespace NovaGx9
                 noteLabel.ForeColor = T.Success;
                 noteLabel.Text = "✓ 引导固件已下载并通过校验：" + ShortPath(path);
                 UpdateNav();
+            });
+        }
+
+        void DownloadMax()
+        {
+            if (S.Preview)
+            {
+                noteLabel.ForeColor = T.Success;
+                noteLabel.Text = "✓ 已模拟下载 NOVA Max 运行文件并通过校验（预览模式：不联网、不写文件）。";
+                UpdateNav();
+                return;
+            }
+            if (maxBusy) return;
+            maxBusy = true;
+            downloadMaxButton.Enabled = false;
+            Cursor = Cursors.WaitCursor;
+            noteLabel.ForeColor = T.Text2;
+            noteLabel.Text = "正在下载 NOVA Max 运行文件（约 1.1 MB）…";
+            ThreadPool.QueueUserWorkItem(delegate (object st)
+            {
+                string msg = "";
+                Exception err = null;
+                try
+                {
+                    msg = UpdateService.DownloadMaxPayload(delegate (string s)
+                    {
+                        try
+                        {
+                            BeginInvoke((MethodInvoker)delegate
+                            {
+                                if (noteLabel != null && !IsDisposed)
+                                {
+                                    noteLabel.ForeColor = T.Text2;
+                                    noteLabel.Text = s;
+                                }
+                            });
+                        }
+                        catch { }
+                    });
+                }
+                catch (Exception ex) { err = ex; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        maxBusy = false;
+                        downloadMaxButton.Enabled = true;
+                        Cursor = Cursors.Default;
+                        if (err == null)
+                        {
+                            CheckAll();
+                            noteLabel.ForeColor = T.Success;
+                            noteLabel.Text = "✓ " + msg.Replace("\r\n", " ");
+                            UpdateNav();
+                        }
+                        else
+                        {
+                            noteLabel.ForeColor = T.Danger;
+                            noteLabel.Text = err.Message.Replace("\r\n", " ");
+                            MessageBox.Show(this, err.Message, "下载 NOVA Max 运行文件失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                            UpdateNav();
+                        }
+                    });
+                }
+                catch { }
             });
         }
 
@@ -773,9 +932,14 @@ namespace NovaGx9
             {
                 existingLabel.ForeColor = T.Text2;
                 existingLabel.Height = T.U(84);
-                existingLabel.Text = "检测到以下文件（预览示例）：\r\n· GX9LDR.BIN   " + Fs.FormatSize(Consts.LdrSize) +
-                    "\r\n· NOVAUI.BIN   " + Fs.FormatSize(Consts.UiSize) +
-                    "\r\n· GX9CFG.BIN   12.0 KB\r\n· LUTS\\  共 2 个 LUT 文件";
+                string filesLine = "";
+                foreach (RouteFileSpec f in RouteSpec.For(S.Route).Files)
+                {
+                    if (filesLine != "") filesLine += "   ";
+                    filesLine += f.Name + " " + Fs.FormatSize(f.Size);
+                }
+                existingLabel.Text = "检测到以下文件（预览示例）：\r\n" + filesLine +
+                    "\r\nGX9CFG.BIN 12.0 KB   LUTS\\ 共 2 个 LUT 文件";
                 backupButton.Enabled = true;
                 cleanLegacy.Enabled = true;
                 UpdateNav();
@@ -914,13 +1078,13 @@ namespace NovaGx9
         CardPanel resultCard;
         Panel backupRow;
         Label rootLabel;
-        Label ldrSizeLabel, ldrShaLabel, uiSizeLabel, uiShaLabel;
-        Label ldrDescLabel, uiDescLabel;
+        Label ldrSizeLabel, ldrShaLabel, uiSizeLabel, uiShaLabel, lutsSizeLabel, lutsShaLabel;
+        Label ldrDescLabel, uiDescLabel, lutsDescLabel;
 
         public WritePage(MainForm m) : base(m)
         {
             PageTitle = "写入运行文件";
-            PageSubtitle = "把 GX9LDR.BIN 和 NOVAUI.BIN 复制到 SD 卡根目录并核对。";
+            PageSubtitle = "把运行文件复制到 SD 卡根目录并核对。";
             Hint = "不要套文件夹：直接放到 SD 卡根目录。";
             Build();
         }
@@ -929,8 +1093,9 @@ namespace NovaGx9
         {
             rootLabel = P("即将写入 SD 卡根目录（尚未选择 SD 卡）：");
 
-            AddFilePlan(Consts.LdrName, "运行引导", true);
-            AddFilePlan(Consts.UiName, "界面与中文字库", false);
+            AddFilePlan(Consts.LdrName, "运行引导", 0);
+            AddFilePlan(Consts.UiName, "界面与中文字库", 1);
+            AddFilePlan(Consts.LutsName, "内置胶卷 LUT 库", 2);
 
             Info("写入后会自动读回核对；失败会报错并自动回滚。");
 
@@ -974,7 +1139,7 @@ namespace NovaGx9
             Warn("写完后：安全弹出 SD 卡 → 插回相机 → 拔掉电池约 30 秒再装回 → 开机。");
         }
 
-        void AddFilePlan(string name, string desc, bool isLdr)
+        void AddFilePlan(string name, string desc, int kind)
         {
             CardPanel card = new CardPanel();
             card.FillColor = Color.White;
@@ -993,21 +1158,86 @@ namespace NovaGx9
             card.Controls.Add(d);
             card.Controls.Add(s);
             card.Controls.Add(h);
-            if (isLdr) { ldrDescLabel = d; ldrSizeLabel = s; ldrShaLabel = h; }
-            else { uiDescLabel = d; uiSizeLabel = s; uiShaLabel = h; }
+            if (kind == 0) { ldrDescLabel = d; ldrSizeLabel = s; ldrShaLabel = h; }
+            else if (kind == 1) { uiDescLabel = d; uiSizeLabel = s; uiShaLabel = h; }
+            else { lutsDescLabel = d; lutsSizeLabel = s; lutsShaLabel = h; }
             AddRaw(card, 56, 8);
         }
 
         void RefreshPlan()
         {
-            PayloadInfo ldr = Payload.GetLdrInfo();
-            PayloadInfo ui = Payload.GetUiInfo();
+            RouteSpec spec = RouteSpec.For(S.Route);
+            bool max = S.Route == NovaRoute.Max;
+            PageSubtitle = max
+                ? "把 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN 复制到 SD 卡根目录并核对。"
+                : "把 GX9LDR.BIN 和 NOVAUI.BIN 复制到 SD 卡根目录并核对。";
+            ApplyTexts();
+            if (S.Preview)
+            {
+                SetPlanPreview(ldrDescLabel, ldrSizeLabel, ldrShaLabel, spec, Consts.LdrName, "运行引导");
+                SetPlanPreview(uiDescLabel, uiSizeLabel, uiShaLabel, spec, Consts.UiName, "界面与中文字库");
+                if (max) SetPlanPreview(lutsDescLabel, lutsSizeLabel, lutsShaLabel, spec, Consts.LutsName, "内置胶卷 LUT 库");
+                else SetLiteLutsPlan();
+                return;
+            }
+            PayloadInfo ldr = Payload.GetInfo(S.Route, Consts.LdrName);
+            PayloadInfo ui = Payload.GetInfo(S.Route, Consts.UiName);
             if (ldrDescLabel != null) ldrDescLabel.Text = "运行引导 · " + ldr.Source + " · " + ldr.Tag;
             if (ldrSizeLabel != null) ldrSizeLabel.Text = Fs.FormatSize(ldr.Size);
             if (ldrShaLabel != null) ldrShaLabel.Text = "SHA " + Fs.ShortHash(ldr.Sha);
             if (uiDescLabel != null) uiDescLabel.Text = "界面与中文字库 · " + ui.Source + " · " + ui.Tag;
             if (uiSizeLabel != null) uiSizeLabel.Text = Fs.FormatSize(ui.Size);
             if (uiShaLabel != null) uiShaLabel.Text = "SHA " + Fs.ShortHash(ui.Sha);
+            if (max)
+            {
+                PayloadInfo luts = Payload.GetInfo(S.Route, Consts.LutsName);
+                if (lutsDescLabel != null) lutsDescLabel.Text = "内置胶卷 LUT 库 · " + luts.Source + " · " + luts.Tag;
+                if (lutsSizeLabel != null) lutsSizeLabel.Text = Fs.FormatSize(luts.Size);
+                if (lutsShaLabel != null) lutsShaLabel.Text = "SHA " + Fs.ShortHash(luts.Sha);
+            }
+            else SetLiteLutsPlan();
+        }
+
+        void SetLiteLutsPlan()
+        {
+            if (lutsDescLabel != null) lutsDescLabel.Text = "内置胶卷 LUT 库 · NOVA Lite 不需要";
+            if (lutsSizeLabel != null) lutsSizeLabel.Text = "—";
+            if (lutsShaLabel != null) lutsShaLabel.Text = "";
+        }
+
+        void SetPlanPreview(Label descLbl, Label sizeLbl, Label shaLbl, RouteSpec spec, string name, string label)
+        {
+            RouteFileSpec f = spec.FindFile(name);
+            if (f == null) return;
+            if (descLbl != null) descLbl.Text = label + " · 预览（演示）";
+            if (sizeLbl != null) sizeLbl.Text = Fs.FormatSize(f.Size);
+            if (shaLbl != null) shaLbl.Text = "SHA " + Fs.ShortHash(f.Sha);
+        }
+
+        string PreviewWriteText()
+        {
+            RouteSpec spec = RouteSpec.For(S.Route);
+            string names = "";
+            foreach (RouteFileSpec f in spec.Files)
+            {
+                if (names != "") names += "  ";
+                names += f.Name;
+            }
+            return "写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\r\n" + names;
+        }
+
+        bool RouteFilesStillThere()
+        {
+            RouteSpec spec = RouteSpec.For(S.Route);
+            foreach (RouteFileSpec f in spec.Files)
+            {
+                string p = Fs.ResolveLoose(S.CardRoot, f.Name);
+                if (!File.Exists(p)) return false;
+                PayloadInfo info = Payload.GetInfo(S.Route, f.Name);
+                string want = (info != null && info.Data != null) ? info.Sha : f.Sha;
+                if (!Fs.EqualsHash(Fs.Sha256File(p), want)) return false;
+            }
+            return true;
         }
 
         public override void OnEnter()
@@ -1030,9 +1260,7 @@ namespace NovaGx9
                     resultCard.BorderColor = Color.FromArgb(178, 227, 216);
                     result.ForeColor = T.Success;
                     result.Height = T.U(86);
-                    result.Text = "写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\r\n" +
-                        Consts.LdrName + "  " + Fs.ShortHash(Consts.LdrSha) + "\r\n" +
-                        Consts.UiName + "  " + Fs.ShortHash(Consts.UiSha);
+                    result.Text = PreviewWriteText();
                 }
                 else
                 {
@@ -1054,18 +1282,10 @@ namespace NovaGx9
                 UpdateNav();
                 return;
             }
-            if (S.RuntimeWritten)
+            if (S.RuntimeWritten && !RouteFilesStillThere())
             {
-                string ldr = Fs.ResolveLoose(S.CardRoot, Consts.LdrName);
-                string ui = Fs.ResolveLoose(S.CardRoot, Consts.UiName);
-                bool stillThere = File.Exists(ldr) && File.Exists(ui) &&
-                    Fs.EqualsHash(Fs.Sha256File(ldr), Consts.LdrSha) &&
-                    Fs.EqualsHash(Fs.Sha256File(ui), Consts.UiSha);
-                if (!stillThere)
-                {
-                    S.RuntimeWritten = false;
-                    S.Written.Clear();
-                }
+                S.RuntimeWritten = false;
+                S.Written.Clear();
             }
             List<CardOps.Existing> old = CardOps.ScanPayload(S.CardRoot);
             if (old.Count == 0)
@@ -1144,9 +1364,7 @@ namespace NovaGx9
                 resultCard.BorderColor = Color.FromArgb(178, 227, 216);
                 result.ForeColor = T.Success;
                 result.Height = T.U(86);
-                result.Text = "写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\r\n" +
-                    Consts.LdrName + "  " + Fs.ShortHash(Consts.LdrSha) + "\r\n" +
-                    Consts.UiName + "  " + Fs.ShortHash(Consts.UiSha);
+                result.Text = PreviewWriteText();
                 status.Text = "完成（预览模式）。";
                 UpdateNav();
                 return;
@@ -1164,39 +1382,51 @@ namespace NovaGx9
             CardTx tx = null;
             try
             {
-                PayloadInfo ldr = Payload.GetLdrInfo();
-                PayloadInfo ui = Payload.GetUiInfo();
+                RouteSpec spec = RouteSpec.For(S.Route);
+                List<PayloadInfo> infos = new List<PayloadInfo>();
+                foreach (RouteFileSpec f in spec.Files)
+                {
+                    PayloadInfo info = Payload.GetInfo(S.Route, f.Name);
+                    if (info == null || info.Data == null || info.Data.Length == 0)
+                        throw new ToolException("找不到 " + f.Name + "（" + spec.Label + "），请回到「检查安装文件」页处理后再写入。");
+                    infos.Add(info);
+                }
                 string root = S.CardRoot;
                 tx = CardTx.Begin(root, "写入运行卡", false);
-                status.Text = "正在写入 " + Consts.LdrName + "…";
-                Application.DoEvents();
-                tx.WriteBytes(Consts.LdrName, ldr.Data);
-                bar.Value = 50;
-                Application.DoEvents();
-                status.Text = "正在写入 " + Consts.UiName + "…";
-                tx.WriteBytes(Consts.UiName, ui.Data);
-                bar.Value = 100;
+                int done = 0;
+                foreach (PayloadInfo info in infos)
+                {
+                    status.Text = "正在写入 " + info.Name + "…";
+                    Application.DoEvents();
+                    tx.WriteBytes(info.Name, info.Data);
+                    done++;
+                    bar.Value = done * 100 / infos.Count;
+                    Application.DoEvents();
+                }
+                bool removedForeign = false;
+                if (S.Route == NovaRoute.Lite && tx.Delete(Consts.LutsName)) removedForeign = true;
                 tx.Commit();
                 S.LastTxDir = tx.Dir;
                 S.BackupDone = true;
 
-                List<WrittenFile> written = new List<WrittenFile>();
-                WrittenFile a = new WrittenFile();
-                a.Name = Consts.LdrName; a.Path = Path.Combine(root, Consts.LdrName);
-                a.Size = ldr.Size; a.Sha = ldr.Sha;
-                WrittenFile b = new WrittenFile();
-                b.Name = Consts.UiName; b.Path = Path.Combine(root, Consts.UiName);
-                b.Size = ui.Size; b.Sha = ui.Sha;
-                written.Add(a); written.Add(b);
-                foreach (WrittenFile w in written) S.AddWritten(w.Path, w.Sha);
+                S.Written.Clear();
+                foreach (PayloadInfo info in infos)
+                {
+                    WrittenFile w = new WrittenFile();
+                    w.Name = info.Name;
+                    w.Path = Path.Combine(root, info.Name);
+                    w.Size = info.Size;
+                    w.Sha = info.Sha;
+                    S.AddWritten(w.Path, w.Sha);
+                }
                 S.RuntimeWritten = true;
                 resultCard.Visible = true;
                 resultCard.FillColor = T.SuccessBg;
                 resultCard.BorderColor = Color.FromArgb(178, 227, 216);
                 result.ForeColor = T.Success;
                 result.Height = T.U(86);
-                result.Text = "写入完成，已逐个读回校验：\r\n" + Consts.LdrName + "  " + Fs.ShortHash(a.Sha) +
-                    "\r\n" + Consts.UiName + "  " + Fs.ShortHash(b.Sha) +
+                result.Text = "写入完成，已读回校验 " + infos.Count + " 个文件（" + spec.Label + "）" +
+                    (removedForeign ? "；已清理旧路线的 NOVALUTS.BIN" : "") +
                     "\r\n写入前自动备份：" + tx.Dir;
                 status.Text = "完成。";
             }

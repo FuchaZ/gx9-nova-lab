@@ -133,11 +133,12 @@
 | **原厂 GX9 v1.5，从未安装过** | [首次安装（全新 NOVA GX9 用户）](#first-install)：6 步，需备份 EEPROM 并刷一次引导固件 |
 | **想自己构建 / 研究源码** | [从源码构建](#build-from-source) |
 
-> **推荐给普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.4.0**（内置 v15.2 移植版载荷，支持 DC-GX9 / 日版 DC-GX7MK3）：
-> 自动检查内置文件、只读选卡、写前自动备份/读回核对/失败回滚、恢复任意一次写卡前；自定义 LUT 直接写 `.cube`（可改机内名称）；
-> 引导固件可一键下载校验、就近自动探测或手动选择；开始页提供「恢复原厂（卸载 NOVA）」向导；以及从 GitHub Release 自动更新运行卡载荷。
+> **推荐给普通用户的安装工具**：使用 [`gx9-win/`](gx9-win/README.md) 的 Windows 原生向导 **「NOVA GX9 固件刷入助手」v1.5.0**（开始页可选 **NOVA Lite**（本项目，内置 v15.2 移植版载荷）或 **NOVA Max**（[`xwx-maker/nova`](https://github.com/xwx-maker/nova/tree/nova-gx9) 上游 v15.3 三件套，自动检测附近文件或从上游 Release 下载校验）；支持 DC-GX9 / 日版 DC-GX7MK3）：
+> 两条路线底包相同（引导固件 / EEPROM / 解锁步骤一致），只互换 SD 卡根运行文件，可随时切换路线重新写卡；
+> 自动检查文件、只读选卡、写前自动备份/读回核对/失败回滚、恢复任意一次写卡前；自定义 LUT 直接写 `.cube`（Lite 最多 64 个可改名；Max 最多 24 个保留原名）；
+> 引导固件可一键下载校验、就近自动探测或手动选择；开始页提供「恢复原厂（卸载 NOVA）」向导；以及从 GitHub Release 自动更新 NOVA Lite 运行卡载荷。
 > 构建：`powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1` → `gx9-win\out\NOVA GX9 固件刷入助手.exe`。
-> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（尚未同步 1.4.0 改动；Tkinter 分步向导，内置 v15.0.1 载荷并支持 DC-GX9 / 日版 DC-GX7MK3）。
+> **macOS 用户**：使用 [`gx9-mac/`](gx9-mac/README.md) 的 **「NOVA GX9 固件刷入助手」macOS 版 v1.3.1**（尚未同步 1.4.0/1.5.0 改动；Tkinter 分步向导，内置 v15.0.1 载荷并支持 DC-GX9 / 日版 DC-GX7MK3）。
 > 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，仅保留作参考；下面的手动步骤与 AI 提示词继续作为备用方案。
 
 > **最省事**：到本仓库 [GitHub Releases](https://github.com/FuchaZ/gx9-nova-lab/releases/latest) 下载 `gx9-nova-card.zip`（已包含已核验的 `GX9LDR.BIN` 与 `NOVAUI.BIN`），解压到 SD 卡根目录即可；已解锁机身不需要编译，也不需要再刷机。首次安装还需要从 [`hoangphi01/novax9` v0.1.0 release](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0) 取 `GX9__V15.bin` 与 `gx9_setpolicy.py`，按[首次安装](#first-install)操作。
@@ -178,7 +179,7 @@
 
 **写卡方式**
 
-- **推荐：图形化安装向导（普通用户）**：Windows 10/11 使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手** v1.4.0（内置 v15.2 载荷；自定义 LUT 直接写 `.cube`；一键下载/自动探测/手动选择引导固件；开始页含「恢复原厂（卸载 NOVA）」向导；写卡前自动备份、写后读回核对、失败自动回滚、支持恢复到写卡前；GitHub Release 自动更新）。macOS 12+ 使用 [`gx9-mac/`](gx9-mac/README.md) 同名 `.app`（暂为 v1.3.1，尚未同步 1.4.0 改动）。首次真机使用建议先备份卡并用备用卡验证。
+- **推荐：图形化安装向导（普通用户）**：Windows 10/11 使用 [`gx9-win/`](gx9-win/README.md) 的 **NOVA GX9 固件刷入助手** v1.5.0（开始页可选 NOVA Lite / NOVA Max 双路线——底包相同，只互换卡根运行文件；NOVA Lite 内置 v15.2 载荷，NOVA Max 为 xwx-maker/nova 上游 v15.3 三件套 GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN，自动检测附近文件或从上游 Release 下载校验；自定义 LUT 直接写 `.cube`；一键下载/自动探测/手动选择引导固件；开始页含「恢复原厂（卸载 NOVA）」向导；写卡前自动备份、写后读回核对、失败自动回滚、支持恢复到写卡前；GitHub Release 自动更新 NOVA Lite）。macOS 12+ 使用 [`gx9-mac/`](gx9-mac/README.md) 同名 `.app`（暂为 v1.3.1，尚未同步 1.4.0/1.5.0 改动）。首次真机使用建议先备份卡并用备用卡验证。
 - **手动（所有系统 / 备用与高级用户）**：备份卡内将被覆盖/删除的旧文件 → 把上述文件复制到卡根（不能套在文件夹里）→ 安全弹出 → 插回相机 → 拔掉电池约 30 秒再装回开机（冷启动）；也可继续使用下方 AI 提示词。
 - 旧版 `gx9-tool/`（Python/tkinter 实验性工具）已被 `gx9-win/` / `gx9-mac/` 取代，不再作为推荐安装入口。
 
@@ -507,7 +508,7 @@ cd gx9-nova-gx9/gx9-studio
 2. 进入服务菜单 → `ROM BACKUP → SDALL→DSC(FORCE)` 写回原厂 EEPROM；
 3. 刷回松下官方 v1.5 固件。
 只想到此为止的话，拔卡或删掉卡根 `GX9LDR.BIN` 就够了（相机按原厂方式启动）。
-Windows 用户也可以直接用 [`gx9-win/`](gx9-win/README.md) v1.4.0 开始页的「恢复原厂（卸载 NOVA）」向导，按提示完成以上步骤。
+Windows 用户也可以直接用 [`gx9-win/`](gx9-win/README.md) v1.5.0 开始页的「恢复原厂（卸载 NOVA）」向导，按提示完成以上步骤。
 </details>
 
 <details>
@@ -588,8 +589,8 @@ Windows 用户也可以直接用 [`gx9-win/`](gx9-win/README.md) v1.4.0 开始�
 | `feat/lut-float` | 历史可构建源码（统一 S5L LUT 基础） |
 | `../gx9-nova-gx9/` | 本地代码 worktree（`feat/custom-lut-only`，与 `gx9-studio/` 对应） |
 | `docs/` · `archive/` | 现行文档（[`docs/README.md`](docs/README.md)）/ 历史文档与旧源码（[`archive/README.md`](archive/README.md)） |
-| `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.4.0（内置 v15.2 移植版载荷；自定义 LUT 直接写 `.cube`；引导固件一键下载校验/就近探测/手动选择；新增「恢复原厂（卸载 NOVA）」向导；写卡安全事务/自动回滚/恢复写卡前；自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
-| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.3.1（尚未同步 1.4.0 改动；纯 Python 标准库 + Tkinter；`/Volumes` + `diskutil` 卷探测、同样的安全事务/恢复/LUT/自动更新；`build-mac.sh` + GitHub Actions `.github/workflows/build-mac.yml` 构建 `.app`） |
+| `gx9-win/` | **项目官方安装工具（Windows）**：C# WinForms「NOVA GX9 固件刷入助手」v1.5.0（开始页可选 NOVA Lite / NOVA Max 双路线：底包相同，只互换卡根运行文件；Lite 内置 v15.2 载荷，Max 为上游 nova-gx9 v15.3 三件套自动检测附近文件或从上游 Release 下载校验；LUT 直接写 `.cube`（Lite 64 / Max 24 原名）；引导固件一键下载校验/就近探测/手动选择；开始页含「恢复原厂（卸载 NOVA）」向导；写卡安全事务/自动回滚/恢复写卡前；NOVA Lite 自动更新；源码 + `build.ps1` + `tools/package-dist.ps1`） |
+| `gx9-mac/` | **项目官方安装工具（macOS）**：同一助手的 macOS 版 v1.3.1（尚未同步 1.4.0/1.5.0 改动；纯 Python 标准库 + Tkinter；`/Volumes` + `diskutil` 卷探测、同样的安全事务/恢复/LUT/自动更新；`build-mac.sh` + GitHub Actions `.github/workflows/build-mac.yml` 构建 `.app`） |
 | `gx9-tool/` · `tools/` · `usb/` | 旧版实验性 Python 工具（已被 `gx9-win/` / `gx9-mac/` 取代，仅保留参考）/ 离线工具 / service-mode 工具（慎用） |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁、探针与早期研究脚本（历史参考） |
 | `out/` | 卡包、真机日志、实验产物（索引 [`out/README.md`](out/README.md)；大二进制不入库） |

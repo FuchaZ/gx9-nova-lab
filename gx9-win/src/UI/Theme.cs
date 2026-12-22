@@ -584,7 +584,7 @@ namespace NovaGx9
             base.OnPaint(e);
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            float s = Width / 736f;
+            float s = T.DpiScale;
             Rectangle r = new Rectangle((int)Math.Round(radioX * s), (int)Math.Round(18 * s),
                 (int)Math.Round(18 * s), (int)Math.Round(18 * s));
             using (Pen p = new Pen(Selected ? T.Accent : Color.FromArgb(203, 213, 225), Math.Max(1.5f, 2f * T.DpiScale)))

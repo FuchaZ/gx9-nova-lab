@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Windows.Forms;
@@ -23,6 +24,11 @@ namespace NovaGx9
         Label titleLabel;
         Label subtitleLabel;
         bool layoutLocked;
+
+        readonly Dictionary<Control, Rectangle> responsiveBase = new Dictionary<Control, Rectangle>();
+        bool responsiveReady;
+        bool responsiveBusy;
+        float responsiveBaseBodyWidth;
 
         public WizardPage(MainForm m)
         {
@@ -86,6 +92,81 @@ namespace NovaGx9
             if (titleLabel != null) titleLabel.Width = w;
             if (subtitleLabel != null) subtitleLabel.Width = w;
             Body.SetBounds((int)Math.Round(44 * s), (int)Math.Round(93 * s), w, h);
+            ApplyResponsiveLayout();
+        }
+
+        /// <summary>记录默认窗口尺寸下的正文基准布局，供窗口变宽/最大化时按比例横向拉伸。</summary>
+        public void InitResponsiveLayout()
+        {
+            responsiveBase.Clear();
+            responsiveBaseBodyWidth = 760f * T.DpiScale;
+            CaptureResponsive(Body);
+            responsiveReady = true;
+        }
+
+        void CaptureResponsive(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                responsiveBase[c] = c.Bounds;
+                if (c.Controls.Count > 0) CaptureResponsive(c);
+            }
+        }
+
+        static bool InsideOptionCard(Control c)
+        {
+            Control p = c.Parent;
+            while (p != null)
+            {
+                if (p is OptionCard) return true;
+                p = p.Parent;
+            }
+            return false;
+        }
+
+        void ApplyResponsiveLayout()
+        {
+            if (!responsiveReady || responsiveBusy || Body == null) return;
+            if (Body.Width <= 0 || responsiveBaseBodyWidth <= 0) return;
+            responsiveBusy = true;
+            try
+            {
+                float k = Body.Width / responsiveBaseBodyWidth;
+                if (k < 0.999f) k = 1f;
+                if (Math.Abs(k - 1f) < 0.002f)
+                {
+                    bool dirty = false;
+                    foreach (KeyValuePair<Control, Rectangle> kv in responsiveBase)
+                    {
+                        Control c = kv.Key;
+                        if (c is Pill || c is LinkButton || InsideOptionCard(c)) continue;
+                        if (c.Left != kv.Value.Left || c.Width != kv.Value.Width) { dirty = true; break; }
+                    }
+                    if (!dirty) return;
+                }
+                Body.SuspendLayout();
+                foreach (KeyValuePair<Control, Rectangle> kv in responsiveBase)
+                {
+                    Control c = kv.Key;
+                    if (c.IsDisposed) continue;
+                    if (c is Pill || c is LinkButton || InsideOptionCard(c)) continue;
+                    Rectangle b = kv.Value;
+                    c.Left = (int)Math.Round(b.Left * k);
+                    c.Width = Math.Max(1, (int)Math.Round(b.Width * k));
+                }
+                foreach (KeyValuePair<Control, Rectangle> kv in responsiveBase)
+                {
+                    Pill pill = kv.Key as Pill;
+                    if (pill == null || pill.IsDisposed || pill.Parent == null) continue;
+                    pill.Left = Math.Max(0, pill.Parent.Width - pill.Width - T.U(24));
+                }
+                Body.ResumeLayout();
+            }
+            catch
+            {
+                try { Body.ResumeLayout(); } catch { }
+            }
+            finally { responsiveBusy = false; }
         }
 
         public void LockLayout(bool value)

@@ -2,7 +2,7 @@
 
 > **项目官方 Windows 安装工具**（`gx9-win/`），取代旧版 `gx9-tool/`。
 
-版本：1.4.0
+版本：1.5.0
 适用：Windows 10 / 11（x64）
 产物：单文件 `NOVA GX9 固件刷入助手.exe`（.NET Framework 4.x WinForms，无 Python / Node 运行时依赖）
 
@@ -10,7 +10,18 @@
 
 ---
 
-## 0. 1.4.0 内容
+## 0. 1.5.0 内容（固件路线选择）
+
+- **开始页选择固件路线：`NOVA Lite`（本项目，默认）/ `NOVA Max`（xwx-maker/nova 上游）**：
+  - 两条路线底包相同（引导固件、EEPROM、解锁步骤一致），只互换 SD 卡根运行文件；可随时切换路线重新写入运行卡（自动备份旧文件，保留 `GX9CFG.BIN` 与 `LUTS`）。
+  - `NOVA Lite`：沿用内置 `GX9LDR.BIN`（118,372 B / `26f1ac35…`）+ `NOVAUI.BIN`（135,022 B / `ea9d8d8e…`），直接 `.cube` 最多 64 个，离线可用。
+  - `NOVA Max`（上游 `nova-gx9-v15.3`）：需要 `GX9LDR.BIN`（147,248 B / `ad4f4226…`）、`NOVAUI.BIN`（218,020 B / `74d6229a…`）、`NOVALUTS.BIN`（721,120 B / `bd14acf9…`）；不内嵌，`Locator.FindMaxPayloadDir` 自动检测 exe 目录/上级目录/当前目录附近的同名三件套（大小 + SHA-256 校验），找不到时在「检查安装文件」页点「下载 NOVA Max 运行文件」，从上游 Release `nova-gx9-v15.3` 下载并按固定 SHA-256 校验后缓存到 `更新\nova-max\`。
+  - 卡根互换：Lite 写 2 个文件并清理旧 `NOVALUTS.BIN`；Max 写 3 个文件；先备份、逐个读回校验、失败回滚。
+  - 自定义 LUT：Lite 槽位写入 `LUTS\N.cube`（1..64）+ TITLE 改名；Max 按上游规则原名直写 `LUTS\<原名>.cube`（最多 24 个，不做 TITLE 改写，可在相机内用 Fn1 重命名）。
+  - 验收页、完成报告、哈希识别、`/uitest` 预览走查（新增 Max 30 张）与 `/selftest`（路线规格/哈希/附近探测/写卡）均按路线区分。
+  - 界面适配：开始页选项「从来没有装过（首次安装）」排第一、「已经装过 NOVA」去除“推荐”；正文卡片/按钮/列表随窗口宽度自适应（最大化时按比例横向拉伸填满正文区，恢复窗口时还原；OptionCard、状态 Pill、LUT 列表列宽同步自适应）。
+
+### 1.4.0 内容
 
 - **内置载荷升级到 NOVA GX9 v15.2**：
   - `GX9LDR.BIN` 118,372 B / `26f1ac35…`（NOVA GX9 v15.2 移植版，支持 DC-GX9 / 日版 DC-GX7MK3，LUT 浮窗 v2）
@@ -52,10 +63,11 @@ NOVA GX9 源码工程\
       PolicyTool.cs         gx9_setpolicy.py 的 C# 移植（EEPROM policy 解析/校验/解锁版生成）
       CubeFile.cs           .cube 读取校验、TITLE 写入（WithTitle）、卡片文件名规则、LutRecord
       LutNaming.cs          机内名称规则（默认 TITLE/文件名、25 字节截断、重名 -2/-3）
+      Route.cs              固件路线规格（NOVA Lite / Max 文件清单、哈希、LUT 上限、下载地址）
       CardDrive.cs          磁盘检测、备份/清理、LUT 计数与编号槽位、EEPROM 文件查找
-      AppState.cs           向导状态、内置资源、引导固件 / LUT 文件夹定位
+      AppState.cs           向导状态、内置资源、引导固件 / LUT 文件夹 / NOVA Max 附近分发目录定位
       Safety.cs             只读选卡检查、卷身份绑定、CardTx 事务（备份/校验/回滚/恢复）、白名单
-      Update.cs             GitHub Release 自动更新（GX9LDR.BIN / NOVAUI.BIN）
+      Update.cs             运行载荷（路线感知：Lite 自动更新 / Max 下载缓存）+ GitHub Release 更新
       BootDownload.cs       修改版引导固件一键下载 + 大小/SHA-256 校验
     UI\
       Theme.cs              配色、字体、圆角按钮/卡片/侧边栏/顶栏/底栏

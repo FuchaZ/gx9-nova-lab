@@ -182,21 +182,24 @@ namespace NovaGx9
             return removed;
         }
 
-        public static List<WrittenFile> WriteRuntime(string root)
+        public static List<WrittenFile> WriteRuntime(string root, NovaRoute route = NovaRoute.Lite)
         {
+            RouteSpec spec = RouteSpec.For(route);
             List<WrittenFile> result = new List<WrittenFile>();
-            byte[] ldr = Assets.Get(Assets.ResLdr);
-            byte[] ui = Assets.Get(Assets.ResUi);
-            string dstLdr = Path.Combine(root, Consts.LdrName);
-            string dstUi = Path.Combine(root, Consts.UiName);
-            Fs.CopyVerifyBytes(ldr, dstLdr);
-            Fs.CopyVerifyBytes(ui, dstUi);
-            WrittenFile a = new WrittenFile();
-            a.Name = Consts.LdrName; a.Size = ldr.Length; a.Sha = Fs.Sha256Bytes(ldr); a.Path = dstLdr;
-            WrittenFile b = new WrittenFile();
-            b.Name = Consts.UiName; b.Size = ui.Length; b.Sha = Fs.Sha256Bytes(ui); b.Path = dstUi;
-            result.Add(a);
-            result.Add(b);
+            foreach (RouteFileSpec f in spec.Files)
+            {
+                PayloadInfo info = Payload.GetInfo(route, f.Name);
+                if (info == null || info.Data == null || info.Data.Length == 0)
+                    throw new ToolException("找不到运行文件 " + f.Name + "（" + spec.Label + "），无法写入。");
+                string dst = Path.Combine(root, f.Name);
+                Fs.CopyVerifyBytes(info.Data, dst);
+                WrittenFile w = new WrittenFile();
+                w.Name = f.Name;
+                w.Size = info.Data.Length;
+                w.Sha = Fs.Sha256Bytes(info.Data);
+                w.Path = dst;
+                result.Add(w);
+            }
             return result;
         }
 

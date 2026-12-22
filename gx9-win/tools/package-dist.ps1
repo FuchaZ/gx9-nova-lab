@@ -76,7 +76,7 @@ foreach ($m in $docMap) {
 }
 
 $lines = @()
-$lines += "NOVA GX9 固件刷入助手 1.4.0 · 文件校验"
+$lines += "NOVA GX9 固件刷入助手 1.5.0 · 文件校验"
 $lines += ("生成时间：" + (Get-Date -Format "yyyy-MM-dd HH:mm:ss"))
 $lines += ""
 foreach ($item in @(
@@ -93,10 +93,15 @@ foreach ($item in @(
     }
 }
 $lines += ""
-$lines += "内置文件校验（程序内自动核对）："
+$lines += "内置文件校验（NOVA Lite 程序内自动核对）："
 $lines += "26f1ac3529943251f060b0502775925f7a260db5d84f678873acbc2e95f068b9  GX9LDR.BIN (118372 B)"
 $lines += "ea9d8d8e05ec9a8ccd60bd49e055c980661c018a91cce4b1bc63d7ec1d13e976  NOVAUI.BIN (135022 B)"
 $lines += "0b182759bd1b56296fb77695715e70f9758ee7815784e357d936162028ed7f72  gx9_setpolicy.py"
+$lines += ""
+$lines += "NOVA Max（运行时检测附近文件或从上游 Release 下载，不内嵌）："
+$lines += "ad4f4226fb5ad1b9f0cf07fbfe1c98e49400dad5a68716bfc55de405c31fb960  GX9LDR.BIN (147248 B)"
+$lines += "74d6229a4e230efc5721dc2df0a1253f33384c4de22be455e71805a9bf9d9f23  NOVAUI.BIN (218020 B)"
+$lines += "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8  NOVALUTS.BIN (721120 B)"
 $utf8bom = New-Object System.Text.UTF8Encoding($true)
 [System.IO.File]::WriteAllText((Join-Path $dist "校验.txt"), ($lines -join "`r`n") + "`r`n", $utf8bom)
 

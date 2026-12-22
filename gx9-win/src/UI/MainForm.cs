@@ -122,6 +122,7 @@ namespace NovaGx9
             header.PositionButtons();
             footer.PositionButtons();
             content.PerformLayout();
+            foreach (WizardPage wp in pages.Values) wp.InitResponsiveLayout();
 
             BuildFlow();
             Go(0);
@@ -354,6 +355,43 @@ namespace NovaGx9
             get { return header; }
         }
 
+        /// <summary>按当前路线填充预览/测试用的已写文件列表（不读取真实载荷）。</summary>
+        void SeedWrittenForRoute(string root)
+        {
+            S.Written.Clear();
+            RouteSpec spec = RouteSpec.For(S.Route);
+            foreach (RouteFileSpec f in spec.Files)
+            {
+                WrittenFile w = new WrittenFile();
+                w.Name = f.Name;
+                w.Size = f.Size;
+                w.Sha = f.Sha;
+                w.Path = Path.Combine(root, f.Name);
+                S.Written.Add(w);
+            }
+        }
+
+        /// <summary>切换固件路线；清掉与路线绑定的运行/验收状态（预览模式会按新路线重新填充演示状态）。</summary>
+        public void SetRoute(NovaRoute route)
+        {
+            if (S.Route == route) return;
+            S.Route = route;
+            S.RuntimeWritten = false;
+            S.Written.Clear();
+            S.Luts.Clear();
+            S.VerifyMenu = false;
+            S.VerifyLut = false;
+            S.VerifyHud = false;
+            if (S.Preview)
+            {
+                S.RuntimeWritten = true;
+                SeedWrittenForRoute(S.Card == null ? "D:\\" : S.Card.Root);
+                S.VerifyMenu = true;
+                S.VerifyLut = true;
+                S.VerifyHud = true;
+            }
+        }
+
         /// <summary>进入预览（演示）模式：解锁全部步骤并填充示例状态，不执行任何真实动作。</summary>
         public void EnterPreview()
         {
@@ -374,13 +412,7 @@ namespace NovaGx9
             S.FirmwareFlashed = true;
             S.FirmwareTargetName = Consts.BootNameFor(S.JapanModel);
             S.RuntimeWritten = true;
-            S.Written.Clear();
-            WrittenFile ldr = new WrittenFile();
-            ldr.Name = Consts.LdrName; ldr.Size = Consts.LdrSize; ldr.Sha = Consts.LdrSha; ldr.Path = Path.Combine(S.Card.Root, Consts.LdrName);
-            WrittenFile uiFile = new WrittenFile();
-            uiFile.Name = Consts.UiName; uiFile.Size = Consts.UiSize; uiFile.Sha = Consts.UiSha; uiFile.Path = Path.Combine(S.Card.Root, Consts.UiName);
-            S.Written.Add(ldr);
-            S.Written.Add(uiFile);
+            SeedWrittenForRoute(S.Card.Root);
             S.Luts.Clear();
             LutRecord l1 = new LutRecord();
             l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.OutputPath = @"D:\LUTS\1.cube"; l1.Sha = "preview"; l1.Size = 4096;
@@ -417,6 +449,14 @@ namespace NovaGx9
             Go(0);
         }
 
+        /// <summary>供 /uitest 预览走查切换路线。</summary>
+        public void PreviewSelectRoute(NovaRoute route)
+        {
+            SetRoute(route);
+            BuildFlow();
+            Go(0);
+        }
+
         public bool NextEnabled { get { return footer.Next.Enabled; } }
         public string NextButtonText { get { return footer.Next.Text; } }
         public string FooterHintText { get { return footer.Hint; } }
@@ -429,11 +469,7 @@ namespace NovaGx9
             if (card != null) S.Card = card;
             if (!string.IsNullOrEmpty(bootPath)) S.BootFirmwarePath = bootPath;
             S.RuntimeWritten = true;
-            WrittenFile w1 = new WrittenFile();
-            w1.Name = Consts.LdrName; w1.Size = Consts.LdrSize; w1.Sha = Consts.LdrSha; w1.Path = "D:\\" + Consts.LdrName;
-            WrittenFile w2 = new WrittenFile();
-            w2.Name = Consts.UiName; w2.Size = Consts.UiSize; w2.Sha = Consts.UiSha; w2.Path = "D:\\" + Consts.UiName;
-            S.Written.Add(w1); S.Written.Add(w2);
+            SeedWrittenForRoute("D:\\");
             LutRecord l1 = new LutRecord();
             l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.Sha = "demo";
             LutRecord l2 = new LutRecord();

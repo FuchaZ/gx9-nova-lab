@@ -42,6 +42,8 @@ namespace NovaGx9
     class AppState
     {
         public InstallMode Mode = InstallMode.Unset;
+        /// <summary>固件路线：默认 NOVA Lite（本项目），可切换 NOVA Max（上游 xwx-maker/nova）。</summary>
+        public NovaRoute Route = NovaRoute.Lite;
         public bool Disclaimer;
         /// <summary>预览/演示模式：只展示界面与模拟状态，不读写 SD 卡、不下载、不刷写。</summary>
         public bool Preview;
@@ -301,9 +303,115 @@ namespace NovaGx9
             return "";
         }
 
+        static bool maxScanned;
+        static string maxDir = "";
+
+        /// <summary>在程序所在目录、上级目录与当前目录附近查找 NOVA Max 三件套（大小与 SHA-256 必须匹配上游 v15.3）。</summary>
+        public static string FindMaxPayloadDir(out string note)
+        {
+            note = "";
+            if (maxScanned) return maxDir;
+            maxScanned = true;
+            List<string> roots = new List<string>();
+            AddSearchRoot(roots, Fs.ExeDir);
+            try
+            {
+                string exe = Fs.ExeDir.TrimEnd('\\');
+                AddSearchRoot(roots, Path.GetDirectoryName(exe));
+            }
+            catch { }
+            AddSearchRoot(roots, Environment.CurrentDirectory);
+            List<string> candidates = new List<string>();
+            foreach (string root in roots)
+            {
+                int budget = 400;
+                CollectMaxDirs(root, 4, candidates, ref budget);
+            }
+            candidates.Sort(delegate (string a, string b)
+            {
+                bool am = a.IndexOf("max", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool bm = b.IndexOf("max", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (am != bm) return am ? -1 : 1;
+                return string.Compare(a, b, StringComparison.OrdinalIgnoreCase);
+            });
+            RouteSpec spec = RouteSpec.Max;
+            foreach (string dir in candidates)
+            {
+                bool ok = true;
+                foreach (RouteFileSpec f in spec.Files)
+                {
+                    string p = Fs.ResolveLoose(dir, f.Name);
+                    try
+                    {
+                        if (string.IsNullOrEmpty(p) || !File.Exists(p) ||
+                            new FileInfo(p).Length != f.Size ||
+                            !Fs.EqualsHash(Fs.Sha256File(p), f.Sha))
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    catch { ok = false; break; }
+                }
+                if (ok)
+                {
+                    maxDir = dir;
+                    note = "已在附近找到 NOVA Max 运行文件：" + dir;
+                    return maxDir;
+                }
+            }
+            note = "附近没有找到 NOVA Max 运行文件（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN，上游 " + RouteSpec.MaxTag + "）。";
+            return "";
+        }
+
+        static void AddSearchRoot(List<string> roots, string dir)
+        {
+            if (string.IsNullOrEmpty(dir)) return;
+            try { dir = Path.GetFullPath(dir); } catch { return; }
+            if (dir.Length < 4) return;
+            string low = dir.ToLowerInvariant();
+            if (low == "c:\\windows" || low.StartsWith("c:\\windows\\") ||
+                low == "c:\\program files" || low.StartsWith("c:\\program files\\") ||
+                low == "c:\\program files (x86)" || low.StartsWith("c:\\program files (x86)\\")) return;
+            foreach (string r in roots)
+                if (string.Equals(r, dir, StringComparison.OrdinalIgnoreCase)) return;
+            roots.Add(dir);
+        }
+
+        static void CollectMaxDirs(string root, int depth, List<string> list, ref int budget)
+        {
+            if (budget <= 0 || string.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+            budget--;
+            try
+            {
+                bool hasLdr = false, hasUi = false, hasLuts = false;
+                foreach (string file in Directory.GetFiles(root))
+                {
+                    string n = Path.GetFileName(file);
+                    if (n.Equals(Consts.LdrName, StringComparison.OrdinalIgnoreCase)) hasLdr = true;
+                    else if (n.Equals(Consts.UiName, StringComparison.OrdinalIgnoreCase)) hasUi = true;
+                    else if (n.Equals(Consts.LutsName, StringComparison.OrdinalIgnoreCase)) hasLuts = true;
+                }
+                if (hasLdr && hasUi && hasLuts) list.Add(root);
+                if (depth <= 0) return;
+                foreach (string dir in Directory.GetDirectories(root))
+                {
+                    if (budget <= 0) break;
+                    string dn = Path.GetFileName(dir);
+                    if (dn.StartsWith(".") || dn.StartsWith("$") ||
+                        dn.Equals("node_modules", StringComparison.OrdinalIgnoreCase) ||
+                        dn.Equals("System Volume Information", StringComparison.OrdinalIgnoreCase)) continue;
+                    CollectMaxDirs(dir, depth - 1, list, ref budget);
+                }
+            }
+            catch { }
+        }
+
         public static void Forget()
         {
             classified.Clear();
+            maxScanned = false;
+            maxDir = "";
         }
     }
 }

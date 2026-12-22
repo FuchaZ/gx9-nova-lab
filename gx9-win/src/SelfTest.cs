@@ -48,6 +48,25 @@ namespace NovaGx9
                     BootDownload.DirectUrl.EndsWith("/v0.1.0/GX9__V15.bin", StringComparison.Ordinal), BootDownload.TargetPath);
                 Check("embedded policy script", Assets.Has(Assets.ResPolicy) && Assets.Get(Assets.ResPolicy).Length == 15743, "");
                 Check("embedded usage text", Assets.Has(Assets.ResHelp), "");
+                RouteSpec rl = RouteSpec.For(NovaRoute.Lite);
+                RouteSpec rm = RouteSpec.For(NovaRoute.Max);
+                Check("route specs (lite/max)",
+                    rl.Files.Length == 2 && rm.Files.Length == 3 &&
+                    rl.LutLimit == 64 && rm.LutLimit == 24 &&
+                    rl.FindFile(Consts.LdrName) != null && rl.FindFile(Consts.UiName) != null &&
+                    rm.FindFile(Consts.LdrName) != null && rm.FindFile(Consts.UiName) != null && rm.FindFile(Consts.LutsName) != null &&
+                    RouteSpec.MaxDownloadUrl(Consts.LutsName).EndsWith("/" + RouteSpec.MaxTag + "/" + Consts.LutsName),
+                    "lite 2 files / 64 LUT, max 3 files / 24 LUT");
+                Check("route lite payload matches embedded",
+                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResLdr)), rl.FindFile(Consts.LdrName).Sha) &&
+                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResUi)), rl.FindFile(Consts.UiName).Sha) &&
+                    Assets.Get(Assets.ResLdr).Length == rl.FindFile(Consts.LdrName).Size &&
+                    Assets.Get(Assets.ResUi).Length == rl.FindFile(Consts.UiName).Size, "");
+                Check("route hash recognition",
+                    RouteSpec.DescribeHash(RouteSpec.MaxLdrSha).Contains("NOVA Max") &&
+                    RouteSpec.DescribeHash(RouteSpec.MaxLutsSha).Contains("NOVALUTS.BIN") &&
+                    RouteSpec.DescribeHash(Consts.LdrSha).Contains("NOVA Lite") &&
+                    RouteSpec.DescribeHash(new string('0', 64)) == "", "");
 
                 string extracted = Assets.EnsurePayloadExtracted();
                 Check("extract payload", File.Exists(Path.Combine(extracted, Consts.LdrName)) &&
@@ -208,6 +227,38 @@ namespace NovaGx9
                     Check("payload fallback is embedded when no update installed",
                         Payload.GetLdrInfo().Data != null &&
                         Payload.GetLdrInfo().Source.Length > 0, Payload.GetLdrInfo().Source);
+                    Check("route lite payload resolves via route API",
+                        Payload.GetInfo(NovaRoute.Lite, Consts.LdrName).Data != null &&
+                        Payload.GetInfo(NovaRoute.Lite, Consts.UiName).Data != null &&
+                        Payload.GetInfo(NovaRoute.Lite, Consts.LutsName) == null, "");
+                    PayloadInfo maxLdr = Payload.GetInfo(NovaRoute.Max, Consts.LdrName);
+                    PayloadInfo maxUi = Payload.GetInfo(NovaRoute.Max, Consts.UiName);
+                    PayloadInfo maxLuts = Payload.GetInfo(NovaRoute.Max, Consts.LutsName);
+                    bool maxReady = maxLdr != null && maxLdr.Data != null &&
+                                    maxUi != null && maxUi.Data != null &&
+                                    maxLuts != null && maxLuts.Data != null;
+                    bool maxAllMissing = maxLdr != null && maxLdr.Data == null &&
+                                         maxUi != null && maxUi.Data == null &&
+                                         maxLuts != null && maxLuts.Data == null;
+                    Check("route max payload lookup", maxAllMissing || maxReady, maxLdr == null ? "null" : maxLdr.Source);
+                    if (maxReady)
+                    {
+                        Check("route max payload hashes",
+                            Fs.EqualsHash(Fs.Sha256Bytes(maxLdr.Data), RouteSpec.MaxLdrSha) &&
+                            Fs.EqualsHash(Fs.Sha256Bytes(maxUi.Data), RouteSpec.MaxUiSha) &&
+                            Fs.EqualsHash(Fs.Sha256Bytes(maxLuts.Data), RouteSpec.MaxLutsSha) &&
+                            maxLdr.Source != "内置", maxLdr.Source);
+                        string maxCard = Path.Combine(outDir, "fake-sd-max");
+                        if (Directory.Exists(maxCard)) Directory.Delete(maxCard, true);
+                        Fs.EnsureDir(maxCard);
+                        List<WrittenFile> mw = CardOps.WriteRuntime(maxCard, NovaRoute.Max);
+                        Check("route max runtime write",
+                            mw.Count == 3 &&
+                            File.Exists(Path.Combine(maxCard, Consts.LdrName)) &&
+                            File.Exists(Path.Combine(maxCard, Consts.UiName)) &&
+                            File.Exists(Path.Combine(maxCard, Consts.LutsName)),
+                            mw.Count + " files");
+                    }
                 }
                 finally
                 {
@@ -350,26 +401,34 @@ namespace NovaGx9
                 Application.DoEvents();
                 Thread.Sleep(150);
                 InstallMode[] modes = new InstallMode[] { InstallMode.Upgrade, InstallMode.FirstInstall, InstallMode.Probe, InstallMode.Restore };
-                foreach (InstallMode mode in modes)
-                {
-                    f.PreviewSelectMode(mode);
-                    Application.DoEvents();
-                    for (int i = 0; i < f.StepCount; i++)
-                    {
-                        f.Go(i);
-                        Application.DoEvents();
-                        Thread.Sleep(100);
-                        if (!f.NextEnabled) throw new Exception("preview step Next disabled: " + mode + " #" + i);
-                        using (Bitmap bmp = new Bitmap(f.Width, f.Height))
-                        {
-                            f.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
-                            bmp.Save(Path.Combine(outDir, "preview-" + mode.ToString().ToLowerInvariant() + "-" + i + ".png"), ImageFormat.Png);
-                        }
-                    }
-                    File.AppendAllText(Path.Combine(outDir, "preview-walk.txt"),
-                        mode + ": " + f.StepCount + " steps, all Next enabled\r\n", new UTF8Encoding(false));
-                }
+                WalkPreview(f, modes, "preview", "", outDir);
+                f.PreviewSelectRoute(NovaRoute.Max);
+                Application.DoEvents();
+                WalkPreview(f, modes, "previewmax", "max ", outDir);
                 f.Close();
+            }
+        }
+
+        static void WalkPreview(MainForm f, InstallMode[] modes, string prefix, string walkLabel, string outDir)
+        {
+            foreach (InstallMode mode in modes)
+            {
+                f.PreviewSelectMode(mode);
+                Application.DoEvents();
+                for (int i = 0; i < f.StepCount; i++)
+                {
+                    f.Go(i);
+                    Application.DoEvents();
+                    Thread.Sleep(100);
+                    if (!f.NextEnabled) throw new Exception(walkLabel + "preview step Next disabled: " + mode + " #" + i);
+                    using (Bitmap bmp = new Bitmap(f.Width, f.Height))
+                    {
+                        f.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                        bmp.Save(Path.Combine(outDir, prefix + "-" + mode.ToString().ToLowerInvariant() + "-" + i + ".png"), ImageFormat.Png);
+                    }
+                }
+                File.AppendAllText(Path.Combine(outDir, "preview-walk.txt"),
+                    walkLabel + mode + ": " + f.StepCount + " steps, all Next enabled\r\n", new UTF8Encoding(false));
             }
         }
 

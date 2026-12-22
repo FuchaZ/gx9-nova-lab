@@ -6,6 +6,22 @@
 
 ## 2026-12-22
 
+### Windows 安装助手 `gx9-win/` 1.5.0：NOVA Lite / NOVA Max 双路线选择
+
+- **路线选择**：开始页顶部新增两张路线卡（默认 **NOVA Lite**，可切换 **NOVA Max**）；两条路线底包相同（引导固件、EEPROM、解锁步骤一致），只互换 SD 卡根运行文件，可随时切换路线重新写入运行卡（自动备份旧文件，保留 `GX9CFG.BIN` 与 `LUTS`）。
+- **NOVA Lite（本项目）**：沿用内置 `GX9LDR.BIN`（118,372 B / `26f1ac35…`）+ `NOVAUI.BIN`（135,022 B / `ea9d8d8e…`）；直接 `.cube` 最多 64 个（槽位 + TITLE 改名）；离线可用。
+- **NOVA Max（[`xwx-maker/nova`](https://github.com/xwx-maker/nova/tree/nova-gx9) 上游 v15.3）**：不内嵌；`Locator.FindMaxPayloadDir` 在 exe 目录/上级目录/当前目录附近自动检测同名三件套 `GX9LDR.BIN`（147,248 B / `ad4f4226…`）、`NOVAUI.BIN`（218,020 B / `74d6229a…`）、`NOVALUTS.BIN`（721,120 B / `bd14acf9…`）（大小 + SHA-256 校验）；未找到时在「检查安装文件」页点「下载 NOVA Max 运行文件」，从上游 Release `nova-gx9-v15.3` 断点续传（HTTP Range + `.part`）下载并按固定 SHA-256 校验，缓存到 `更新\nova-max\`。
+- **卡根互换 / LUT**：Lite 写 2 个文件并清理旧 `NOVALUTS.BIN`；Max 写 3 个文件；LUT 按上游规则保留原文件名直写 `LUTS\`（最多 24 个，不做 TITLE 改写，相机内 Fn1 重命名）；验收页/完成报告/哈希识别/自动更新页说明随路线切换（自动更新只针对 NOVA Lite）。
+- **界面适配**：开始页选项改为「从来没有装过（首次安装）」排第一、「已经装过 NOVA」（去除“推荐”）；正文卡片/按钮/列表随窗口宽度自适应（最大化时按比例横向拉伸填满正文区，恢复窗口时还原；OptionCard、状态 Pill 靠右、LUT 列表列宽同步自适应）。
+- **代码/测试**：新增 `Core/Route.cs`（`NovaRoute` / `RouteSpec`）；`Payload`、`CardOps.WriteRuntime`、`AssetsPage`、`WritePage`、`LutPage`、`VerifyPage`、`DonePage`、`MainForm`、`ToolsDialog` 路线化；`/selftest` 新增路线规格/哈希/附近探测/写卡断言；`/uitest` 新增 Max 路线 30 张预览走查；版本 1.5.0（`AssemblyInfo`、使用说明、README、`package-dist.ps1` 同步）。
+- **验证**：`build.ps1` → 726,528 B（`/warn:4` 0 警告）；`/selftest` ALL CHECKS PASSED（含模拟分发目录检测与 Max 写卡）；`/uitest` exit=0（0 异常，Lite 30 + Max 30 预览截图，8 条走查全部 Next 可用）；写卡切换探针（Lite↔Max 互换卡根文件，Lite 清理 `NOVALUTS.BIN`）通过；上游 Release 下载探针通过（断点续传 + 固定 SHA-256 校验）；125% DPI 宽屏响应式探针（卡片 920→1307 px 随 Body 拉伸、恢复后还原）通过。
+
+### 复审修复：解锁策略页按钮状态与帮助窗口交互（`gx9-win/`）
+
+- **解锁策略页（`PolicyPage`）**：① 成功后立即启用 ②（修复此前需离开再进入本页才能点 ② 的阻塞）；② 完成后复查文案改为“卡上三件套已清理”（不再与“已删除”同时显示）；`OnEnter` 先同步 `S.*` 状态再计算按钮可用性；解锁版校验失败时在写卡前中止；恢复“（无需改动）/（已修改 N 字节）”实际差异提示；长状态标签超过一行时自动省略。
+- **帮助窗口（`TextViewDialog`）**：底部“关闭”按钮按底栏实际宽度重排并随窗口缩放（修复 Anchor 偏移把按钮推到窗口外不可见）；提示文字宽度自适应不压住按钮；无选区时 Ctrl+C 复制整段说明、Esc 可关闭；标题/章节/Q 字体改为静态复用，不再每次打开新建 Font。
+- **验证**：`build.ps1` → 697,856 B（`/warn:4` 0 警告）；`/selftest` ALL CHECKS PASSED；100%/125%/150% DPI 布局与最小窗口滚动探针、Policy ①→② 状态探针、TextViewDialog 关闭按钮/Ctrl+C/Esc 探针通过。
+
 ### Windows 安装助手 `gx9-win/` 1.4.0：v15.2 载荷、直接 `.cube`、恢复原厂向导与文案精简
 
 - **窗口可调整大小**：主窗口由 `FixedSingle` 改为 `Sizable` + 可最大化，`OnLoad` 按 DPI 设定最小尺寸（1100x580 客户区）；页面布局从「按高度比例」改为固定 DPI 版心并随窗口伸缩（标题/步骤标签同步宽度，侧栏缩放上限不超过 DPI）。
