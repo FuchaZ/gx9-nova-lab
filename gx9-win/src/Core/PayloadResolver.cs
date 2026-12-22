@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
@@ -269,6 +269,22 @@ namespace NovaGx9
         static PayloadCandidate TryLoadDir(NovaRoute route, string dir)
         {
             string[] names = PayloadRules.RequiredNames(route);
+            string leafName = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            string lowLeafName = (leafName ?? "").ToLowerInvariant();
+            // 路线隔离：Lite 不采用 Max 三件套目录（含 NOVALUTS.BIN 或名称带 max/xwx/upstream）；
+            // Max 不采用明显是 Lite 的目录。
+            if (route == NovaRoute.Lite)
+            {
+                if (lowLeafName.IndexOf("max", StringComparison.Ordinal) >= 0 ||
+                    lowLeafName.IndexOf("xwx", StringComparison.Ordinal) >= 0 ||
+                    lowLeafName.IndexOf("upstream", StringComparison.Ordinal) >= 0) return null;
+                if (File.Exists(Fs.ResolveLoose(dir, Consts.LutsName))) return null;
+            }
+            else
+            {
+                if (lowLeafName.IndexOf("lite", StringComparison.Ordinal) >= 0 &&
+                    lowLeafName.IndexOf("max", StringComparison.Ordinal) < 0) return null;
+            }
             PayloadCandidate c = new PayloadCandidate();
             c.Route = route;
             c.Dir = dir;
@@ -306,7 +322,7 @@ namespace NovaGx9
             string mver, mtag;
             int mlut;
             ReadMeta(dir, out mver, out mtag, out mlut);
-            string leaf = Path.GetFileName(dir.TrimEnd('\\', '/'));
+            string leaf = leafName;
             int[] ver = null;
             if (!PayloadRules.TryParseVersion(mver, out ver) &&
                 !PayloadRules.TryParseVersion(mtag, out ver) &&

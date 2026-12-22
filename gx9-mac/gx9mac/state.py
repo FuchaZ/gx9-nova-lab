@@ -12,19 +12,23 @@ class InstallMode:
     UPGRADE = 1
     FIRST_INSTALL = 2
     PROBE = 3
+    RESTORE = 4
 
     LABELS = {
         UNSET: "未选择",
         UPGRADE: "已解锁机身升级",
         FIRST_INSTALL: "首次安装（原厂未解锁机身）",
         PROBE: "安全探测（按已解锁处理）",
+        RESTORE: "恢复原厂（卸载 NOVA）",
     }
 
 
 class AppState:
     def __init__(self):
         self.mode = InstallMode.UNSET
+        self.route = "lite"
         self.disclaimer = False
+        self.preview = False
 
         self.card: VolumeInfo | None = None
         self.backup_dir = ""

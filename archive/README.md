@@ -9,7 +9,7 @@
 
 | 目录/文件 | 内容 | 是否入库 |
 |---|---|---|
-| [`legacy-tools/`](legacy-tools/README.md) | 已归档的旧版工具：`gx9-tool/`、`gx9-mac/`、`gx9-mac.zip`、`lut-tool/`（2026-12-23 从仓库根迁入；当前工具见 `gx9-win/`） | ✅（zip 本地保留） |
+| [`legacy-tools/`](legacy-tools/README.md) | 已归档的旧版工具：`gx9-tool/`、`lut-tool/`、旧 `gx9-mac.zip`（v1.3.1；2026-12-23 从仓库根迁入；当前工具见 `gx9-win/` 与 `gx9-mac/`） | ✅（zip 本地保留） |
 | [`gx9-studio-dist/`](gx9-studio-dist/README.md) | 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3（2026-12-23 从 `gx9-studio/dist/` 迁入） | ✅ |
 | [`legacy/`](legacy/README.md) | 旧 navv 路线源码与早期研究脚本：`port/`、`patches/`、`p1-touch/`、`p2/`、`tools/`（2026-12-16 从仓库根迁入） | ✅ |
 | [`docs/`](docs/README.md) | 被取代的旧 docs：旧 navv 路线分析（2026-12-16 新增 `navv-legacy/` 与 `operations/`）、过时交接、已执行的救援方案、旧刷机记录 | ✅ |

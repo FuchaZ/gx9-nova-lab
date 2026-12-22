@@ -40,7 +40,7 @@ namespace NovaGx9
         public LutPage(MainForm m) : base(m)
         {
             PageTitle = "自定义 LUT（可选）";
-            PageSubtitle = "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 64 个）；没有可直接跳过。";
+            PageSubtitle = "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 96 个）；没有可直接跳过。";
             Hint = "这一步可以跳过；已写入的 LUT 不会被覆盖。";
             Build();
         }
@@ -53,7 +53,7 @@ namespace NovaGx9
             bool max = S.Route == NovaRoute.Max;
             PageSubtitle = max
                 ? "把 .cube 直接放进 SD 卡的 LUTS\\ 文件夹（最多 24 个，保留原文件名）；没有可直接跳过。"
-                : "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 64 个）；没有可直接跳过。";
+                : "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 96 个）；没有可直接跳过。";
             Hint = max
                 ? "这一步可以跳过；NOVA Max 直接读取原文件名，可在相机内用 Fn1 重命名。"
                 : "这一步可以跳过；已写入的 LUT 不会被覆盖。";
@@ -948,7 +948,7 @@ namespace NovaGx9
             {
                 tipLabel.Text = max
                     ? "后续添加 LUT：把 .cube 放进卡根 LUTS\\（最多 24 个，保留原文件名），或在相机内用 Fn1 重命名；换 LUT 不需要重新刷机。"
-                    : "后续添加 LUT：把新的 .cube 放进卡根 LUTS\\ 目录（任意文件名，最多 64 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。";
+                    : "后续添加 LUT：把新的 .cube 放进卡根 LUTS\\ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。";
                 tipLabel.Height = T.U(T.MeasureHeight(tipLabel.Text, T.FBody, W - 40) + 2);
                 tipCard.Height = tipLabel.Height + T.U(20);
             }

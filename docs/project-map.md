@@ -5,13 +5,13 @@
 ## 0. 一句话
 
 本仓库 `gx9-nova-lab` 是 DC-GX9 / DC-GX7MK3 的 NOVA GX9 卡载荷项目：基于 `xwx-maker/nova` 的
-`nova-gx9-v15.4`，叠加 96 个自定义 LUT 槽位、内置包热移除修复与 Windows 安装助手；旧工具与旧包归档在 `archive/`。
+`nova-gx9-v15.4`，叠加 96 个自定义 LUT 槽位、内置包热移除修复与 Windows / macOS 安装助手；旧工具与旧包归档在 `archive/`。
 
 ## 1. 相关项目
 
 | 角色 | 仓库 | 关系 |
 |---|---|---|
-| **本体** | <https://github.com/FuchaZ/gx9-nova-lab> | 文档、固件源码、Windows 安装助手、工具与归档；当前工作分支 `feat/v15.4-port` |
+| **本体** | <https://github.com/FuchaZ/gx9-nova-lab> | 文档、固件源码、Windows/macOS 安装助手、工具与归档；当前分支 `main` |
 | **应用层基座** | <https://github.com/xwx-maker/nova>（`nova-gx9` 分支 / tag `nova-gx9-v15.4`） | 上游固件源码与卡资源；本项目在其上做 96 槽扩展与修复 |
 | **引导层** | <https://github.com/hoangphi01/novax9> | 修改版持久化引导固件 `GX9__V15.bin` / `GX7M3V15.bin`、`gx9_setpolicy.py` |
 | **上游父项目** | <https://github.com/frxncyyy/nova> | GX80/GX85 NOVA 界面层与 3D LUT（MIT + Commons Clause） |
@@ -23,9 +23,10 @@
 |---|---|
 | `gx9-studio/` | 现行固件源码（v15.4 移植 + 96 槽 + 包状态修复）、`build.sh`、测试工具、`dist/` 当前产物 |
 | `gx9-win/` | 官方 Windows 安装助手 v1.5.0（双路线、本地目录/在线 Release 动态更新、引导固件下载、恢复原厂） |
+| `gx9-mac/` | 官方 macOS 安装助手 v1.5.0（Python/Tkinter，PyInstaller `.app`，功能与 `gx9-win` 对齐） |
 | `tools/` | 离线开发工具（造包/验签/解包/字库/文档检查） |
 | `tools/usb/` | service-mode 工具（会连相机，慎用；原根 `usb/` 整合到此） |
-| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`、`gx9-mac/`、`lut-tool/` |
+| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`、`lut-tool/`、旧 `gx9-mac.zip`（v1.3.1） |
 | `archive/gx9-studio-dist/` | 旧版 SD 卡升级包 v12.0–v15.3 |
 | `archive/legacy/` | 旧 navv 载荷源码、补丁与研究脚本 |
 | `out/` | 本地产物、备份与日志（大文件不入库） |

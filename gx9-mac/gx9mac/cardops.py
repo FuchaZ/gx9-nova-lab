@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
-"""SD 卡上的 NOVA 文件扫描、电脑端备份与清单（与 gx9-win CardOps 行为对齐）。"""
+"""SD 卡上的 NOVA 文件扫描、电脑端备份与运行文件写入（与 gx9-win CardOps 对齐）。"""
 
 from __future__ import annotations
 
 import time
 from pathlib import Path
 
-from . import consts
+from . import consts, lut, payload, route as route_mod
 from .fsutil import (
-    ToolError, copy_verify, ensure_dir, file_exists_loose, format_size,
-    resolve_loose, sha256_bytes, stamp,
+    ToolError, copy_verify, ensure_dir, resolve_loose, sha256_bytes, sha256_file,
 )
 
 PAYLOAD_NAMES = ["GX9LDR.BIN", "NOVAUI.BIN", "NOVALUTS.BIN", "GX9CFG.BIN"]
+MAX_SLOT_NUMBER = 96
 
 
 class Existing:
@@ -42,35 +42,72 @@ def scan_legacy(root: str | Path) -> list[Existing]:
     return out
 
 
-def count_luts(root: str | Path) -> int:
+def _hidden(name: str) -> bool:
+    return name.startswith(".")
+
+
+def lut_counts(root: str | Path) -> tuple[int, int]:
+    """LUTS/ 下的 .cube/.CUB 与旧 .S5L 数量（固件两者都读）。"""
+    cubes = 0
+    s5l = 0
     d = Path(root) / "LUTS"
     if not d.is_dir():
-        return 0
+        return cubes, s5l
     try:
-        return sum(1 for p in d.iterdir() if p.is_file() and p.name.lower().endswith(".s5l"))
+        for p in d.iterdir():
+            if not p.is_file() or _hidden(p.name):
+                continue
+            if lut.has_cube_ext(p.name):
+                cubes += 1
+            elif p.name.lower().endswith(".s5l"):
+                s5l += 1
     except OSError:
-        return 0
+        pass
+    return cubes, s5l
+
+
+def count_luts(root: str | Path) -> int:
+    cubes, s5l = lut_counts(root)
+    return cubes + s5l
 
 
 def occupied_slots(root: str | Path) -> list[int]:
+    """LUTS/ 下数字编号 1..96 的槽位（.cube/.CUB 与旧 .S5L 共用编号空间）。"""
     slots: list[int] = []
     d = Path(root) / "LUTS"
     if not d.is_dir():
         return slots
     try:
         for p in d.iterdir():
-            if not p.is_file() or not p.name.lower().endswith(".s5l"):
+            if not p.is_file() or _hidden(p.name):
+                continue
+            if not lut.is_cube_or_s5l(p.name):
                 continue
             try:
                 n = int(p.stem)
             except ValueError:
                 continue
-            if 1 <= n <= 64:
+            if 1 <= n <= MAX_SLOT_NUMBER and n not in slots:
                 slots.append(n)
     except OSError:
         pass
     slots.sort()
     return slots
+
+
+def list_lut_names(root: str | Path) -> list[str]:
+    d = Path(root) / "LUTS"
+    names: list[str] = []
+    if not d.is_dir():
+        return names
+    try:
+        for p in d.iterdir():
+            if p.is_file() and not _hidden(p.name) and lut.has_cube_ext(p.name):
+                names.append(p.name)
+    except OSError:
+        pass
+    names.sort(key=lambda s: s.lower())
+    return names
 
 
 def backup(root: str | Path, backup_dir: str | Path, with_luts: bool = False) -> tuple[list[str], list[str]]:
@@ -91,7 +128,7 @@ def backup(root: str | Path, backup_dir: str | Path, with_luts: bool = False) ->
             n = 0
             try:
                 for p in sorted(luts.iterdir(), key=lambda x: x.name.lower()):
-                    if not p.is_file():
+                    if not p.is_file() or _hidden(p.name):
                         continue
                     sha = copy_verify(p, dst_dir / p.name)
                     manifest.append("%s  LUTS/%s" % (sha, p.name))
@@ -118,55 +155,23 @@ def clean_legacy(root: str | Path) -> list[str]:
     return removed
 
 
-def write_runtime(root: str | Path) -> list[dict]:
+def write_runtime(root: str | Path, route=None) -> list[dict]:
     """非事务式写入运行文件（仅自测/兼容用；界面走 CardTx + Payload）。"""
-    from . import assets
-    ldr = assets.ldr_bytes()
-    ui = assets.ui_bytes()
+    route = route_mod.normalize_route(route)
+    spec = route_mod.get(route)
     root_p = Path(root)
-    ldr_dst = root_p / consts.LDR_NAME
-    ui_dst = root_p / consts.UI_NAME
-    ldr_dst.write_bytes(ldr)
-    ui_dst.write_bytes(ui)
-    if sha256_bytes(ldr) != sha256_bytes(ldr_dst.read_bytes()):
-        raise ToolError("写入后校验不一致：" + str(ldr_dst))
-    if sha256_bytes(ui) != sha256_bytes(ui_dst.read_bytes()):
-        raise ToolError("写入后校验不一致：" + str(ui_dst))
-    return [
-        {"name": consts.LDR_NAME, "size": len(ldr), "sha": sha256_bytes(ldr), "path": str(ldr_dst)},
-        {"name": consts.UI_NAME, "size": len(ui), "sha": sha256_bytes(ui), "path": str(ui_dst)},
-    ]
-
-
-def write_s5l(root: str | Path, slot: int, blob: bytes) -> None:
-    d = ensure_dir(Path(root) / "LUTS")
-    (d / ("%d.S5L" % slot)).write_bytes(blob)
-
-
-def lut_manifest_text(root: str | Path) -> str:
-    lines = ["# GX9-delta S5L manifest"]
-    d = Path(root) / "LUTS"
-    for n in occupied_slots(root):
-        line = "%d.S5L" % n
-        try:
-            raw = (d / ("%d.S5L" % n)).read_bytes()
-            if len(raw) >= 40:
-                ln = 0
-                while ln < 24 and raw[16 + ln] != 0:
-                    ln += 1
-                title = raw[16:16 + ln].decode("utf-8", errors="replace")
-                title = title.replace("\t", " ").replace("\r", " ").replace("\n", " ").strip()
-                if title:
-                    line += "\t" + title
-        except OSError:
-            pass
-        lines.append(line)
-    return "\n".join(lines) + "\n"
-
-
-def write_lut_manifest(root: str | Path) -> None:
-    d = ensure_dir(Path(root) / "LUTS")
-    (d / "S5L.TXT").write_text(lut_manifest_text(root), encoding="utf-8")
+    ensure_dir(root_p)
+    result: list[dict] = []
+    for f in spec.files:
+        info = payload.get_info(route, f.name)
+        if info is None or not info.data:
+            raise ToolError("找不到运行文件 %s（%s），无法写入。" % (f.name, spec.label))
+        dst = root_p / f.name
+        dst.write_bytes(info.data)
+        if not (dst.is_file() and sha256_file(dst) == sha256_bytes(info.data)):
+            raise ToolError("写入后校验不一致：" + str(dst))
+        result.append({"name": f.name, "size": len(info.data), "sha": sha256_bytes(info.data), "path": str(dst)})
+    return result
 
 
 def find_eeprom_files(root: str | Path) -> list[Path]:

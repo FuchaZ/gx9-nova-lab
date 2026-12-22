@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -26,7 +26,7 @@ namespace NovaGx9
 
     /// <summary>
     /// NOVA GX9 v15.2 固件直接读取 A:\LUTS\*.cube / *.CUB：
-    /// 任意文件名（最长 55 字节、不以 '.' 开头）、最多 64 个、按名称排序（忽略大小写）；
+    /// 任意文件名（最长 55 字节、不以 '.' 开头）、按名称排序（忽略大小写）；
     /// 显示名取 TITLE "..."（UTF-8，最多 25 字节），没有 TITLE 时用文件名，纯数字文件名显示 MY LUT n。
     /// 这里负责读取/校验 .cube，并在写入 SD 卡的副本里写入/替换 TITLE 行（其余字节保持不变）。
     /// </summary>
@@ -34,7 +34,7 @@ namespace NovaGx9
     {
         public const int TitleMaxBytes = 25;
         public const int MaxNameBytes = 55;
-        public const int MaxLuts = 64;
+        public const int MaxLuts = 96;
 
         /// <summary>完整校验收货一个 .cube：有 LUT_3D_SIZE（2..65）、不含 1D shaper、数据行数 = N³。</summary>
         public static CubeInfo Read(string path)

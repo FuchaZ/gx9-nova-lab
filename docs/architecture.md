@@ -55,8 +55,9 @@
 | `docs/` | 现行文档（入口 [`README.md`](README.md)） |
 | `gx9-studio/` | 现行固件源码、构建脚本、测试工具、`dist/` 当前产物 |
 | `gx9-win/` | 现行 Windows 安装助手（双路线、本地/在线动态更新） |
+| `gx9-mac/` | 现行 macOS 安装助手（Python/Tkinter，双路线、本地/在线动态更新，功能与 `gx9-win` 对齐） |
 | `tools/` | 离线开发工具；`tools/usb/` 为 service-mode 工具（慎用） |
-| `archive/` | 历史归档：`legacy-tools/`（旧 `gx9-tool`/`gx9-mac`/`lut-tool`）、`gx9-studio-dist/`（旧 SD 包）、`legacy/`（旧 navv 源码） |
+| `archive/` | 历史归档：`legacy-tools/`（旧 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip`）、`gx9-studio-dist/`（旧 SD 包）、`legacy/`（旧 navv 源码） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |
 | `out/` | 本地实验产物、备份与日志（大文件不入库） |
 

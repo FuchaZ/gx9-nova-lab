@@ -14,7 +14,7 @@
 
 | 分支 | 内容 |
 |---|---|
-| `feat/v15.4-port`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win 动态更新/说明/About + 工作区整理 |
+| `main`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win/gx9-mac 1.5.0 双路线动态更新 + 工作区整理（已推送 `origin/main`） |
 | `feat/v15.3-port` | 上一版 v15.3 + 96 槽扩展 |
 | `backup/local-v15.3-port` | 本地旧版备份 |
 | `main` | 旧文档/工具基线（保留历史） |
@@ -22,8 +22,8 @@
 
 ## 3. 工作区结构约定
 
-- 现行内容：`gx9-studio/`、`gx9-win/`、`docs/`、`tools/`、`archive/`。
-- 旧工具：`archive/legacy-tools/`（`gx9-tool/`、`gx9-mac/`、`lut-tool/`）；旧 SD 包：`archive/gx9-studio-dist/`。
+- 现行内容：`gx9-studio/`、`gx9-win/`、`gx9-mac/`、`docs/`、`tools/`、`archive/`。
+- 旧工具：`archive/legacy-tools/`（`gx9-tool/`、`lut-tool/`、旧 `gx9-mac.zip`）；旧 SD 包：`archive/gx9-studio-dist/`。
 - `tools/usb/` 为 service-mode 工具（慎用）。
 - 大二进制、卡备份、固件 dump 不入库；`out/` 仅本地保留。
 

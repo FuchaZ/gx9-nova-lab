@@ -6,6 +6,7 @@ Panasonic Lumix DC-GX9 / DC-GX7MK3（`MC282`，官方固件 v1.5 / `0x0151`）�
 
 - **96 个自定义 LUT 槽位**（上游默认 24；`NOVALUTS.BIN` 存在时 56 内置 + 40 自定义，删除 `NOVALUTS.BIN` 后最多 96 个自定义 `.cube`，并修复热唤醒后内置槽位残留问题）。
 - **Windows 安装助手 `gx9-win/`**：NOVA Lite / NOVA Max 双路线，支持从本地目录或各自 GitHub 最新 Release 动态识别/下载更新，不写死固件版本。
+- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.5.0 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、双路线动态更新、直接 `.cube` LUT、恢复原厂与预览模式。
 - 工作区已整理：旧版工具与旧 SD 卡包归档到 `archive/`，当前有效内容集中在 `gx9-studio/`、`gx9-win/`、`docs/`、`tools/`。
 
 > 仅限 DC-GX9 / 日版 DC-GX7MK3（`MC282`）官方固件 v1.5。首次安装需要修改 EEPROM policy 并刷写一次修改版引导固件，有变砖/保修失效风险；详见 [`docs/operations/install.md`](docs/operations/install.md) 与 [`gx9-win/res/usage.txt`](gx9-win/res/usage.txt)。
@@ -51,6 +52,20 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 
 详细使用说明：[`gx9-win/res/usage.txt`](gx9-win/res/usage.txt) · 分路线说明：[`gx9-win/res/usage-lite.txt`](gx9-win/res/usage-lite.txt) / [`usage-max.txt`](gx9-win/res/usage-max.txt) · 工具开发说明：[`gx9-win/README.md`](gx9-win/README.md)。
 
+## macOS 安装助手（`gx9-mac/`）
+
+macOS 版已升级到 **1.5.0**，与 Windows 版功能对齐；在 macOS 上打包：
+
+```bash
+PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 bash gx9-mac/build-mac.sh
+# → gx9-mac/dist/NOVA GX9 固件刷入助手.app（arm64 / x64 视构建机）
+```
+
+- 与 Windows 版相同的 NOVA Lite / NOVA Max 双路线、本地目录自动识别与两条路线在线 Release 更新、直接 `.cube` LUT（上限 96/24）、引导固件下载、恢复原厂、分路线使用说明、更新日志与「关于」（含两个 GitHub 地址与 @JQK 致谢）。
+- 原生 macOS SD 卡探测（`/Volumes` + `diskutil info -plist` 只读查询）；无 Apple 公证，首次打开见 [`gx9-mac/MACOS-使用说明.txt`](gx9-mac/MACOS-使用说明.txt)。
+- 离线验证（任意平台）：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest`、`python gx9-mac/gx9_mac.py --uitest out/mac-uitest`（当前已通过）；`.app` 与 zip 由 macOS 或 [`.github/workflows/build-mac.yml`](.github/workflows/build-mac.yml) 构建。
+- 详细说明：[`gx9-mac/README.md`](gx9-mac/README.md)。
+
 ## 固件构建与测试（`gx9-studio/`）
 
 ```bash
@@ -81,11 +96,12 @@ MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 |---|---|
 | `gx9-studio/` | **现行固件源码**（v15.4 移植 + 96 槽容量 + 内置包状态修复）、`build.sh`、测试工具与当前 `dist/` |
 | `gx9-win/` | **现行 Windows 安装助手**（C# WinForms，双路线，本地/在线动态更新） |
+| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.5.0 对齐） |
 | `docs/` | 现行文档索引、状态、路线图、操作手册与专题分析（入口 [`docs/README.md`](docs/README.md)） |
 | `tools/` | 离线开发工具与 `tools/usb/` service-mode 工具（慎用） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |
 | `archive/` | 历史归档；入口 [`archive/README.md`](archive/README.md) |
-| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`（旧 Python 工具）、`gx9-mac/`（旧 macOS 助手 v1.3.1）、`lut-tool/`（旧 LUT 转换工具） |
+| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`（旧 Python 工具）、`lut-tool/`（旧 LUT 转换工具）与旧 `gx9-mac.zip`（旧 macOS v1.3.1 打包） |
 | `archive/gx9-studio-dist/` | 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 |
 | `archive/legacy/` | 旧 navv 路线源码与研究脚本 |
 | `out/` | 本地实验产物、备份与日志（大文件不入库） |
@@ -97,7 +113,7 @@ MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 - 未解问题：[`docs/open-issues.md`](docs/open-issues.md)
 - 路线与下一步：[`docs/roadmap.md`](docs/roadmap.md)
 - 安装/升级/恢复：[`docs/operations/install.md`](docs/operations/install.md) · [`recovery.md`](docs/operations/recovery.md)
-- 构建说明：[`docs/operations/build.md`](docs/operations/build.md)
+- 构建说明：[`docs/operations/build.md`](docs/operations/build.md)（含 macOS 打包与离线验证）
 - 变更日志：[`CHANGELOG.md`](CHANGELOG.md)
 
 ## 许可、来源与致谢

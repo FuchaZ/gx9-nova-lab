@@ -47,7 +47,15 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 - 首次安装/升级/恢复原厂向导、引导固件一键下载/探测/手动选择、写前备份、写后读回校验、失败回滚。
 - 使用说明与「关于」（含两个 GitHub 地址与 @JQK 致谢）见 [`gx9-win/README.md`](../../gx9-win/README.md)。
 
-旧版 `gx9-tool/`、`gx9-mac/`、`lut-tool/` 已归档到 [`archive/legacy-tools/`](../../archive/legacy-tools/README.md)，不再作为安装入口。
+macOS 版（与 Windows 1.5.0 对齐，双路线/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
+
+```bash
+python gx9-mac/gx9_mac.py --selftest out/mac-selftest
+python gx9-mac/gx9_mac.py --uitest   out/mac-uitest
+PYTHON=/path/to/python3 bash gx9-mac/build-mac.sh   # 需在 macOS 上打包 .app
+```
+
+旧版 `gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1）已归档到 [`archive/legacy-tools/`](../../archive/legacy-tools/README.md)，不再作为安装入口。
 
 ## 5. 按键区分
 

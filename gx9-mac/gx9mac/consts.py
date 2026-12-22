@@ -1,27 +1,27 @@
 # -*- coding: utf-8 -*-
-"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.3.1 保持一致）。"""
+"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.5.0 保持一致）。"""
 
 APP_NAME = "NOVA GX9 固件刷入助手"
-APP_VERSION = "1.3.1"
-EMBEDDED_RELEASE_TAG = "gx9-nova-v15.0.1"
-NOVA_VERSION = "NOVA GX9 v15.0.1 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
+APP_VERSION = "1.5.0"
+EMBEDDED_RELEASE_TAG = "gx9-nova-v15.4"
+NOVA_VERSION = "NOVA GX9 v15.4 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
 PROJECT_URL = "https://github.com/FuchaZ/gx9-nova-lab"
+MAX_PROJECT_URL = "https://github.com/xwx-maker/nova/tree/nova-gx9"
 
 LDR_NAME = "GX9LDR.BIN"
 UI_NAME = "NOVAUI.BIN"
+LUTS_NAME = "NOVALUTS.BIN"
 BOOT_NAME = "GX9__V15.bin"
 BOOT_NAME_JAPAN = "GX7M3V15.bin"
-BAKE_SCRIPT_NAME = "bake_s5l_gx9.py"
 
-LDR_SHA = "97a8f208774b23c13a290039b6d8ae869a5d6f3bf4daebaba960efadcaf49aff"
-UI_SHA = "1d4d341d181baa0858f38bcbb45fad20a5e00b6798ea575d2c3502f84a5c02d6"
+LDR_SHA = "ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f"
+UI_SHA = "c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7"
 BOOT_SHA = "e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918"
 OFFICIAL_SHA = "c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801"
 
-LDR_SIZE = 120736
-UI_SIZE = 261146
+LDR_SIZE = 149492
+UI_SIZE = 219808
 BOOT_SIZE = 102538240
-S5L17_SIZE = 22660
 
 EEPROM_F_FILE = "GX9F.TXT"
 EEPROM_A_FILE = "GX9A.TXT"
@@ -38,6 +38,7 @@ def is_boot_filename(name: str) -> bool:
     if not nm.endswith(".bin"):
         return False
     return "gx9__v15" in nm or "gx7m3v15" in nm
+
 
 # 旧版遗留、备份后可安全清理的文件
 LEGACY_FILES = [

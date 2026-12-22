@@ -16,7 +16,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import consts
+from . import consts, lut
 from . import volumes
 from .fsutil import (
     ToolError, copy_verify, documents_new, ensure_dir, equals_hash, safe_name,
@@ -145,7 +145,11 @@ class CardTx:
             name = parts[1]
             if name.lower() == "s5l.txt":
                 return True
-            return bool(_LUT_NAME_RE.match(name))
+            # 旧 .S5L 仅用于历史自动备份的恢复（固件仍兼容读取，但新写入只生成 .cube）。
+            if _LUT_NAME_RE.match(name):
+                return True
+            # 直接 .cube：任意文件名（固件规则：最长 55 字节、非隐藏、以 .cube/.CUB 结尾）。
+            return lut.is_valid_card_name(name)
         return False
 
     @staticmethod

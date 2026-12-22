@@ -6,6 +6,17 @@
 
 ## 2026-12-23
 
+### macOS 安装助手 `gx9-mac/` 1.5.0：与 Windows 1.5.0 功能对齐
+
+- **取回并重做归档的 v1.3.1**：`archive/legacy-tools/gx9-mac/` 移回顶层 `gx9-mac/`，升级为 Python/Tkinter + PyInstaller 的 macOS 安装助手 1.5.0；旧 `gx9-mac.zip`（v1.3.1）留在归档。
+- **内置载荷升级 v15.4**：`res/GX9LDR.BIN`（149,492 B / `ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f`）、`res/NOVAUI.BIN`（219,808 B / `c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7`）；NOVA Lite LUT 上限 96，NOVA Max 默认 24。
+- **新增核心模块**：`route.py`（NOVA Lite / NOVA Max 路线规格与哈希识别）、`payload.py`（GXLD/NVUI/NLUT 结构校验、版本解析、本地目录/缓存解析、路线隔离）、`bootdownload.py`（引导固件一键下载校验）、`releasenotes.py`、`helpdialogs.py`（分路线说明 + 更新日志窗口）。
+- **动态更新**：`update.py` 重写为双路线（Lite 查询 `FuchaZ/gx9-nova-lab`，Max 查询 `xwx-maker/nova` 最新 Release，资产 digest 或 `SHA256SUMS.txt` 校验，缓存到 `更新/payload` / `更新/nova-max` 并写 `active.txt`）；启动自动更新同时检查两条路线；CLI 新增 `--payloadinfo` / `--updatecheck` / `--updatedl [lite|max]`、`--bootdl`、`--preview`，移除 `--bake`。
+- **直接 `.cube` LUT**：重写 `lut.py`（3D .cube 校验、TITLE 写入/移除旧 TITLE 与 BOM、25 字节 UTF-8 截断、重名 -2/-3、卡文件名规则）；`cardops.py` / `safety.py` 支持任意合法 `.cube`/`.CUB` 白名单与 96 槽统计；移除 S5L 烘焙脚本、LUT 转换按钮与批量转换窗口。
+- **界面与流程**：开始页路线选择/预览模式；检查文件页 Max 运行文件下载与引导固件下载；写入页按路线写 2/3 个文件（Lite 清理旧 `NOVALUTS.BIN`）；`LutPage` 路线化；新增 `RestorePage` 恢复原厂；说明/更新日志/关于（含两个 GitHub 地址与 @JQK 致谢）；使用说明与 `MACOS-使用说明.txt` 改为 macOS 措辞（访达推出、文稿权限、App Translocation）。
+- **构建/测试**：恢复 `.github/workflows/build-mac.yml`（macOS arm64/x64 构建 + `--selftest`/`--uitest`）；`build-mac.sh` 保持 PyInstaller + ad-hoc 签名 + zip。离线验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → ALL CHECKS PASSED；`--uitest out/mac-uitest` → UI TEST OK（Windows Python 3.13 + Tk 8.6；含伪造 SD 卡全流程、工具/说明/日志窗口、首次安装与预览截图）。真实 `.app` 打包与真机/真卡实测待在 macOS 或 CI 完成。
+- **同步修复 `gx9-win`**：`PayloadResolver.TryLoadDir` 增加路线隔离（Lite 不采用含 `NOVALUTS.BIN` 或名称带 max/xwx/upstream 的目录，Max 不采用明显 Lite 目录，避免本地同时存在两条路线时 Lite 误选高版本 Max 载荷）；Lite LUT 页/完成页文案由 64 改为 96，`CardOps.OccupiedSlots` 上限 64→96，`CubeFile.MaxLuts` 96；重建 exe 891,904 B，`/selftest` ALL CHECKS PASSED、`/uitest` exit 0。
+
 ### 移植上游 v15.4、96 槽自定义 LUT 与内置包热移除修复
 
 - **上游 v15.4 移植**：`gx9-studio/` 对齐 `xwx-maker/nova` tag `nova-gx9-v15.4`（按键绑定、Fn 抽屉/Q 菜单修复、构图线变淡、HDF +40%、唤醒日志独立缓冲），保留本项目 96 槽自定义 LUT 容量（`MAX_SD_CUBES=96`、`GX9_DIR_CAP=96`、3×u32 掩码、LUT 管理器 96 项）。

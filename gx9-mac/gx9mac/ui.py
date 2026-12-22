@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import sys
 import threading
+from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from . import assets, consts, fsutil, update
-from .base import TextViewDialog
+from . import assets, consts, fsutil, payload, route as route_mod, update, volumes
 from .state import AppState, InstallMode
 from .theme import (
     ACCENT, ACCENT_DARK, ACCENT_LIGHT, BG, CARD, CARD_BORDER, F_BODY_BOLD, F_SMALL,
@@ -29,6 +29,7 @@ PAGE_LABELS = {
     "lut": "自定义 LUT",
     "verify": "相机验收",
     "done": "完成",
+    "restore": "恢复原厂",
 }
 
 
@@ -46,6 +47,7 @@ def _page_classes():
         "lut": pages.LutPage,
         "verify": pages.VerifyPage,
         "done": pages.DonePage,
+        "restore": pages.RestorePage,
     }
 
 
@@ -76,14 +78,13 @@ class StepSidebar(tk.Canvas):
         idx = int((event.y - self.top) // self.item_h)
         if event.y < self.top or idx < 0 or idx >= len(self.labels):
             return
-        if idx <= self.current:
+        if self.app.S.preview or idx <= self.current:
             self.app.go(idx)
 
     def _draw(self):
         self.delete("all")
         w = 252
         h = max(self.winfo_height(), self.top + self.item_h * len(self.labels) + 24)
-        # 右侧分隔线
         self.create_line(w - 1, 0, w - 1, h, fill=CARD_BORDER)
         for i, label in enumerate(self.labels):
             y = self.top + i * self.item_h
@@ -110,7 +111,6 @@ class StepSidebar(tk.Canvas):
                 f = F_SMALL
             self.create_text(60, cy, text=label, fill=fg, font=f, anchor="w")
             if i < len(self.labels) - 1:
-                # 连接线
                 line_color = "#BFE0DB" if i < self.current else "#E2E8F0"
                 self.create_line(cx, y + self.item_h - 3, cx, y + self.item_h + 3, fill=line_color, width=2)
 
@@ -128,7 +128,7 @@ class AssistantApp(tk.Tk):
         self._auto_update_started = False
 
         self.title("%s v%s" % (consts.APP_NAME, consts.APP_VERSION))
-        self.geometry("1120x700")
+        self.geometry("1140x720")
         self.minsize(1000, 640)
         self.configure(bg=BG)
         configure_ttk(self)
@@ -136,6 +136,7 @@ class AssistantApp(tk.Tk):
         self._build_shell()
         self._bind_mousewheel()
         self.build_flow()
+        self.update_header_version()
         self.go(0)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         if auto_update:
@@ -150,15 +151,13 @@ class AssistantApp(tk.Tk):
         left.pack(side="left", padx=(24, 0), pady=(10, 0), anchor="n")
         tk.Label(left, text=consts.APP_NAME, font=(F_TITLE[0], 16, "bold"), fg="#FFFFFF",
                  bg=HEADER_TOP, anchor="w").pack(anchor="w")
-        tk.Label(left, text="v%s  ·  %s  ·  macOS" % (consts.APP_VERSION, consts.NOVA_VERSION),
-                 font=F_SMALL, fg=HEADER_SUB, bg=HEADER_TOP, anchor="w").pack(anchor="w")
+        self.header_sub = tk.Label(left, text="", font=F_SMALL, fg=HEADER_SUB, bg=HEADER_TOP, anchor="w")
+        self.header_sub.pack(anchor="w")
 
         right = tk.Frame(header, bg=HEADER_TOP)
         right.pack(side="right", padx=20, pady=14)
-        RoundedButton(right, "LUT 转换", self.show_lut_convert, kind="primary", height=34, width=104,
-                      font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(0, 0))
         RoundedButton(right, "工具箱", self.show_tools, kind="dark", height=34, width=96,
-                      font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(8, 0))
+                      font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(0, 0))
         RoundedButton(right, "使用说明", self.show_help, kind="dark", height=34, width=104,
                       font=F_SMALL_BOLD, bg=HEADER_TOP).pack(side="right", padx=(8, 0))
 
@@ -182,6 +181,18 @@ class AssistantApp(tk.Tk):
         self.sidebar.pack(side="left", fill="y")
         self.content_holder = tk.Frame(main, bg=BG)
         self.content_holder.pack(side="left", fill="both", expand=True)
+
+    def update_header_version(self):
+        try:
+            spec = route_mod.get(self.S.route)
+            tag = (" · " + spec.tag) if spec.tag else ""
+            text = "v%s  ·  %s%s  ·  macOS" % (consts.APP_VERSION, spec.label, tag)
+            if self.S.preview:
+                text += "  ·  预览模式（不写卡）"
+            self.header_sub.configure(text=text)
+            self.title("%s v%s · %s" % (consts.APP_NAME, consts.APP_VERSION, spec.label))
+        except tk.TclError:
+            pass
 
     def _bind_mousewheel(self):
         self.bind_all("<MouseWheel>", self._on_mousewheel)
@@ -217,12 +228,16 @@ class AssistantApp(tk.Tk):
 
     # ---------------------------------------------------------------- 流程
     def build_flow(self):
-        flow = ["start", "card", "assets"]
-        if self.S.mode == InstallMode.FIRST_INSTALL:
-            flow += ["eeprom", "policy", "firmware"]
+        flow = ["start", "card"]
+        if self.S.mode == InstallMode.RESTORE:
+            flow += ["backup", "restore"]
         else:
-            flow += ["backup"]
-        flow += ["write", "lut", "verify", "done"]
+            flow += ["assets"]
+            if self.S.mode == InstallMode.FIRST_INSTALL:
+                flow += ["eeprom", "policy", "firmware"]
+            else:
+                flow += ["backup"]
+            flow += ["write", "lut", "verify", "done"]
         self.flow = flow
         if self.current_key == "start" and hasattr(self, "pages") and "start" in self.pages:
             self._refresh_sidebar_preview()
@@ -240,6 +255,7 @@ class AssistantApp(tk.Tk):
     def refresh_flow_preview(self):
         self.build_flow()
         self._refresh_sidebar_preview()
+        self.update_nav()
 
     def go(self, i):
         if i < 0 or i >= len(self.flow):
@@ -271,10 +287,14 @@ class AssistantApp(tk.Tk):
         if page is None:
             return
         is_done = self.current_key == "done"
-        can = bool(page.can_next) or is_done
-        self.next_btn.configure(state=("normal" if can else "disabled"), text=page.next_text)
+        can = bool(self.S.preview or page.can_next or is_done)
+        text = page.next_text
+        if self.S.preview and text.startswith("请"):
+            text = "下一步（预览）"
+        self.next_btn.configure(state=("normal" if can else "disabled"), text=text)
         self.prev_btn.configure(state=("normal" if self.index > 0 else "disabled"))
-        self.hint_label.configure(text=page.HINT or "")
+        self.hint_label.configure(
+            text="预览模式：所有步骤可直接查看，不会读写 SD 卡或刷写相机" if self.S.preview else (page.HINT or ""))
 
     def next_clicked(self):
         if self.index < 0 or self.index >= len(self.flow):
@@ -283,13 +303,19 @@ class AssistantApp(tk.Tk):
         page = self.pages.get(key)
         if page is None:
             return
-        if not page.can_next and key != "done":
+        if not self.S.preview and not page.can_next and key != "done":
             return
         if key == "start":
             self.build_flow()
             self.go(1)
             return
         if self.index == len(self.flow) - 1:
+            if self.S.preview:
+                messagebox.showinfo(
+                    "预览完成",
+                    "预览到这里结束：这是流程的最后一步。\n\n"
+                    "可以点左侧任意步骤回看，或关闭窗口退出预览模式。", parent=self)
+                return
             self._on_close()
             return
         self.go(self.index + 1)
@@ -304,48 +330,134 @@ class AssistantApp(tk.Tk):
         i = self.flow.index("eeprom") if "eeprom" in self.flow else 0
         self.go(i)
 
-    def show_tools(self):
-        from .dialogs import ToolsDialog
-        ToolsDialog(self).show_modal()
+    # ---------------------------------------------------------------- 路线 / 预览
 
-    def show_lut_convert(self):
-        from .dialogs import LutBatchDialog
-        LutBatchDialog(self, self).show_modal()
+    def set_route(self, route):
+        route = route_mod.normalize_route(route)
+        if self.S.route == route:
+            return
+        self.S.route = route
+        self.S.runtime_written = False
+        self.S.written.clear()
+        self.S.luts.clear()
+        self.S.verify_menu = False
+        self.S.verify_lut = False
+        self.S.verify_hud = False
+        if self.S.preview:
+            self.S.runtime_written = True
+            self.seed_written_for_route(self.S.card.root if self.S.card else "/Volumes/LUMIX")
+            self.S.verify_menu = True
+            self.S.verify_lut = True
+            self.S.verify_hud = True
+        self.update_header_version()
+
+    def seed_written_for_route(self, root: str):
+        self.S.written.clear()
+        spec = route_mod.get(self.S.route)
+        for f in spec.files:
+            self.S.add_written(str(Path(root) / f.name), f.sha, f.name, f.size)
+
+    @staticmethod
+    def make_preview_card() -> volumes.VolumeInfo:
+        return volumes.VolumeInfo(
+            root="/Volumes/LUMIX", label="LUMIX", fs_type="EXFAT", uuid="PREVIEW-CARD",
+            total=64 * 1024 * 1024 * 1024, free=30 * 1024 * 1024 * 1024,
+            removable=True, device="disk99s1", bus="USB")
+
+    def enter_preview(self):
+        self.S.preview = True
+        self.S.disclaimer = True
+        if self.S.mode == InstallMode.UNSET:
+            self.S.mode = InstallMode.UPGRADE
+        self.S.card = self.make_preview_card()
+        if not self.S.backup_dir:
+            self.S.backup_dir = str(fsutil.documents_new() / "卡备份-预览")
+        if not self.S.master_dir:
+            self.S.master_dir = str(fsutil.documents_new() / "EEPROM母版-预览")
+        self.S.backup_done = True
+        self.S.backup_skipped = False
+        self.S.eeprom_copied = True
+        self.S.policy_verified = True
+        self.S.policy_emitted = True
+        self.S.policy_on_card = True
+        self.S.policy_removed = True
+        self.S.firmware_copied = True
+        self.S.firmware_flashed = True
+        self.S.firmware_target_name = consts.boot_name(self.S.japan_model)
+        self.S.runtime_written = True
+        self.seed_written_for_route(self.S.card.root)
+        self.S.luts = [
+            {"name": "Kodak 2383.cube", "slot": 1, "title": "Kodak 2383",
+             "output_path": "/Volumes/LUMIX/LUTS/1.cube", "sha": "preview", "size": 4096},
+            {"name": "Portra400.cube", "slot": 2, "title": "Portra400",
+             "output_path": "/Volumes/LUMIX/LUTS/2.cube", "sha": "preview", "size": 4096},
+        ]
+        self.S.verify_menu = True
+        self.S.verify_lut = True
+        self.S.verify_hud = True
+        self.update_header_version()
+        self.build_flow()
+        self.go(0)
+
+    def preview_select_mode(self, mode):
+        self.S.mode = mode
+        self.build_flow()
+        self.go(0)
+
+    def preview_select_route(self, route):
+        self.set_route(route)
+        self.build_flow()
+        self.go(0)
+
+    # ---------------------------------------------------------------- 弹窗 / 帮助
+
+    def show_tools(self, initial_tab: int = 0):
+        from .dialogs import ToolsDialog
+        ToolsDialog(self, initial_tab=initial_tab).show_modal()
 
     def show_help(self):
-        try:
-            text = assets.asset_bytes("usage.txt").decode("utf-8")
-        except Exception:  # noqa: BLE001
-            text = "使用说明文件缺失。"
-        TextViewDialog.show(self, "使用说明", text)
+        from .helpdialogs import HelpDialog
+        HelpDialog(self, self.S.route).show_modal()
+
+    def show_changelog(self):
+        from .helpdialogs import ChangelogDialog
+        ChangelogDialog(self).show_modal()
+
+    # ---------------------------------------------------------------- 自动更新
 
     def start_auto_update(self):
         if self._auto_update_started:
             return
         self._auto_update_started = True
-        if not assets.auto_check_enabled():
+        if self.S.preview or not assets.auto_check_enabled():
             return
 
         def worker():
-            try:
-                rel = update.check_latest()
-                avail, _detail = update.is_update_available(rel)
-                if not avail:
-                    return
-                msg = update.download_payload(rel, None)
-            except Exception:  # noqa: BLE001
+            msgs: list[str] = []
+            for route in route_mod.ROUTES:
+                try:
+                    rel = update.check_latest(route)
+                    avail, _detail = update.is_update_available(route, rel)
+                    if not avail:
+                        continue
+                    msgs.append(update.download_payload(route, rel, None))
+                except Exception:  # noqa: BLE001
+                    continue
+            if not msgs:
                 return
             try:
-                self.after(0, lambda: self._auto_update_done(msg))
+                self.after(0, lambda: self._auto_update_done(msgs))
             except (RuntimeError, tk.TclError):
                 pass
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _auto_update_done(self, msg):
+    def _auto_update_done(self, msgs):
         try:
             if self.winfo_exists():
-                messagebox.showinfo("自动更新完成", "已自动下载并校验最新运行卡载荷。\n\n" + msg, parent=self)
+                self.update_header_version()
+                messagebox.showinfo("自动更新完成", "已自动下载并校验最新运行卡载荷。\n\n" + "\n\n".join(msgs),
+                                    parent=self)
         except tk.TclError:
             pass
 
@@ -356,12 +468,14 @@ class AssistantApp(tk.Tk):
             pass
 
 
-def run_gui() -> int:
+def run_gui(preview: bool = False) -> int:
     try:
         app = AssistantApp(auto_update=True)
     except tk.TclError as ex:
         print("无法打开图形界面：%s" % ex)
         return 1
+    if preview:
+        app.enter_preview()
     try:
         app.lift()
         app.attributes("-topmost", True)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from . import assets
 from .theme import (
     ACCENT, BG, CARD, CARD_BORDER, F_BODY, F_BODY_BOLD, F_H2, F_H3, F_SMALL,
     F_SMALL_BOLD, F_STEP, F_TINY, F_TITLE, LinkLabel, RoundedButton, RoundedPanel,
@@ -23,6 +24,7 @@ class PageBase(tk.Frame):
         self.app = app
         self.S = app.S
         self._wrap_labels: list[tk.Label] = []
+        self._images: list[tk.PhotoImage] = []
 
         top = tk.Frame(self, bg=BG)
         top.pack(fill="x", padx=28, pady=(16, 0))
@@ -77,6 +79,26 @@ class PageBase(tk.Frame):
 
     def set_step(self, text: str):
         self.step_label.configure(text=text)
+
+    def set_texts(self, title=None, subtitle=None, hint=None):
+        if title is not None:
+            self.PAGE_TITLE = title
+            try:
+                self.title_label.configure(text=title)
+            except tk.TclError:
+                pass
+        if subtitle is not None:
+            self.PAGE_SUBTITLE = subtitle
+            try:
+                self.subtitle_label.configure(text=subtitle)
+            except tk.TclError:
+                pass
+        if hint is not None:
+            self.HINT = hint
+            try:
+                self.app.hint_label.configure(text=hint)
+            except (AttributeError, tk.TclError):
+                pass
 
     def scroll_top(self):
         self.area.scroll_top()
@@ -165,6 +187,29 @@ class PageBase(tk.Frame):
         self.bind_wrap(lbl, 680)
         return panel
 
+    def demo_pair(self, left_name: str, right_name: str, height: int = 230,
+                  left_caption: str = "", right_caption: str = ""):
+        """显示相机屏幕样图（res 下 PNG，按高度缩小）。缺少图片时静默跳过。"""
+        try:
+            left = tk.PhotoImage(file=str(assets.asset_path(left_name)))
+            right = tk.PhotoImage(file=str(assets.asset_path(right_name)))
+            scale = max(1, int(round(left.height() / float(height))))
+            if scale > 1:
+                left = left.subsample(scale, scale)
+                right = right.subsample(scale, scale)
+            self._images.extend([left, right])
+            row = tk.Frame(self.body, bg=BG)
+            row.pack(fill="x", pady=(0, 8))
+            for i, (img, cap) in enumerate(((left, left_caption), (right, right_caption))):
+                box = tk.Frame(row, bg=BG)
+                box.pack(side="left", padx=(0, 14 if i == 0 else 0), anchor="n")
+                tk.Label(box, image=img, bg=BG, bd=1, relief="solid").pack()
+                if cap:
+                    tk.Label(box, text=cap, font=F_TINY, fg=MUTED, bg=BG).pack(anchor="w", pady=(3, 0))
+            return row
+        except Exception:  # noqa: BLE001
+            return None
+
     def bind_wrap(self, widget, initial=720):
         widget.configure(wraplength=initial)
         self._wrap_labels.append(widget)
@@ -176,7 +221,7 @@ class TextViewDialog(tk.Toplevel):
     def __init__(self, parent, title, text):
         super().__init__(parent)
         self.title(title)
-        self.geometry("760x580")
+        self.geometry("780x600")
         self.minsize(560, 420)
         self.configure(bg=BG)
         try:

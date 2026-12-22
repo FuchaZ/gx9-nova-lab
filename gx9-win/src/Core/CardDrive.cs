@@ -109,7 +109,7 @@ namespace NovaGx9
             }
         }
 
-        /// <summary>LUTS\ 下数字编号 1..64 的槽位（.cube/.CUB 与旧 .S5L 共用编号空间）。</summary>
+        /// <summary>LUTS\ 下数字编号 1..96 的槽位（.cube/.CUB 与旧 .S5L 共用编号空间）。</summary>
         public static List<int> OccupiedSlots(string root)
         {
             List<int> slots = new List<int>();
@@ -121,7 +121,7 @@ namespace NovaGx9
                 if (!CubeFile.HasCubeExt(name) &&
                     !name.EndsWith(".s5l", StringComparison.OrdinalIgnoreCase)) continue;
                 int n;
-                if (int.TryParse(Path.GetFileNameWithoutExtension(p), out n) && n >= 1 && n <= 64 && !slots.Contains(n)) slots.Add(n);
+                if (int.TryParse(Path.GetFileNameWithoutExtension(p), out n) && n >= 1 && n <= 96 && !slots.Contains(n)) slots.Add(n);
             }
             slots.Sort();
             return slots;

@@ -1,7 +1,7 @@
 # 当前状态
 
-> 状态：**现行**（2026-12-23 更新）。当前分支 `feat/v15.4-port`；固件基于上游 `nova-gx9-v15.4`，
-> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 已支持双路线动态更新。
+> 状态：**现行**（2026-12-23 更新）。当前分支 `main`（已合并 v15.4 移植并推送）；固件基于上游 `nova-gx9-v15.4`，
+> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 与 macOS 安装助手 `gx9-mac/` 均已支持双路线动态更新。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0. 当前版本
@@ -49,7 +49,7 @@
 
 待做：在真机上冷启动验证 v15.4 菜单、LUT 转换/应用与 33 个 LUT 显示。
 
-## 2. 安装工具（`gx9-win/` v1.5.0）
+## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.5.0）
 
 - 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（891,904 B；源码工程 `gx9-win/`）。
 - 路线：
@@ -63,15 +63,21 @@
 - 使用说明：`gx9-win/res/usage-lite.txt` / `usage-max.txt` / `usage.txt`；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
 - 验证：`build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）、本地 v15.4 识别、在线 Max 最新 Release 下载校验均通过。
 
+### macOS 安装助手 `gx9-mac/` v1.5.0
+
+- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；内置 v15.4 Lite 载荷（96 槽），路线规格/载荷解析/更新/`.cube`/恢复原厂/预览/分路线说明/更新日志/关于与 `gx9-win` 1.5.0 对齐。
+- 新增 `gx9mac/route.py`、`payload.py`、`bootdownload.py`、`releasenotes.py`、`helpdialogs.py`，重写 `lut.py`（直接 `.cube`）、`update.py`、`cardops.py`、`safety.py` 逻辑与全部向导页面/工具箱；保留 macOS `/Volumes` + `diskutil` 只读卷探测与 `build-mac.sh` / `.github/workflows/build-mac.yml`。
+- 验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → **ALL CHECKS PASSED**；`python gx9-mac/gx9_mac.py --uitest out/mac-uitest` → **UI TEST OK**（Windows Python 3.13 + Tk 8.6 离线验证，50+ 截图）；macOS `.app` 打包与真机/真卡实测待 macOS 或 CI 完成。
+
 ## 3. 已验证与待验证
 
 - 已通过：`build.sh` + `verify_gxld.py`；`test_host`、`test_catalog`、`sim_ui`、`test_rc`、`test_model`、`test_color`、`test_edge`、`test_card`、`test_thumb`；配置兼容、波轮路由、快捷键绑定、槽位迁移单元测试；`NOVAUI.BIN` 519 字形 0 缺字。
 - 真机：上一版 v15.3 卡载荷已在相机验证；v15.4 卡已写入待相机冷启动复测。
-- 待补：Windows 助手真机端到端走查（恢复原厂/首次安装）、macOS 工具（旧版已归档）。
+- 待补：Windows/macOS 助手真机端到端走查（写卡/恢复原厂/首次安装）；macOS `.app` 在真实 Mac 上构建与真实 SD 卡探测需实测。
 
 ## 4. 工作区整理（2026-12-23）
 
-- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`gx9-mac/`、`lut-tool/`；`gx9-mac.zip` 本地保留。
+- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.5.0 并取回顶层。
 - 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`。
 - `usb/` 已整合到 `tools/usb/`。
-- 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../archive/README.md`](../archive/README.md)。
+- 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../gx9-mac/README.md`](../gx9-mac/README.md)、[`../archive/README.md`](../archive/README.md)。

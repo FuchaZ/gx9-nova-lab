@@ -4,12 +4,15 @@
 
 用法：
   gx9_mac.py                      打开图形向导
+  gx9_mac.py --preview            打开预览/演示模式（不写卡）
   gx9_mac.py --selftest [目录]    离线自测（不碰真实 SD 卡/网络）
   gx9_mac.py --uitest [目录]      界面冒烟测试（遍历所有页面并截图）
   gx9_mac.py --hash 文件
-  gx9_mac.py --bake in.cube out.S5L [标题]
   gx9_mac.py --policy GX9F.TXT
-  gx9_mac.py --updatecheck | --updatedl
+  gx9_mac.py --payloadinfo [lite|max]
+  gx9_mac.py --updatecheck [lite|max]
+  gx9_mac.py --updatedl [lite|max]
+  gx9_mac.py --bootdl
 """
 
 from __future__ import annotations
@@ -20,7 +23,11 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gx9mac import assets, consts, fsutil, lut, policy  # noqa: E402
+from gx9mac import consts, fsutil, policy, route as route_mod  # noqa: E402
+
+
+def _route_arg(args) -> str:
+    return route_mod.MAX if (len(args) > 1 and "max" in args[1].lower()) else route_mod.LITE
 
 
 def main(argv=None) -> int:
@@ -50,19 +57,6 @@ def main(argv=None) -> int:
             print("ERROR " + str(ex))
             return 1
 
-    if cmd in ("--bake", "/bake") and len(args) > 2:
-        try:
-            cube = lut.read_cube(args[1])
-            title = args[3] if len(args) > 3 else None
-            blob = lut.make_s5l(cube, title, 17, cube.photo_style)
-            Path(args[2]).parent.mkdir(parents=True, exist_ok=True)
-            Path(args[2]).write_bytes(blob)
-            print("OK %d" % len(blob))
-            return 0
-        except Exception as ex:  # noqa: BLE001
-            print("ERROR " + str(ex))
-            return 1
-
     if cmd in ("--policy", "/policy") and len(args) > 1:
         try:
             v = policy.verify(args[1])
@@ -79,11 +73,30 @@ def main(argv=None) -> int:
             print("ERROR " + str(ex))
             return 1
 
+    if cmd in ("--payloadinfo", "/payloadinfo", "--payload-info"):
+        try:
+            from gx9mac import payload
+            route = _route_arg(args)
+            spec = route_mod.get(route)
+            infos = payload.get_route_infos(route)
+            print("route=%s version=%s tag=%s lut_limit=%d" % (spec.label, spec.version, spec.tag, spec.lut_limit))
+            for pi in infos:
+                print("%s|%s|%s|%d|%s|%s|%s" % (
+                    pi.name, pi.source, pi.tag, pi.size, pi.sha,
+                    "ready" if pi.data else "missing",
+                    "verified" if pi.verified else "unverified"))
+            return 0
+        except Exception as ex:  # noqa: BLE001
+            print("ERROR " + str(ex))
+            return 1
+
     if cmd in ("--updatecheck", "/updatecheck"):
         try:
             from gx9mac import update
-            rel = update.check_latest()
-            avail, detail = update.is_update_available(rel)
+            route = _route_arg(args)
+            rel = update.check_latest(route)
+            avail, detail = update.is_update_available(route, rel)
+            print("route=" + route_mod.get(route).label)
             print("tag=" + rel["tag"])
             print("name=" + rel["name"])
             print("published=" + rel["published_at"])
@@ -99,9 +112,21 @@ def main(argv=None) -> int:
     if cmd in ("--updatedl", "/updatedl"):
         try:
             from gx9mac import update
-            rel = update.check_latest()
-            msg = update.download_payload(rel, lambda s: print(s, flush=True))
+            route = _route_arg(args)
+            rel = update.check_latest(route)
+            msg = update.download_payload(route, rel, lambda s: print(s, flush=True))
             print(msg)
+            return 0
+        except Exception as ex:  # noqa: BLE001
+            print("ERROR " + str(ex))
+            return 1
+
+    if cmd in ("--bootdl", "/bootdl"):
+        try:
+            from gx9mac import bootdownload
+            path = bootdownload.download(
+                lambda pct, nbytes: print("bootdl %d%%" % pct, flush=True) if pct % 10 == 0 else None)
+            print("OK %s %s" % (path, fsutil.sha256_file(path)))
             return 0
         except Exception as ex:  # noqa: BLE001
             print("ERROR " + str(ex))
@@ -112,7 +137,7 @@ def main(argv=None) -> int:
         return 0
 
     from gx9mac import ui
-    return ui.run_gui()
+    return ui.run_gui(preview=(cmd in ("--preview", "/preview")))
 
 
 if __name__ == "__main__":

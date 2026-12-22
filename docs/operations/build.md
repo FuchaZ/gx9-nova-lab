@@ -1,6 +1,6 @@
 # 构建 GX9LDR.BIN（现行）
 
-> 状态：**现行**（2026-12-23）。当前分支 `feat/v15.4-port`（上游 `nova-gx9-v15.4` + 96 槽 + 包状态修复）。
+> 状态：**现行**（2026-12-23）。当前分支 `main`（上游 `nova-gx9-v15.4` + 96 槽 + 包状态修复）。
 
 ## 1. 获取源码并构建
 
@@ -53,4 +53,16 @@ cd gx9-win
 MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /selftest
 MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 # 诊断命令：/payloadinfo [lite|max]、/updatecheck [lite|max]、/updatedl [lite|max]
+```
+
+### macOS 安装助手构建/测试
+
+```bash
+# 离线核心自测 + 假卡 UI 冒烟（任意平台，需要 Tkinter；uitest 截图另需 Pillow）
+python gx9-mac/gx9_mac.py --selftest out/mac-selftest
+python gx9-mac/gx9_mac.py --uitest   out/mac-uitest
+# 诊断：--payloadinfo / --updatecheck / --updatedl [lite|max]、--bootdl、--hash、--policy
+
+# 在 macOS 上打包 .app（PyInstaller；GitHub Actions 见 .github/workflows/build-mac.yml）
+PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 bash gx9-mac/build-mac.sh
 ```

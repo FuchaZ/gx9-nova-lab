@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
-"""内置资源、运行时载荷（内置/已更新）、引导固件与分享包 LUT 自动定位。"""
+"""内置资源加载、更新目录与设置（macOS 版）。
+
+运行载荷（内置/本地目录/在线缓存）的解析见 payload.py；这里只负责应用内置资源与
+跨平台可写目录（「更新」目录优先放在 .app 所在文件夹，和 Windows 版共用格式）。
+"""
 
 from __future__ import annotations
 
 import os
 import sys
 import threading
-from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import consts
 from .fsutil import (
-    ToolError, app_dir, bundle_parent, ensure_dir, equals_hash, find_res_dir,
-    format_size, is_macos, is_windows, sha256_bytes, short_hash, source_root, work_dir,
+    ToolError, app_dir, ensure_dir, find_res_dir, is_macos, is_windows,
 )
 
 _cache_lock = threading.Lock()
@@ -28,7 +30,10 @@ def asset_path(name: str) -> Path:
 
 
 def has_asset(name: str) -> bool:
-    return asset_path(name).is_file()
+    try:
+        return asset_path(name).is_file()
+    except OSError:
+        return False
 
 
 def asset_bytes(name: str) -> bytes:
@@ -45,15 +50,7 @@ def asset_bytes(name: str) -> bytes:
 
 
 def policy_script_name() -> str:
-    """内置 EEPROM 解锁脚本的文件名（res/ 下除 bake_s5l_gx9.py 之外的 .py）。"""
-    d = res_dir()
-    try:
-        pys = sorted([p for p in d.glob("*.py") if p.name != consts.BAKE_SCRIPT_NAME])
-    except OSError:
-        pys = []
-    if pys:
-        return pys[0].name
-    return "policy_unlock.py"
+    return "gx9_setpolicy.py"
 
 
 def policy_script_path() -> Path:
@@ -65,22 +62,17 @@ def policy_script_bytes() -> bytes:
 
 
 def ensure_payload_extracted() -> Path:
-    """把内置载荷解包到缓存目录（工具箱/自测/导出脚本用）。"""
+    """把内置 Lite 载荷解包到缓存目录（工具箱/自测/导出脚本用）。"""
+    from . import payload
     d = ensure_dir(work_dir() / "assets")
     for name in (consts.LDR_NAME, consts.UI_NAME):
-        data = asset_bytes(name)
+        info = payload.get_info("lite", name)
+        if info is None or not info.data:
+            raise ToolError("内置运行文件缺失：" + name)
         dst = d / name
-        if not (dst.is_file() and dst.stat().st_size == len(data) and equals_hash(sha256_bytes(data), _file_sha_or_empty(dst))):
-            dst.write_bytes(data)
+        if not (dst.is_file() and dst.stat().st_size == len(info.data)):
+            dst.write_bytes(info.data)
     return d
-
-
-def _file_sha_or_empty(p: Path) -> str:
-    try:
-        from .fsutil import sha256_file
-        return sha256_file(p)
-    except OSError:
-        return ""
 
 
 # ------------------------------------------------------------------ 更新目录与设置
@@ -97,6 +89,16 @@ def _app_support_dir() -> Path:
     else:
         base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
     return base / "NovaGx9"
+
+
+def work_dir() -> Path:
+    if is_macos():
+        d = Path.home() / "Library" / "Caches" / "NovaGx9"
+    elif is_windows():
+        d = Path(os.environ.get("TEMP", "/tmp")) / "NovaGx9"
+    else:
+        d = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "NovaGx9"
+    return ensure_dir(d)
 
 
 def update_root() -> Path:
@@ -125,6 +127,13 @@ def update_root() -> Path:
         return chosen
 
 
+def reset_update_root_cache() -> None:
+    """测试或切换目录时清空缓存。"""
+    global _update_root_cache
+    with _update_root_lock:
+        _update_root_cache = None
+
+
 def settings_file() -> Path:
     d = _app_support_dir()
     try:
@@ -139,7 +148,8 @@ def auto_check_enabled() -> bool:
         f = settings_file()
         if not f.is_file():
             return False
-        return any(line.strip() == "auto_update=1" for line in f.read_text(encoding="utf-8", errors="replace").splitlines())
+        return any(line.strip() == "auto_update=1"
+                   for line in f.read_text(encoding="utf-8", errors="replace").splitlines())
     except OSError:
         return False
 
@@ -158,95 +168,6 @@ def set_auto_check_enabled(value: bool) -> None:
         pass
 
 
-# ------------------------------------------------------------------ 运行时载荷
-
-@dataclass
-class PayloadInfo:
-    name: str
-    size: int
-    sha: str
-    data: bytes
-    source: str = "内置"
-    tag: str = consts.EMBEDDED_RELEASE_TAG
-
-
-_payload_lock = threading.Lock()
-_cached_ldr: PayloadInfo | None = None
-_cached_ui: PayloadInfo | None = None
-
-
-def _read_active() -> dict[str, str]:
-    root = update_root()
-    f = root / "active.txt"
-    m: dict[str, str] = {}
-    if not f.is_file():
-        return m
-    try:
-        for raw in f.read_text(encoding="utf-8", errors="replace").splitlines():
-            if "=" in raw:
-                k, v = raw.split("=", 1)
-                m[k.strip().lower()] = v
-    except OSError:
-        pass
-    return m
-
-
-def _load_payload(name: str) -> PayloadInfo:
-    m = _read_active()
-    tag = m.get("tag", "")
-    prefix = "ldr" if name.lower() == consts.LDR_NAME.lower() else "ui"
-    sha = m.get(prefix + "_sha", "")
-    size = 0
-    try:
-        size = int(m.get(prefix + "_size", "0") or 0)
-    except ValueError:
-        size = 0
-    if sha and size > 0:
-        ext = update_root() / "payload" / name
-        try:
-            if ext.is_file() and ext.stat().st_size == size:
-                data = ext.read_bytes()
-                if equals_hash(sha256_bytes(data), sha):
-                    return PayloadInfo(name=name, size=len(data), sha=sha, data=data,
-                                       source="已更新" + (("（%s）" % tag) if tag else ""), tag=tag)
-        except OSError:
-            pass
-    data = asset_bytes(name)
-    return PayloadInfo(name=name, size=len(data), sha=sha256_bytes(data), data=data,
-                       source="内置", tag=consts.EMBEDDED_RELEASE_TAG)
-
-
-def get_ldr_info() -> PayloadInfo:
-    global _cached_ldr
-    with _payload_lock:
-        if _cached_ldr is None:
-            _cached_ldr = _load_payload(consts.LDR_NAME)
-        return _cached_ldr
-
-
-def get_ui_info() -> PayloadInfo:
-    global _cached_ui
-    with _payload_lock:
-        if _cached_ui is None:
-            _cached_ui = _load_payload(consts.UI_NAME)
-        return _cached_ui
-
-
-def ldr_bytes() -> bytes:
-    return get_ldr_info().data
-
-
-def ui_bytes() -> bytes:
-    return get_ui_info().data
-
-
-def refresh_payload() -> None:
-    global _cached_ldr, _cached_ui
-    with _payload_lock:
-        _cached_ldr = None
-        _cached_ui = None
-
-
 # ------------------------------------------------------------------ 引导固件 / LUT 定位
 
 _classified: dict[str, tuple] = {}
@@ -259,10 +180,8 @@ def _collect_bin_candidates(root: Path, depth: int, out: list[Path]) -> None:
     try:
         for p in root.iterdir():
             try:
-                if p.is_file():
-                    nm = p.name.lower()
-                    if consts.is_boot_filename(p.name):
-                        out.append(p)
+                if p.is_file() and consts.is_boot_filename(p.name):
+                    out.append(p)
             except OSError:
                 continue
         if depth <= 0:
@@ -282,6 +201,7 @@ def _collect_bin_candidates(root: Path, depth: int, out: list[Path]) -> None:
 
 
 def _search_roots() -> list[Path]:
+    from .fsutil import bundle_parent, source_root
     roots: list[Path] = []
     for p in (res_dir(), app_dir(), bundle_parent(), Path.cwd()):
         try:
@@ -304,6 +224,7 @@ def _search_roots() -> list[Path]:
 
 def classify_file(path: str | Path) -> str:
     """返回 'boot' / 'official' / 'other'。"""
+    from .fsutil import equals_hash, sha256_file
     p = Path(path)
     try:
         st = p.stat()
@@ -316,7 +237,6 @@ def classify_file(path: str | Path) -> str:
     kind = "other"
     try:
         if st.st_size == consts.BOOT_SIZE:
-            from .fsutil import sha256_file
             sha = sha256_file(p)
             if equals_hash(sha, consts.BOOT_SHA):
                 kind = "boot"
@@ -330,6 +250,7 @@ def classify_file(path: str | Path) -> str:
 
 def find_boot_firmware() -> tuple[str, str]:
     """返回 (路径, 说明)。找到修改版引导固件时路径非空。"""
+    from .fsutil import short_hash
     candidates: list[Path] = []
     roots = _search_roots()
     for i, root in enumerate(roots):
@@ -363,6 +284,7 @@ def find_official_firmware() -> str:
 
 def find_lut_folder() -> str:
     """在程序/应用旁边查找分享包里的 .cube 文件夹（返回 .cube 最多的目录）。"""
+    from .fsutil import bundle_parent
     roots: list[Path] = []
     for p in (bundle_parent(), app_dir(), Path.cwd()):
         try:

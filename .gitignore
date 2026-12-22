@@ -128,16 +128,19 @@ repo/**/out/
 out/gx9_dec/
 
 # 2026-12-16: 旧版工具（已归档到 archive/legacy-tools）的构建/测试产物
-archive/legacy-tools/gx9-mac/build/
-archive/legacy-tools/gx9-mac/dist/
-archive/legacy-tools/gx9-mac/test-out/
-archive/legacy-tools/gx9-mac/test-ui/
-archive/legacy-tools/gx9-mac/app.icns
-archive/legacy-tools/gx9-mac/**/__pycache__/
-archive/legacy-tools/gx9-mac/**/*.pyc
 archive/legacy-tools/**/__pycache__/
 archive/legacy-tools/**/*.pyc
 archive/legacy-tools/gx9-mac.zip
+
+# 2026-12-23: macOS 安装助手（PyInstaller 构建/测试产物、更新缓存）
+gx9-mac/build/
+gx9-mac/dist/
+gx9-mac/test-out/
+gx9-mac/test-ui/
+gx9-mac/app.icns
+gx9-mac/**/__pycache__/
+gx9-mac/**/*.pyc
+gx9-mac/更新/
 
 # ---- from feat/custom-lut-only (gx9-studio / upstream NOVA build outputs) ----
 # build outputs
@@ -189,4 +192,5 @@ Thumbs.db
 out/release-*/
 out/share-selftest/
 out/uitest-*/
+out/mac-*/
 out/uitest-stdout.txt

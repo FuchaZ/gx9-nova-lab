@@ -61,8 +61,9 @@
 |---|---|
 | `gx9-studio/` | 现行固件源码（v15.4 + 96 槽）、`build.sh`、测试工具与当前 `dist/` |
 | `gx9-win/` | **官方 Windows 安装助手**（双路线、本地/在线动态更新） |
+| `gx9-mac/` | **官方 macOS 安装助手**（Python/Tkinter + PyInstaller；双路线、动态更新，与 `gx9-win` 1.5.0 对齐） |
 | `tools/` | 离线开发工具；`tools/usb/` 为 service-mode 工具（慎用） |
-| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`、`gx9-mac/`、`lut-tool/` |
+| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`、`lut-tool/`、旧 `gx9-mac.zip` |
 | `archive/gx9-studio-dist/` | 旧版 SD 卡升级包 v12.0–v15.3 |
 | `archive/legacy/` | 旧 navv 载荷源码与研究脚本 |
 | `out/` | 本地实验产物、备份与日志（大文件不入库） |

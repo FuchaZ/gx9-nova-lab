@@ -1,6 +1,7 @@
 # 上游 NOVA GX9 v15.3 差异与移植评估
 
 > 状态：**参考**（只读分析；2026-12-22）。未修改 `gx9-studio/`、`gx9-win/`、`gx9-mac/` 源码，未提交 git。
+> 后续：`gx9-win` 已升级到 1.5.0，`gx9-mac` 已重做为 1.5.0 并取回顶层；本文中关于 `gx9-mac` 仍 1.3.1 的描述已过时，仅作历史参考。
 > 对照对象：上游 `xwx-maker/nova` 的 `nova-gx9` 分支 tag **`nova-gx9-v15.3`**（commit `074a826f855f77fe739f6a0c54870b889b139ec4`，
 > 2026-12-22）相对 **`nova-gx9-v15.2`**（commit `9e1b6155a630f0c36e3f5d5118463e6537a4b3a4`，2026-12-19）的差异；
 > 本地为 `feat/v15.2-port` 的 `gx9-studio/src`（重建基线 `GX9LDR.BIN` 118,372 B / `26f1ac35…`）、`gx9-win/` v1.4.0、
