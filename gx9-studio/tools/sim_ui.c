@@ -754,6 +754,77 @@ int main(int argc, char **argv)
     hst.hud_grid = HUD_GRID_THIRDS;
     render_hud_preview("out/hud_grid_thirds.ppm", live_bg, &hst);
 
-    printf("Rendered all v15.2 / v15.3 P1 simulator previews successfully!\n");
+    /* v15.3 P2: Control Center 3x3 render, alpha-scaled peek slice & left+right dual panel preview */
+    {
+        static u32 cc_band[CC_W * 16];
+        static u32 cc_ovl[UI_SCR_W * UI_SCR_H];
+        static u32 dual_ovl[UI_SCR_W * UI_SCR_H];
+        static u32 peek_band[PEEK_W * 16];
+        gx9_ui_state_t cst = st;
+        cst.prefs.theme = UI_THEME_GOLD;
+        cst.prefs.lang = UI_LANG_CN;
+        cst.lut_enabled = 1u;
+        cst.film_name = "Classic Chrome";
+        cst.rec.strength = 85u;
+        cst.rec.contrast = 4;
+        cst.rec.vignette = -4;
+        cst.rec.grain_level = 2u;
+        cst.wm.enabled = 1u;
+        cst.cool_edge = 5u;
+        cst.rec.halation = 4u;
+        gx9_fx.value[FX_DENSITY] = 3;
+        gx9_fx.value[FX_HDF] = 5;
+        gx9_fx.value[FX_ROLL] = 4;
+        assert(PEEK_X == 48u && PEEK_X + PEEK_W == 296u);
+        assert(PEEK_X + PEEK_W < CC_X);
+
+        memset(cc_ovl, 0, sizeof(cc_ovl));
+        for (u32 sy = 0u; sy < CC_H; sy += 16u) {
+            u32 sh = (CC_H - sy < 16u) ? (CC_H - sy) : 16u;
+            gx9_ctrl_render_slice(&cst, CC_ITEM_CONTRAST, sy, sh, 256u, cc_band);
+            for (u32 y = 0u; y < sh; y++)
+                for (u32 x = 0u; x < CC_W; x++)
+                    cc_ovl[(CC_Y + sy + y) * UI_SCR_W + (CC_X + x)] = cc_band[y * CC_W + x];
+        }
+        assert(cc_ovl[(CC_Y + 20u) * UI_SCR_W + (CC_X + 20u)] != 0u);
+        assert(cc_ovl[(CC_Y + 400u) * UI_SCR_W + (CC_X + 20u)] != 0u);
+        save_ppm_rgba("out/v153_ui_ctrl_center.ppm", cc_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
+
+        /* Alpha-scaled peek slice (Q8=128): solid backdrop pixels must get lower alpha than opaque. */
+        static u32 p_full[PEEK_W * 16];
+        static u32 p_half[PEEK_W * 16];
+        gx9_ui_render_peek_slice_alpha(&cst, 0u, 16u, 256u, p_full);
+        gx9_ui_render_peek_slice_alpha(&cst, 0u, 16u, 128u, p_half);
+        int saw_full = 0, saw_half = 0;
+        for (u32 i = 0u; i < PEEK_W * 16u; i++) {
+            u32 a0 = p_full[i] & 0xffu, a1 = p_half[i] & 0xffu;
+            if (a0 > 200u) {
+                saw_full++;
+                assert(a1 < a0);
+                if (a1 > 64u) saw_half++;
+            }
+        }
+        assert(saw_full > 100 && saw_half > 100);
+
+        memset(dual_ovl, 0, sizeof(dual_ovl));
+        for (u32 sy = 0u; sy < PEEK_H; sy += 16u) {
+            u32 sh = (PEEK_H - sy < 16u) ? (PEEK_H - sy) : 16u;
+            gx9_ui_render_peek_slice_alpha(&cst, sy, sh, 256u, peek_band);
+            for (u32 y = 0u; y < sh; y++)
+                for (u32 x = 0u; x < PEEK_W; x++)
+                    dual_ovl[(PEEK_Y + sy + y) * UI_SCR_W + (PEEK_X + x)] = peek_band[y * PEEK_W + x];
+        }
+        for (u32 sy = 0u; sy < CC_H; sy += 16u) {
+            u32 sh = (CC_H - sy < 16u) ? (CC_H - sy) : 16u;
+            gx9_ctrl_render_slice(&cst, 0u, sy, sh, 256u, cc_band);
+            for (u32 y = 0u; y < sh; y++)
+                for (u32 x = 0u; x < CC_W; x++)
+                    dual_ovl[(CC_Y + sy + y) * UI_SCR_W + (CC_X + x)] = cc_band[y * CC_W + x];
+        }
+        save_ppm_rgba("out/v153_ui_dual_panel.ppm", dual_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
+        printf("  [PASS] Control Center 3x3 + alpha peek slice + dual panel render (PEEK_X=%u)\n", (unsigned)PEEK_X);
+    }
+
+    printf("Rendered all v15.2 / v15.3 P1/P2 simulator previews successfully!\n");
     return 0;
 }

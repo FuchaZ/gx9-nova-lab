@@ -1,6 +1,6 @@
 /* Host unit test: SD capacity math, live-view edge gestures, RC3 finger-follow drag/snap,
  * Panasonic native Fn exclusion, and Control Center 3x3 hit testing.
- * Adapted from upstream nova-gx9-v15.3 tools/test_rc.c for the local headers (PEEK_X=16). */
+ * Adapted from upstream nova-gx9-v15.3 tools/test_rc.c for the local headers (PEEK_X=48). */
 #define GX9_HOST_TEST 1
 #include <assert.h>
 #include <stdio.h>
@@ -125,6 +125,11 @@ static void test_drag_snap(void)
 
 static void test_ctrl_hit(void)
 {
+    /* Flush 48px pillarbox alignment: left peek x=48..295, right CC x=472..815. */
+    assert(PEEK_X == 48u && PEEK_Y == 24u);
+    assert(PEEK_X + PEEK_W == 296u && PEEK_X + PEEK_W < CC_X);
+    assert(CC_X + CC_W == 816u);
+
     /* 9 tiles. */
     for (int i = 0; i < 9; i++) {
         gx9_ctrl_hit_t t;
