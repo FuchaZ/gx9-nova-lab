@@ -95,6 +95,13 @@ namespace NovaGx9
             agree.CheckedChanged += delegate { S.Disclaimer = agree.Checked; UpdateNav(); };
 
             Link("查看完整风险告知与回滚方法", delegate { TextViewDialog.Show(this, "风险告知与回滚方法", Consts.Disclaimer); });
+            Link("关于本工具与致谢", delegate
+            {
+                using (ToolsDialog d = new ToolsDialog(M, 6))
+                {
+                    d.ShowDialog(this);
+                }
+            });
 
             Info("如果相机固件低于 1.5：先用官方 v1.5 升级后再使用本工具。");
         }

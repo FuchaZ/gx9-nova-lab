@@ -189,7 +189,7 @@ namespace NovaGx9
             return T.Px(v);
         }
 
-        public ToolsDialog(MainForm m)
+        public ToolsDialog(MainForm m, int initialTab = 0)
         {
             main = m;
             Text = "工具箱 · NOVA GX9";
@@ -214,6 +214,7 @@ namespace NovaGx9
             tabs.TabPages.Add(BuildUpdateTab());
             tabs.TabPages.Add(BuildChangelogTab());
             tabs.TabPages.Add(BuildAboutTab());
+            if (initialTab >= 0 && initialTab < tabs.TabPages.Count) tabs.SelectedIndex = initialTab;
             Controls.Add(tabs);
         }
 
@@ -754,15 +755,18 @@ namespace NovaGx9
                 "· NOVA Max（上游 xwx-maker/nova）：" + RouteSpec.For(NovaRoute.Max).Version + "\r\n" +
                 "  GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN（AGPL-3.0，支持本地目录自动检测或从上游最新 Release 下载）\r\n" +
                 "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\r\n\r\n" +
+                "GitHub 项目地址：\r\n" +
+                "· 本项目（FuchaZ）：" + Consts.ProjectUrl + "\r\n" +
+                "· 上游项目（xwx-maker/nova）：https://github.com/xwx-maker/nova/tree/nova-gx9\r\n" +
+                "特别感谢：@JQK 对本工具源码的贡献！\r\n\r\n" +
                 "另集成：gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\r\n" +
-                "上游项目：" + RouteSpec.MaxProjectUrl + "\r\n\r\n" +
                 "首次安装涉及 EEPROM 修改和修改版引导固件刷写，风险由使用者自行承担。";
             p.Controls.Add(l);
 
             LinkLabel link = new LinkLabel();
-            link.Text = Consts.ProjectUrl;
+            link.Text = "本项目 GitHub：" + Consts.ProjectUrl;
             link.Font = T.FBody;
-            link.SetBounds(m, S(466), S(500), S(26));
+            link.SetBounds(m, S(466), S(700), S(24));
             link.LinkClicked += delegate
             {
                 try { System.Diagnostics.Process.Start(Consts.ProjectUrl); }
@@ -770,11 +774,30 @@ namespace NovaGx9
             };
             p.Controls.Add(link);
 
+            LinkLabel upLink = new LinkLabel();
+            upLink.Text = "上游项目 GitHub：https://github.com/xwx-maker/nova/tree/nova-gx9";
+            upLink.Font = T.FBody;
+            upLink.SetBounds(m, S(492), S(700), S(24));
+            upLink.LinkClicked += delegate
+            {
+                try { System.Diagnostics.Process.Start("https://github.com/xwx-maker/nova/tree/nova-gx9"); }
+                catch { }
+            };
+            p.Controls.Add(upLink);
+
+            Label thanks = new Label();
+            thanks.Text = "特别感谢：@JQK 的工具源码贡献";
+            thanks.Font = T.FBodyBold;
+            thanks.ForeColor = T.Accent;
+            thanks.AutoSize = false;
+            thanks.SetBounds(m, S(522), S(500), S(24));
+            p.Controls.Add(thanks);
+
             LinkButton notes = new LinkButton();
             notes.Text = "查看各版本更新日志";
             notes.Font = T.FBodyBold;
             notes.FillColor = T.Bg;
-            notes.SetBounds(m, S(502), S(220), S(26));
+            notes.SetBounds(m, S(554), S(220), S(26));
             notes.Click += delegate
             {
                 using (ChangelogDialog d = new ChangelogDialog())
