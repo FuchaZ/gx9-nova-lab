@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <assert.h>
 
 #include "../src/gx9_ui.h"
 #include "../src/gx9_grade.h"
@@ -400,6 +401,21 @@ int main(int argc, char **argv)
     if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 98 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: personal watermark row 2\n"); return 2; }
     st.page = UI_PAGE_TOOLS;
     if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: Tools row 2 Assist entry\n"); return 2; }
+    st.page = UI_PAGE_ASSIST;
+    for (u32 row = 0u; row < 5u; row++) {
+        if (!gx9_ui_hit_test(&st, 500, 54 + (int)row * 78 + 30, &hit) || hit.kind != UI_HIT_ROW || hit.param != row) {
+            fprintf(stderr, "Touch FAIL: Assist row %u\n", row); return 2;
+        }
+    }
+    st.page = UI_PAGE_GRID;
+    for (u32 row = 0u; row < HUD_GRID_COUNT; row++) {
+        if (!gx9_ui_hit_test(&st, 500, 54 + (int)row * 78 + 30, &hit) || hit.kind != UI_HIT_ROW || hit.param != row) {
+            fprintf(stderr, "Touch FAIL: Grid row %u\n", row); return 2;
+        }
+    }
+    printf("  [PASS] Assist (5 rows) + Grid (5 rows) touch hit-test verified!\n");
+    st.page = UI_PAGE_TOOLS;
     st.peek = 1u;
     st.peek_count = 2u;
     st.peek_sel_vis = 0u;
@@ -455,6 +471,94 @@ int main(int argc, char **argv)
 
     /* v15 HUD: native histogram layer preserved (no self-drawn HUD histogram) */
     render_hud_preview("out/v14_hud_normal.ppm", live_bg, &hst);
+
+    /* 40-group (4 orientations x 2 Fn states x 5 grids) partial-axis vs full-frame HUD consistency */
+    {
+        static u32 off[864 * 480], on[864 * 480];
+        gx9_hud_state_t test = hst;
+        int oris[] = { 1, 3, 6, 8 };
+        static u32 tile[864 * 16];
+        for (int o = 0; o < 4; o++) for (int f = 0; f < 2; f++) for (int g = 0; g < 5; g++) {
+            test.level_ori = (u8)oris[o]; test.level_valid = 1; test.hud_grid = (u8)g; test.fn_drawer_open = (u8)f;
+            test.roll10 = 90; test.pitch10 = -140; gx9_hud_render_full(&test, off);
+            test.roll10 = -90; test.pitch10 = 0; gx9_hud_render_full(&test, on);
+            u32 r[2][4]; assert(gx9_hud_level_axis_rects(&test, r[0], r[1]));
+            for (int k = 0; k < 2; k++) {
+                u32 x = r[k][0], y = r[k][1], w = r[k][2], h = r[k][3];
+                assert(w * h <= 864u * 16u && x + w <= 864u && y + h <= 480u);
+                gx9_hud_render_level_rect(&test, x, y, w, h, tile);
+                for (u32 j = 0u; j < h; j++) memcpy(off + (y + j) * 864u + x, tile + w * j, 4u * w);
+            }
+            for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
+                fprintf(stderr, "axis mismatch ori=%d fn=%d grid=%d pos=%d,%d %x %x\n",
+                        oris[o], f, g, i % 864, i / 864, off[i], on[i]);
+                return 66;
+            }
+        }
+        puts("  [PASS] 40 HUD partial/full refresh comparisons (4 ori x 2 Fn x 5 grids)");
+        test = hst;
+        for (int fn = 0; fn <= 1; fn++) {
+            test.fn_drawer_open = (u8)fn; test.level_valid = 0; test.level_ori = 1;
+            gx9_hud_render_full(&test, off);
+            test.level_valid = 1;
+            for (int t = -1800; t <= 1800; t += 150) {
+                test.roll10 = t; test.pitch10 = -t;
+                gx9_hud_render_full(&test, on);
+                int bottom = 0, right = 0;
+                for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
+                    int x = i % 864, y = i / 864;
+                    if (x >= 240 && x <= 624 && y >= 402 && y <= 437) bottom++;
+                    else if (!fn && x >= 752 && x <= 796 && y >= 50 && y <= 347) right++;
+                    else assert(0);
+                }
+                assert(bottom > 100 && (fn ? right == 0 : right > 100));
+            }
+        }
+        test.fn_drawer_open = 0; test.level_valid = 0; test.level_ori = 8;
+        gx9_hud_render_full(&test, off);
+        test.level_valid = 1; test.roll10 = 38; test.pitch10 = -25;
+        gx9_hud_render_full(&test, on);
+        int p8_left = 0, p8_bot = 0;
+        for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
+            int x = i % 864, y = i / 864;
+            if (x >= 56 && x <= 100 && y >= 66 && y <= 414) p8_left++;
+            else if (x >= 240 && x <= 624 && y >= 402 && y <= 437) p8_bot++;
+            else assert(0);
+        }
+        assert(p8_left > 100 && p8_bot > 100);
+        test.fn_drawer_open = 0; test.level_valid = 0; test.level_ori = 6;
+        gx9_hud_render_full(&test, off);
+        test.level_valid = 1; test.roll10 = -38; test.pitch10 = 25;
+        gx9_hud_render_full(&test, on);
+        int p6_top = 0, p6_right = 0;
+        for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
+            int x = i % 864, y = i / 864;
+            if (x >= 240 && x <= 624 && y >= 40 && y <= 76) p6_top++;
+            else if (x >= 752 && x <= 796 && y >= 50 && y <= 347) p6_right++;
+            else assert(0);
+        }
+        assert(p6_top > 100 && p6_right > 100);
+        puts("  [PASS] level confines, portrait orientations (ori=6/8) and Fn drawer");
+    }
+    /* Composition grid visibility + 48px pillarbox preservation */
+    {
+        static u32 g0[864 * 480], g1[864 * 480], g2[864 * 480], g3[864 * 480], g4[864 * 480];
+        gx9_hud_state_t gs = hst; gs.level_valid = 0; gs.fn_drawer_open = 0;
+        gs.hud_grid = HUD_GRID_OFF;    gx9_hud_render_full(&gs, g0);
+        gs.hud_grid = HUD_GRID_THIRDS; gx9_hud_render_full(&gs, g1);
+        gs.hud_grid = HUD_GRID_GRID16; gx9_hud_render_full(&gs, g2);
+        gs.hud_grid = HUD_GRID_DIAG;   gx9_hud_render_full(&gs, g3);
+        gs.hud_grid = HUD_GRID_GOLDEN; gx9_hud_render_full(&gs, g4);
+        assert((g1[200 * 864 + 304] & 0xffu) > 0 && g1[200 * 864 + 560] != g0[200 * 864 + 560]);
+        assert((g2[200 * 864 + 240] & 0xffu) > 0 && (g2[240 * 864 + 500] & 0xffu) > 0);
+        assert((g4[200 * 864 + 341] & 0xffu) > 0 && (g4[297 * 864 + 500] & 0xffu) > 0);
+        assert((g3[240 * 864 + (48 + (240 * 767 + 239) / 479)] & 0xffu) > 0);
+        for (u32 y = 0u; y < 480u; y++) {
+            for (u32 x = 0u; x < 48u; x++) assert(g1[y * 864 + x] == g0[y * 864 + x]);
+            for (u32 x = 816u; x < 864u; x++) assert(g4[y * 864 + x] == g0[y * 864 + x]);
+        }
+        puts("  [PASS] composition grids render on 4:3 HUD, respect 48px pillarbox and Fn yield");
+    }
 
     /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV */
     hst.mode_kind = HUD_MODE_S; strcpy(hst.mode_str, "S");
@@ -623,6 +727,18 @@ int main(int argc, char **argv)
     hst.roll10 = 8; hst.pitch10 = -12;
     render_hud_preview("out/v152_hud_level_off.ppm", live_bg, &hst);
 
-    printf("Rendered all v15.2 simulator previews successfully!\n");
+    /* v15.3 P1 pages: Assist + Composition Grid; plus HUD grid preview */
+    st.page = UI_PAGE_ASSIST; st.hud_grid = HUD_GRID_THIRDS; st.hud_level_on = 1u;
+    st.assist_row = 0u; st.assist_mode = ASSIST_FALSE_COLOR;
+    render_full(&st, "out/assist.ppm", NULL);
+    st.page = UI_PAGE_GRID; st.hud_grid = HUD_GRID_THIRDS; st.grid_row = 1u;
+    render_full(&st, "out/grid.ppm", NULL);
+    hst.hud_grid = HUD_GRID_GOLDEN; hst.level_valid = 1u; hst.level_ori = 1u;
+    hst.roll10 = 0; hst.pitch10 = 0;
+    render_hud_preview("out/hud_grid_golden.ppm", live_bg, &hst);
+    hst.hud_grid = HUD_GRID_THIRDS;
+    render_hud_preview("out/hud_grid_thirds.ppm", live_bg, &hst);
+
+    printf("Rendered all v15.2 / v15.3 P1 simulator previews successfully!\n");
     return 0;
 }

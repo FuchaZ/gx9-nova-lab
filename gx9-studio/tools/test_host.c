@@ -665,6 +665,25 @@ static void test_custom_hud(void)
     for (int y=60;y<430;y++) for (int x=48;x<816;x++)
         assert((fb[y*864+x]&255u)==0);
 
+    /* Composition grids: render inside 4:3, preserve 48px pillarbox, yield to Fn drawer, OFF clears */
+    hst.hud_grid = HUD_GRID_THIRDS;
+    gx9_hud_render_full(&hst, fb);
+    assert((fb[200u * 864u + 304u] & 0xffu) > 0u);
+    assert((fb[200u * 864u + 560u] & 0xffu) > 0u);
+    assert((fb[160u * 864u + 500u] & 0xffu) > 0u);
+    assert((fb[200u * 864u + 2u] & 0xffu) == 255u);
+    hst.fn_drawer_open = 1u;
+    gx9_hud_render_full(&hst, fb);
+    assert((fb[160u * 864u + 707u] & 0xffu) > 0u);
+    assert((fb[160u * 864u + 708u] & 0xffu) == 0u);
+    hst.fn_drawer_open = 0u;
+    hst.hud_grid = HUD_GRID_OFF;
+    gx9_hud_render_full(&hst, fb);
+    assert((fb[200u * 864u + 304u] & 0xffu) == 0u);
+    gx9_hud_state_t nost = {0};
+    u32 rr[4], pr[4];
+    assert(gx9_hud_level_axis_rects(&nost, rr, pr) == 0);
+
     free(fb);
     printf("  [PASS] gx9_hud v15.0 RC2: circle mode + A/S/M underlines + preserved native Fn strip + Fn-open auto-yield + Apple battery ring (green=%dpx, red=%dpx, hist=%dpx)\n",
            green_px, red_px, hist_px);

@@ -56,6 +56,8 @@ enum {
     UI_PAGE_LUT_MGR   = 10u, /* LUT 管理 */
     UI_PAGE_STUDIO=12u, UI_PAGE_COLOR=13u,
     UI_PAGE_PERSONAL  = 11u, /* 个性化 (主题颜色/直出水印/水印编辑) */
+    UI_PAGE_ASSIST    = 14u, /* 拍摄辅助 (辅助模式/水平仪/构图线) */
+    UI_PAGE_GRID      = 15u, /* 构图线子菜单 (关闭/三分法/4x4网格/对角线/黄金分割) */
 };
 
 #define RENAME_KEYS "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789- "
@@ -78,6 +80,19 @@ enum {
     HOME_FOCUS_TOOLS     = 6u,
     HOME_FOCUS_COUNT     = 7u,
 };
+
+#ifndef GX9_GRID_DEFINED
+#define GX9_GRID_DEFINED
+#define HUD_GRID_OFF HUD_GRID_OFF
+enum {
+    HUD_GRID_OFF    = 0,
+    HUD_GRID_THIRDS = 1, /* 三分法 */
+    HUD_GRID_GRID16 = 2, /* 4x4 网格 */
+    HUD_GRID_DIAG   = 3, /* 对角线 */
+    HUD_GRID_GOLDEN = 4, /* 黄金分割 */
+    HUD_GRID_COUNT  = 5
+};
+#endif
 
 enum {
     UI_THEME_GOLD   = 0u, /* 松下金 */
@@ -210,11 +225,14 @@ typedef struct {
     u32 wm_scroll;
     u8 logo;
     u8 hud_level_on;      /* 1 = draw minimalist edge spirit level (default ON, persisted via reserved_ovl bit 0) */
+    u8 hud_grid;          /* HUD_GRID_* composition grid overlay (persisted in ui_scale high nibble) */
     gx9_rename_t rename;
     gx9_cal_t cal;
     u32 tools_row;
     u32 tools_bak_op;
     u32 personal_row;
+    u32 assist_row;
+    u32 grid_row;
 
     /* Vertical Preview List (g_ui.peek) snapshot */
     const char *peek_names[PEEK_VISIBLE];
