@@ -22,6 +22,7 @@ namespace NovaGx9
     class RouteSpec
     {
         public const string MaxTag = "nova-gx9-v15.3";
+        public const string MaxDefaultVersion = "NOVA GX9 v15.3（xwx-maker/nova 上游版）";
         public const string MaxProjectUrl = "https://github.com/xwx-maker/nova/tree/nova-gx9";
         public const string MaxReleaseUrl = "https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v15.3";
 
@@ -53,6 +54,39 @@ namespace NovaGx9
         public static RouteSpec For(NovaRoute route)
         {
             return route == NovaRoute.Max ? maxSpec : liteSpec;
+        }
+
+        /// <summary>恢复内置默认版本信息（刷新载荷解析前调用）。</summary>
+        public static void ResetDefaults(NovaRoute route)
+        {
+            RouteSpec s = For(route);
+            if (route == NovaRoute.Max)
+            {
+                s.Version = MaxDefaultVersion;
+                s.Tag = MaxTag;
+                s.LutLimit = 24;
+            }
+            else
+            {
+                s.Version = Consts.NovaVersion;
+                s.Tag = Consts.EmbeddedReleaseTag;
+                s.LutLimit = 96;
+            }
+        }
+
+        public static void ResetDefaults()
+        {
+            ResetDefaults(NovaRoute.Lite);
+            ResetDefaults(NovaRoute.Max);
+        }
+
+        /// <summary>把实际解析到的运行载荷版本/标签/LUT 上限同步给界面与写卡流程。</summary>
+        public static void SetEffective(NovaRoute route, string version, string tag, int lutLimit)
+        {
+            RouteSpec s = For(route);
+            if (!string.IsNullOrEmpty(version)) s.Version = version;
+            if (!string.IsNullOrEmpty(tag)) s.Tag = tag;
+            if (lutLimit > 0) s.LutLimit = lutLimit;
         }
 
         public RouteFileSpec FindFile(string name)
@@ -91,8 +125,8 @@ namespace NovaGx9
             s.Version = Consts.NovaVersion;
             s.Tag = Consts.EmbeddedReleaseTag;
             s.ProjectUrl = Consts.ProjectUrl;
-            s.Summary = "本项目分支：v15.2 移植 + LUT 浮窗 v2 + 直接 .cube 自定义 LUT（最多 64 个）；运行文件已内置，可离线使用。";
-            s.LutLimit = 64;
+            s.Summary = "本项目分支：NOVA GX9 移植版 + LUT 浮窗 v2 + 直接 .cube 自定义 LUT；运行文件支持本地/在线更新。";
+            s.LutLimit = 96;
             s.EmbeddedPayload = true;
             RouteFileSpec ldr = new RouteFileSpec();
             ldr.Name = Consts.LdrName;
@@ -115,17 +149,17 @@ namespace NovaGx9
             s.Id = "nova-max";
             s.Label = "NOVA Max";
             s.ShortName = "Max";
-            s.Version = "NOVA GX9 v15.3（xwx-maker/nova 上游版）";
+            s.Version = MaxDefaultVersion;
             s.Tag = MaxTag;
             s.ProjectUrl = MaxProjectUrl;
-            s.Summary = "上游 nova-gx9 v15.3：控制中心/双面板/三边手势/构图线，附带 NOVALUTS.BIN；自定义 .cube 最多 24 个，保留原文件名。";
+            s.Summary = "上游 nova-gx9：控制中心/双面板/三边手势/构图线，附带 NOVALUTS.BIN；支持本地目录/上游 Release 更新。";
             s.LutLimit = 24;
             s.EmbeddedPayload = false;
             RouteFileSpec ldr = new RouteFileSpec();
             ldr.Name = Consts.LdrName;
             ldr.Size = MaxLdrSize;
             ldr.Sha = MaxLdrSha;
-            ldr.Desc = "运行引导（上游 v15.3）";
+            ldr.Desc = "运行引导";
             RouteFileSpec ui = new RouteFileSpec();
             ui.Name = Consts.UiName;
             ui.Size = MaxUiSize;

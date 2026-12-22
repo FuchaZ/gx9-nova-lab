@@ -30,9 +30,9 @@ namespace NovaGx9
         {
             H2("选择固件路线");
             routeLite = new OptionCard("NOVA Lite（本项目 · 默认）",
-                "v15.2 移植版 + LUT 浮窗 v2；.cube 直接放 LUTS\\（最多 64 个）；运行文件已内置，可离线使用。", 82);
+                "NOVA Lite 移植版 + LUT 浮窗 v2；.cube 放 LUTS\\；运行文件已内置，可自动识别本地/在线新版本。", 82);
             routeMax = new OptionCard("NOVA Max（xwx-maker/nova 上游）",
-                "上游 v15.3：控制中心/双面板/三边手势/构图线 + NOVALUTS.BIN；.cube 最多 24 个；自动检测附近文件或联网下载。", 82);
+                "上游 NOVA Max：控制中心/双面板/三边手势/构图线 + NOVALUTS.BIN；自动检测附近文件或联网获取最新版。", 82);
             Add(routeLite, 82);
             Add(routeMax, 82);
             routeLite.SelectedChanged += delegate { PickRoute(NovaRoute.Lite); };
@@ -422,7 +422,7 @@ namespace NovaGx9
 
             maxRow = new Panel();
             maxRow.BackColor = Color.Transparent;
-            downloadMaxButton = Secondary("下载 NOVA Max 运行文件（约 1.1 MB）", 340);
+            downloadMaxButton = Secondary("下载最新 NOVA Max 运行文件（约 1.1 MB）", 360);
             downloadMaxButton.Location = new Point(0, 0);
             downloadMaxButton.Click += delegate { DownloadMax(); };
             maxRow.Controls.Add(downloadMaxButton);
@@ -481,6 +481,7 @@ namespace NovaGx9
                 if (found != "") S.BootFirmwarePath = found;
             }
             CheckAll();
+            M.UpdateHeaderVersion();
         }
 
         void CheckAll()
@@ -488,8 +489,8 @@ namespace NovaGx9
             RouteSpec spec = RouteSpec.For(S.Route);
             bool max = S.Route == NovaRoute.Max;
             PageSubtitle = max
-                ? "NOVA Max 需要 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN：自动检测程序附近的文件，也可一键从上游下载。"
-                : "NOVA Lite 的运行文件已内置；引导固件（约 98 MB）需要下载或放到程序旁边。";
+                ? "NOVA Max 需要 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN：放到程序附近目录会自动识别最新版本，也可从上游最新 Release 下载。"
+                : "NOVA Lite 的运行文件已内置；把新版本 GX9LDR.BIN / NOVAUI.BIN 放到程序附近目录会自动识别并使用。";
             ApplyTexts();
             maxRow.Visible = max;
 
@@ -511,6 +512,7 @@ namespace NovaGx9
                     SetPill(bootRow, "✓ 已找到", true);
                     noteLabel.ForeColor = T.Success;
                     noteLabel.Text = "所需文件已校验，可以继续。（预览模式：以上为演示数据，不会访问真实文件）";
+                    M.UpdateHeaderVersion();
                     UpdateNav();
                     return;
                 }
@@ -574,7 +576,7 @@ namespace NovaGx9
                 if (!payloadOk)
                 {
                     noteLabel.ForeColor = T.Danger;
-                    noteLabel.Text = "还没找到 NOVA Max 运行文件（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN）。点「下载 NOVA Max 运行文件」，或把三个文件放到程序旁/上级目录的文件夹（工具会自动检测）。";
+                    noteLabel.Text = "还没找到 NOVA Max 运行文件（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN）。点「下载最新 NOVA Max 运行文件」，或把三个文件放到程序旁/上级目录的文件夹（会自动识别最新版本）。";
                 }
                 else if (!bootOk && S.Mode != InstallMode.FirstInstall)
                 {
@@ -593,6 +595,7 @@ namespace NovaGx9
                     noteLabel.ForeColor = T.Danger;
                     noteLabel.Text = "首次安装还需要修改版引导固件（约 98 MB）。";
                 }
+                M.UpdateHeaderVersion();
                 UpdateNav();
             }
             finally
@@ -649,7 +652,9 @@ namespace NovaGx9
                 row.Sha.Text = Fs.ShortHash(actual);
                 bool ok = Fs.EqualsHash(actual, info.Sha);
                 row.Desc.Text = label + " · " + info.Source + (info.Tag == "" ? "" : " · " + info.Tag);
-                string pill = !ok ? "校验失败" : (info.Source == "内置" ? "✓ 已内置" : "✓ 已找到并校验");
+                string pill = !ok ? "校验失败" :
+                    (info.Source == "内置" ? "✓ 已内置" :
+                    (info.Verified ? "✓ 已找到并校验" : "✓ 已找到（结构检查）"));
                 SetPill(row, pill, ok);
                 return ok;
             }
@@ -765,7 +770,7 @@ namespace NovaGx9
             downloadMaxButton.Enabled = false;
             Cursor = Cursors.WaitCursor;
             noteLabel.ForeColor = T.Text2;
-            noteLabel.Text = "正在下载 NOVA Max 运行文件（约 1.1 MB）…";
+            noteLabel.Text = "正在从上游获取最新 NOVA Max 运行文件…";
             ThreadPool.QueueUserWorkItem(delegate (object st)
             {
                 string msg = "";

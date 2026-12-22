@@ -6,9 +6,9 @@ NOVA GX9 固件刷入助手 · 使用说明
 
 一、两条路线的区别
 · NOVA Lite（本项目 · 默认）
-  固件版本：NOVA GX9 v15.2 移植版（DC-GX7MK3 兼容）+ LUT 浮窗 v2
+  固件版本：NOVA GX9 v15.4 移植版（GX7MK3 兼容）+ LUT 浮窗 v2
   卡根运行文件：GX9LDR.BIN、NOVAUI.BIN（工具已内置）
-  自定义 LUT：LUTS\*.cube / *.CUB，最多 64 个，可改机内名称
+  自定义 LUT：LUTS\*.cube / *.CUB，最多 96 个，可改机内名称
   不需要 NOVALUTS.BIN。
 · NOVA Max（上游 xwx-maker/nova）
   固件版本：NOVA GX9 v15.3（控制中心 / 双面板 / 三边手势 / 构图线）
@@ -16,6 +16,11 @@ NOVA GX9 固件刷入助手 · 使用说明
   自定义 LUT：LUTS\*.cube 按原文件名读取，最多 24 个，可在相机内用 Fn1 重命名。
 
 两条路线底包相同（引导固件、EEPROM 解锁步骤完全一致）；切换路线只需在「写入运行文件」步骤换成对应卡根文件。写入前会自动备份旧文件，GX9CFG.BIN 和 LUTS 会保留。
+
+新版运行文件怎么更新（不用换助手）：
+· 本地目录：把新版本运行文件放到程序旁或上级目录的任意文件夹（例如「素材\NOVA Lite」「素材\NOVA Max」或解压出的新版本文件夹），程序会自动识别最高版本并使用。文件夹可放 SHA256SUMS.txt 校验哈希；可选 version.txt 写 version= / tag= / lut_limit=。
+· 在线更新：打开「工具箱 → 自动更新」，选择路线后点「检查最新 Release」→「下载并校验最新运行文件」；Lite 来自本项目 Release，Max 来自上游 xwx-maker/nova 最新 Release。
+· 勾选「启动时自动检查并下载两条路线的最新运行卡载荷」后，每次启动会自动检查两条路线。只更新卡根运行文件，不替换助手 exe，也不下载引导固件。
 
 二、开始前核对（3 件事）
 1. 相机「设置 → 版本显示」：必须是 DC-GX9 或 DC-GX7MK3，固件必须是 Ver. 1.5。
@@ -26,7 +31,7 @@ NOVA GX9 固件刷入助手 · 使用说明
 在电脑上：
 1. 打开程序，开始页顶部选好 NOVA Lite 或 NOVA Max，选「已经装过 NOVA」，阅读并勾选同意。
 2. 插好读卡器，点「刷新磁盘列表」，选中你的 SD 卡并勾选确认。
-3. 等第 3 步「检查文件」通过（NOVA Lite 已内置；NOVA Max 需找到或下载三个运行文件）。
+3. 等第 3 步「检查文件」通过（NOVA Lite 内置/已识别的新版本；NOVA Max 需找到或下载三个运行文件；显示来源/版本号）。
 4. 第 4 步备份卡上旧文件（没有会自动跳过）。
 5. 第 5 步勾选确认，点「写入并校验」。
 6. 第 6 步可选：添加 .cube 并写入。
@@ -83,7 +88,7 @@ NOVA GX9 固件刷入助手 · 使用说明
 9. 点下一步，继续「写入运行文件」页写入运行文件。
 
 五、自定义 LUT
-· NOVA Lite：LUTS\ 下 .cube / .CUB，最多 64 个；可改机内名称（最多 8 个汉字，重名自动 -2/-3）。
+· NOVA Lite：LUTS\ 下 .cube / .CUB，最多 96 个；可改机内名称（最多 8 个汉字，重名自动 -2/-3）。
 · NOVA Max：LUTS\ 下 .cube，最多 24 个，按原文件名读取；改名在相机内用 Fn1。
 · 只支持纯 3D .cube（推荐 9×9×9）；不支持 .vlt 或带 LUT_1D_SIZE 的文件。
 · 换 LUT 不用刷机：写完安全弹出，插回相机冷启动（拔电池约 30 秒）即可。
@@ -119,15 +124,16 @@ NOVA GX9 固件刷入助手 · 使用说明
 · 长按 MENU/SET 没反应：确认卡根运行文件齐全且没套文件夹；拔电池约 30 秒冷启动；开机时不要按住 DISP。
 · 提示“写入后校验不一致”：换 USB 口/读卡器，或换一张卡重试。
 · 找不到约 98 MB 引导固件：第 3 步点「一键下载引导固件」，或放到「素材\引导固件-修改版」后点「手动选择引导固件…」。
-· NOVA Max 找不到运行文件：把三个 BIN 放到程序旁/上级目录，或在第 3 步点「下载 NOVA Max 运行文件」。
+· NOVA Max 找不到运行文件：把三个 BIN 放到程序旁/上级目录（自动识别最新版本），或在第 3 步点「下载最新 NOVA Max 运行文件」。
+· 新版本运行文件没被识别：确认文件直接放在程序旁/上级目录的文件夹里（不要只放压缩包）；确认文件齐全且格式有效；如文件夹有 SHA256SUMS.txt，确认哈希一致。
 · 日版 DC-GX7MK3：选「日版 DC-GX7MK3」，不用手动改文件名。
 · 切换路线：开始页顶部切换路线，选「已经装过 NOVA」按第三节重新写入；GX9CFG.BIN 和 LUTS 会保留。
 · 临时回原厂：拔掉 SD 卡，或开机时按住 DISP 约 1 秒。彻底恢复原厂用第六节。
 · 出现黑屏、反复重启或连续咔哒异响：立刻同时拔出电池和 SD 卡，停止操作再排查。
 
 八、许可与来源
-· NOVA Lite 的 GX9LDR.BIN / NOVAUI.BIN 基于 xwx-maker/nova 的 nova-gx9 v15.2 与本项目修改，按 AGPL-3.0 分发。
-· NOVA Max 的 GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN 来自 xwx-maker/nova 的 nova-gx9 v15.3，按 AGPL-3.0 分发。
+· NOVA Lite 的 GX9LDR.BIN / NOVAUI.BIN 基于 xwx-maker/nova 的 nova-gx9 与本项目修改，按 AGPL-3.0 分发。
+· NOVA Max 的 GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN 来自 xwx-maker/nova 的 nova-gx9，按 AGPL-3.0 分发。
 · gx9_setpolicy.py、引导层 GX9__V15.bin 来自 hoangphi01/novax9（GPLv3）。
 · 本工具是非官方社区工具，与 Panasonic Corporation 无隶属或背书关系。
 · 首次安装会修改相机并刷写修改版固件，风险由使用者自行承担。

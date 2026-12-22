@@ -48,7 +48,7 @@ namespace NovaGx9
             header = new HeaderBar();
             header.Dock = DockStyle.Top;
             header.Height = 66;
-            header.Version = "v" + Consts.AppVersion + " · NOVA GX9 v15.2";
+            header.Version = "v" + Consts.AppVersion + " · NOVA GX9";
 
             Panel side = new Panel();
             side.Dock = DockStyle.Left;
@@ -119,7 +119,22 @@ namespace NovaGx9
             foreach (WizardPage wp in pages.Values) wp.InitResponsiveLayout();
 
             BuildFlow();
+            UpdateHeaderVersion();
             Go(0);
+        }
+
+        public void UpdateHeaderVersion()
+        {
+            try
+            {
+                RouteSpec spec = RouteSpec.For(S.Route);
+                string tag = string.IsNullOrEmpty(spec.Tag) ? "" : " · " + spec.Tag;
+                header.Version = "v" + Consts.AppVersion + " · " + spec.Label + tag;
+            }
+            catch
+            {
+                header.Version = "v" + Consts.AppVersion + " · NOVA GX9";
+            }
         }
 
         protected override void OnLoad(EventArgs e)
@@ -139,22 +154,29 @@ namespace NovaGx9
             if (!UpdateService.AutoCheckEnabled) return;
             ThreadPool.QueueUserWorkItem(delegate (object state)
             {
-                try
+                List<string> msgs = new List<string>();
+                foreach (NovaRoute route in new NovaRoute[] { NovaRoute.Lite, NovaRoute.Max })
                 {
-                    ReleaseInfo rel = UpdateService.CheckLatest();
-                    string detail;
-                    if (!UpdateService.IsUpdateAvailable(rel, out detail)) return;
-                    string msg = UpdateService.DownloadPayload(rel, null);
-                    this.BeginInvoke((MethodInvoker)delegate
+                    try
                     {
-                        MessageBox.Show(this, "已自动下载并校验最新运行卡载荷。\r\n\r\n" + msg,
-                            "自动更新完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    });
+                        ReleaseInfo rel = UpdateService.CheckLatest(route);
+                        string detail;
+                        if (!UpdateService.IsUpdateAvailable(route, rel, out detail)) continue;
+                        string msg = UpdateService.DownloadPayload(route, rel, null);
+                        msgs.Add(msg);
+                    }
+                    catch
+                    {
+                        // 某条路线更新失败不打断当前流程，可到工具箱手动检查
+                    }
                 }
-                catch
+                if (msgs.Count == 0) return;
+                this.BeginInvoke((MethodInvoker)delegate
                 {
-                    // 自动更新静默失败，不打断当前安装流程；可到工具箱手动检查
-                }
+                    try { UpdateHeaderVersion(); } catch { }
+                    MessageBox.Show(this, "已自动下载并校验最新运行卡载荷。\r\n\r\n" + string.Join("\r\n\r\n", msgs.ToArray()),
+                        "自动更新完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                });
             });
         }
 
@@ -384,6 +406,7 @@ namespace NovaGx9
                 S.VerifyLut = true;
                 S.VerifyHud = true;
             }
+            UpdateHeaderVersion();
         }
 
         /// <summary>进入预览（演示）模式：解锁全部步骤并填充示例状态，不执行任何真实动作。</summary>

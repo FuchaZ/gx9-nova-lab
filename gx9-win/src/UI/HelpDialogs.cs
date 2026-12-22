@@ -177,6 +177,7 @@ namespace NovaGx9
         {
             bool liteView = tabs.SelectedIndex == 0;
             bool sameRoute = (appRoute == NovaRoute.Lite) == liteView;
+            try { Payload.GetInfo(appRoute, Consts.LdrName); } catch { }
             RouteSpec spec = RouteSpec.For(appRoute);
             string viewRoute = liteView ? "NOVA Lite（本项目）" : "NOVA Max（xwx-maker/nova 上游）";
             routeLabel.Text = "程序当前路线：" + spec.Label + " · " + spec.Version + "\r\n" +

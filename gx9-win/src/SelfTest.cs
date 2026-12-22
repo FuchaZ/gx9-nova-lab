@@ -53,7 +53,7 @@ namespace NovaGx9
                 Check("route-specific usage texts",
                     liteHelp.Contains("NOVA Lite") && liteHelp.Contains("LUT 浮窗 v2") &&
                     maxHelp.Contains("NOVA Max") && maxHelp.Contains("NOVALUTS.BIN") &&
-                    liteHelp.IndexOf("固件版本：NOVA GX9 v15.2", StringComparison.Ordinal) >= 0 &&
+                    liteHelp.IndexOf("固件版本：NOVA GX9 v15.4", StringComparison.Ordinal) >= 0 &&
                     maxHelp.IndexOf("固件版本：NOVA GX9 v15.3", StringComparison.Ordinal) >= 0,
                     "lite " + liteHelp.Length + " chars / max " + maxHelp.Length + " chars");
                 List<ReleaseNoteEntry> releaseNotes = ReleaseNotes.All();
@@ -78,11 +78,11 @@ namespace NovaGx9
                 RouteSpec rm = RouteSpec.For(NovaRoute.Max);
                 Check("route specs (lite/max)",
                     rl.Files.Length == 2 && rm.Files.Length == 3 &&
-                    rl.LutLimit == 64 && rm.LutLimit == 24 &&
+                    rl.LutLimit == 96 && rm.LutLimit == 24 &&
                     rl.FindFile(Consts.LdrName) != null && rl.FindFile(Consts.UiName) != null &&
                     rm.FindFile(Consts.LdrName) != null && rm.FindFile(Consts.UiName) != null && rm.FindFile(Consts.LutsName) != null &&
                     RouteSpec.MaxDownloadUrl(Consts.LutsName).EndsWith("/" + RouteSpec.MaxTag + "/" + Consts.LutsName),
-                    "lite 2 files / 64 LUT, max 3 files / 24 LUT");
+                    "lite 2 files / 96 LUT, max 3 files / 24 LUT");
                 Check("route lite payload matches embedded",
                     Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResLdr)), rl.FindFile(Consts.LdrName).Sha) &&
                     Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResUi)), rl.FindFile(Consts.UiName).Sha) &&
@@ -93,6 +93,16 @@ namespace NovaGx9
                     RouteSpec.DescribeHash(RouteSpec.MaxLutsSha).Contains("NOVALUTS.BIN") &&
                     RouteSpec.DescribeHash(Consts.LdrSha).Contains("NOVA Lite") &&
                     RouteSpec.DescribeHash(new string('0', 64)) == "", "");
+                int[] parsedVer;
+                string vErr;
+                Check("dynamic payload version + structure rules",
+                    PayloadRules.TryParseVersion("gx9-nova-v15.4", out parsedVer) &&
+                    parsedVer[0] == 15 && parsedVer[1] == 4 &&
+                    !PayloadRules.TryParseVersion("v1.5", out parsedVer) &&
+                    PayloadRules.ValidateFile(Consts.LdrName, Assets.Get(Assets.ResLdr), out vErr) &&
+                    PayloadRules.ValidateFile(Consts.UiName, Assets.Get(Assets.ResUi), out vErr) &&
+                    PayloadRules.DefaultLutLimit(NovaRoute.Lite, new int[] { 15, 4 }) == 96 &&
+                    PayloadRules.DefaultLutLimit(NovaRoute.Max, new int[] { 15, 4 }) == 24, "");
 
                 string extracted = Assets.EnsurePayloadExtracted();
                 Check("extract payload", File.Exists(Path.Combine(extracted, Consts.LdrName)) &&
@@ -169,9 +179,11 @@ namespace NovaGx9
                 Check("card backup", copied.Count == 2 && File.Exists(Path.Combine(backupDir, "GX9LDR.BIN")), copied.Count + " item(s)");
                 List<string> removed = CardOps.CleanLegacy(card);
                 Check("card cleanup", removed.Count == 1 && !File.Exists(Path.Combine(card, "NOVAUI.CFG")), string.Join(",", removed.ToArray()));
+                PayloadInfo curLiteLdr = Payload.GetLdrInfo();
+                PayloadInfo curLiteUi = Payload.GetUiInfo();
                 List<WrittenFile> written = CardOps.WriteRuntime(card);
                 Check("runtime write", written.Count == 2 &&
-                    Fs.EqualsHash(written[0].Sha, Consts.LdrSha) && Fs.EqualsHash(written[1].Sha, Consts.UiSha),
+                    Fs.EqualsHash(written[0].Sha, curLiteLdr.Sha) && Fs.EqualsHash(written[1].Sha, curLiteUi.Sha),
                     Fs.ShortHash(written[0].Sha) + " / " + Fs.ShortHash(written[1].Sha));
                 Fs.EnsureDir(Path.Combine(card, "LUTS"));
                 string lutPath = Path.Combine(card, "LUTS", "3.cube");
@@ -269,10 +281,11 @@ namespace NovaGx9
                     Check("route max payload lookup", maxAllMissing || maxReady, maxLdr == null ? "null" : maxLdr.Source);
                     if (maxReady)
                     {
-                        Check("route max payload hashes",
-                            Fs.EqualsHash(Fs.Sha256Bytes(maxLdr.Data), RouteSpec.MaxLdrSha) &&
-                            Fs.EqualsHash(Fs.Sha256Bytes(maxUi.Data), RouteSpec.MaxUiSha) &&
-                            Fs.EqualsHash(Fs.Sha256Bytes(maxLuts.Data), RouteSpec.MaxLutsSha) &&
+                        string e1, e2, e3;
+                        Check("route max payload structure",
+                            PayloadRules.ValidateFile(Consts.LdrName, maxLdr.Data, out e1) &&
+                            PayloadRules.ValidateFile(Consts.UiName, maxUi.Data, out e2) &&
+                            PayloadRules.ValidateFile(Consts.LutsName, maxLuts.Data, out e3) &&
                             maxLdr.Source != "内置", maxLdr.Source);
                         string maxCard = Path.Combine(outDir, "fake-sd-max");
                         if (Directory.Exists(maxCard)) Directory.Delete(maxCard, true);
@@ -290,6 +303,61 @@ namespace NovaGx9
                 {
                     CardTx.TxRootOverride = "";
                 }
+
+                // ---- dynamic local payload discovery (new versions without rebuilding exe) ----
+                string dynRoot = Path.Combine(outDir, "dyn-payloads");
+                try
+                {
+                    if (Directory.Exists(dynRoot)) Directory.Delete(dynRoot, true);
+                    string liteDir = Path.Combine(dynRoot, "NOVA Lite v15.4");
+                    Fs.EnsureDir(liteDir);
+                    byte[] baseLdr = Assets.Get(Assets.ResLdr);
+                    byte[] marker = Encoding.ASCII.GetBytes("v15.4\0");
+                    byte[] dynLdr = new byte[baseLdr.Length + marker.Length];
+                    Array.Copy(baseLdr, dynLdr, baseLdr.Length);
+                    Array.Copy(marker, 0, dynLdr, baseLdr.Length, marker.Length);
+                    int dl = dynLdr.Length;
+                    dynLdr[4] = (byte)(dl & 0xff); dynLdr[5] = (byte)((dl >> 8) & 0xff);
+                    dynLdr[6] = (byte)((dl >> 16) & 0xff); dynLdr[7] = (byte)((dl >> 24) & 0xff);
+                    File.WriteAllBytes(Path.Combine(liteDir, Consts.LdrName), dynLdr);
+                    byte[] baseUi = Assets.Get(Assets.ResUi);
+                    File.WriteAllBytes(Path.Combine(liteDir, Consts.UiName), baseUi);
+                    string sums = Fs.Sha256Bytes(dynLdr) + "  " + Consts.LdrName + "\r\n" +
+                                  Fs.Sha256Bytes(baseUi) + "  " + Consts.UiName + "\r\n";
+                    File.WriteAllText(Path.Combine(liteDir, "SHA256SUMS.txt"), sums, new UTF8Encoding(false));
+                    PayloadResolver.ExtraSearchRoots.Add(dynRoot);
+                    Payload.Refresh();
+                    PayloadInfo dynInfo = Payload.GetLdrInfo();
+                    Check("local payload auto-detect (Lite v15.4)",
+                        dynInfo.Data != null && dynInfo.Source.IndexOf("邻近目录", StringComparison.Ordinal) >= 0 &&
+                        dynInfo.Tag == "v15.4" && dynInfo.Verified && dynInfo.Size == dynLdr.Length &&
+                        RouteSpec.For(NovaRoute.Lite).LutLimit == 96,
+                        dynInfo.Source + " · " + dynInfo.Tag + " · LUT " + RouteSpec.For(NovaRoute.Lite).LutLimit);
+
+                    string maxDir = Path.Combine(dynRoot, "NOVA Max v15.4");
+                    Fs.EnsureDir(maxDir);
+                    File.WriteAllBytes(Path.Combine(maxDir, Consts.LdrName), dynLdr);
+                    File.WriteAllBytes(Path.Combine(maxDir, Consts.UiName), baseUi);
+                    byte[] nl = new byte[8 + 2212];
+                    nl[0] = (byte)'N'; nl[1] = (byte)'L'; nl[2] = (byte)'U'; nl[3] = (byte)'T';
+                    nl[4] = 1; nl[5] = 0; nl[6] = 2212 & 0xff; nl[7] = (2212 >> 8) & 0xff;
+                    File.WriteAllBytes(Path.Combine(maxDir, Consts.LutsName), nl);
+                    Payload.Refresh();
+                    PayloadInfo maxDyn = Payload.GetInfo(NovaRoute.Max, Consts.LdrName);
+                    Check("local payload auto-detect (Max v15.4)",
+                        maxDyn.Data != null && maxDyn.Source.IndexOf("邻近目录", StringComparison.Ordinal) >= 0 &&
+                        maxDyn.Tag == "v15.4" && RouteSpec.For(NovaRoute.Max).LutLimit == 24,
+                        maxDyn.Source + " · " + maxDyn.Tag);
+                }
+                finally
+                {
+                    PayloadResolver.ExtraSearchRoots.Clear();
+                    Payload.Refresh();
+                    try { if (Directory.Exists(dynRoot)) Directory.Delete(dynRoot, true); } catch { }
+                }
+                Check("payload refresh restores embedded Lite",
+                    Payload.GetLdrInfo().Source == "内置" && RouteSpec.For(NovaRoute.Lite).LutLimit == 96,
+                    Payload.GetLdrInfo().Source);
 
                 // ---- LUT title naming rules (25-byte UTF-8, -2/-3 disambiguation) ----
                 string cube2 = Path.Combine(outDir, "naming-test.cube");

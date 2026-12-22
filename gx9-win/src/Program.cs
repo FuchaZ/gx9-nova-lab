@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
 
@@ -76,13 +77,35 @@ namespace NovaGx9
                 }
             }
 
+            if (cmd == "/payloadinfo" || cmd == "--payloadinfo")
+            {
+                try
+                {
+                    NovaRoute route = (args.Length > 1 && args[1].ToLowerInvariant().Contains("max")) ? NovaRoute.Max : NovaRoute.Lite;
+                    RouteSpec spec = RouteSpec.For(route);
+                    List<PayloadInfo> infos = Payload.GetRouteInfos(route);
+                    Console.WriteLine("route=" + spec.Label + " version=" + spec.Version + " tag=" + spec.Tag + " lut_limit=" + spec.LutLimit);
+                    foreach (PayloadInfo pi in infos)
+                    {
+                        Console.WriteLine(pi.Name + "|" + pi.Source + "|" + pi.Tag + "|" + pi.Size + "|" + pi.Sha + "|" + (pi.Data != null ? "ready" : "missing") + "|" + (pi.Verified ? "verified" : "unverified"));
+                    }
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("ERROR " + ex.Message);
+                    return 1;
+                }
+            }
             if (cmd == "/updatecheck" || cmd == "--updatecheck")
             {
                 try
                 {
-                    ReleaseInfo rel = UpdateService.CheckLatest();
+                    NovaRoute route = (args.Length > 1 && args[1].ToLowerInvariant().Contains("max")) ? NovaRoute.Max : NovaRoute.Lite;
+                    ReleaseInfo rel = UpdateService.CheckLatest(route);
                     string detail;
-                    bool avail = UpdateService.IsUpdateAvailable(rel, out detail);
+                    bool avail = UpdateService.IsUpdateAvailable(route, rel, out detail);
+                    Console.WriteLine("route=" + RouteSpec.For(route).Label);
                     Console.WriteLine("tag=" + rel.Tag);
                     Console.WriteLine("name=" + rel.Name);
                     Console.WriteLine("published=" + rel.PublishedAt);
@@ -102,8 +125,9 @@ namespace NovaGx9
             {
                 try
                 {
-                    ReleaseInfo rel = UpdateService.CheckLatest();
-                    string msg = UpdateService.DownloadPayload(rel, delegate (string s) { Console.WriteLine(s); });
+                    NovaRoute route = (args.Length > 1 && args[1].ToLowerInvariant().Contains("max")) ? NovaRoute.Max : NovaRoute.Lite;
+                    ReleaseInfo rel = UpdateService.CheckLatest(route);
+                    string msg = UpdateService.DownloadPayload(route, rel, delegate (string s) { Console.WriteLine(s); });
                     Console.WriteLine(msg);
                     return 0;
                 }

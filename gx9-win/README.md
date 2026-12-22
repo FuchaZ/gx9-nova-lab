@@ -10,15 +10,17 @@
 
 ---
 
-## 0. 1.5.0 内容（固件路线选择）
+## 0. 动态载荷更新（两条路线均可免重编助手更新）
 
 - **开始页选择固件路线：`NOVA Lite`（本项目，默认）/ `NOVA Max`（xwx-maker/nova 上游）**：
   - 两条路线底包相同（引导固件、EEPROM、解锁步骤一致），只互换 SD 卡根运行文件；可随时切换路线重新写入运行卡（自动备份旧文件，保留 `GX9CFG.BIN` 与 `LUTS`）。
-  - `NOVA Lite`：沿用内置 `GX9LDR.BIN`（118,372 B / `26f1ac35…`）+ `NOVAUI.BIN`（135,022 B / `ea9d8d8e…`），直接 `.cube` 最多 64 个，离线可用。
-  - `NOVA Max`（上游 `nova-gx9-v15.3`）：需要 `GX9LDR.BIN`（147,248 B / `ad4f4226…`）、`NOVAUI.BIN`（218,020 B / `74d6229a…`）、`NOVALUTS.BIN`（721,120 B / `bd14acf9…`）；不内嵌，`Locator.FindMaxPayloadDir` 自动检测 exe 目录/上级目录/当前目录附近的同名三件套（大小 + SHA-256 校验），找不到时在「检查安装文件」页点「下载 NOVA Max 运行文件」，从上游 Release `nova-gx9-v15.3` 下载并按固定 SHA-256 校验后缓存到 `更新\nova-max\`。
+  - **自动识别本地新版本**：`PayloadResolver` 在程序所在目录（向下 2 层）、上级目录（向下 1 层）、当前目录（向下 1 层）查找包含路线所需文件的文件夹，按结构校验（GXLD/NVUI/NLUT 头与大小）+ 可选 `SHA256SUMS.txt` 校验，自动选择版本号最高的有效载荷；文件夹可放可选 `version.txt`（`version=` / `tag=` / `lut_limit=`）。当前路线实际版本、标签、LUT 上限会同步显示在标题/检查文件/说明/报告里。
+  - **在线更新**：工具箱「自动更新」可选择 NOVA Lite / NOVA Max，查询各自 GitHub 最新 Release 并动态读取 tag 与资产 SHA-256（asset digest 或 `SHA256SUMS.txt`），下载校验后缓存到 `更新\payload\` / `更新\nova-max\`；启动时勾选自动更新会同时检查两条路线。不替换 exe，也不下载引导固件。
+  - `NOVA Lite`：内置基线 `GX9LDR.BIN`（149,492 B / `ce195dbf…`，v15.4 移植版）+ `NOVAUI.BIN`（219,808 B / `c6ecfb51…`），直接 `.cube` 最多 96 个。
+  - `NOVA Max`：不内嵌，支持本地目录三件套（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN）自动识别，或从上游 `xwx-maker/nova` 最新 Release 动态下载校验；LUT 上限默认 24。
   - 卡根互换：Lite 写 2 个文件并清理旧 `NOVALUTS.BIN`；Max 写 3 个文件；先备份、逐个读回校验、失败回滚。
-  - 自定义 LUT：Lite 槽位写入 `LUTS\N.cube`（1..64）+ TITLE 改名；Max 按上游规则原名直写 `LUTS\<原名>.cube`（最多 24 个，不做 TITLE 改写，可在相机内用 Fn1 重命名）。
-  - 验收页、完成报告、哈希识别、`/uitest` 预览走查（新增 Max 30 张）与 `/selftest`（路线规格/哈希/附近探测/写卡）均按路线区分。
+  - 自定义 LUT：Lite 槽位写入 `LUTS\N.cube` + TITLE 改名；Max 按上游规则原名直写 `LUTS\<原名>.cube`（最多 24 个，不做 TITLE 改写，可在相机内用 Fn1 重命名）。
+  - 验收页、完成报告、哈希识别、`/uitest` 预览走查与 `/selftest`（路线规格/动态识别/写卡）均按路线区分。
   - **路线分开的使用说明**：顶栏「使用说明」打开分路线窗口，默认显示开始页当前所选路线的完整说明（`res\usage-lite.txt` / `res\usage-max.txt`），顶部两个标签可随时切换 NOVA Lite / NOVA Max，并显示程序当前路线与正在查看的路线；`assets\使用说明.txt` 与 `res\usage.txt` 保留为两条路线合并版（带清晰分隔）供分发包阅读。
   - **内置各版本更新日志**：工具箱新增「更新日志」标签（左侧版本列表 v12.0 / v14.1 / v15.0 / v15.0.1 / v15.2 / v15.3 / v15.4，右侧 RichTextBox），说明窗口底部和「关于」页也可打开独立窗口；内容来自 `res\changelog.txt`（离线嵌入，汇总仓库内各版本 RELEASE_NOTES / CHANGELOG 事实）。
   - 界面适配：开始页选项「从来没有装过（首次安装）」排第一、「已经装过 NOVA」去除“推荐”；正文卡片/按钮/列表随窗口宽度自适应（最大化时按比例横向拉伸填满正文区，恢复窗口时还原；OptionCard、状态 Pill、LUT 列表列宽同步自适应）。
