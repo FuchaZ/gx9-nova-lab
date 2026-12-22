@@ -67,13 +67,13 @@
 
 - 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；内置 v15.4 Lite 载荷（96 槽），路线规格/载荷解析/更新/`.cube`/恢复原厂/预览/分路线说明/更新日志/关于与 `gx9-win` 1.5.0 对齐。
 - 新增 `gx9mac/route.py`、`payload.py`、`bootdownload.py`、`releasenotes.py`、`helpdialogs.py`，重写 `lut.py`（直接 `.cube`）、`update.py`、`cardops.py`、`safety.py` 逻辑与全部向导页面/工具箱；保留 macOS `/Volumes` + `diskutil` 只读卷探测与 `build-mac.sh` / `.github/workflows/build-mac.yml`。
-- 验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → **ALL CHECKS PASSED**；`python gx9-mac/gx9_mac.py --uitest out/mac-uitest` → **UI TEST OK**（Windows Python 3.13 + Tk 8.6 离线验证，50+ 截图）；macOS `.app` 打包与真机/真卡实测待 macOS 或 CI 完成。
+- 验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → **ALL CHECKS PASSED**；`python gx9-mac/gx9_mac.py --uitest out/mac-uitest` → **UI TEST OK**（Windows Python 3.13 + Tk 8.6 离线验证，50+ 截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）构建通用 `.app` 成功并通过产物自测：`NOVA-GX9-Assistant-macOS-universal2.zip` 19,457,419 B / `a5b1f19d93159574e115532466bc94cb284adf0be56fa67063dbedebba05ba3c`（主程序/Python/Tcl/Tk 均含 x86_64+arm64）；真实 Mac/真卡实测待做。
 
 ## 3. 已验证与待验证
 
 - 已通过：`build.sh` + `verify_gxld.py`；`test_host`、`test_catalog`、`sim_ui`、`test_rc`、`test_model`、`test_color`、`test_edge`、`test_card`、`test_thumb`；配置兼容、波轮路由、快捷键绑定、槽位迁移单元测试；`NOVAUI.BIN` 519 字形 0 缺字。
 - 真机：上一版 v15.3 卡载荷已在相机验证；v15.4 卡已写入待相机冷启动复测。
-- 待补：Windows/macOS 助手真机端到端走查（写卡/恢复原厂/首次安装）；macOS `.app` 在真实 Mac 上构建与真实 SD 卡探测需实测。
+- 待补：Windows/macOS 助手真机端到端走查（写卡/恢复原厂/首次安装）；macOS universal2 `.app` 已可分发，但真实 Mac 上的 `/Volumes`+`diskutil` 卷探测与真卡写入仍需实测。
 
 ## 4. 工作区整理（2026-12-23）
 
