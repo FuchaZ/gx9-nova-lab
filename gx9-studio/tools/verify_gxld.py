@@ -51,9 +51,14 @@ for name, site in tramps:
     dist = abs(addr - (site + 4))
     assert dist < 0x1000000, f"{name} ({addr:#x}) out of Thumb-2 BL range from {site:#x} (dist={dist:#x})"
 
-# 4. Verify ZERO VFP / NEON instructions (pure Zero-FPU)
+# 4. Verify ZERO VFP / NEON instructions (pure Zero-FPU).
+# Match real decoded instruction lines only: Thumb/ARM opcodes are 4- or 8-hex-digit
+# bodies, while .rodata folded into .text prints as space-separated 2-hex-digit bytes
+# plus an ASCII column (whose first letters can falsely look like a "v..." mnemonic).
 dis = open(dis_path).read()
-vfp_hits = re.findall(r"^\s*[0-9a-f]+:\s+[0-9a-f ]+\s+(v[a-z]\S*)", dis, re.M)
+vfp_hits = re.findall(
+    r"^\s*[0-9a-f]+:\t(?:[0-9a-f]{4}|[0-9a-f]{4} [0-9a-f]{4}|[0-9a-f]{8})\s+(v[a-z]\S*)",
+    dis, re.M)
 assert not vfp_hits, f"Found forbidden VFP/NEON instructions: {vfp_hits[:10]}"
 
 # 5. Verify ZERO NAND/Flash/EEPROM write references

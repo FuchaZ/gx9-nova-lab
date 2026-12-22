@@ -36,6 +36,7 @@ static edge_angles edge;
 #include "gx9_catalog.h"
 #include "gx9_space.h"
 #include "gx9_index.h"
+#include "gx9_ctrl.h"
 
 #define FS_QUIET_MS     3000u
 #define CARD_SETTLE_MS  4000u
@@ -55,6 +56,7 @@ static edge_angles edge;
 #define EV_CLOSE_MENU   0x10000000u
 #define EV_OPEN_FLOAT   0x01000000u
 #define EV_CLOSE_FLOAT  0x00800000u
+#define EV_OPEN_DUAL    0x00040000u  /* long-press DISP: Left Film Preview + Right Control Center */
 
 /* Swallow ONLY UI navigation keys when menu is open — NEVER swallow power switch, mode dial, or shutter! */
 #define NAV_SWALLOW_MASK (GX9_K_LEFT | GX9_K_RIGHT | GX9_K_UP | GX9_K_DOWN | \
@@ -273,6 +275,13 @@ static u32 tex_hash(const gx9_tex_cfg_t *t)
 
 /* Shared 54.0 KiB band/scratch buffer (also serves .cube work, peek slices & diag!) */
 static gx9_ui_state_t g_ui;
+static gx9_ctrl_state_t g_ctrl;
+static gx9_lv_gest_t    g_lv_gest;
+static gx9_drag_gest_t  g_drag;
+static u16              g_drag_last_prog;
+static u8               g_drag_inited;
+static i16              g_dual_peek_x0;
+static u8               g_dual_peek_down;
 static gx9_strength_hold_t g_strength_hold;
 static gx9_strength_hold_t g_cal_lr_hold;
 static u32            g_band_buf[UI_BAND_H][UI_SCR_W];        /*  55,296 B (54.0 KiB) */
@@ -352,6 +361,8 @@ static int fs_card_was = 1;
 
 static u32 prev_raw;
 static u32 hold_scans;
+static u32 disp_hold_scans;
+static u32 disp_combo_fired;
 static u32 replay_bits;
 static u32 replay_scans;
 static u32 wait_release;
@@ -364,6 +375,9 @@ static u32 swallow_fn2_until_release;
 static u32 g_browse_cat;
 static u32 g_browse_slot;
 static u8  g_ft_from_float;
+static u8  g_peek_from_lv;
+static u8  g_peek_ret_page;
+static u8  g_ft_from_peek;
 
 /* LUT floating card state (updated in task context, drawn from gx9_hud_before). */
 static gx9_float_state_t g_flt_st;
@@ -614,8 +628,20 @@ void gx9_key_after(u8 *evt)
 
     /* Watchdog failsafe + Automatic Eco-Sleep Warm Task Resurrection! */
     if (++g_ldr.heartbeat > HEARTBEAT_MAX) {
-        if (g_ldr.open) {
+        if (g_ldr.open || g_ctrl.active || g_drag.active) {
             g_ldr.open = 0u;
+            g_ctrl.active = 0u;
+            g_ctrl.drag_mode = 0u;
+            g_dual_peek_down = 0u;
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.zone = GX9_GEST_NONE;
+            g_drag.dirty = 0u;
+            g_drag_inited = 0u;
+            g_ui.peek = 0u;
+            g_peek_from_lv = 0u;
+            g_peek_ret_page = UI_PAGE_HOME;
+            g_ft_from_peek = 0u;
             g_ldr.watchdog_trips++;
         }
         if (g_ldr.flt) {
@@ -628,6 +654,8 @@ void gx9_key_after(u8 *evt)
         wait_release = 0u;
         wait_release_scans = 0u;
         hold_scans = 0u;
+        disp_hold_scans = 0u;
+        disp_combo_fired = 0u;
         replay_scans = 0u;
         combo_fired = 0u;
         af_hold_scans = 0u;
@@ -649,36 +677,6 @@ void gx9_key_after(u8 *evt)
         *rep_p  &= ~GX9_K_FN2;
         flt_gd_swallow(evt);
         if (!(raw & GX9_K_FN2) && !(gd & FLT_GD_FN2_MASK)) swallow_fn2_until_release = 0u;
-    }
-
-    if (g_ldr.open) {
-        /* Half-shutter immediately closes NOVA menu so user can shoot or power down freely */
-        if ((raw & GX9_K_SHUTTER_HALF) && !(prev_raw & GX9_K_SHUTTER_HALF)) {
-            q_push(EV_CLOSE_MENU);
-            prev_raw = raw;
-            return;
-        }
-
-        u32 pressed = (raw & ~prev_raw) & NAV_SWALLOW_MASK;
-        if (pressed) q_push(pressed);
-
-        int df, dr;
-        gx9_read_dials((volatile u8 *)evt, &df, &dr);
-        if (df) q_push(df > 0 ? EV_FDIAL_INC : EV_FDIAL_DEC);
-        if (dr) q_push(dr > 0 ? EV_RDIAL_INC : EV_RDIAL_DEC);
-
-        /* Swallow ONLY UI navigation bits & dials — leave power/mode/shutter 100% untouched! */
-        *held_p &= ~NAV_SWALLOW_MASK;
-        *pres_p &= ~NAV_SWALLOW_MASK;
-        *rel_p  &= ~NAV_SWALLOW_MASK;
-        *rep_p  &= ~NAV_SWALLOW_MASK;
-        replay_scans = 0u;
-        hold_scans   = 0u;
-        combo_fired  = 0u;
-        wait_release = 1u;
-        wait_release_scans = 0u;
-        prev_raw = raw;
-        return;
     }
 
     /* LUT floating card owns the screen: swallow keys/dials, Fn2 exits, half-shutter closes. */
@@ -705,10 +703,51 @@ void gx9_key_after(u8 *evt)
         *rep_p  &= ~fmask;
         replay_scans = 0u;
         hold_scans   = 0u;
+        disp_hold_scans = 0u;
+        disp_combo_fired = 0u;
         combo_fired  = 0u;
         af_hold_scans = 0u;
         af_fired = (raw & GX9_K_AF_AE_LOCK) ? 1u : 0u;
         af_replay_scans = 0u;
+        wait_release = 1u;
+        wait_release_scans = 0u;
+        prev_raw = raw;
+        return;
+    }
+
+    if (g_ldr.open || g_ctrl.active || (g_drag.active && g_drag.started)) {
+        /* Half-shutter immediately closes NOVA menu / Control Center / Dual panel / active drag */
+        if ((raw & GX9_K_SHUTTER_HALF) && !(prev_raw & GX9_K_SHUTTER_HALF)) {
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.dirty = 0u;
+            q_push(EV_CLOSE_MENU);
+            prev_raw = raw;
+            return;
+        }
+        if (g_drag.active && g_drag.started && !g_ldr.open && !g_ctrl.active) {
+            prev_raw = raw;
+            return;
+        }
+
+        u32 pressed = (raw & ~prev_raw) & NAV_SWALLOW_MASK;
+        if (pressed) q_push(pressed);
+
+        int df, dr;
+        gx9_read_dials((volatile u8 *)evt, &df, &dr);
+        if (df) q_push(df > 0 ? EV_FDIAL_INC : EV_FDIAL_DEC);
+        if (dr) q_push(dr > 0 ? EV_RDIAL_INC : EV_RDIAL_DEC);
+
+        /* Swallow ONLY UI navigation bits & dials — leave power/mode/shutter 100% untouched! */
+        *held_p &= ~NAV_SWALLOW_MASK;
+        *pres_p &= ~NAV_SWALLOW_MASK;
+        *rel_p  &= ~NAV_SWALLOW_MASK;
+        *rep_p  &= ~NAV_SWALLOW_MASK;
+        replay_scans = 0u;
+        hold_scans   = 0u;
+        disp_hold_scans = 0u;
+        disp_combo_fired = 0u;
+        combo_fired  = 0u;
         wait_release = 1u;
         wait_release_scans = 0u;
         prev_raw = raw;
@@ -734,6 +773,8 @@ void gx9_key_after(u8 *evt)
     if (gx9_st_ui_screen() != 0x1001) {
         hold_scans   = 0u;
         combo_fired  = 0u;
+        disp_hold_scans  = 0u;
+        disp_combo_fired = 0u;
         replay_scans = 0u;
         af_hold_scans   = 0u;
         af_fired        = 0u;
@@ -742,9 +783,8 @@ void gx9_key_after(u8 *evt)
         return;
     }
 
-    if (!g_prefs.custom_hud_on) {
-        g_hud_native_modal=g_hud_qmenu_req=0u;
-    } else if ((raw & ~prev_raw) & GX9_K_Q_MENU) {
+    /* Read-only Q.MENU detection also runs in stock HUD mode so gestures/long-press yield to OEM Q.MENU. */
+    if ((raw & ~prev_raw) & GX9_K_Q_MENU) {
         g_hud_qmenu_tick = sys_ticks();
         if (!g_hud_native_modal) {
             g_hud_qmenu_req = 1u;
@@ -761,10 +801,17 @@ void gx9_key_after(u8 *evt)
         if (hold_scans && !combo_fired) {
             replay_bits  = GX9_K_MENU;
             replay_scans = 8u;
+        } else if (disp_hold_scans && !disp_combo_fired) {
+            replay_bits  = GX9_K_DISP;
+            replay_scans = 8u;
         }
         hold_scans       = 0u;
         combo_fired      = 0u;
+        disp_hold_scans  = 0u;
+        disp_combo_fired = 0u;
     } else if (raw & GX9_K_MENU) {
+        disp_hold_scans  = 0u;
+        disp_combo_fired = 0u;
         if (!combo_fired) {
             hold_scans++;
             *held_p &= ~GX9_K_MENU;
@@ -792,6 +839,42 @@ void gx9_key_after(u8 *evt)
         }
         hold_scans  = 0u;
         combo_fired = 0u;
+
+        /* Long-press DISP (~0.5s) in plain Live View -> Left Film Preview + Right Control Center dual panel.
+         * Disabled while float card / menu / CC / native modal active (all return/guard above). */
+        if ((raw & GX9_K_DISP) && !g_ldr.flt && !g_ldr.open && !g_ctrl.active && !g_hud_native_modal) {
+            if (!disp_combo_fired) {
+                disp_hold_scans++;
+                *held_p &= ~GX9_K_DISP;
+                *pres_p &= ~GX9_K_DISP;
+                *rel_p  &= ~GX9_K_DISP;
+                *rep_p  &= ~GX9_K_DISP;
+                if (disp_hold_scans >= HOLD_SCANS) {
+                    disp_combo_fired = 1u;
+                    disp_hold_scans  = 0u;
+                    g_ctrl.active    = 1u;
+                    g_ui.peek        = 1u;
+                    g_peek_from_lv   = 1u;
+                    g_peek_ret_page  = UI_PAGE_HOME;
+                    g_ft_from_peek   = 0u;
+                    wait_release     = 1u;
+                    wait_release_scans = 0u;
+                    q_push(EV_OPEN_DUAL);
+                }
+            } else {
+                *held_p &= ~GX9_K_DISP;
+                *pres_p &= ~GX9_K_DISP;
+                *rel_p  &= ~GX9_K_DISP;
+                *rep_p  &= ~GX9_K_DISP;
+            }
+        } else {
+            if (disp_hold_scans && !disp_combo_fired) {
+                replay_bits  = GX9_K_DISP;
+                replay_scans = 8u;
+            }
+            disp_hold_scans  = 0u;
+            disp_combo_fired = 0u;
+        }
     }
 
     /* Long-press AF/AE (~0.5s) opens the LUT floating card; short press is replayed to the camera. */
@@ -861,11 +944,69 @@ int gx9_touch_after(int r, volatile void *t_ptr)
         g_touch_dbg[4] = t->st; g_touch_dbg[5] = t->gest;
         g_touch_dbg_ok = 1u;
     }
-    int mine = (g_ldr.open && g_prefs.touch_on && !g_ldr.disabled_session) ? 1 : 0;
+    int mine = ((g_ldr.open || g_ctrl.active) && g_prefs.touch_on && !g_ldr.disabled_session) ? 1 : 0;
+    /* Swallow tail of an edge swipe that just opened NOVA or Control Center until finger lifts */
+    if (r && t->st == 1u) g_lv_gest.fired = 0u;
+    if (g_lv_gest.fired) {
+        if (r && (t->st == 2u || t->st == 0u)) {
+            g_lv_gest.fired = 0u;
+            g_lv_gest.zone  = GX9_GEST_NONE;
+            g_touch_hold    = 0u;
+        }
+        return 0;
+    }
+    /* A fresh press belongs to the current screen even if the previous release was lost. */
+    if (mine && r && t->st == 1u) g_touch_fw_down = 0u;
+
+    /* While a release-snap animation is finishing, swallow stray touch packets cleanly */
+    if (!mine && g_drag.active == 2u) {
+        if (r && (t->st == 2u || t->st == 0u)) g_touch_hold = 0u;
+        return 0;
+    }
+
+    /* Abort any untriggered drag if OEM Q.MENU / modal or shutter became active */
+    if (!mine && g_drag.active == 1u &&
+        (g_hud_native_modal || g_hud_qmenu_req || (g_ldr.raw_keys & (GX9_K_SHUTTER_HALF | GX9_K_SHUTTER_FULL)))) {
+        int was_started = (g_drag.started != 0u);
+        g_drag.active = 0u;
+        g_drag.started = 0u;
+        g_drag.dirty = 0u;
+        if (was_started) q_push(EV_CLOSE_MENU);
+        else g_drag.zone = GX9_GEST_NONE;
+    }
+
+    /* Interactive finger-following Live View edge gestures (disabled while float card active):
+     *   - Left edge swipe right -> Left Film Preview
+     *   - Right Battery/EV strip swipe left (y<=198) -> Right Control Center
+     *   - Top edge swipe down -> NOVA Home shade
+     * Panasonic's native 3 right-edge Fn touch tabs (y>=200) stay 100% untouched. */
+    if (!mine && !g_ldr.flt && !g_ldr.disabled_session && !g_touch_fw_down && g_prefs.touch_on &&
+        gx9_st_plain_liveview() && !g_hud_native_modal && !g_hud_qmenu_req &&
+        !(g_ldr.raw_keys & (GX9_K_SHUTTER_HALF | GX9_K_SHUTTER_FULL)) && r) {
+        u32 st = (u32)t->st;
+        u32 ox, oy;
+        if ((t->xn > 0u || t->yn > 0u) && t->xn <= 4096u && t->yn <= 4096u) {
+            ox = ((u32)t->xn * UI_SCR_W) >> 12;
+            oy = ((u32)t->yn * UI_SCR_H) >> 12;
+        } else {
+            ox = (t->x <= 640u) ? (((u32)t->x * 27u) / 20u) : (u32)t->x;
+            oy = (u32)t->y;
+        }
+        if (ox >= UI_SCR_W) ox = UI_SCR_W - 1u;
+        if (oy >= UI_SCR_H) oy = UI_SCR_H - 1u;
+        int swallow = 0;
+        (void)gx9_drag_gest_feed(&g_drag, st, (int)ox, (int)oy, &swallow);
+        if (swallow) {
+            g_touch_hold = (st == 1u || st == 3u) ? 1u : 0u;
+            return 0;
+        }
+    }
+
     if (g_touch_fw_down || (!mine && !g_touch_hold)) {
         if (r) {
             /* v12.0: Panasonic's 3 native right-edge Fn touch tabs stay 100% untouched in factory positions -> zero remap! */
             g_touch_fw_down = (t->st == 1u || t->st == 3u) ? 1u : 0u;
+            if (t->st == 2u || t->st == 0u) g_lv_gest.zone = GX9_GEST_NONE;
         }
         return r;
     }
@@ -1879,7 +2020,9 @@ static void gx9_vis_reapply_all(void)
 void gx9_vis_before(u32 *v)
 {
     if (!v || g_ldr.disabled_session) return;
-    if (g_ldr.open && v[0] <= 1u && v[1] != 0u) {
+    if ((g_ldr.open || g_ctrl.active ||
+         (g_drag.active && g_drag.started && (g_drag.zone == GX9_GEST_LEFT_EDGE || g_drag.zone == GX9_GEST_RIGHT_EDGE))) &&
+        v[0] <= 1u && v[1] != 0u) {
         if (v[4] | v[5] | v[6]) g_vis_masked_cnt++;
         v[4] = 0u; /* Hardware Plane A: native live histogram, spirit level, AF frame */
         v[5] = 0u; /* Hardware Plane B */
@@ -2147,17 +2290,73 @@ static void gx9_paint_level_axis_locked(u32 target_fb, const u32 rect[4])
     gx9_osd_blit_cached(target_fb, rect[0], rect[1], rect[2], rect[3], &g_band_buf[0][0], rect[2]);
 }
 
-static void gx9_paint_peek_locked(u32 target_fb)
+/* Non-destructive strip restore:
+ *   - Custom HUD ON: repaints exact uncovered Custom HUD pixels (preserving Panasonic native Fn tabs!)
+ *   - Stock HUD (custom_hud_on==0): clears ONLY the exact receding panel strip to transparent */
+static void gx9_restore_hud_strip_locked(u32 rx, u32 ry, u32 rw, u32 rh)
+{
+    if (rw == 0u || rh == 0u || !g_disp_cur.is_1to1) return;
+    if (rx >= UI_SCR_W || ry >= UI_SCR_H) return;
+    if (rx + rw > UI_SCR_W) rw = UI_SCR_W - rx;
+    if (ry + rh > UI_SCR_H) rh = UI_SCR_H - ry;
+    if (!g_prefs.custom_hud_on || (g_ldr.flt && g_flt_ready)) {
+        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, rx, ry, rw, rh, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, rx, ry, rw, rh, g_zero_row);
+        return;
+    }
+    if (g_hud_native_modal || g_hud_qmenu_req == 1u) return;
+    u32 y1 = ry + rh;
+    for (u32 y = ry; y < y1; y += UI_BAND_H) {
+        u32 sh = (y1 - y < UI_BAND_H) ? (y1 - y) : UI_BAND_H;
+        gx9_hud_render_band(&g_hud_st, y, sh, &g_band_buf[0][0]);
+        if (g_ldr.flt && g_flt_ready) {
+            gx9_float_draw_band(&g_flt_st, &g_band_buf[0][0], y, sh);
+        }
+        u32 ly = 0u;
+        while (ly < sh) {
+            u32 gy = y + ly;
+            u32 max_x = UI_SCR_W;
+            if (g_hud_st.fn_drawer_open) max_x = HUD_FN_OPEN_X0;
+            else if (gy >= HUD_NATIVE_FN_Y0 && gy < HUD_NATIVE_FN_Y1) max_x = HUD_NATIVE_FN_X0;
+            u32 run = 1u;
+            while (ly + run < sh) {
+                u32 gy2 = y + ly + run;
+                u32 mx2 = UI_SCR_W;
+                if (g_hud_st.fn_drawer_open) mx2 = HUD_FN_OPEN_X0;
+                else if (gy2 >= HUD_NATIVE_FN_Y0 && gy2 < HUD_NATIVE_FN_Y1) mx2 = HUD_NATIVE_FN_X0;
+                if (mx2 != max_x) break;
+                run++;
+            }
+            if (rx < max_x) {
+                u32 bw = (rx + rw <= max_x) ? rw : (max_x - rx);
+                const u32 *src = &g_band_buf[ly][rx];
+                gx9_osd_blit_cached(GX9_OSD0, rx, gy, bw, run, src, UI_SCR_W);
+                gx9_osd_blit_cached(GX9_OSD1, rx, gy, bw, run, src, UI_SCR_W);
+            }
+            ly += run;
+        }
+    }
+}
+
+static void gx9_paint_peek_anim_locked(u32 target_fb, u32 slide_left, u32 alpha_q8)
 {
     int b0 = (target_fb == 0u || target_fb == GX9_OSD0);
     int b1 = (target_fb == 0u || target_fb == GX9_OSD1);
     g_sent_valid = 0u;
+
+    int panel_x = (int)PEEK_X - (int)slide_left;
+    u32 src_off = (panel_x < 0) ? (u32)(-panel_x) : 0u;
+    u32 dst_x   = (panel_x < 0) ? 0u : (u32)panel_x;
+    if (src_off >= PEEK_W) return;
+    u32 vis_w   = PEEK_W - src_off;
+
     for (u32 sy = 0u; sy < PEEK_H; sy += 16u) {
         u32 sh = (PEEK_H - sy < 16u) ? (PEEK_H - sy) : 16u;
-        gx9_ui_render_peek_slice(&g_ui, sy, sh, &g_band_buf[0][0]);
+        gx9_ui_render_peek_slice_alpha(&g_ui, sy, sh, alpha_q8, &g_band_buf[0][0]);
         if (g_disp_cur.is_1to1) {
-            if (b0) gx9_osd_blit_cached(GX9_OSD0, PEEK_X, PEEK_Y + sy, PEEK_W, sh, &g_band_buf[0][0], PEEK_W);
-            if (b1) gx9_osd_blit_cached(GX9_OSD1, PEEK_X, PEEK_Y + sy, PEEK_W, sh, &g_band_buf[0][0], PEEK_W);
+            const u32 *src = &g_band_buf[0][0] + src_off;
+            if (b0) gx9_osd_blit_cached(GX9_OSD0, dst_x, PEEK_Y + sy, vis_w, sh, src, PEEK_W);
+            if (b1) gx9_osd_blit_cached(GX9_OSD1, dst_x, PEEK_Y + sy, vis_w, sh, src, PEEK_W);
         } else {
             u32 px = g_disp_cur.dst_ox + (PEEK_X * g_disp_cur.dst_w) / UI_SCR_W;
             u32 py = g_disp_cur.dst_oy + (PEEK_Y * g_disp_cur.dst_h) / UI_SCR_H;
@@ -2167,6 +2366,40 @@ static void gx9_paint_peek_locked(u32 target_fb)
                                                PEEK_W, PEEK_H, sy, sh, &g_band_buf[0][0], PEEK_W);
             if (b1) gx9_osd_blit_scaled_cached(GX9_OSD1, g_disp_cur.stride_b, px, py, pw, ph,
                                                PEEK_W, PEEK_H, sy, sh, &g_band_buf[0][0], PEEK_W);
+        }
+    }
+}
+
+static void gx9_paint_peek_locked(u32 target_fb)
+{
+    gx9_paint_peek_anim_locked(target_fb, 0u, 256u);
+}
+
+static void gx9_paint_ctrl_locked(u32 target_fb, u32 slide_x, u32 alpha_q8)
+{
+    int b0 = (target_fb == 0u || target_fb == GX9_OSD0);
+    int b1 = (target_fb == 0u || target_fb == GX9_OSD1);
+    g_sent_valid = 0u;
+    u32 dst_x = CC_X + slide_x;
+    if (dst_x >= UI_SCR_W) return;
+    u32 vis_w = UI_SCR_W - dst_x;
+    if (vis_w > CC_W) vis_w = CC_W;
+
+    for (u32 sy = 0u; sy < CC_H; sy += 16u) {
+        u32 sh = (CC_H - sy < 16u) ? (CC_H - sy) : 16u;
+        gx9_ctrl_render_slice(&g_ui, g_ctrl.sel, sy, sh, alpha_q8, &g_band_buf[0][0]);
+        if (g_disp_cur.is_1to1) {
+            if (b0) gx9_osd_blit_cached(GX9_OSD0, dst_x, CC_Y + sy, vis_w, sh, &g_band_buf[0][0], CC_W);
+            if (b1) gx9_osd_blit_cached(GX9_OSD1, dst_x, CC_Y + sy, vis_w, sh, &g_band_buf[0][0], CC_W);
+        } else {
+            u32 px = g_disp_cur.dst_ox + (CC_X * g_disp_cur.dst_w) / UI_SCR_W;
+            u32 py = g_disp_cur.dst_oy + (CC_Y * g_disp_cur.dst_h) / UI_SCR_H;
+            u32 pw = (CC_W * g_disp_cur.dst_w) / UI_SCR_W;
+            u32 ph = (CC_H * g_disp_cur.dst_h) / UI_SCR_H;
+            if (b0) gx9_osd_blit_scaled_cached(GX9_OSD0, g_disp_cur.stride_b, px, py, pw, ph,
+                                               CC_W, CC_H, sy, sh, &g_band_buf[0][0], CC_W);
+            if (b1) gx9_osd_blit_scaled_cached(GX9_OSD1, g_disp_cur.stride_b, px, py, pw, ph,
+                                               CC_W, CC_H, sy, sh, &g_band_buf[0][0], CC_W);
         }
     }
 }
@@ -2199,7 +2432,12 @@ static void gx9_paint_dirty_target(u32 dirty_mode, u32 target_fb)
     g_ui_draw_lock = 1u;
 
     gx9_get_disp_geom(&g_disp_cur);
-    if (g_ldr.open) {
+    if (g_ctrl.active && !g_ldr.open && !(g_ldr.flt && g_flt_ready)) {
+        if (g_ui.peek) gx9_paint_peek_anim_locked(target_fb, 0u, 256u);
+        gx9_paint_ctrl_locked(target_fb, 0u, 256u);
+        g_sent_valid = 0u;
+        g_ui_force_repaint = 0u;
+    } else if (g_ldr.open) {
         if (g_ui.peek) {
             gx9_paint_peek_locked(target_fb);
         } else if (dirty_mode == DIRTY_HOME_STR && g_disp_cur.is_1to1) {
@@ -2296,6 +2534,106 @@ static void gx9_play_open_animation(void)
     }
 }
 
+static void gx9_play_ctrl_open_animation(void)
+{
+    gx9_get_disp_geom(&g_disp_cur);
+    if (!g_prefs.anim_on || !g_disp_cur.is_1to1 || gx9_st_ui_screen() != 0x1001) {
+        lock_scratch();
+        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+        gx9_paint_ctrl_locked(0u, 0u, 256u);
+        unlock_scratch();
+        return;
+    }
+
+    g_sent_valid = 0u;
+    g_ui_animating = 1u;
+    lock_scratch();
+    gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+    gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+    unlock_scratch();
+
+    for (u32 f = 0u; f < CC_ANIM_FRAMES; f++) {
+        u32 t0 = sys_ticks();
+        u32 sx = (u32)gx9_ctrl_slide_x[f];
+        u32 aq = (u32)gx9_ctrl_alpha_q8[f];
+        lock_scratch();
+        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, CC_X, CC_Y, UI_SCR_W - CC_X, CC_H, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, CC_X, CC_Y, UI_SCR_W - CC_X, CC_H, g_zero_row);
+        gx9_paint_ctrl_locked(0u, sx, aq);
+        unlock_scratch();
+        g_ldr.heartbeat = 0u;
+        while ((sys_ticks() - t0) < 16u) dly_tsk(2u);
+    }
+    g_ui_animating = 0u;
+}
+
+static void gx9_play_dual_open_animation(void)
+{
+    gx9_get_disp_geom(&g_disp_cur);
+    if (!g_prefs.anim_on || !g_disp_cur.is_1to1 || gx9_st_ui_screen() != 0x1001) {
+        lock_scratch();
+        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+        gx9_paint_peek_anim_locked(0u, 0u, 256u);
+        gx9_paint_ctrl_locked(0u, 0u, 256u);
+        unlock_scratch();
+        return;
+    }
+
+    g_sent_valid = 0u;
+    g_ui_animating = 1u;
+    lock_scratch();
+    gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+    gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+    unlock_scratch();
+
+    for (u32 f = 0u; f < CC_ANIM_FRAMES; f++) {
+        u32 t0 = sys_ticks();
+        u32 sx = (u32)gx9_ctrl_slide_x[f];
+        u32 pl = ((PEEK_X + PEEK_W) * sx) >> 8;
+        u32 aq = (u32)gx9_ctrl_alpha_q8[f];
+        lock_scratch();
+        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, PEEK_Y, PEEK_X + PEEK_W, PEEK_H, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, PEEK_Y, PEEK_X + PEEK_W, PEEK_H, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, CC_X, CC_Y, UI_SCR_W - CC_X, CC_H, g_zero_row);
+        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, CC_X, CC_Y, UI_SCR_W - CC_X, CC_H, g_zero_row);
+        gx9_paint_peek_anim_locked(0u, pl, aq);
+        gx9_paint_ctrl_locked(0u, sx, aq);
+        unlock_scratch();
+        g_ldr.heartbeat = 0u;
+        while ((sys_ticks() - t0) < 16u) dly_tsk(2u);
+    }
+    g_ui_animating = 0u;
+}
+
+static void gx9_paint_top_shade_locked(u32 reveal_h, u32 prev_h)
+{
+    static const u32 edge_cols[UI_THEME_COUNT] = {
+        0xf2c872ffu, 0xe8625cffu, 0x62ccd6ffu, 0xeef2f8ffu,
+        0x6cce94ffu, 0xf29c5cffu, 0x74acf2ffu, 0xea98bcffu
+    };
+    if (reveal_h > UI_SCR_H) reveal_h = UI_SCR_H;
+    if (prev_h > UI_SCR_H) prev_h = UI_SCR_H;
+    g_sent_valid = 0u;
+    if (reveal_h > 0u) {
+        int y_slide = -(int)(UI_SCR_H - reveal_h);
+        gx9_paint_rect_both_locked(0u, 0u, UI_SCR_W, reveal_h, y_slide);
+        if (reveal_h < UI_SCR_H && reveal_h >= 2u && g_disp_cur.is_1to1) {
+            u32 edge_col = edge_cols[g_prefs.theme % UI_THEME_COUNT];
+            for (u32 x = 0u; x < UI_SCR_W; x++) {
+                g_band_buf[0][x] = edge_col;
+                g_band_buf[1][x] = edge_col;
+            }
+            gx9_osd_blit_cached(GX9_OSD0, 0u, reveal_h - 2u, UI_SCR_W, 2u, &g_band_buf[0][0], UI_SCR_W);
+            gx9_osd_blit_cached(GX9_OSD1, 0u, reveal_h - 2u, UI_SCR_W, 2u, &g_band_buf[0][0], UI_SCR_W);
+        }
+    }
+    if (prev_h > reveal_h && g_disp_cur.is_1to1) {
+        gx9_restore_hud_strip_locked(0u, reveal_h, UI_SCR_W, prev_h - reveal_h);
+    }
+}
+
 static void gx9_clear_fullscreen_both(void)
 {
     lock_scratch();
@@ -2318,8 +2656,7 @@ void gx9_hud_before(void)
     if (g_ldr.heartbeat >= (HEARTBEAT_MAX + 20u)) {
         gx9_try_warm_resurrect(2u);
     }
-    if (g_ui_animating) return;
-    if (!g_ldr.open && !g_prefs.custom_hud_on && !(g_ldr.flt && g_flt_ready)) return;
+    if (g_ui_animating || (g_drag.active && g_drag.started)) return;
     if (gx9_st_ui_screen() != 0x1001) return;
 
     if (g_ui_draw_lock) {
@@ -2330,6 +2667,21 @@ void gx9_hud_before(void)
     gx9_get_disp_geom(&g_disp_cur);
     u32 front = (*(const volatile u32 *)GX9_VOU_DISP_GEOM) & ~0xf0000000u;
     u32 incoming = (front == GX9_OSD0) ? GX9_OSD1 : ((front == GX9_OSD1) ? GX9_OSD0 : 0u);
+
+    /* Stock HUD: still run read-only Q.MENU detector so gestures/long-press yield 100% to OEM Q.MENU.
+     * The float card keeps top priority; stock native frame stays otherwise untouched. */
+    if (!g_ldr.open && !g_prefs.custom_hud_on) {
+        if (incoming != 0u) g_hud_native_modal = gx9_detect_qmenu_uc(incoming);
+        if (g_ldr.flt && g_flt_ready) {
+            g_ui_draw_lock = 1u;
+            gx9_paint_lv_stock_target_locked(incoming);
+            g_last_hud_swap_tick = sys_ticks();
+            g_ui_draw_lock = 0u;
+            g_ldr.hud_presents++;
+            return;
+        }
+        if (!g_ctrl.active) return;
+    }
 
     if (g_ldr.open && !g_ui.peek) {
         /* ALWAYS paint incoming back buffer (or BOTH if front was dirtied or force_repaint set)! */
@@ -2358,6 +2710,24 @@ void gx9_hud_before(void)
         return;
     }
 
+    if (g_ctrl.active && !g_ldr.open && !(g_ldr.flt && g_flt_ready)) {
+        g_ui_draw_lock = 1u;
+        if (incoming != 0u) {
+            gx9_osd_clear_stride_cached(incoming, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+            if (g_ui.peek) gx9_paint_peek_anim_locked(incoming, 0u, 256u);
+            gx9_paint_ctrl_locked(incoming, 0u, 256u);
+        } else {
+            g_sent_valid = 0u;
+            gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+            gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+            if (g_ui.peek) gx9_paint_peek_anim_locked(0u, 0u, 256u);
+            gx9_paint_ctrl_locked(0u, 0u, 256u);
+        }
+        g_ui_draw_lock = 0u;
+        g_ldr.hud_presents++;
+        return;
+    }
+
     /* Live View with Custom 3:2 Minimalist Hasselblad HUD ON:
      * Yield 100% if Q.MENU / native modal is open; else detect expanded Fn drawer and blit atomically! */
     if (g_prefs.custom_hud_on) {
@@ -2374,7 +2744,7 @@ void gx9_hud_before(void)
         }
         u32 now = sys_ticks();
         if (incoming != 0u) {
-            g_hud_st.fn_drawer_open = gx9_detect_native_fn_drawer_uc(incoming);
+            g_hud_st.fn_drawer_open = g_disp_cur.is_1to1 ? gx9_detect_native_fn_drawer_uc(incoming) : 0u;
         }
         gx9_paint_custom_hud_target_locked(incoming);
         g_last_hud_swap_tick = now;
@@ -2566,7 +2936,10 @@ static int gx9_install_hooks(void)
 static void gx9_reset_key_filter_state(void)
 {
     g_strength_hold.direction = 0;
+    g_cal_lr_hold.direction = 0;
     hold_scans         = 0u;
+    disp_hold_scans    = 0u;
+    disp_combo_fired   = 0u;
     wait_release       = 0u;
     wait_release_scans = 0u;
     combo_fired        = 0u;
@@ -2582,6 +2955,16 @@ static void gx9_reset_key_filter_state(void)
     g_flt_remember     = 0u;
     g_touch_fw_down    = 0u;
     g_touch_hold       = 0u;
+    g_lv_gest.zone     = GX9_GEST_NONE;
+    g_lv_gest.fired    = 0u;
+    g_drag.active      = 0u;
+    g_drag.started     = 0u;
+    g_drag.zone        = GX9_GEST_NONE;
+    g_drag.dirty       = 0u;
+    g_drag_inited      = 0u;
+    g_drag_last_prog   = 0u;
+    g_ctrl.drag_mode   = 0u;
+    g_dual_peek_down   = 0u;
     g_ldr.heartbeat    = 0u;
 }
 
@@ -3453,10 +3836,22 @@ static void gx9_close_menu_cleanly(void)
     g_cal_lr_hold.direction = 0;
     g_ft_from_float = 0u;
     g_ldr.open = 0u;
+    g_ctrl.active = 0u;
+    g_ctrl.drag_mode = 0u;
+    g_dual_peek_down = 0u;
+    g_drag.active = 0u;
+    g_drag.started = 0u;
+    g_drag.zone = GX9_GEST_NONE;
+    g_drag.dirty = 0u;
+    g_drag_inited = 0u;
+    g_drag_last_prog = 0u;
     g_ldr.flt  = 0u;
     g_flt_ready = 0u;
     g_flt_hold_kw = 0u;
     g_ui.peek  = 0u;
+    g_peek_from_lv = 0u;
+    g_peek_ret_page = UI_PAGE_HOME;
+    g_ft_from_peek = 0u;
     g_hud_native_modal = g_hud_qmenu_req = 0u;
     gx9_level_invalidate_front();
     gx9_vis_reapply_all();
@@ -3750,6 +4145,225 @@ static void assist_step(u32 row, int step)
     g_cfg_dirty = 1u;
     g_cfg_wait_ticks = 0u;
 }
+/* ---- Control Center item control (global Texture fields captured into GXTX via mark_recipe_edited) ---- */
+static void gx9_ctrl_step_item(u32 idx, int step)
+{
+    if (step == 0) return;
+    switch (idx) {
+    case CC_ITEM_FILM:
+        gx9_step_film(step);
+        break;
+    case CC_ITEM_STRENGTH:
+        g_cur_rec.strength = (u8)clamp_i((int)g_cur_rec.strength + step * 5, 0, 100);
+        gx9_mark_recipe_edited();
+        break;
+    case CC_ITEM_WATERMARK:
+        g_wm.enabled ^= 1u;
+        g_cfg_dirty = 1u;
+        g_cfg_wait_ticks = 0u;
+        break;
+    case CC_ITEM_DENSITY:
+        gx9_fx.value[FX_DENSITY] = (i8)clamp_i((int)gx9_fx.value[FX_DENSITY] + step, -9, 9);
+        gx9_mark_recipe_edited();
+        break;
+    case CC_ITEM_CONTRAST:
+        g_cur_rec.contrast = (i8)clamp_i((int)g_cur_rec.contrast + step, -9, 9);
+        gx9_mark_recipe_edited();
+        break;
+    case CC_ITEM_GRAIN: {
+        int n = gx9_fx.value[FX_DYNAMIC] ? 0 : (g_cur_rec.grain_level ? (int)g_cur_rec.grain_level : 7);
+        n = (n + step) & 7;
+        gx9_fx.value[FX_DYNAMIC] = (i8)(n == 0);
+        g_cur_rec.grain_level = (u8)(n == 7 ? 0 : n);
+        gx9_mark_recipe_edited();
+        break;
+    }
+    case CC_ITEM_HDF:
+        gx9_fx.value[FX_HDF] = (i8)clamp_i((int)gx9_fx.value[FX_HDF] + step, 0, 9);
+        gx9_mark_recipe_edited();
+        break;
+    case CC_ITEM_ROLLOFF:
+        gx9_fx.value[FX_ROLL] = (i8)clamp_i((int)gx9_fx.value[FX_ROLL] + step, 0, 9);
+        gx9_mark_recipe_edited();
+        break;
+    case CC_ITEM_VIGNETTE:
+        g_cur_rec.vignette = (i8)clamp_i((int)g_cur_rec.vignette + step, -9, 9);
+        gx9_mark_recipe_edited();
+        break;
+    }
+}
+
+static void gx9_ctrl_set_slider(u32 idx, int pct)
+{
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    switch (idx) {
+    case CC_ITEM_FILM:
+        if (g_ldr.lut_count > 0u) {
+            u32 tot = g_ui.total_in_cat ? g_ui.total_in_cat : 1u;
+            int cur = (g_ui.pos_in_cat > 0u) ? ((int)g_ui.pos_in_cat - 1) : 0;
+            int target = ((int)tot > 1) ? ((pct * ((int)tot - 1) + 50) / 100) : 0;
+            if (target != cur) gx9_step_film(target - cur);
+        }
+        break;
+    case CC_ITEM_STRENGTH: {
+        u8 nv = (u8)(((pct + 2) / 5) * 5);
+        if (nv > 100u) nv = 100u;
+        if (nv != g_cur_rec.strength) { g_cur_rec.strength = nv; gx9_mark_recipe_edited(); }
+        break;
+    }
+    case CC_ITEM_WATERMARK: {
+        u8 nv = (pct >= 50) ? 1u : 0u;
+        if (nv != g_wm.enabled) { g_wm.enabled = nv; g_cfg_dirty = 1u; g_cfg_wait_ticks = 0u; }
+        break;
+    }
+    case CC_ITEM_DENSITY: {
+        i8 nv = (i8)clamp_i((pct * 18 + 50) / 100 - 9, -9, 9);
+        if (nv != gx9_fx.value[FX_DENSITY]) { gx9_fx.value[FX_DENSITY] = nv; gx9_mark_recipe_edited(); }
+        break;
+    }
+    case CC_ITEM_CONTRAST: {
+        i8 nv = (i8)clamp_i((pct * 18 + 50) / 100 - 9, -9, 9);
+        if (nv != g_cur_rec.contrast) { g_cur_rec.contrast = nv; gx9_mark_recipe_edited(); }
+        break;
+    }
+    case CC_ITEM_GRAIN: {
+        int n = (pct * 7 + 50) / 100;
+        u8 want_dyn = (n == 7) ? 1u : 0u;
+        u8 want_gl  = (n >= 1 && n <= 6) ? (u8)n : 0u;
+        if (want_dyn != (u8)gx9_fx.value[FX_DYNAMIC] || want_gl != g_cur_rec.grain_level) {
+            gx9_fx.value[FX_DYNAMIC] = (i8)want_dyn;
+            g_cur_rec.grain_level = want_gl;
+            gx9_mark_recipe_edited();
+        }
+        break;
+    }
+    case CC_ITEM_HDF: {
+        i8 nv = (i8)clamp_i((pct * 9 + 50) / 100, 0, 9);
+        if (nv != gx9_fx.value[FX_HDF]) { gx9_fx.value[FX_HDF] = nv; gx9_mark_recipe_edited(); }
+        break;
+    }
+    case CC_ITEM_ROLLOFF: {
+        i8 nv = (i8)clamp_i((pct * 9 + 50) / 100, 0, 9);
+        if (nv != gx9_fx.value[FX_ROLL]) { gx9_fx.value[FX_ROLL] = nv; gx9_mark_recipe_edited(); }
+        break;
+    }
+    case CC_ITEM_VIGNETTE: {
+        i8 nv = (i8)clamp_i((pct * 18 + 50) / 100 - 9, -9, 9);
+        if (nv != g_cur_rec.vignette) { g_cur_rec.vignette = nv; gx9_mark_recipe_edited(); }
+        break;
+    }
+    }
+}
+
+static int gx9_ctrl_handle_touch(int tx, int ty, int st, u32 *dirty_out)
+{
+    if (!g_ctrl.active || !g_prefs.touch_on) return 0;
+    if (st == 2) {
+        int was_tile_tap = (g_ctrl.drag_mode == 1u && !g_ctrl.drag_moved);
+        u8 tapped = g_ctrl.drag_tile;
+        g_ctrl.drag_mode = 0u;
+        g_ctrl.drag_moved = 0u;
+        if (was_tile_tap) {
+            if (g_ctrl.sel != tapped) {
+                g_ctrl.sel = tapped;
+                *dirty_out = DIRTY_FULL;
+                return 1;
+            }
+            if (tapped == CC_ITEM_WATERMARK) {
+                gx9_ctrl_step_item(CC_ITEM_WATERMARK, 1);
+                *dirty_out = DIRTY_FULL;
+                return 1;
+            }
+            if (tapped == CC_ITEM_FILM) {
+                if (g_ldr.lut_enabled) { g_ldr.lut_enabled = 0u; gx9_sync_isp_state(); g_cfg_dirty = 1u; }
+                else gx9_apply_lut_slot(g_ldr.active_slot, (g_ldr.active_cat == CAT_FAV_ID || g_ldr.active_cat == CAT_MYLUT_ID) ? 1u : 0u);
+                *dirty_out = DIRTY_FULL;
+                return 1;
+            }
+            if (tapped == CC_ITEM_GRAIN) {
+                gx9_ctrl_step_item(CC_ITEM_GRAIN, 1);
+                *dirty_out = DIRTY_FULL;
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    gx9_ctrl_hit_t hit;
+    gx9_ctrl_hit_test(tx, ty, &hit);
+
+    if (st == 1) {
+        g_ctrl.drag_x0 = (i16)tx;
+        g_ctrl.drag_y0 = (i16)ty;
+        g_ctrl.drag_last_x = (i16)tx;
+        g_ctrl.drag_moved = 0u;
+        g_ctrl.drag_mode = 0u;
+
+        if (hit.kind == CC_HIT_CLOSE) {
+            gx9_close_menu_cleanly();
+            return 2;
+        }
+        if (hit.kind == CC_HIT_TILE) {
+            g_ctrl.drag_mode = 1u;
+            g_ctrl.drag_tile = hit.param;
+            if (g_ctrl.sel != hit.param) {
+                g_ctrl.sel = hit.param;
+                *dirty_out = DIRTY_FULL;
+                return 1;
+            }
+            return 0;
+        }
+        if (hit.kind == CC_HIT_STEP_DEC) {
+            gx9_ctrl_step_item(g_ctrl.sel, -1);
+            *dirty_out = DIRTY_FULL;
+            return 1;
+        }
+        if (hit.kind == CC_HIT_STEP_INC) {
+            gx9_ctrl_step_item(g_ctrl.sel, +1);
+            *dirty_out = DIRTY_FULL;
+            return 1;
+        }
+        if (hit.kind == CC_HIT_SLIDER) {
+            g_ctrl.drag_mode = 2u;
+            gx9_ctrl_set_slider(g_ctrl.sel, (int)hit.pct);
+            *dirty_out = DIRTY_FULL;
+            return 1;
+        }
+        g_ctrl.drag_mode = 3u;
+        return 0;
+    }
+
+    if (st == 3) {
+        if (g_ctrl.drag_mode == 2u) {
+            int rel = tx - ((int)CC_X + CC_BAR_X + 46);
+            int sw  = (int)CC_BAR_W - 92;
+            int pct = (rel * 100) / sw;
+            gx9_ctrl_set_slider(g_ctrl.sel, pct);
+            *dirty_out = DIRTY_FULL;
+            return 1;
+        }
+        if (g_ctrl.drag_mode == 1u) {
+            int dx = tx - (int)g_ctrl.drag_last_x;
+            int step_px = (g_ctrl.sel == CC_ITEM_FILM || g_ctrl.sel == CC_ITEM_WATERMARK) ? 28 : 16;
+            if (dx >= step_px || dx <= -step_px) {
+                int steps = dx / step_px;
+                g_ctrl.drag_last_x = (i16)((int)g_ctrl.drag_last_x + steps * step_px);
+                g_ctrl.drag_moved = 1u;
+                gx9_ctrl_step_item(g_ctrl.sel, steps);
+                *dirty_out = DIRTY_FULL;
+                return 1;
+            }
+            return 0;
+        }
+        if (g_ctrl.drag_mode == 3u && (tx - (int)g_ctrl.drag_x0) >= 72) {
+            gx9_close_menu_cleanly();
+            return 2;
+        }
+    }
+    return 0;
+}
+
 static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_clear_out)
 {
     if (!g_ldr.open || !g_prefs.touch_on) return 0;
@@ -3806,6 +4420,41 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
             g_ui.page = UI_PAGE_HOME;
         }
         if (g_ui.peek) { g_ui.peek = 0u; *force_clear_out = 1; }
+        *dirty_out = DIRTY_FULL;
+        return 1;
+    }
+    if (hit.kind == UI_HIT_PEEK) {
+        if (!g_ui.peek) {
+            g_peek_ret_page = (u8)g_ui.page;
+            g_peek_from_lv = 0u;
+        }
+        g_ui.peek ^= 1u; *force_clear_out = 1; *dirty_out = DIRTY_FULL;
+        return 1;
+    }
+    if (hit.kind == UI_HIT_PEEK_CAT) {
+        gx9_step_category(+1);
+        *dirty_out = DIRTY_PEEK_BAR;
+        return 1;
+    }
+    if (hit.kind == UI_HIT_PEEK_ITEM && hit.param < g_ui.peek_count) {
+        u32 t_slot = g_ui.peek_slots[hit.param];
+        if (hit.param == g_ui.peek_sel_vis && t_slot == g_ldr.active_slot) {
+            g_ui.peek = 0u;
+            g_ui.page = UI_PAGE_FINETUNE;
+            g_ft_from_peek = 1u;
+            *force_clear_out = 1;
+            *dirty_out = DIRTY_FULL;
+        } else {
+            gx9_apply_lut_slot(t_slot, (g_ldr.active_cat == CAT_FAV_ID || g_ldr.active_cat == CAT_MYLUT_ID) ? 1u : 0u);
+            *dirty_out = DIRTY_PEEK_BAR;
+        }
+        return 1;
+    }
+    if (hit.kind == UI_HIT_PEEK_FT) {
+        g_ui.peek = 0u;
+        g_ui.page = UI_PAGE_FINETUNE;
+        g_ft_from_peek = 1u;
+        *force_clear_out = 1;
         *dirty_out = DIRTY_FULL;
         return 1;
     }
@@ -4094,7 +4743,7 @@ static int gx9_ldr_step(void)
     int tick_wake = (s_prev_step_tick != 0u && (now < s_prev_step_tick || dt > 600u)) ? 1 : 0;
     int scr_wake  = (s_prev_screen != 0 && cur_scr == 0x1001 && (s_prev_screen != 0x1001 || s_prev_cam_mode != 1) && cur_mode == 1) ? 1 : 0;
     if (tick_wake || scr_wake) {
-        int was_open = (g_ldr.open != 0u);
+        int was_open = (g_ldr.open != 0u || g_ctrl.active != 0u || g_drag.active != 0u);
         gx9_reset_key_filter_state();
         gx9_bat_filter_reset();
         g_hud_native_modal = g_hud_qmenu_req = 0u;
@@ -4102,6 +4751,15 @@ static int gx9_ldr_step(void)
         g_ui_draw_lock = 0u;
         g_ui_animating = 0u;
         g_sent_valid   = 0u;
+        g_ctrl.active = 0u;
+        g_ctrl.drag_mode = 0u;
+        g_dual_peek_down = 0u;
+        g_ui.peek = 0u;
+        g_peek_from_lv = 0u;
+        g_peek_ret_page = UI_PAGE_HOME;
+        g_ft_from_peek = 0u;
+        g_lv_gest.zone = GX9_GEST_NONE;
+        g_lv_gest.fired = 0u;
         if (g_ldr.open) {
             g_ldr.open = 0u;
             g_ui.peek  = 0u;
@@ -4189,12 +4847,26 @@ static int gx9_ldr_step(void)
         while (q_pop(&drop_ev)) {}
         g_hud_native_modal = g_hud_qmenu_req = 0u;
         gx9_level_invalidate_front();
-        if (g_ldr.open) {
+        if (g_ldr.open || g_ctrl.active || g_drag.active) {
             g_ldr.open = 0u;
+            g_ctrl.active = 0u;
+            g_ctrl.drag_mode = 0u;
+            g_dual_peek_down = 0u;
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.zone = GX9_GEST_NONE;
+            g_drag.dirty = 0u;
+            g_drag_inited = 0u;
+            g_drag_last_prog = 0u;
             g_ui.peek  = 0u;
+            g_peek_from_lv = 0u;
+            g_peek_ret_page = UI_PAGE_HOME;
+            g_ft_from_peek = 0u;
             g_sent_valid = 0u;
             gx9_vis_reapply_all();
         }
+        g_lv_gest.zone = GX9_GEST_NONE;
+        g_lv_gest.fired = 0u;
         if (g_ldr.flt) {
             g_ldr.flt = 0u;
             g_flt_ready = 0u;
@@ -4218,7 +4890,7 @@ static int gx9_ldr_step(void)
     int force_clear = 0;
     int lr = 0, ud = 0, fdial = 0, rdial = 0;
     int btn_set = 0, btn_del = 0, btn_disp = 0, btn_afae = 0, btn_fn2 = 0, btn_fn1 = 0;
-    int do_open = 0, do_close = 0, do_open_float = 0, do_close_float = 0;
+    int do_open = 0, do_close = 0, do_open_float = 0, do_close_float = 0, do_open_dual = 0;
 
     /* Coalesce queued dial ticks, directional inputs & touch packets for butter-smooth GX9 response */
     int touch_seen = 0, touch_x = 0, touch_y = 0, touch_st = 0;
@@ -4227,6 +4899,7 @@ static int gx9_ldr_step(void)
         else if (ev == EV_CLOSE_MENU)        do_close = 1;
         else if (ev == EV_OPEN_FLOAT)        do_open_float = 1;
         else if (ev == EV_CLOSE_FLOAT)       do_close_float = 1;
+        else if (ev == EV_OPEN_DUAL)         do_open_dual = 1;
         else if (ev & EV_TOUCH_FLAG) {
             touch_st = (int)((ev >> 24) & 3u);
             touch_x  = (int)((ev >> 12) & 0xfffu);
@@ -4288,8 +4961,178 @@ static int gx9_ldr_step(void)
         return 1;
     }
 
+    /* Interactive finger-following edge drag & release snap (Left Peek / Right Control Center / Top NOVA Shade) */
+    if (!g_ldr.open && !g_ctrl.active && g_drag.active != 0u && g_drag.dirty) {
+        u8  act  = g_drag.active;
+        u8  zone = g_drag.zone;
+        u32 prog = (u32)g_drag.prog;
+        u32 msp  = (u32)g_drag.max_span;
+        u8  snap = g_drag.snap_open;
+        g_drag.dirty = 0u;
+
+        gx9_get_disp_geom(&g_disp_cur);
+        if (!g_drag_inited) {
+            if (zone == GX9_GEST_TOP_EDGE) {
+                g_ui.page = UI_PAGE_HOME;
+                g_ui.peek = 0u;
+            }
+            gx9_ui_refresh_state();
+            if (zone == GX9_GEST_LEFT_EDGE || zone == GX9_GEST_RIGHT_EDGE) {
+                gx9_vis_reapply_all();
+                lock_scratch();
+                gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+                gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, 0u, g_disp_cur.w, g_disp_cur.h, g_zero_row);
+                unlock_scratch();
+            } else if (g_prefs.custom_hud_on) {
+                lock_scratch();
+                gx9_hud_refresh_state();
+                gx9_paint_custom_hud_target_locked(0u);
+                unlock_scratch();
+            }
+            g_drag_inited = 1u;
+            g_drag_last_prog = 0u;
+        }
+
+        if (act == 1u) {
+            if (g_disp_cur.is_1to1) {
+                u32 prev_p = (u32)g_drag_last_prog;
+                lock_scratch();
+                if (zone == GX9_GEST_LEFT_EDGE) {
+                    u32 span = PEEK_X + PEEK_W;
+                    u32 p = (prog > span) ? span : prog;
+                    if (prev_p > p) {
+                        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, p, PEEK_Y, prev_p - p, PEEK_H, g_zero_row);
+                        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, p, PEEK_Y, prev_p - p, PEEK_H, g_zero_row);
+                    }
+                    if (p > PEEK_W) {
+                        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, PEEK_Y, p - PEEK_W, PEEK_H, g_zero_row);
+                        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, PEEK_Y, p - PEEK_W, PEEK_H, g_zero_row);
+                    }
+                    if (p > 0u) gx9_paint_peek_anim_locked(0u, span - p, gx9_drag_alpha_q8(p, span));
+                } else if (zone == GX9_GEST_RIGHT_EDGE) {
+                    u32 span = UI_SCR_W - CC_X;
+                    u32 p = (prog > span) ? span : prog;
+                    if (prev_p > p) {
+                        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, UI_SCR_W - prev_p, CC_Y, prev_p - p, CC_H, g_zero_row);
+                        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, UI_SCR_W - prev_p, CC_Y, prev_p - p, CC_H, g_zero_row);
+                    }
+                    if (p > CC_W) {
+                        gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, UI_SCR_W - (p - CC_W), CC_Y, p - CC_W, CC_H, g_zero_row);
+                        gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, UI_SCR_W - (p - CC_W), CC_Y, p - CC_W, CC_H, g_zero_row);
+                    }
+                    if (p > 0u) gx9_paint_ctrl_locked(0u, span - p, gx9_drag_alpha_q8(p, span));
+                } else if (zone == GX9_GEST_TOP_EDGE) {
+                    gx9_paint_top_shade_locked(prog, prev_p);
+                }
+                unlock_scratch();
+            }
+            g_drag_last_prog = (u16)prog;
+            return 1;
+        }
+
+        if (act == 2u) {
+            u32 target = snap ? msp : 0u;
+            u32 cur = (u32)g_drag_last_prog;
+            if (g_disp_cur.is_1to1 && g_prefs.anim_on) {
+                g_ui_animating = 1u;
+                for (u32 step = 0u; step < 14u && cur != target; step++) {
+                    if (g_ldr.raw_keys & GX9_K_SHUTTER_HALF) { snap = 0u; break; }
+                    u32 t0 = sys_ticks();
+                    u32 nxt = gx9_drag_snap_step(cur, target);
+                    lock_scratch();
+                    if (zone == GX9_GEST_LEFT_EDGE) {
+                        u32 span = PEEK_X + PEEK_W;
+                        u32 p = (nxt > span) ? span : nxt;
+                        if (cur > p) {
+                            gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, p, PEEK_Y, cur - p, PEEK_H, g_zero_row);
+                            gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, p, PEEK_Y, cur - p, PEEK_H, g_zero_row);
+                        }
+                        if (p > PEEK_W) {
+                            gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, 0u, PEEK_Y, p - PEEK_W, PEEK_H, g_zero_row);
+                            gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, 0u, PEEK_Y, p - PEEK_W, PEEK_H, g_zero_row);
+                        }
+                        if (p > 0u) gx9_paint_peek_anim_locked(0u, span - p, gx9_drag_alpha_q8(p, span));
+                    } else if (zone == GX9_GEST_RIGHT_EDGE) {
+                        u32 span = UI_SCR_W - CC_X;
+                        u32 p = (nxt > span) ? span : nxt;
+                        if (cur > p) {
+                            gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, UI_SCR_W - cur, CC_Y, cur - p, CC_H, g_zero_row);
+                            gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, UI_SCR_W - cur, CC_Y, cur - p, CC_H, g_zero_row);
+                        }
+                        if (p > CC_W) {
+                            gx9_osd_clear_stride_cached(GX9_OSD0, g_disp_cur.stride_b, UI_SCR_W - (p - CC_W), CC_Y, p - CC_W, CC_H, g_zero_row);
+                            gx9_osd_clear_stride_cached(GX9_OSD1, g_disp_cur.stride_b, UI_SCR_W - (p - CC_W), CC_Y, p - CC_W, CC_H, g_zero_row);
+                        }
+                        if (p > 0u) gx9_paint_ctrl_locked(0u, span - p, gx9_drag_alpha_q8(p, span));
+                    } else if (zone == GX9_GEST_TOP_EDGE) {
+                        gx9_paint_top_shade_locked(nxt, cur);
+                    }
+                    unlock_scratch();
+                    cur = nxt;
+                    g_ldr.heartbeat = 0u;
+                    while ((sys_ticks() - t0) < 16u) dly_tsk(2u);
+                }
+                g_ui_animating = 0u;
+            }
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.zone = GX9_GEST_NONE;
+            g_drag.dirty = 0u;
+            g_drag_inited = 0u;
+            g_drag_last_prog = 0u;
+
+            if (snap) {
+                if (zone == GX9_GEST_LEFT_EDGE) {
+                    g_ldr.open = 1u;
+                    g_ui.page = UI_PAGE_HOME;
+                    g_ui.peek = 1u;
+                    g_peek_from_lv = 1u;
+                    g_peek_ret_page = UI_PAGE_HOME;
+                    g_ft_from_peek = 0u;
+                    gx9_vis_reapply_all();
+                    gx9_ui_refresh_state();
+                    gx9_clear_fullscreen_both();
+                    gx9_paint_dirty(DIRTY_PEEK_BAR);
+                } else if (zone == GX9_GEST_RIGHT_EDGE) {
+                    g_ldr.open = 0u;
+                    g_ui.peek = 0u;
+                    g_ctrl.active = 1u;
+                    g_ctrl.drag_mode = 0u;
+                    g_dual_peek_down = 0u;
+                    gx9_vis_reapply_all();
+                    gx9_ui_refresh_state();
+                    gx9_clear_fullscreen_both();
+                    gx9_paint_dirty(DIRTY_FULL);
+                } else if (zone == GX9_GEST_TOP_EDGE) {
+                    g_ctrl.active = 0u;
+                    g_ctrl.drag_mode = 0u;
+                    g_ldr.open = 1u;
+                    g_ui.page = UI_PAGE_HOME;
+                    g_ui.peek = 0u;
+                    g_peek_from_lv = 0u;
+                    g_peek_ret_page = UI_PAGE_HOME;
+                    g_ft_from_peek = 0u;
+                    gx9_vis_reapply_all();
+                    gx9_ui_refresh_state();
+                    gx9_paint_dirty(DIRTY_FULL);
+                }
+            } else {
+                gx9_close_menu_cleanly();
+            }
+            return 1;
+        }
+    }
+
     if (do_open_float) {
         if (!g_ldr.flt) {
+            g_ctrl.active = 0u;
+            g_ctrl.drag_mode = 0u;
+            g_dual_peek_down = 0u;
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.zone = GX9_GEST_NONE;
+            g_drag.dirty = 0u;
+            g_drag_inited = 0u;
             g_ldr.flt = 1u;
             g_flt_ready = 0u;
         }
@@ -4312,14 +5155,130 @@ static int gx9_ldr_step(void)
             g_flt_hold_kw = 0u;
             gx9_float_clear_card_osd();
         }
+        g_ctrl.active = 0u;
+        g_ctrl.drag_mode = 0u;
+        g_dual_peek_down = 0u;
+        g_drag.active = 0u;
+        g_drag.started = 0u;
+        g_drag.zone = GX9_GEST_NONE;
+        g_drag.dirty = 0u;
+        g_drag_inited = 0u;
         g_ldr.open = 1u;
         g_ui.page = UI_PAGE_HOME;
         g_ui.peek = 0u;
         g_ft_from_float = 0u;
+        g_peek_from_lv = 0u;
+        g_peek_ret_page = UI_PAGE_HOME;
+        g_ft_from_peek = 0u;
         gx9_vis_reapply_all();
         gx9_ui_refresh_state();
         gx9_play_open_animation();
         return 1;
+    }
+
+    if (do_open_dual) {
+        if (!(g_ldr.flt && g_flt_ready)) {
+            g_ldr.open = 0u;
+            g_ui.page = UI_PAGE_HOME;
+            g_ui.peek = 1u;
+            g_peek_from_lv = 1u;
+            g_peek_ret_page = UI_PAGE_HOME;
+            g_ft_from_peek = 0u;
+            g_ctrl.active = 1u;
+            g_ctrl.drag_mode = 0u;
+            g_dual_peek_down = 0u;
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.zone = GX9_GEST_NONE;
+            g_drag.dirty = 0u;
+            g_drag_inited = 0u;
+            gx9_vis_reapply_all();
+            gx9_ui_refresh_state();
+            gx9_play_dual_open_animation();
+            return 1;
+        }
+    }
+
+    if (g_ctrl.active && !g_ldr.open) {
+        if (touch_seen) {
+            if (g_ui.peek && touch_x >= (int)PEEK_X - 8 && touch_x < (int)(PEEK_X + PEEK_W + 8u) && g_ctrl.drag_mode == 0u) {
+                if (touch_st == 1) {
+                    g_dual_peek_down = 1u;
+                    g_dual_peek_x0 = (i16)touch_x;
+                    int ly = touch_y - (int)PEEK_Y;
+                    if (ly >= 0 && ly < 48) {
+                        gx9_step_category(+1);
+                        dirty = DIRTY_FULL;
+                    } else if (ly >= 52 && ly < 52 + (int)PEEK_VISIBLE * 48) {
+                        u32 idx = (u32)((ly - 52) / 48);
+                        if (idx < g_ui.peek_count && g_ui.peek_slots[idx] < g_ldr.lut_count) {
+                            int kc = (g_ldr.active_cat == CAT_FAV_ID || g_ldr.active_cat == CAT_MYLUT_ID) ? 1 : 0;
+                            gx9_apply_lut_slot((u32)g_ui.peek_slots[idx], (u32)kc);
+                            dirty = DIRTY_FULL;
+                        }
+                    } else if (ly >= 390 && ly < (int)PEEK_H) {
+                        gx9_step_category(+1);
+                        dirty = DIRTY_FULL;
+                    }
+                } else if (touch_st == 3 && g_dual_peek_down && ((int)g_dual_peek_x0 - touch_x) >= 64) {
+                    g_dual_peek_down = 0u;
+                    gx9_close_menu_cleanly();
+                    return 1;
+                } else if (touch_st == 2) {
+                    g_dual_peek_down = 0u;
+                }
+            } else if (g_ui.peek && touch_x < (int)CC_X - 8 && g_ctrl.drag_mode == 0u) {
+                if (touch_st == 1) {
+                    gx9_close_menu_cleanly();
+                    return 1;
+                }
+            } else {
+                g_dual_peek_down = 0u;
+                int trc = gx9_ctrl_handle_touch(touch_x, touch_y, touch_st, &dirty);
+                if (trc == 2) return 1;
+            }
+        }
+        if (btn_disp || btn_del) {
+            gx9_close_menu_cleanly();
+            return 1;
+        }
+        if (btn_fn1 && g_ui.peek) {
+            gx9_step_category(+1);
+            dirty = DIRTY_FULL;
+        }
+        if (btn_afae && g_ui.peek && g_ldr.lut_count > 0u) {
+            fav_toggle(g_ldr.active_slot);
+            dirty = DIRTY_FULL;
+        }
+        /* Both front & rear dials (fdial + rdial) adjust the currently selected CC item */
+        int cc_dial = fdial + rdial;
+        if (cc_dial != 0) {
+            gx9_ctrl_step_item(g_ctrl.sel, cc_dial);
+            dirty = DIRTY_FULL;
+        }
+        if (ud != 0 || lr != 0) {
+            int r = (int)(g_ctrl.sel / 3u) + ud;
+            int c = (int)(g_ctrl.sel % 3u) + lr;
+            r = (r % 3 + 3) % 3;
+            c = (c % 3 + 3) % 3;
+            g_ctrl.sel = (u8)(r * 3 + c);
+            dirty = DIRTY_FULL;
+        }
+        if (btn_set) {
+            if (g_ctrl.sel == CC_ITEM_FILM) {
+                if (g_ldr.lut_enabled) { g_ldr.lut_enabled = 0u; gx9_sync_isp_state(); g_cfg_dirty = 1u; }
+                else gx9_apply_lut_slot(g_ldr.active_slot, (g_ldr.active_cat == CAT_FAV_ID || g_ldr.active_cat == CAT_MYLUT_ID) ? 1u : 0u);
+            } else {
+                gx9_ctrl_step_item(g_ctrl.sel, 1);
+            }
+            dirty = DIRTY_FULL;
+        }
+        if (dirty != DIRTY_NONE) {
+            gx9_ui_refresh_state();
+            gx9_paint_dirty(dirty);
+            return 1;
+        }
+        return 0;
     }
 
     if (g_ldr.open && touch_seen) {
@@ -4340,7 +5299,45 @@ static int gx9_ldr_step(void)
         int dial = fdial;
         int adj = lr + dial;
 
-        if(g_ui.page==UI_PAGE_STUDIO){
+        /* === Left Minimalist Semi-Transparent Vertical LUT Preview (long-DISP dual / edge drag peek) === */
+        if (g_ui.peek) {
+            if (btn_disp || btn_del) {
+                if (g_peek_from_lv) {
+                    gx9_close_menu_cleanly();
+                    return 1;
+                }
+                g_ui.peek = 0u;
+                g_ui.page = (u32)g_peek_ret_page;
+                force_clear = 1;
+                dirty = DIRTY_FULL;
+            } else if (lr > 0) {
+                /* Right arrow enters Film Fine-Tune for the currently selected LUT */
+                g_ui.peek = 0u;
+                g_ui.page = UI_PAGE_FINETUNE;
+                g_ft_from_peek = 1u;
+                force_clear = 1;
+                dirty = DIRTY_FULL;
+            } else if (lr < 0) {
+                gx9_step_category(+1);
+                if (dirty == DIRTY_NONE) dirty = DIRTY_PEEK_BAR;
+            } else {
+                if (fdial) { gx9_step_category(fdial > 0 ? 1 : -1); dirty = DIRTY_PEEK_BAR; }
+                int step_f = ud + rdial;
+                if (step_f) {
+                    gx9_step_film(step_f);
+                    if (dirty == DIRTY_NONE) dirty = DIRTY_PEEK_BAR;
+                }
+                if (btn_set) {
+                    if (g_ldr.lut_enabled) { g_ldr.lut_enabled = 0u; gx9_sync_isp_state(); g_cfg_dirty = 1u; }
+                    else gx9_apply_lut_slot(g_ldr.active_slot, (g_ldr.active_cat == CAT_FAV_ID || g_ldr.active_cat == CAT_MYLUT_ID) ? 1u : 0u);
+                    if (dirty == DIRTY_NONE) dirty = DIRTY_PEEK_BAR;
+                }
+                if (btn_afae && g_ldr.lut_count > 0u) {
+                    fav_toggle(g_ldr.active_slot);
+                    if (dirty == DIRTY_NONE) dirty = DIRTY_PEEK_BAR;
+                }
+            }
+        } else if(g_ui.page==UI_PAGE_STUDIO){
             if(btn_del) g_ui.page=UI_PAGE_ADJUST;
             else if(btn_set||lr>0) palette_enter(g_ui.studio_row);
             else if(ud||dial) g_ui.studio_row^=1;
@@ -4494,8 +5491,15 @@ static int gx9_ldr_step(void)
                     gx9_reopen_float_card();
                     return 1;
                 }
-                if (g_ui.peek) { g_ui.peek = 0u; force_clear = 1; }
-                g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
+                if (g_ft_from_peek) {
+                    g_ft_from_peek = 0u;
+                    g_ui.peek = 1u;
+                    force_clear = 1;
+                    dirty = DIRTY_FULL;
+                } else {
+                    if (g_ui.peek) { g_ui.peek = 0u; force_clear = 1; }
+                    g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
+                }
             } else {
                 if(ud){ g_ui.ft_row=((int)g_ui.ft_row+ud+12)%12; ft_sync_scroll(); }
                 else if(btn_afae || (btn_set && g_ui.ft_row==11)){
@@ -4858,7 +5862,18 @@ static int gx9_ldr_step(void)
                     } else if (g_ui.tools_row == 4u) {
                         /* Clean session disable until next cold boot! */
                         g_ldr.open = 0u;
+                        g_ctrl.active = 0u;
+                        g_ctrl.drag_mode = 0u;
+                        g_dual_peek_down = 0u;
+                        g_drag.active = 0u;
+                        g_drag.started = 0u;
+                        g_drag.zone = GX9_GEST_NONE;
+                        g_drag.dirty = 0u;
+                        g_drag_inited = 0u;
                         g_ui.peek  = 0u;
+                        g_peek_from_lv = 0u;
+                        g_peek_ret_page = UI_PAGE_HOME;
+                        g_ft_from_peek = 0u;
                         g_ldr.flt   = 0u;
                         g_flt_ready = 0u;
                         g_flt_hold_kw = 0u;
@@ -4949,7 +5964,15 @@ static int gx9_ldr_step(void)
         /* Never clear a native frame on an LCD/EVF transition. */
         g_sent_valid = 0u;
         gx9_level_invalidate_front();
-        if (g_ldr.open) gx9_clear_fullscreen_both();
+        if (g_drag.active) {
+            g_drag.active = 0u;
+            g_drag.started = 0u;
+            g_drag.zone = GX9_GEST_NONE;
+            g_drag.dirty = 0u;
+            g_drag_inited = 0u;
+            g_drag_last_prog = 0u;
+        }
+        if (g_ldr.open || g_ctrl.active) gx9_clear_fullscreen_both();
         g_disp_last_w      = dg.w;
         g_disp_last_h      = dg.h;
         g_disp_last_stride = dg.stride_b;
@@ -4974,13 +5997,18 @@ static int gx9_ldr_step(void)
 
     /* 3. Sample separately for watermark when live HUD is inactive. */
     static u32 s_accel_div;
-    if (g_wm.enabled && (!g_prefs.custom_hud_on || g_ldr.open) && !g_ui_animating && ++s_accel_div >= 5u) {
+    if (g_wm.enabled && (!g_prefs.custom_hud_on || g_ldr.open) && !g_ctrl.active &&
+        !(g_drag.active && g_drag.started) && !g_ui_animating && ++s_accel_div >= 5u) {
         s_accel_div = 0u;
         gx9_poll_live_accel(0);
     }
 
     /* 4. Custom 3:2 Minimalist Live View HUD + Low-Latency Partial Spirit-Level Frame Insertion */
-    if (!g_ldr.open && g_prefs.custom_hud_on && !g_ui_draw_lock && !g_ui_animating) {
+    if (g_ctrl.active || (g_drag.active && g_drag.started)) {
+        gx9_level_invalidate_front();
+    }
+    if (!g_ldr.open && !g_ctrl.active && !(g_drag.active && g_drag.started) &&
+        g_prefs.custom_hud_on && !g_ui_draw_lock && !g_ui_animating) {
         if (g_ui.hud_level_on && !g_hud_native_modal && gx9_st_plain_liveview()) {
             gx9_level_poll_now(now);
         } else if (!g_ui.hud_level_on && g_wm.enabled && (now - g_level_poll_tick) >= 100u) {
@@ -5039,7 +6067,8 @@ static int gx9_ldr_step(void)
 
     /* 4b. ~12 Hz stock-LV floating card fallback when camera OpenVG hasn't flipped for >120ms */
     static u32 s_flt_div;
-    if (!g_ldr.open && !g_prefs.custom_hud_on && g_ldr.flt && g_flt_ready &&
+    if (!g_ldr.open && !g_ctrl.active && !(g_drag.active && g_drag.started) &&
+        !g_prefs.custom_hud_on && g_ldr.flt && g_flt_ready &&
         !g_ui_draw_lock && !g_ui_animating && ++s_flt_div >= 4u) {
         s_flt_div = 0u;
         if ((now - g_last_hud_swap_tick) >= 120u) {
@@ -5698,7 +6727,17 @@ static void gx9_try_warm_resurrect(u32 from_tag)
     g_sent_valid   = 0u;
     g_ldr.open     = 0u;
     g_ldr.flt      = 0u;
+    g_ctrl.active  = 0u;
+    g_ctrl.drag_mode = 0u;
+    g_dual_peek_down = 0u;
+    g_drag.active  = 0u;
+    g_drag.started = 0u;
+    g_drag.zone    = GX9_GEST_NONE;
+    g_drag.dirty   = 0u;
     g_ui.peek      = 0u;
+    g_peek_from_lv = 0u;
+    g_peek_ret_page = UI_PAGE_HOME;
+    g_ft_from_peek = 0u;
     g_flt_ready    = 0u;
     g_flt_hold_kw  = 0u;
     g_flt_clear_pending = 1u;
@@ -5755,7 +6794,8 @@ static void gx9_try_warm_resurrect(u32 from_tag)
 static int gx9_level_fast_loop(void)
 {
     if (!(g_ldr.running && !g_ldr.disabled_session &&
-          !g_ldr.open && g_prefs.custom_hud_on && g_ui.hud_level_on &&
+          !g_ldr.open && !g_ctrl.active && !(g_drag.active && g_drag.started) &&
+          g_prefs.custom_hud_on && g_ui.hud_level_on &&
           !g_hud_native_modal && !(g_ldr.flt && g_flt_ready) &&
           gx9_st_plain_liveview())) return 0;
     gx9_disp_geom_t dg;
@@ -5768,7 +6808,7 @@ static void gx9_sd_boot_task(u32 exinf)
     u32 my_gen = g_ldr.task_gen;
     if (exinf == 1u) {
         /* Warm Eco-Sleep Resurrection: RAM LUTs, NOVAUI.BIN & GX9CFG are already loaded! */
-        int was_open = (g_ldr.open != 0u);
+        int was_open = (g_ldr.open != 0u || g_ctrl.active != 0u || g_drag.active != 0u);
         gx9_reset_key_filter_state();
         gx9_bat_filter_reset();
         g_hud_native_modal = g_hud_qmenu_req = 0u;
@@ -5778,7 +6818,21 @@ static void gx9_sd_boot_task(u32 exinf)
         gx9_level_invalidate_front();
         g_ldr.open     = 0u;
         g_ldr.flt      = 0u;
+        g_ctrl.active  = 0u;
+        g_ctrl.drag_mode = 0u;
+        g_dual_peek_down = 0u;
+        g_drag.active  = 0u;
+        g_drag.started = 0u;
+        g_drag.zone    = GX9_GEST_NONE;
+        g_drag.dirty   = 0u;
+        g_drag_inited  = 0u;
+        g_drag_last_prog = 0u;
         g_ui.peek      = 0u;
+        g_peek_from_lv = 0u;
+        g_peek_ret_page = UI_PAGE_HOME;
+        g_ft_from_peek = 0u;
+        g_lv_gest.zone = GX9_GEST_NONE;
+        g_lv_gest.fired = 0u;
         g_flt_ready    = 0u;
         g_flt_hold_kw  = 0u;
         gx9_install_hooks();
@@ -5900,7 +6954,21 @@ int gx9_sd_entry(void *arg)
         g_hud_native_modal = g_hud_qmenu_req = 0u;
         g_ldr.open = 0u;
         g_ldr.flt  = 0u;
+        g_ctrl.active = 0u;
+        g_ctrl.drag_mode = 0u;
+        g_dual_peek_down = 0u;
+        g_drag.active = 0u;
+        g_drag.started = 0u;
+        g_drag.zone = GX9_GEST_NONE;
+        g_drag.dirty = 0u;
+        g_drag_inited = 0u;
+        g_drag_last_prog = 0u;
         g_ui.peek  = 0u;
+        g_peek_from_lv = 0u;
+        g_peek_ret_page = UI_PAGE_HOME;
+        g_ft_from_peek = 0u;
+        g_lv_gest.zone = GX9_GEST_NONE;
+        g_lv_gest.fired = 0u;
         g_flt_ready = 0u;
         g_flt_hold_kw = 0u;
         g_flt_clear_pending = 1u;

@@ -25,7 +25,7 @@
 
 /* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
 /* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
-#define PEEK_X          16u
+#define PEEK_X          48u /* Flush against 48px left 4:3 pillarbox black bar (x=0..47) */
 #define PEEK_Y          24u
 #define PEEK_W         248u
 #define PEEK_H         432u
@@ -309,6 +309,7 @@ static inline void gx9_ui_render_band(const gx9_ui_state_t *st, u32 band_y, u32 
 }
 
 void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_720xlh);
+void gx9_ui_render_peek_slice_alpha(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 alpha_q8, u32 *buf_720xlh);
 void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_720x52);
 
 /* Direct zero-scratch-RAM pure-black LUT conversion progress screen (zero flicker during CPU compute!) */

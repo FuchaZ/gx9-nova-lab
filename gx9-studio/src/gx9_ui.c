@@ -3449,7 +3449,7 @@ void gx9_ui_render_rect(const gx9_ui_state_t *st, u32 rx, u32 ry, u32 rw, u32 rh
 }
 
 /* Minimalist Semi-Transparent Left Vertical LUT Selection List (248x432, rendered in <=16px slices!) */
-void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_wxlh)
+void gx9_ui_render_peek_slice_alpha(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 alpha_q8, u32 *buf_wxlh)
 {
     for (u32 i = 0u; i < PEEK_W * lh; i++) buf_wxlh[i] = 0u;
     cv_t cv;
@@ -3526,15 +3526,25 @@ void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf
         if (mx <= 22u)      a = 142u;
         else if (mx <= 68u) a = 142u + ((mx - 22u) * 70u) / 46u;
         else                a = 212u + ((mx - 68u) * 43u) / 187u;
+        if (alpha_q8 < 256u) a = (a * alpha_q8 + 128u) >> 8;
         if (a > 255u) a = 255u;
         buf_wxlh[i] = (p & 0xffffff00u) | a;
     }
+}
+
+void gx9_ui_render_peek_slice(const gx9_ui_state_t *st, u32 ly, u32 lh, u32 *buf_wxlh)
+{
+    gx9_ui_render_peek_slice_alpha(st, ly, lh, 256u, buf_wxlh);
 }
 
 void gx9_ui_render_peek_bar(const gx9_ui_state_t *st, u32 *buf_wxh)
 {
     gx9_ui_render_peek_slice(st, 0u, PEEK_H, buf_wxh);
 }
+
+/* Control Center renderer (gx9_ctrl.h GX9_CTRL_UI_IMPL) reuses local AA/glass primitives & palette. */
+#define GX9_CTRL_UI_IMPL
+#include "gx9_ctrl.h"
 
 void gx9_osd_blit_cached(u32 fb_cached, u32 bx, u32 by, u32 bw, u32 bh, const u32 *src, u32 src_stride_px)
 {
