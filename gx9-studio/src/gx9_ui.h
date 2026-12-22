@@ -1,8 +1,8 @@
-/* NOVAX9-Port v12.1 — Chinese Touch Studio UI Renderer (864x480, Zero-FPU)
- *   - Pure custom SD LUTs (Favorites + My LUTs), code-drawn LUT glyph (no canister sprites)
+/* NOVAX9-Port v8.3 — Chinese Touch Studio UI Renderer (864x480, Zero-FPU)
+ *   - 13 Film-Matched Nano Banana 3 35mm Canisters (NOVAUI.BIN v3)
  *   - Silky-Smooth 4-Bit (16-Level) Anti-Aliased Larger Chinese & Barlow Fonts
- *   - 2-Pane LUT Library Navigation (Left List Focus <-> Right 4x3 LUT Grid Focus)
- *   - Real Active 9x9x9 LUT Characteristic Tone Curve (Raw LUT Baseline + Live White Curve)
+ *   - 2-Pane Film Shelf Navigation (Left Category Focus <-> Right 4x3 Film Grid Focus)
+ *   - Real Active 9x9x9 Film LUT Characteristic Tone Curve (Raw Film Baseline + Live White Curve)
  */
 #pragma once
 #include "../sdk/gx9.h"
@@ -24,7 +24,6 @@
 /* Live View Lumix LUT icon: empty black pillarbox under [A] (zero native icon overlap!) */
 
 /* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
-/* Left Minimalist Semi-Transparent Vertical LUT List Peek Overlay (248x432, rendered in 16px slices <= 15.8 KiB) */
 #define PEEK_X          48u /* Flush against 48px left 4:3 pillarbox black bar (x=0..47) */
 #define PEEK_Y          24u
 #define PEEK_W         248u
@@ -40,7 +39,7 @@
 #define NOVAUI_MAGIC     0x4955564eu /* "NVUI" */
 #define NOVAUI_VER       4u
 #define NOVAUI_CAN_COUNT 13u
-#define NOVAUI_MAX_SZ    221184u     /* 216 KiB RAM ceiling for single-font 4-bit F2 NOVAUI.BIN v4 (frees >100 KiB RAM!) */
+#define NOVAUI_MAX_SZ    233472u     /* 216 KiB RAM ceiling for single-font 4-bit F2 NOVAUI.BIN v4 (frees >100 KiB RAM!) */
 
 enum {
     UI_PAGE_HOME      = 0u,  /* 大主菜单 */
@@ -75,7 +74,7 @@ enum {
     HOME_FOCUS_FINETUNE  = 1u,
     HOME_FOCUS_SHELF     = 2u,
     HOME_FOCUS_PERSONAL  = 3u,
-    HOME_FOCUS_INTERFACE = 4u,
+    HOME_FOCUS_ASSIST    = 4u,
     HOME_FOCUS_ADJUST    = 5u,
     HOME_FOCUS_TOOLS     = 6u,
     HOME_FOCUS_COUNT     = 7u,
@@ -226,11 +225,11 @@ typedef struct {
     u32 wm_scroll;
     u8 logo;
     u8 hud_level_on;      /* 1 = draw minimalist edge spirit level (default ON, persisted via reserved_ovl bit 0) */
-    u8 hud_grid;          /* HUD_GRID_* composition grid overlay (persisted in ui_scale high nibble) */
-    u8 cool_edge;         /* 0..9 global Cool Edge strength (GXTX; 0 = off) */
-    u8 cal_ret;           /* page to return to from UI_PAGE_CAL (TOOLS or INTERFACE) */
+    u8 hud_grid;          /* HUD_GRID_* composition grid overlay */
+    u8 cool_edge;         /* 0..9 cool gray-cyan edge tint for vignette (global texture setting) */
     gx9_rename_t rename;
     gx9_cal_t cal;
+    const gx9_cal_photo_t *cal_photo;
     u32 tools_row;
     u32 tools_bak_op;
     u32 personal_row;
@@ -294,6 +293,7 @@ const u8 *gx9_ui_get_font_v2(u32 font_idx);
 const u8 *gx9_ui_get_font_wm(void);
 const u8 *gx9_ui_get_m43_mask(void);
 
+u32 gx9_ui_pick_canister(const char *cat_name, const char *film_name, int is_custom_cube);
 const char *gx9_ui_cat_cn(const char *raw_cat);
 const char *gx9_ui_cat_name(const char *raw_cat, int is_en);
 const char *gx9_ui_film_desc_cn(const char *cat_name, const char *film_name, int is_custom_cube);

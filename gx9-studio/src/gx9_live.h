@@ -63,7 +63,7 @@ static inline void gx9_read_dials(volatile u8 *evt, int *front, int *rear)
     *front = aux ? aux : primary;
     *rear = secondary;
     /* 0x041b5000 also reports 3d via button bank 26/27. */
-    if(primary) for(unsigned i=3;i<16;i+=4) evt[i] &= (u8)~0x0cu;
+    if(primary)for(unsigned i=3;i<16;i+=4)evt[i]&=(u8)~0x0cu;
     evt[0x3d] = evt[0x3f] = evt[0x40] = 0;
     for (unsigned i = 0x10; i <= 0x1c; i += 4)
         evt[i] &= (u8)~GX9_K_DIAL_BANK_MASK;

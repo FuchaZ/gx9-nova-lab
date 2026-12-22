@@ -229,8 +229,6 @@ int gx9_wm_format_exif(const gx9_wm_cfg_t *wm, const gx9_live_exif_t *live, char
 
 /* Resident NOVAUI v4 Hasselblad-style AA font (Futura-Medium) + M43 4-bar crest alpha mask */
 static const u8 *g_wm_font_v2;
-static const u8 *g_wm_cjk_f0;   /* NOVAUI f0 (16pt) CJK fallback for watermark text */
-static const u8 *g_wm_cjk_f1;   /* NOVAUI f1 (20pt) CJK fallback for watermark text */
 static const u8 *g_m43_mask;
 
 typedef struct {
@@ -245,7 +243,6 @@ typedef struct {
 } wm_glyph_v2_t;
 
 void gx9_post_set_aa_font(const u8 *font_v2_block) { g_wm_font_v2 = font_v2_block; }
-void gx9_post_set_cjk_fonts(const u8 *f0, const u8 *f1) { g_wm_cjk_f0 = f0; g_wm_cjk_f1 = f1; }
 void gx9_post_set_m43_mask(const u8 *m43_mask_block) { g_m43_mask = m43_mask_block; }
 
 static inline u16 post_rd16(const u8 *p) { return (u16)p[0] | ((u16)p[1] << 8); }
@@ -285,45 +282,6 @@ static int wm_find_glyph(const u8 *fb, u16 cp, wm_glyph_v2_t *out, const u8 **bl
     return 0;
 }
 
-/* UTF-8 decode (same logic as gx9_ui.c / gx9_hud.c): returns next codepoint, advances *pp. */
-static u16 wm_utf8_next(const char **pp)
-{
-    const u8 *p = (const u8 *)(*pp);
-    u8 c = *p++;
-    if (c == 0u) { *pp = (const char *)(p - 1); return 0u; }
-    if (c < 0x80u) { *pp = (const char *)p; return (u16)c; }
-    if ((c & 0xe0u) == 0xc0u && p[0]) {
-        u16 cp = (u16)(((c & 0x1fu) << 6) | (p[0] & 0x3fu));
-        *pp = (const char *)(p + 1);
-        return cp;
-    }
-    if ((c & 0xf0u) == 0xe0u && p[0] && p[1]) {
-        u16 cp = (u16)(((c & 0x0fu) << 12) | ((p[0] & 0x3fu) << 6) | (p[1] & 0x3fu));
-        *pp = (const char *)(p + 2);
-        return cp;
-    }
-    if ((c & 0xf8u) == 0xf0u && p[0] && p[1] && p[2]) { *pp = (const char *)(p + 3); return '?'; }
-    *pp = (const char *)p;
-    return '?';
-}
-
-/* Resolve a watermark codepoint: Futura wm font first (ASCII typography unchanged), then the
- * NOVAUI CJK fonts f1 (20pt) / f0 (16pt) as fallback for Chinese LUT names. */
-static int wm_find_glyph_any(u16 cp, wm_glyph_v2_t *out, const u8 **blob_out, u16 *line_h_out)
-{
-    if (wm_find_glyph(g_wm_font_v2, cp, out, blob_out, line_h_out)) return 1;
-    if (wm_find_glyph(g_wm_cjk_f1, cp, out, blob_out, line_h_out)) return 1;
-    if (wm_find_glyph(g_wm_cjk_f0, cp, out, blob_out, line_h_out)) return 1;
-    return 0;
-}
-
-/* Scale a fallback glyph so its line box matches the wm font's pixel height. */
-static int wm_scale_for_font(int scale_q8, u16 wm_lh, u16 font_lh)
-{
-    if (!font_lh || font_lh == wm_lh) return scale_q8;
-    return (int)(((u32)scale_q8 * (u32)wm_lh + (u32)(font_lh >> 1)) / (u32)font_lh);
-}
-
 static u32 wm_sample_glyph_a(const wm_glyph_v2_t *g, const u8 *blob, int gx, int gy)
 {
     if (gx < 0 || gy < 0 || gx >= (int)g->w || gy >= (int)g->h) return 0u;
@@ -334,7 +292,7 @@ static u32 wm_sample_glyph_a(const wm_glyph_v2_t *g, const u8 *blob, int gx, int
         u32 q = ((gx & 1) == 0) ? ((u32)b >> 4) : ((u32)b & 15u);
         return q * 17u;
     } else {
-        static const u8 lut2[4] = { 0u, 96u, 188u, 255u };
+        static const u8 lut2[4] = { 0u, 96u, 184u, 255u };
         u32 rb = ((u32)g->w + 3u) >> 2;
         u8 b = data[(u32)gy * rb + ((u32)gx >> 2)];
         u32 sh = 6u - ((u32)(gx & 3) << 1);
@@ -1037,24 +995,20 @@ static void wm_fill_circle_aa(const wm_cv_t *cv, int cx, int cy, int r, u8 yv, i
     }
 }
 
-/* Measure & draw anti-aliased Hasselblad-style (Futura-Medium) text with architectural tracking.
- * UTF-8 is decoded per codepoint; Chinese glyphs missing from Futura fall back to NOVAUI f1/f0. */
+/* Measure & draw anti-aliased Hasselblad-style (Futura-Medium) text with architectural tracking */
 static int wm_measure_aa_tracked(const char *s, int scale_q8, int track_px)
 {
     if (!g_wm_font_v2 || !s || !*s) return 0;
-    u16 wm_lh = post_rd16(g_wm_font_v2);
     int tw = 0, cnt = 0;
+    wm_glyph_v2_t g;
+    const u8 *blob = 0;
+    u16 lh = 0;
     while (*s) {
-        u16 cp = wm_utf8_next(&s);
-        wm_glyph_v2_t g;
-        const u8 *blob = 0;
-        u16 lh = 0;
-        if (wm_find_glyph_any(cp, &g, &blob, &lh)) {
-            int sc = wm_scale_for_font(scale_q8, wm_lh, lh);
-            tw += ((int)g.adv * sc + 128) >> 8;
+        u16 cp = (u8)*s++;
+        if (wm_find_glyph(g_wm_font_v2, cp, &g, &blob, &lh)) {
+            tw += ((int)g.adv * scale_q8 + 128) >> 8;
         } else {
-            int uw = (cp > 0x7fu) ? 16 : 10;
-            tw += (uw * scale_q8) >> 8;
+            tw += (10 * scale_q8) >> 8;
         }
         cnt++;
     }
@@ -1066,32 +1020,29 @@ static void wm_draw_aa_tracked(const wm_cv_t *cv, int x0, int y0, int scale_q8, 
                                const char *s, u8 yv, int cb_s, int cr_s, u32 alpha255, int shadow)
 {
     if (!g_wm_font_v2 || !s || !*s || scale_q8 < 64) return;
-    u16 wm_lh = post_rd16(g_wm_font_v2);
-    int out_lh = ((int)wm_lh * scale_q8 + 128) >> 8;
+    u16 lh = post_rd16(g_wm_font_v2);
+    int out_lh = ((int)lh * scale_q8 + 128) >> 8;
     if (cv->orient == WM_ORIENT_LANDSCAPE) {
         if (y0 + out_lh + 8 <= (int)cv->band_y || y0 - 8 >= (int)(cv->band_y + cv->h)) return;
     }
 
+    int inv_s_q8 = 65536 / scale_q8;
     int cx = x0;
     int sh_off = (scale_q8 >= 512) ? (scale_q8 >> 8) : 1;
 
     while (*s) {
-        u16 cp = wm_utf8_next(&s);
+        u16 cp = (u8)*s++;
         wm_glyph_v2_t g;
         const u8 *blob = 0;
-        u16 lh = 0;
-        if (!wm_find_glyph_any(cp, &g, &blob, &lh)) {
-            int uw = (cp > 0x7fu) ? 16 : 10;
-            cx += ((uw * scale_q8) >> 8) + track_px;
+        if (!wm_find_glyph(g_wm_font_v2, cp, &g, &blob, &lh)) {
+            cx += ((10 * scale_q8) >> 8) + track_px;
             continue;
         }
-        int sc = wm_scale_for_font(scale_q8, wm_lh, lh);
         if (g.w > 0u && g.h > 0u) {
-            int inv_s_q8 = 65536 / sc;
-            int dx0 = cx + (((int)g.bx * sc + 128) >> 8);
-            int dy0 = y0 + (((int)g.by * sc + 128) >> 8);
-            int dw  = ((int)g.w * sc + 255) >> 8;
-            int dh  = ((int)g.h * sc + 255) >> 8;
+            int dx0 = cx + (((int)g.bx * scale_q8 + 128) >> 8);
+            int dy0 = y0 + (((int)g.by * scale_q8 + 128) >> 8);
+            int dw  = ((int)g.w * scale_q8 + 255) >> 8;
+            int dh  = ((int)g.h * scale_q8 + 255) >> 8;
             int v0 = dy0, v1 = dy0 + dh;
             if (cv->orient == WM_ORIENT_LANDSCAPE) {
                 if (v0 < (int)cv->band_y) v0 = (int)cv->band_y;
@@ -1125,7 +1076,7 @@ static void wm_draw_aa_tracked(const wm_cv_t *cv, int x0, int y0, int scale_q8, 
                 }
             }
         }
-        cx += (((int)g.adv * sc + 128) >> 8) + track_px;
+        cx += (((int)g.adv * scale_q8 + 128) >> 8) + track_px;
     }
 }
 

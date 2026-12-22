@@ -1,3 +1,4 @@
+#include <assert.h>
 /* Host PC Simulator for NOVAX9-Port v8.2 Chinese Studio UI + Signed Venus Engine Direct-Out JPEG Watermark
  * Renders ALL 8 Chinese pages (放大 & 标准), 8 themes, Pure White Curve, 4x3 Split Shelf & Uncropped Gallery JPEG!
  */
@@ -5,7 +6,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <assert.h>
 
 #include "../src/gx9_ui.h"
 #include "../src/gx9_grade.h"
@@ -18,6 +18,7 @@
 void *fw_fopen(const char *p, const char *m) { return fopen(p, m); }
 int   fw_fclose(void *fp) { return fclose((FILE *)fp); }
 u32   fw_fread(void *b, u32 n, void *fp) { return (u32)fread(b, 1, n, (FILE *)fp); }
+u32   fw_fwrite(const void *b, u32 n, void *fp) { return (u32)fwrite(b, 1, n, (FILE *)fp); }
 int   fw_fsize(void *fp) { long c = ftell((FILE *)fp); fseek((FILE *)fp, 0, SEEK_END); long s = ftell((FILE *)fp); fseek((FILE *)fp, c, SEEK_SET); return (int)s; }
 
 #include "../src/gx9_isp.c"
@@ -230,9 +231,22 @@ static void render_hud_preview(const char *out_ppm, const u32 *bg_live, const gx
     save_ppm_rgba(out_ppm, hud_fb, UI_SCR_W, UI_SCR_H, bg_live);
 }
 
+static int load_nlut_record(const char *nlut_path, u32 rec_idx, u32 out_nodes[729])
+{
+    FILE *f = fopen(nlut_path, "rb");
+    if (!f) return 0;
+    if (fseek(f, (long)(8u + rec_idx * 2212u + 24u), SEEK_SET) != 0) { fclose(f); return 0; }
+    u8 raw[2187];
+    if (fread(raw, 1, 2187, f) != 2187) { fclose(f); return 0; }
+    fclose(f);
+    gx9_cube_pack_hw(out_nodes, raw);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     const char *ui_path   = (argc > 1) ? argv[1] : "out/NOVAUI.BIN";
+    const char *nlut_path = (argc > 2) ? argv[2] : "/Volumes/LUMIX/NOVALUTS.BIN";
     FILE *f = fopen(ui_path, "rb");
     if (!f) { fprintf(stderr, "Cannot open %s\n", ui_path); return 1; }
     fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
@@ -241,7 +255,6 @@ int main(int argc, char **argv)
     fclose(f);
     if (!gx9_ui_init_assets(blob, (u32)sz)) { fprintf(stderr, "Invalid NOVAUI.BIN v4!\n"); return 1; }
     gx9_post_set_aa_font(gx9_ui_get_font_wm());
-    gx9_post_set_cjk_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u));
     gx9_post_set_m43_mask(gx9_ui_get_m43_mask());
     gx9_hud_set_fonts(gx9_ui_get_font_v2(0u), gx9_ui_get_font_v2(1u), gx9_ui_get_font_wm());
     printf("  [INFO] Loaded NOVAUI.BIN v4: font_wm=%s, m43_mask=%s\n",
@@ -319,19 +332,18 @@ int main(int argc, char **argv)
     st.live_exif.fl_ok      = 1u;
 
     st.lut_enabled = 1;
-    st.cat_name_en = "MYLUT";
-    st.cat_name_cn = "我的 LUT";
-    st.cat_color   = RGBA(212, 168, 72, 255);
-    st.film_name   = "My LUT 01";
-    st.is_custom_cube = 1u;
-    st.cur_can_id  = 0u;
+    st.cat_name_en = "FUJI X-TRANS";
+    st.cat_name_cn = "富士胶片";
+    st.cat_color   = RGBA(56, 193, 114, 255);
+    st.film_name   = "Classic Chrome";
+    st.cur_can_id  = gx9_ui_pick_canister(st.cat_name_en, st.film_name, 0);
     st.pos_in_cat  = 1;
-    st.total_in_cat = 4;
+    st.total_in_cat = 10;
     st.is_fav      = 1;
     st.film_wb_ab  = +2;
     st.film_wb_gm  = 0;
     st.cube_count  = 4;
-    st.total_luts  = 4;
+    st.total_luts  = 60;
     st.wm_shots    = 18;
     st.key_ok = 1; st.hud_ok = 1; st.isp_ok = 1; st.grain_ok = 12; st.assets_ok = 1; st.touch_ok = 0;
     st.ram_free_kb = 32;
@@ -339,24 +351,26 @@ int main(int argc, char **argv)
     strcpy(st.clock_str, "18:55");
     strcpy(st.date_str, "'26 12 13");
 
-    const char *tabs[2] = { "★ 收藏", "我的 LUT" };
-    const u32   tids[2] = { 0xffu, 0xfeu };
-    const u16   tcnt[2] = { 1, 4 };
-    for (int i = 0; i < 2; i++) { st.tab_names[i] = tabs[i]; st.tab_ids[i] = tids[i]; st.tab_counts[i] = tcnt[i]; }
-    st.tab_count = 2;
-    st.active_cat = 0xfeu;
+    const char *tabs[9] = { "★ 收藏", "富士胶片", "彩色负片", "电影胶片", "彩色反转", "黑白胶片", "拍立得", "创意风格", "我的 LUT" };
+    const u32   tids[9] = { 0xffu, 0u, 1u, 2u, 3u, 4u, 5u, 6u, 0xfeu };
+    const u16   tcnt[9] = { 4, 10, 12, 8, 8, 6, 6, 6, 0 };
+    for (int i = 0; i < 9; i++) { st.tab_names[i] = tabs[i]; st.tab_ids[i] = tids[i]; st.tab_counts[i] = tcnt[i]; }
+    st.tab_count = 9;
+    st.active_cat = 0;
 
-    static const struct { const char *name; u8 fav; } shelf4[4] = {
-        { "My LUT 01", 1 }, { "Warm Portrait", 0 }, { "Mono 400", 0 }, { "Cine Teal", 0 },
+    static const struct { const char *name; u8 fav; } shelf10[10] = {
+        { "Classic Chrome", 1 }, { "Classic Neg",   1 }, { "Eterna",        1 }, { "Velvia",       0 },
+        { "Provia",         0 }, { "Astia",         0 }, { "ProNeg Hi",     0 }, { "ProNeg Std",   0 },
+        { "Fuji Pro 400H",  1 }, { "Fuji Reala 100",0 },
     };
-    for (u32 i = 0u; i < 4u; i++) {
-        st.shelf_tiles[i].name      = shelf4[i].name;
+    for (u32 i = 0u; i < 10u; i++) {
+        st.shelf_tiles[i].name      = shelf10[i].name;
         st.shelf_tiles[i].slot      = (u16)i;
-        st.shelf_tiles[i].can_id    = 0u;
-        st.shelf_tiles[i].is_fav    = shelf4[i].fav;
+        st.shelf_tiles[i].can_id    = (u8)gx9_ui_pick_canister("FUJI X-TRANS", shelf10[i].name, 0);
+        st.shelf_tiles[i].is_fav    = shelf10[i].fav;
         st.shelf_tiles[i].is_active = (i == 0u) ? 1u : 0u;
     }
-    st.shelf_tile_count  = 4u;
+    st.shelf_tile_count  = 10u;
     st.shelf_page        = 0u;
     st.shelf_pages       = 1u;
     st.shelf_sel_in_page = 0u;
@@ -364,8 +378,9 @@ int main(int argc, char **argv)
     st.prefs.ui_scale    = UI_SCALE_LARGE;
     st.prefs.lang        = UI_LANG_CN;
 
-    /* Pure custom-LUT preview: use the synthetic 9x9x9 table built above (no built-in LUT pack). */
-    printf("  [INFO] Using synthetic 9x9x9 LUT table for UI preview\n");
+    /* Load REAL Classic Chrome 9x9x9 3D LUT from NOVALUTS.BIN (rec 276) so tone curve is 100% authentic! */
+    int loaded_real = load_nlut_record(nlut_path, 276u, raw_nodes);
+    printf("  [INFO] Loaded real Classic Chrome LUT from %s: %s\n", nlut_path, loaded_real ? "YES" : "fallback identity");
 
     /* Strong HSL adjustments for v9.0 Broadcast Vectorscope + live 24-ColorChecker visual proof! */
     st.rec.hsl_h[0] = +7; st.rec.hsl_s[0] = +8; st.rec.hsl_l[0] = +3;
@@ -381,69 +396,41 @@ int main(int argc, char **argv)
 
     /* Verify touch hit-test on ALL v11.0 elements (9-row Display + Minimal HUD + clean 5-row Tools)! */
     gx9_ui_hit_t hit;
-    st.page = UI_PAGE_FINETUNE; st.ft_row = 0u; st.ft_scroll = 0u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_ROW || hit.param != 6u) { fprintf(stderr, "Touch FAIL: Texture CNR toggle row 6"); return 2; }
-    st.ft_scroll = 1u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Texture vignette slider row 7"); return 2; }
-    st.ft_scroll = 2u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_ROW || hit.param != 8u) { fprintf(stderr, "Touch FAIL: Texture cool edge toggle row 8"); return 2; }
-    st.ft_scroll = 3u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 9u) { fprintf(stderr, "Touch FAIL: Texture halation slider row 9"); return 2; }
-    if (!gx9_ui_hit_test(&st, 860, 200, &hit) || hit.kind != UI_HIT_ROW || hit.param < 100u || hit.param > 103u) { fprintf(stderr, "Touch FAIL: Texture scrollbar"); return 2; }
-    if (!gx9_ui_hit_test(&st, 500, 375 + 8, &hit) || hit.kind != UI_HIT_FT_BTN || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Texture save button"); return 2; }
-    if (!gx9_ui_hit_test(&st, 700, 375 + 8, &hit) || hit.kind != UI_HIT_FT_BTN || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Texture reset button"); return 2; }
-    st.page = UI_PAGE_ADJUST; st.adj_row = 0u; st.adj_scroll = 0u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 0 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Adjust palette row 0"); return 2; }
-    st.adj_scroll = 1u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Adjust tone curve row 7"); return 2; }
-    st.page = UI_PAGE_STUDIO;
-    if (!gx9_ui_hit_test(&st, 500, 80, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Palette HSL card"); return 2; }
-    if (!gx9_ui_hit_test(&st, 500, 300, &hit) || hit.kind != UI_HIT_ROW || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Palette 3-way wheel card"); return 2; }
-    st.page = UI_PAGE_COLOR;
-    if (!gx9_ui_hit_test(&st, 200, 180, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Color wheel 0"); return 2; }
     st.page = UI_PAGE_SHELF;
     if (!gx9_ui_hit_test(&st, 80, 70, &hit) || hit.kind != UI_HIT_SHELF_TAB || hit.param != 0u) { fprintf(stderr, "Touch FAIL: left shelf fav tab 0\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 300, 100, &hit) || hit.kind != UI_HIT_SHELF_TILE || hit.param != 0u) { fprintf(stderr, "Touch FAIL: 4x3 tile 0\n"); return 2; }
-    st.page = UI_PAGE_INTERFACE; st.iface_scroll = 0u;
+    st.page = UI_PAGE_INTERFACE;
     if (!gx9_ui_hit_test(&st, 450, 70, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Display row 0 Language\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 450, 54 + 4 * 64 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: Display row 4 LCD Match entry -> CAL\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 450, 54 + 5 * 64 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 5u) { fprintf(stderr, "Touch FAIL: Display row 5 Animation\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 30, 20, &hit) || hit.kind != UI_HIT_BACK) { fprintf(stderr, "Touch FAIL: Display header Back\n"); return 2; }
-    st.page = UI_PAGE_CAL;
-    if (!gx9_ui_hit_test(&st, 30, 20, &hit) || hit.kind != UI_HIT_BACK) { fprintf(stderr, "Touch FAIL: CAL header Back\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 450, 54 + 3 * 64 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 3u) { fprintf(stderr, "Touch FAIL: Display row 3 Minimal HUD\n"); return 2; }
+    for(unsigned j=0;j<6;j++)assert(gx9_ui_hit_test(&st,790,54+j*64+24,&hit) && hit.kind==UI_HIT_ROW && hit.param==j);
     st.page = UI_PAGE_PERSONAL;
-    if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 82 + 56, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: personal theme swatch 7\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 98 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: personal watermark row 2\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 450, 54 + 2 * 98 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: Personal row 2 WM Editor\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 82 + 56, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: theme swatch 7\n"); return 2; }
     st.page = UI_PAGE_TOOLS;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: Tools row 2 Assist entry\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 500, 54 + 1 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Tools row 1 LCD Match entry -> CAL\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, 30, 20, &hit) || hit.kind != UI_HIT_BACK) { fprintf(stderr, "Touch FAIL: Tools header Back\n"); return 2; }
-    st.page = UI_PAGE_ASSIST;
-    for (u32 row = 0u; row < 5u; row++) {
-        if (!gx9_ui_hit_test(&st, 500, 54 + (int)row * 78 + 30, &hit) || hit.kind != UI_HIT_ROW || hit.param != row) {
-            fprintf(stderr, "Touch FAIL: Assist row %u\n", row); return 2;
-        }
+    for(int j=0;j<4;j++)assert(gx9_ui_hit_test(&st,500,54+j*96+22,&hit)&&hit.kind==UI_HIT_ROW&&hit.param==j);
+    st.page=UI_PAGE_ASSIST;
+    for(int g=0;g<2;g++){
+     st.page=g?UI_PAGE_GRID:UI_PAGE_ASSIST;
+     for(int j=0;j<5;j++)assert(gx9_ui_hit_test(&st,500,54+j*78+22,&hit)&&hit.kind==UI_HIT_ROW&&hit.param==j);
     }
-    st.page = UI_PAGE_GRID;
-    for (u32 row = 0u; row < HUD_GRID_COUNT; row++) {
-        if (!gx9_ui_hit_test(&st, 500, 54 + (int)row * 78 + 30, &hit) || hit.kind != UI_HIT_ROW || hit.param != row) {
-            fprintf(stderr, "Touch FAIL: Grid row %u\n", row); return 2;
-        }
-    }
-    printf("  [PASS] Assist (5 rows) + Grid (5 rows) touch hit-test verified!\n");
-    st.page = UI_PAGE_TOOLS;
+    st.page=UI_PAGE_HOME;
+    unsigned pages[]={UI_PAGE_FINETUNE,UI_PAGE_SHELF,UI_PAGE_PERSONAL,UI_PAGE_ASSIST,UI_PAGE_ADJUST,UI_PAGE_TOOLS};
+    for(int i=0;i<6;i++)assert(gx9_ui_hit_test(&st,398+i%3*182,145+i/3*196,&hit)&&hit.kind==UI_HIT_OPEN_PAGE&&hit.param==pages[i]);
+    st.page=UI_PAGE_FINETUNE;st.ft_scroll=2;
+    assert(gx9_ui_hit_test(&st,790,350,&hit)&&hit.param==8&&hit.kind==UI_HIT_ROW);st.ft_scroll=0;
+    st.page=UI_PAGE_CAL;
+    if (!gx9_ui_hit_test(&st,825,412,&hit)||hit.param!=5||hit.val_pct!=100)return 22;
+    if (!gx9_ui_hit_test(&st,406,317,&hit)||hit.param!=23)return 23;
+    if(cal_rgb(&st.cal,115,82,68)!=0x735244ffu)return 24;
     st.peek = 1u;
-    st.peek_count = 2u;
-    st.peek_sel_vis = 0u;
-    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60, (int)PEEK_Y + 20, &hit) || hit.kind != UI_HIT_PEEK_CAT) { fprintf(stderr, "Touch FAIL: peek category\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60, (int)PEEK_Y + 52 + 48 + 20, &hit) || hit.kind != UI_HIT_PEEK_ITEM || hit.param != 1u) { fprintf(stderr, "Touch FAIL: peek item 1\n"); return 2; }
-    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60, (int)PEEK_Y + 405, &hit) || hit.kind != UI_HIT_PEEK_FT) { fprintf(stderr, "Touch FAIL: peek fine-tune\n"); return 2; }
+    st.peek_count = 4u;
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60,  (int)PEEK_Y + 20, &hit) || hit.kind != UI_HIT_PEEK_CAT) { fprintf(stderr, "Touch FAIL: peek cat\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, (int)PEEK_X + 60,  (int)PEEK_Y + 52 + 20, &hit) || hit.kind != UI_HIT_PEEK_ITEM) { fprintf(stderr, "Touch FAIL: peek item\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 400, 200, &hit) || hit.kind != UI_HIT_PEEK) { fprintf(stderr, "Touch FAIL: peek return\n"); return 2; }
     st.peek = 0u;
-    printf("  [PASS] v14.1 Full-screen touch hit-test verified (Display + Tools + Fn1 Peek bar)!\n");
+    printf("  [PASS] v15.1 Full-screen touch hit-test verified (Display + Personal + Tools + Vertical Peek)!\n");
 
-    /* === Render ALL v14.1 Visual Verification Previews === */
+    /* === Render ALL v15.0 RC2 Visual Verification Previews === */
     static u32 live_bg_clean[UI_SCR_W * UI_SCR_H];
     memcpy(live_bg_clean, live_bg, sizeof(live_bg_clean));
 
@@ -478,7 +465,7 @@ int main(int argc, char **argv)
     strcpy(hst.mode_str,  "A");
     strcpy(hst.af_str,    "AFS");
     strcpy(hst.wb_str,    "AWB");
-    strcpy(hst.film_name, "My LUT 01");
+    strcpy(hst.film_name, "Classic Chrome");
     strcpy(hst.clock_str, "20:16");
     hst.exif.av_apex256 = 512;   /* F2.0 */
     hst.exif.tv_apex256 = 1792;  /* 1/125 */
@@ -486,98 +473,83 @@ int main(int argc, char **argv)
     hst.exif.fl100      = 2000u; /* 20mm */
     hst.exif.av_ok = hst.exif.tv_ok = hst.exif.iso_ok = hst.exif.fl_ok = 1u;
 
-    /* v15 HUD: native histogram layer preserved (no self-drawn HUD histogram) */
     render_hud_preview("out/v14_hud_normal.ppm", live_bg, &hst);
 
-    /* 40-group (4 orientations x 2 Fn states x 5 grids) partial-axis vs full-frame HUD consistency */
     {
-        static u32 off[864 * 480], on[864 * 480];
-        gx9_hud_state_t test = hst;
-        int oris[] = { 1, 3, 6, 8 };
-        static u32 tile[864 * 16];
-        for (int o = 0; o < 4; o++) for (int f = 0; f < 2; f++) for (int g = 0; g < 5; g++) {
-            test.level_ori = (u8)oris[o]; test.level_valid = 1; test.hud_grid = (u8)g; test.fn_drawer_open = (u8)f;
-            test.roll10 = 90; test.pitch10 = -140; gx9_hud_render_full(&test, off);
-            test.roll10 = -90; test.pitch10 = 0; gx9_hud_render_full(&test, on);
-            u32 r[2][4]; assert(gx9_hud_level_axis_rects(&test, r[0], r[1]));
-            for (int k = 0; k < 2; k++) {
-                u32 x = r[k][0], y = r[k][1], w = r[k][2], h = r[k][3];
-                assert(w * h <= 864u * 16u && x + w <= 864u && y + h <= 480u);
-                gx9_hud_render_level_rect(&test, x, y, w, h, tile);
-                for (u32 j = 0u; j < h; j++) memcpy(off + (y + j) * 864u + x, tile + w * j, 4u * w);
+        static u32 off[864*480],on[864*480];
+        gx9_hud_state_t test=hst;
+        int oris[]={1,3,6,8};static u32 tile[864*16];
+        for(int o=0;o<4;o++)for(int f=0;f<2;f++)for(int g=0;g<5;g++){
+            test.level_ori=oris[o];test.level_valid=1;test.hud_grid=g;test.fn_drawer_open=f;
+            test.roll10=90;test.pitch10=-140;gx9_hud_render_full(&test,off);
+            test.roll10=-90;test.pitch10=0;gx9_hud_render_full(&test,on);
+            u32 r[2][4];assert(gx9_hud_level_axis_rects(&test,r[0],r[1]));
+            for(int k=0;k<2;k++){
+              u32 x=r[k][0],y=r[k][1],w=r[k][2],h=r[k][3];
+              assert(w*h<=864*16&&x+w<=864&&y+h<=480);
+              gx9_hud_render_level_rect(&test,x,y,w,h,tile);
+              for(int j=0;j<h;j++)memcpy(off+(y+j)*864+x,tile+w*j,4*w);
             }
-            for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
-                fprintf(stderr, "axis mismatch ori=%d fn=%d grid=%d pos=%d,%d %x %x\n",
-                        oris[o], f, g, i % 864, i / 864, off[i], on[i]);
-                return 66;
+            for(int i=0;i<864*480;i++)if(off[i]!=on[i]){
+              fprintf(stderr,"axis mismatch ori=%d fn=%d grid=%d pos=%d,%d %x %x\n",oris[o],f,g,i%864,i/864,off[i],on[i]);return 66;
             }
         }
-        puts("  [PASS] 40 HUD partial/full refresh comparisons (4 ori x 2 Fn x 5 grids)");
-        test = hst;
-        for (int fn = 0; fn <= 1; fn++) {
-            test.fn_drawer_open = (u8)fn; test.level_valid = 0; test.level_ori = 1;
-            gx9_hud_render_full(&test, off);
-            test.level_valid = 1;
-            for (int t = -1800; t <= 1800; t += 150) {
-                test.roll10 = t; test.pitch10 = -t;
-                gx9_hud_render_full(&test, on);
-                int bottom = 0, right = 0;
-                for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
-                    int x = i % 864, y = i / 864;
-                    if (x >= 240 && x <= 624 && y >= 402 && y <= 437) bottom++;
-                    else if (!fn && x >= 752 && x <= 796 && y >= 50 && y <= 347) right++;
+        puts("PASS 40 HUD partial/full refresh comparisons");test=hst;
+        for(int fn=0;fn<=1;fn++){
+            test.fn_drawer_open=fn;test.level_valid=0;test.level_ori=1;
+            gx9_hud_render_full(&test,off);
+            test.level_valid=1;
+            for(int t=-1800;t<=1800;t+=150){
+                test.roll10=t;test.pitch10=-t;
+                gx9_hud_render_full(&test,on);
+                int bottom=0,right=0;
+                for(int i=0;i<864*480;i++) if(off[i]!=on[i]){
+                    int x=i%864,y=i/864;
+                    if(x>=240&&x<=624&&y>=402&&y<=437)bottom++;
+                    else if(!fn&&x>=752&&x<=796&&y>=50&&y<=347)right++;
                     else assert(0);
                 }
-                assert(bottom > 100 && (fn ? right == 0 : right > 100));
+                assert(bottom>100 && (fn?right==0:right>100));
             }
         }
-        test.fn_drawer_open = 0; test.level_valid = 0; test.level_ori = 8;
-        gx9_hud_render_full(&test, off);
-        test.level_valid = 1; test.roll10 = 38; test.pitch10 = -25;
-        gx9_hud_render_full(&test, on);
-        int p8_left = 0, p8_bot = 0;
-        for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
-            int x = i % 864, y = i / 864;
-            if (x >= 56 && x <= 100 && y >= 66 && y <= 414) p8_left++;
-            else if (x >= 240 && x <= 624 && y >= 402 && y <= 437) p8_bot++;
+        /* Portrait CCW (ori=8): vertical roll bar on LCD left (x=58..98, y=68..412) + horizontal pitch bar on LCD bottom */
+        test.fn_drawer_open=0; test.level_valid=0; test.level_ori=8;
+        gx9_hud_render_full(&test,off);
+        test.level_valid=1; test.roll10=38; test.pitch10=-25;
+        gx9_hud_render_full(&test,on);
+        int p8_left=0, p8_bot=0;
+        for(int i=0;i<864*480;i++) if(off[i]!=on[i]){
+            int x=i%864,y=i/864;
+            if(x>=56&&x<=100&&y>=66&&y<=414) p8_left++;
+            else if(x>=240&&x<=624&&y>=402&&y<=437) p8_bot++;
             else assert(0);
         }
-        assert(p8_left > 100 && p8_bot > 100);
-        test.fn_drawer_open = 0; test.level_valid = 0; test.level_ori = 6;
-        gx9_hud_render_full(&test, off);
-        test.level_valid = 1; test.roll10 = -38; test.pitch10 = 25;
-        gx9_hud_render_full(&test, on);
-        int p6_top = 0, p6_right = 0;
-        for (int i = 0; i < 864 * 480; i++) if (off[i] != on[i]) {
-            int x = i % 864, y = i / 864;
-            if (x >= 240 && x <= 624 && y >= 40 && y <= 76) p6_top++;
-            else if (x >= 752 && x <= 796 && y >= 50 && y <= 347) p6_right++;
+        assert(p8_left>100 && p8_bot>100);
+        /* Portrait CW (ori=6): horizontal pitch bar on LCD top (y=40..76) + vertical roll bar on LCD right */
+        test.fn_drawer_open=0; test.level_valid=0; test.level_ori=6;
+        gx9_hud_render_full(&test,off);
+        test.level_valid=1; test.roll10=-38; test.pitch10=25;
+        gx9_hud_render_full(&test,on);
+        int p6_top=0, p6_right=0;
+        for(int i=0;i<864*480;i++) if(off[i]!=on[i]){
+            int x=i%864,y=i/864;
+            if(x>=240&&x<=624&&y>=40&&y<=76) p6_top++;
+            else if(x>=752&&x<=796&&y>=50&&y<=347) p6_right++;
             else assert(0);
         }
-        assert(p6_top > 100 && p6_right > 100);
-        puts("  [PASS] level confines, portrait orientations (ori=6/8) and Fn drawer");
+        assert(p6_top>100 && p6_right>100);
+        puts("PASS level confines, portrait orientations (ori=6/8) and Fn drawer");
     }
-    /* Composition grid visibility + 48px pillarbox preservation */
-    {
-        static u32 g0[864 * 480], g1[864 * 480], g2[864 * 480], g3[864 * 480], g4[864 * 480];
-        gx9_hud_state_t gs = hst; gs.level_valid = 0; gs.fn_drawer_open = 0;
-        gs.hud_grid = HUD_GRID_OFF;    gx9_hud_render_full(&gs, g0);
-        gs.hud_grid = HUD_GRID_THIRDS; gx9_hud_render_full(&gs, g1);
-        gs.hud_grid = HUD_GRID_GRID16; gx9_hud_render_full(&gs, g2);
-        gs.hud_grid = HUD_GRID_DIAG;   gx9_hud_render_full(&gs, g3);
-        gs.hud_grid = HUD_GRID_GOLDEN; gx9_hud_render_full(&gs, g4);
-        assert((g1[200 * 864 + 304] & 0xffu) > 0 && g1[200 * 864 + 560] != g0[200 * 864 + 560]);
-        assert((g2[200 * 864 + 240] & 0xffu) > 0 && (g2[240 * 864 + 500] & 0xffu) > 0);
-        assert((g4[200 * 864 + 341] & 0xffu) > 0 && (g4[297 * 864 + 500] & 0xffu) > 0);
-        assert((g3[240 * 864 + (48 + (240 * 767 + 239) / 479)] & 0xffu) > 0);
-        for (u32 y = 0u; y < 480u; y++) {
-            for (u32 x = 0u; x < 48u; x++) assert(g1[y * 864 + x] == g0[y * 864 + x]);
-            for (u32 x = 816u; x < 864u; x++) assert(g4[y * 864 + x] == g0[y * 864 + x]);
-        }
-        puts("  [PASS] composition grids render on 4:3 HUD, respect 48px pillarbox and Fn yield");
-    }
-
-    /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV */
+    hst.level_valid=1; hst.level_ori=1;
+    render_hud_preview("out/level.ppm",live_bg,&hst);
+    hst.roll10=-38;hst.pitch10=23;
+    render_hud_preview("out/tilt.ppm",live_bg,&hst);
+    hst.level_ori=8; hst.roll10=45; hst.pitch10=-30;
+    render_hud_preview("out/level_port8.ppm",live_bg,&hst);
+    hst.level_ori=6; hst.roll10=-45; hst.pitch10=30;
+    render_hud_preview("out/level_port6.ppm",live_bg,&hst);
+    hst.level_valid=0; hst.level_ori=0;
+    /* S mode: Shutter ONLY underline + AFC + RAW + 5200K + Flash AUTO + Center metering + +1.0 EV + Vignette -5 */
     hst.mode_kind = HUD_MODE_S; strcpy(hst.mode_str, "S");
     strcpy(hst.af_str, "AFC"); hst.is_mf = 0u;
     hst.qual_mode = HUD_QUAL_RAW; strcpy(hst.wb_str, "5200K");
@@ -591,6 +563,11 @@ int main(int argc, char **argv)
     hst.flash_mode = HUD_FLASH_ON; hst.meter_mode = HUD_METER_SPOT;
     hst.ev_thirds = 5; hst.bat_pct = 16u; hst.shots_left = 9999;
     render_hud_preview("out/v14_hud_M.ppm", live_bg, &hst);
+    for(int step=-6;step<=6;step++){
+        char name[48];snprintf(name,sizeof name,"out/meter_%02d.ppm",step+6);
+        hst.ev_thirds=step;
+        render_hud_preview(name,live_bg,&hst);
+    }
 
     /* Expanded native Fn4..Fn8 drawer auto-yield preview (right x=708..863 untouched, histogram shifts cleanly!) */
     static u32 live_bg_fn[UI_SCR_W * UI_SCR_H];
@@ -622,11 +599,15 @@ int main(int argc, char **argv)
                               WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
     gx9_wm_cfg_t wm_slim  = { 1, WM_STYLE_FUJI_WHITE,  WM_POS_BR, WM_CONTENT_GX9_FILM, WM_SIZE_MEDIUM,
                               WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
-    sim_jpeg_photo_orient("out/v11_wm_hassy_land.ppm", &wm_hassy, -6, "My LUT 01", WM_ORIENT_LANDSCAPE);
-    sim_jpeg_photo_orient("out/v11_wm_hassy_port.ppm", &wm_hassy, -6, "My LUT 01", WM_ORIENT_PORTRAIT_CW);
-    sim_jpeg_photo_orient("out/v11_wm_fuji_land.ppm",  &wm_slim,  -5, "My LUT 01", WM_ORIENT_LANDSCAPE);
-    sim_jpeg_photo_orient("out/v11_wm_fuji_port.ppm",  &wm_slim,  -5, "My LUT 01", WM_ORIENT_PORTRAIT_CCW);
+    sim_jpeg_photo_orient("out/v11_wm_hassy_land.ppm", &wm_hassy, -6, "Classic Chrome", WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v11_wm_hassy_port.ppm", &wm_hassy, -6, "Classic Chrome", WM_ORIENT_PORTRAIT_CW);
+    sim_jpeg_photo_orient("out/v11_wm_fuji_land.ppm",  &wm_slim,  -5, "Classic Chrome", WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v11_wm_fuji_port.ppm",  &wm_slim,  -5, "Classic Chrome", WM_ORIENT_PORTRAIT_CCW);
 
+    wm_hassy.pos=WM_POS_BL;
+    sim_jpeg_photo_orient("out/v15lumix.ppm",&wm_hassy,0,"",WM_ORIENT_LANDSCAPE);
+    sim_jpeg_photo_orient("out/v15portrait.ppm",&wm_hassy,0,"",WM_ORIENT_PORTRAIT_CCW);
+    wm_hassy.pos=WM_POS_BR;
     /* Explicit 2-band (two_band_sym=1) circle & grid aspect-ratio proof (exact real-camera 20MP band split!) */
     {
         u32 cw = 1200u, ch = 900u, half = ch >> 1;
@@ -652,7 +633,7 @@ int main(int argc, char **argv)
             gx9_post_render_gallery_band(sy + by * cw, sc + by * cw, cw, by, half,
                                          dy + by * cw, dc + by * cw, 0u, cw, half, cw, by, ch, &wm_hassy, &g2);
             gx9_post_apply_watermark_orient(dy + by * cw, dc + by * cw, 0u, cw, half, cw, by, ch,
-                                            &wm_hassy, &g2, "My LUT 01", "'26 12 15", &ex2, WM_ORIENT_LANDSCAPE);
+                                            &wm_hassy, &g2, "Classic Chrome", "'26 12 15", &ex2, WM_ORIENT_LANDSCAPE);
         }
         FILE *fp = fopen("out/v12_wm_2band_circle.ppm", "wb");
         fprintf(fp, "P6\n%u %u\n255\n", cw, ch);
@@ -661,28 +642,50 @@ int main(int argc, char **argv)
         free(sy); free(sc); free(dy); free(dc);
     }
 
-    /* 2b. UI Pages: Home (custom LUT card) & LUT Library (4x3 grid) */
-    st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_FILM;
-    render_full(&st, "out/v12_ui_home.ppm", NULL);
-    st.page = UI_PAGE_SHELF; st.shelf_focus_cat = 0u; st.shelf_sel_in_page = 0u;
-    render_full(&st, "out/v12_ui_shelf.ppm", NULL);
-
-    /* 3. UI Page: Display Settings (Brighter 8 Themes + Row 5 = 极简取景 HUD 开启 + Miniature 3:2 Preview!) */
-    st.page = UI_PAGE_INTERFACE; st.iface_row = 5u; st.iface_scroll = 1u;
+    /* 3. UI Page: Display Settings (6 rows without UI Scale; Row 4 = HUD 水平仪) */
+    st.page = UI_PAGE_INTERFACE; st.hud_level_on=1; st.iface_row = 4u; st.iface_scroll = 0u;
     st.prefs.lang = UI_LANG_CN; st.prefs.custom_hud_on = 1u;
     render_full(&st, "out/v11_ui_display_hud.ppm", NULL);
 
-    /* 4. UI Page: Tools with NOVA GX9 card + SD capacity ring + 5-row tool list */
+    /* 4. UI Page: Clean 5-Row Tools (LUT Mgr / Assist / Backup / Temp Off / LCD Cal) */
     st.page = UI_PAGE_TOOLS; st.tools_row = 1u;
-    st.sd_free_mb = 90000u; st.sd_total_mb = 120000u;
-    render_full(&st, "out/v11_ui_tools_5row.ppm", NULL);
+    render_full(&st, "out/v15tools.ppm", NULL);
+    gx9_ui_hit_t ch;
+    assert(gx9_ui_hit_test(&st,570,391,&ch) && ch.kind==UI_HIT_ROW && ch.param==3);
+    st.page=UI_PAGE_CAL;st.cal.row=3;st.cal.patch=1;
+    assert(gx9_ui_hit_test(&st,400,300,&ch) && ch.kind==UI_HIT_ROW && ch.param==23);
+    assert(gx9_ui_hit_test(&st,830,390,&ch) && ch.kind==UI_HIT_SLIDER && ch.param==5 && ch.val_pct==100);
+    assert(!gx9_ui_hit_test(&st,815,20,&ch));
+#ifdef GX9_EXPERIMENT
+    st.cal.live=1;
+    assert(gx9_ui_hit_test(&st,830,390,&ch) && ch.param==5);
+    render_full(&st,"out/v15lcd.ppm",NULL);
+    st.cal.live=0;
+#endif
+    st.cal.v[3]=-17;st.cal.v[4]=12;
+    render_full(&st,"out/v15cal.ppm",NULL);
+    st.cal.scroll=9;st.cal.row=12;
+    assert(gx9_ui_hit_test(&st,830,390,&ch) && ch.param==14);
+    render_full(&st,"out/v15rgb.ppm",NULL);
+    st.cal.scroll=0;st.cal.row=3;
+    st.cal.zoom=1;st.cal.v[3]=7;
+    render_full(&st,"out/v15zoom.ppm",NULL);
 
+    st.page = UI_PAGE_RENAME;
+    st.rename.cube_idx = 0u;
+    st.rename.key = 39u;
+    st.rename.orig = "Leica_M9_VIVID";
+    strcpy(st.rename.edit, "LEICA M9");
+    assert(gx9_ui_hit_test(&st, 810, 371, &ch) && ch.kind == UI_HIT_ROW && ch.param == 39u);
+    render_full(&st, "out/v15_2_rename.ppm", NULL);
     /* 5. UI Page: Watermark Editor (Equal 3-Side Narrow Frame Preview!) */
     st.page = UI_PAGE_WATERMARK; st.wm_row = 1u; st.wm_scroll = 0u;
     st.wm.style = WM_STYLE_HASSY_WHITE;
-    render_full(&st, "out/v11_ui_wm_preview.ppm", NULL);
+    st.wm_row=2;st.logo=1;st.lut_enabled=0;
+    render_full(&st, "out/v15wm.ppm", NULL);
+    st.lut_enabled=1;
 
-    /* 6. v14.1 Fn1 Fullscreen Film Preview Bar (720x52 over clean photo backdrop) */
+    /* 6. v15.1 Left Semi-Transparent Vertical LUT Preview List over clean photo backdrop */
     {
         static u32 peek_ovl[UI_SCR_W * UI_SCR_H];
         static u32 peek_bar[PEEK_W * PEEK_H];
@@ -690,13 +693,19 @@ int main(int argc, char **argv)
         gx9_ui_state_t pst = st;
         pst.peek = 1u;
         pst.lut_enabled = 1u;
-        pst.film_name = "My LUT 01";
-        pst.cat_name_en = "MYLUTS";
-        pst.pos_in_cat = 3u; pst.total_in_cat = 8u;
-        pst.peek_count = 7u; pst.peek_sel_vis = 2u;
-        pst.peek_names[0] = "My LUT 01"; pst.peek_names[1] = "My LUT 02"; pst.peek_names[2] = "My LUT 03";
-        pst.peek_names[3] = "My LUT 04"; pst.peek_names[4] = "My LUT 05"; pst.peek_names[5] = "My LUT 06";
-        pst.peek_names[6] = "My LUT 07";
+        pst.cat_name_en = "CUSTOM .CUBE";
+        pst.pos_in_cat = 3u;
+        pst.total_in_cat = 8u;
+        pst.peek_count = 7u;
+        pst.peek_sel_vis = 2u;
+        pst.peek_names[0] = "PT400SP V3";
+        pst.peek_names[1] = "5207E V3";
+        pst.peek_names[2] = "5219T V2 Plady";
+        pst.peek_names[3] = "CCV2-Plady";
+        pst.peek_names[4] = "CNV2-Plady";
+        pst.peek_names[5] = "GR3-N-V3 Plady";
+        pst.peek_names[6] = "Gold200";
+        pst.film_name = "5219T V2 Plady";
         pst.rec.strength = 85u;
         pst.prefs.lang = UI_LANG_CN;
         gx9_ui_render_peek_bar(&pst, peek_bar);
@@ -705,133 +714,139 @@ int main(int argc, char **argv)
                 peek_ovl[(PEEK_Y + y) * UI_SCR_W + (PEEK_X + x)] = peek_bar[y * PEEK_W + x];
             }
         }
-        save_ppm_rgba("out/v14_fn1_peek.ppm", peek_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
+        save_ppm_rgba("out/v15_1_peek_vertical.ppm", peek_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
     }
 
-    /* 7. v14.1 Home Page (Fn1 Preview keycap) & Adjust Page (Vignette direction cue) */
+    /* 7. v15.1 Home (Split Shelf+Personal), Fine-Tune (w/ Grain+Halation+Strength), Personal, LUT Manager */
     st.page = UI_PAGE_HOME; st.home_focus = HOME_FOCUS_SHELF; st.prefs.lang = UI_LANG_CN;
-    st.cube_count = 8u; st.cube_enabled_count = 8u; st.total_luts = 8u; st.rec.halation = 4u;
-    render_full(&st, "out/v13_ui_home_fn1.ppm", NULL);
-    st.page = UI_PAGE_PERSONAL; st.personal_row = 0u;
-    render_full(&st, "out/v15_port_personal.ppm", NULL);
-    st.page = UI_PAGE_FINETUNE; st.ft_row = 4u;
-    render_full(&st, "out/v15_port_finetune.ppm", NULL);
-    st.page = UI_PAGE_CAL; st.cal.row = 3u; st.cal.patch = 1u; st.cal.v[3] = -17; st.cal.v[4] = 12;
-    render_full(&st, "out/v15_port_cal.ppm", NULL);
-    st.cal.zoom = 1u;
-    render_full(&st, "out/v15_port_cal_zoom.ppm", NULL);
-    st.cal.zoom = 0u;
-    st.page = UI_PAGE_ADJUST; st.adj_row = 7u; st.adj_scroll = 1u; st.prefs.lang = UI_LANG_EN;
-    render_full(&st, "out/v13_ui_adjust_vig_en.ppm", NULL);
-
-    /* v15.3 pages: Texture (10 rows incl global vignette/cool edge + per-roll halation), Palette / Studio,
-     * 3-way Color Grading, Interface LCD Match entry (row 4 -> CAL), HUD edge level */
-    st.prefs.lang = UI_LANG_CN;
-    gx9_fx.value[FX_ROLL] = 4; gx9_fx.value[FX_DENSITY] = 3; gx9_fx.value[FX_HDF] = 5;
-    gx9_fx.value[FX_DYNAMIC] = 1; gx9_fx.value[FX_WHEEL+0] = 4; gx9_fx.value[FX_WHEEL+1] = -3;
-    gx9_fx.value[FX_WHEEL+2] = -2; gx9_fx.value[FX_WHEEL+3] = 3;
-    gx9_fx.value[FX_WHEEL+4] = 2; gx9_fx.value[FX_WHEEL+5] = -4; gx9_fx.value[FX_CNR] = 1;
-    st.page = UI_PAGE_FINETUNE; st.ft_row = 8u; st.ft_scroll = 3u;
-    st.rec.vignette = -4; st.cool_edge = 5u; st.rec.halation = 5u;
-    render_full(&st, "out/v152_ui_texture.ppm", NULL);
-    st.ft_row = 0u; st.ft_scroll = 0u;
-    render_full(&st, "out/v153_ui_texture.ppm", NULL);
-    st.page = UI_PAGE_STUDIO; st.studio_row = 0u;
-    render_full(&st, "out/v152_ui_studio.ppm", NULL);
-    st.page = UI_PAGE_STUDIO; st.studio_row = 1u;
-    render_full(&st, "out/v152_ui_studio_color_entry.ppm", NULL);
-    st.page = UI_PAGE_COLOR; st.fx_row = 1u;
-    render_full(&st, "out/v152_ui_color.ppm", NULL);
-    st.page = UI_PAGE_INTERFACE; st.iface_row = 4u; st.hud_level_on = 1u;
-    render_full(&st, "out/v152_ui_interface_calentry.ppm", NULL);
-    hst.level_valid = 1u; hst.level_ori = 1u; hst.roll10 = 0; hst.pitch10 = 0;
-    render_hud_preview("out/v152_hud_level.ppm", live_bg, &hst);
-    hst.roll10 = 8; hst.pitch10 = -12;
-    render_hud_preview("out/v152_hud_level_off.ppm", live_bg, &hst);
-
-    /* v15.3 P1 pages: Assist + Composition Grid; plus HUD grid preview */
-    st.page = UI_PAGE_ASSIST; st.hud_grid = HUD_GRID_THIRDS; st.hud_level_on = 1u;
-    st.assist_row = 0u; st.assist_mode = ASSIST_FALSE_COLOR;
-    render_full(&st, "out/assist.ppm", NULL);
-    st.page = UI_PAGE_GRID; st.hud_grid = HUD_GRID_THIRDS; st.grid_row = 1u;
-    render_full(&st, "out/grid.ppm", NULL);
-    hst.hud_grid = HUD_GRID_GOLDEN; hst.level_valid = 1u; hst.level_ori = 1u;
-    hst.roll10 = 0; hst.pitch10 = 0;
-    render_hud_preview("out/hud_grid_golden.ppm", live_bg, &hst);
-    hst.hud_grid = HUD_GRID_THIRDS;
-    render_hud_preview("out/hud_grid_thirds.ppm", live_bg, &hst);
-
-    /* v15.3 P2: Control Center 3x3 render, alpha-scaled peek slice & left+right dual panel preview */
+    st.cube_count = 8u; st.cube_enabled_count = 6u; st.rec.halation = 4u;
+    gx9_fx.value[FX_DENSITY] = +3; gx9_fx.value[FX_HDF] = 2;
+    render_full(&st, "out/v15_1_home.ppm", NULL);
+    /* RC3 Home EN + CN max-width stress test (centered desc + live params, zero overflow) */
+    st.prefs.lang = UI_LANG_EN;
+    render_full(&st, "out/v15_3_rc3_home_en.ppm", NULL);
     {
-        static u32 cc_band[CC_W * 16];
-        static u32 cc_ovl[UI_SCR_W * UI_SCR_H];
-        static u32 dual_ovl[UI_SCR_W * UI_SCR_H];
-        static u32 peek_band[PEEK_W * 16];
-        gx9_ui_state_t cst = st;
-        cst.prefs.theme = UI_THEME_GOLD;
-        cst.prefs.lang = UI_LANG_CN;
-        cst.lut_enabled = 1u;
-        cst.film_name = "Classic Chrome";
-        cst.rec.strength = 85u;
-        cst.rec.contrast = 4;
-        cst.rec.vignette = -4;
-        cst.rec.grain_level = 2u;
-        cst.wm.enabled = 1u;
-        cst.cool_edge = 5u;
-        cst.rec.halation = 4u;
-        gx9_fx.value[FX_DENSITY] = 3;
-        gx9_fx.value[FX_HDF] = 5;
-        gx9_fx.value[FX_ROLL] = 4;
-        assert(PEEK_X == 48u && PEEK_X + PEEK_W == 296u);
-        assert(PEEK_X + PEEK_W < CC_X);
+        gx9_ui_state_t mst = st;
+        i8 saved_den = gx9_fx.value[FX_DENSITY], saved_hdf = gx9_fx.value[FX_HDF], saved_dyn = gx9_fx.value[FX_DYNAMIC];
+        mst.prefs.lang = UI_LANG_CN;
+        mst.rec.strength = 100u; mst.rec.contrast = -9; mst.rec.grain_level = 6u; mst.rec.vignette = -9;
+        gx9_fx.value[FX_DENSITY] = -9; gx9_fx.value[FX_HDF] = 9; gx9_fx.value[FX_DYNAMIC] = 1;
+        render_full(&mst, "out/v15_3_rc3_home_max.ppm", NULL);
+        gx9_fx.value[FX_DENSITY] = saved_den; gx9_fx.value[FX_HDF] = saved_hdf; gx9_fx.value[FX_DYNAMIC] = saved_dyn;
+    }
+    st.prefs.lang = UI_LANG_CN;
+    st.page=UI_PAGE_GRID;st.hud_grid=1;st.grid_row=1;render_full(&st,"out/grid.ppm",NULL);st.page=UI_PAGE_ASSIST;st.hud_grid=1;st.hud_level_on=1;
+    render_full(&st,"out/assist.ppm",NULL);
+    st.page=UI_PAGE_TOOLS;st.tools_row=0;st.sd_free_mb=117125;st.sd_total_mb=119818;
+    render_full(&st,"out/system.ppm",NULL);
+    static u32 board[864*480],slice[CC_W*16];
+    for(int y=0;y<CC_H;y+=16){
+      unsigned h=CC_H-y>16?16:CC_H-y;
+      gx9_ctrl_render_slice(&st,3,y,h,256,slice);
+      for(int j=0;j<h;j++)memcpy(board+(CC_Y+y+j)*864+CC_X,slice+j*CC_W,CC_W*4);
+    }
+    save_ppm_rgba("out/cc.ppm",board,864,480,live_bg_clean);
 
-        memset(cc_ovl, 0, sizeof(cc_ovl));
-        for (u32 sy = 0u; sy < CC_H; sy += 16u) {
-            u32 sh = (CC_H - sy < 16u) ? (CC_H - sy) : 16u;
-            gx9_ctrl_render_slice(&cst, CC_ITEM_CONTRAST, sy, sh, 256u, cc_band);
-            for (u32 y = 0u; y < sh; y++)
-                for (u32 x = 0u; x < CC_W; x++)
-                    cc_ovl[(CC_Y + sy + y) * UI_SCR_W + (CC_X + x)] = cc_band[y * CC_W + x];
-        }
-        assert(cc_ovl[(CC_Y + 20u) * UI_SCR_W + (CC_X + 20u)] != 0u);
-        assert(cc_ovl[(CC_Y + 400u) * UI_SCR_W + (CC_X + 20u)] != 0u);
-        save_ppm_rgba("out/v153_ui_ctrl_center.ppm", cc_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
-
-        /* Alpha-scaled peek slice (Q8=128): solid backdrop pixels must get lower alpha than opaque. */
-        static u32 p_full[PEEK_W * 16];
-        static u32 p_half[PEEK_W * 16];
-        gx9_ui_render_peek_slice_alpha(&cst, 0u, 16u, 256u, p_full);
-        gx9_ui_render_peek_slice_alpha(&cst, 0u, 16u, 128u, p_half);
-        int saw_full = 0, saw_half = 0;
-        for (u32 i = 0u; i < PEEK_W * 16u; i++) {
-            u32 a0 = p_full[i] & 0xffu, a1 = p_half[i] & 0xffu;
-            if (a0 > 200u) {
-                saw_full++;
-                assert(a1 < a0);
-                if (a1 > 64u) saw_half++;
-            }
-        }
-        assert(saw_full > 100 && saw_half > 100);
-
-        memset(dual_ovl, 0, sizeof(dual_ovl));
+    /* RC3 Dual-Panel preview (Long-press DISP: Left Film Preview + Right Control Center simultaneously!) */
+    {
+        static u32 dual_fb[UI_SCR_W * UI_SCR_H];
+        static u32 pslice[PEEK_W * 16];
+        memcpy(dual_fb, board, sizeof(dual_fb));
+        gx9_ui_state_t pst = st;
+        pst.peek = 1u; pst.cat_name_en = "FUJI X-TRANS"; pst.pos_in_cat = 2u; pst.total_in_cat = 10u;
+        pst.peek_count = 7u; pst.peek_sel_vis = 1u;
+        pst.peek_names[0] = "Classic Chrome"; pst.peek_names[1] = "Classic Neg";
+        pst.peek_names[2] = "Eterna"; pst.peek_names[3] = "Velvia";
+        pst.peek_names[4] = "Provia"; pst.peek_names[5] = "Astia"; pst.peek_names[6] = "ProNeg Hi";
         for (u32 sy = 0u; sy < PEEK_H; sy += 16u) {
             u32 sh = (PEEK_H - sy < 16u) ? (PEEK_H - sy) : 16u;
-            gx9_ui_render_peek_slice_alpha(&cst, sy, sh, 256u, peek_band);
-            for (u32 y = 0u; y < sh; y++)
-                for (u32 x = 0u; x < PEEK_W; x++)
-                    dual_ovl[(PEEK_Y + sy + y) * UI_SCR_W + (PEEK_X + x)] = peek_band[y * PEEK_W + x];
+            gx9_ui_render_peek_slice_alpha(&pst, sy, sh, 256u, pslice);
+            for (u32 j = 0u; j < sh; j++) memcpy(dual_fb + (PEEK_Y + sy + j) * UI_SCR_W + PEEK_X, pslice + j * PEEK_W, PEEK_W * 4u);
         }
-        for (u32 sy = 0u; sy < CC_H; sy += 16u) {
-            u32 sh = (CC_H - sy < 16u) ? (CC_H - sy) : 16u;
-            gx9_ctrl_render_slice(&cst, 0u, sy, sh, 256u, cc_band);
-            for (u32 y = 0u; y < sh; y++)
-                for (u32 x = 0u; x < CC_W; x++)
-                    dual_ovl[(CC_Y + sy + y) * UI_SCR_W + (CC_X + x)] = cc_band[y * CC_W + x];
+        save_ppm_rgba("out/v15_3_rc3_dual.ppm", dual_fb, UI_SCR_W, UI_SCR_H, live_bg_clean);
+
+        /* RC3 Mid-drag semi-transparent Left Film Preview (slide_left=110, alpha_q8=168) */
+        memset(dual_fb, 0, sizeof(dual_fb));
+        int px = (int)PEEK_X - 110;
+        u32 soff = (px < 0) ? (u32)(-px) : 0u;
+        u32 dx = (px < 0) ? 0u : (u32)px;
+        u32 vw = PEEK_W - soff;
+        for (u32 sy = 0u; sy < PEEK_H; sy += 16u) {
+            u32 sh = (PEEK_H - sy < 16u) ? (PEEK_H - sy) : 16u;
+            gx9_ui_render_peek_slice_alpha(&pst, sy, sh, 168u, pslice);
+            for (u32 j = 0u; j < sh; j++) memcpy(dual_fb + (PEEK_Y + sy + j) * UI_SCR_W + dx, pslice + j * PEEK_W + soff, vw * 4u);
         }
-        save_ppm_rgba("out/v153_ui_dual_panel.ppm", dual_ovl, UI_SCR_W, UI_SCR_H, live_bg_clean);
-        printf("  [PASS] Control Center 3x3 + alpha peek slice + dual panel render (PEEK_X=%u)\n", (unsigned)PEEK_X);
+        save_ppm_rgba("out/v15_3_rc3_drag_mid.ppm", dual_fb, UI_SCR_W, UI_SCR_H, live_bg_clean);
+
+        /* RC3 Top-edge downward finger-following NOVA Home shade (reveal_h=240, y_slide=-240) */
+        memset(dual_fb, 0, sizeof(dual_fb));
+        gx9_ui_state_t hst2 = st;
+        hst2.page = UI_PAGE_HOME; hst2.peek = 0u;
+        u32 reveal_h = 240u;
+        static u32 sband[UI_SCR_W * UI_BAND_H];
+        for (u32 sy = 0u; sy < reveal_h; sy += UI_BAND_H) {
+            u32 sh = (reveal_h - sy < UI_BAND_H) ? (reveal_h - sy) : UI_BAND_H;
+            gx9_ui_render_rect(&hst2, 0u, sy, UI_SCR_W, sh, -(int)(UI_SCR_H - reveal_h), sband);
+            memcpy(dual_fb + sy * UI_SCR_W, sband, UI_SCR_W * sh * 4u);
+        }
+        for (u32 x = 0u; x < UI_SCR_W; x++) {
+            dual_fb[(reveal_h - 2u) * UI_SCR_W + x] = 0xf2c872ffu;
+            dual_fb[(reveal_h - 1u) * UI_SCR_W + x] = 0xf2c872ffu;
+        }
+        save_ppm_rgba("out/v15_3_rc3_top_shade.ppm", dual_fb, UI_SCR_W, UI_SCR_H, live_bg_clean);
+    }
+    st.page=UI_PAGE_FINETUNE;st.ft_scroll=4;st.ft_row=8;
+    render_full(&st,"out/edge.ppm",NULL);st.ft_scroll=0;
+    st.page = UI_PAGE_FINETUNE; st.ft_row = 4u;
+    render_full(&st, "out/v15_1_finetune.ppm", NULL);
+    st.page = UI_PAGE_PERSONAL; st.personal_row = 0u;
+    render_full(&st, "out/v15_1_personal.ppm", NULL);
+    st.page = UI_PAGE_LUT_MGR; st.lmgr_count = 4u; st.lmgr_enabled_cnt = 3u; st.lmgr_en_mask = 0x0bu;
+    st.lmgr_target_n = 17u; st.lmgr_hi_cnt = 3u;
+    st.lmgr_names[0] = "5207E V3"; st.lmgr_names[1] = "5219T V2 Plady"; st.lmgr_names[2] = "CCV2-Plady"; st.lmgr_names[3] = "Gold200";
+    st.lmgr_sizes[0] = 33u; st.lmgr_sizes[1] = 33u; st.lmgr_sizes[2] = 17u; st.lmgr_sizes[3] = 33u;
+    assert(gx9_ui_hit_test(&st, 100, 210, &ch) && ch.kind == UI_HIT_ROW && ch.param == 103u);
+    assert(gx9_ui_hit_test(&st, 100, 286, &ch) && ch.kind == UI_HIT_ROW && ch.param == 102u);
+    render_full(&st, "out/v15_2_lut_mgr.ppm", NULL);
+
+    /* Shelf My LUTs with Fn1 Rename button */
+    st.page = UI_PAGE_SHELF; st.active_cat = 0xfeu; st.shelf_focus_cat = 0u;
+    st.cat_name_en = "CUSTOM .CUBE"; st.film_name = "5207E V3";
+    st.shelf_tile_count = 4u; st.shelf_sel_in_page = 0u;
+    st.shelf_tiles[0].name = "5207E V3"; st.shelf_tiles[0].can_id = 12u;
+    st.shelf_tiles[1].name = "5219T V2 Plady"; st.shelf_tiles[1].can_id = 12u;
+    st.shelf_tiles[2].name = "CCV2-Plady"; st.shelf_tiles[2].can_id = 12u;
+    st.shelf_tiles[3].name = "Gold200"; st.shelf_tiles[3].can_id = 12u;
+    assert(gx9_ui_hit_test(&st, 100, 390, &ch) && ch.kind == UI_HIT_ROW && ch.param == 99u);
+    render_full(&st, "out/v15_2_shelf_mylut.ppm", NULL);
+
+    /* Pure-black zero-flicker LUT conversion progress screen */
+    {
+        static u32 cvt_fb[UI_SCR_W * UI_SCR_H];
+        gx9_ui_draw_cvt_fb(cvt_fb, UI_SCR_W, UI_SCR_H, UI_SCR_W, UI_THEME_GOLD, 0, 17u, 5u, 8u, 625u);
+        save_ppm_rgba("out/v15_3_cvt_progress.ppm", cvt_fb, UI_SCR_W, UI_SCR_H, NULL);
     }
 
-    printf("Rendered all v15.2 / v15.3 P1/P2 simulator previews successfully!\n");
+    st.peek=0;
+    st.page=UI_PAGE_HOME;
+    if(!gx9_ui_hit_test(&st,560,342,&hit)||hit.param!=UI_PAGE_ADJUST)return 12;
+    st.page=UI_PAGE_ADJUST;
+    if(!gx9_ui_hit_test(&st,560,72,&hit)||hit.kind!=UI_HIT_ROW||hit.param)return 13;
+    render_full(&st,"out/adjust.ppm",NULL);
+    st.page=UI_PAGE_FINETUNE;
+    for(int i=0;i<7;i++)if(!gx9_ui_hit_test(&st,620,70+i*46,&hit)||hit.param!=i||hit.kind!=(i<4?UI_HIT_SLIDER:UI_HIT_ROW))return 14;
+    st.page=UI_PAGE_COLOR;
+    for(int i=0;i<3;i++) if(!gx9_ui_hit_test(&st,152+280*i,230,&hit)||hit.param!=i)return 15;
+    st.page=UI_PAGE_STUDIO;
+    for(int i=0;i<2;i++) if(!gx9_ui_hit_test(&st,560,90+i*186,&hit)||hit.param!=i)return 16;
+    puts("PASS v15.3 touch controls");
+    render_full(&st,"out/studio.ppm",NULL);
+    st.page=UI_PAGE_COLOR;
+    gx9_fx.value[4]=5; gx9_fx.value[5]=-3; gx9_fx.value[8]=-4; gx9_fx.value[9]=3;
+    render_full(&st,"out/wheels.ppm",NULL);
+    st.page=UI_PAGE_FINETUNE;gx9_fx.value[FX_DYNAMIC]=1;gx9_fx.value[FX_CNR]=1;
+    gx9_fx.value[0]=5; gx9_fx.value[1]=3; gx9_fx.value[2]=4;
+    render_full(&st,"out/film.ppm",NULL);
+    printf("Rendered all v15.1 simulator previews successfully!\n");
     return 0;
 }

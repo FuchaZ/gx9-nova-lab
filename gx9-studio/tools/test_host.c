@@ -7,13 +7,11 @@
 
 #include "../src/gx9_isp.h"
 #include "../src/gx9_cube.h"
-#include "../src/gx9_s5l.h"
 #include "../src/gx9_grain.h"
 #include "../src/gx9_grade.h"
 #include "../src/gx9_post.h"
 #include "../src/gx9_hud.h"
 #include "../src/gx9_ui.h"
-#include "../src/gx9_model.h"
 
 void *fw_fopen(const char *path, const char *mode)
 {
@@ -27,52 +25,16 @@ void *fw_fopen(const char *path, const char *mode)
 }
 int   fw_fclose(void *fp) { return fclose((FILE *)fp); }
 u32   fw_fread(void *buf, u32 len, void *fp) { return (u32)fread(buf, 1, len, (FILE *)fp); }
+u32   fw_fwrite(const void *buf, u32 len, void *fp) { return (u32)fwrite(buf, 1, len, (FILE *)fp); }
 int   fw_fsize(void *fp) { long cur = ftell((FILE *)fp); fseek((FILE *)fp, 0, SEEK_END); long sz = ftell((FILE *)fp); fseek((FILE *)fp, cur, SEEK_SET); return (int)sz; }
-int   fw_fseek(void *fp, int off, int origin) { return fseek((FILE *)fp, off, origin == 1 ? SEEK_SET : (origin == 4 ? SEEK_END : SEEK_CUR)); }
 
 #include "../src/gx9_isp.c"
 #include "../src/gx9_cube.c"
-#include "../src/gx9_s5l.c"
 #include "../src/gx9_grain.c"
 #include "../src/gx9_grade.c"
 #include "../src/gx9_post.c"
 #include "../src/gx9_hud.c"
 #include "../src/gx9_ui.c"
-
-static void test_model_identity(void)
-{
-    /* Complete NUL-terminated model strings from GX9_MODEL_STR (padded like the 8-byte field). */
-    static const char gx9_ok[]    = "DC-GX9";
-    static const char gx7m3_ok[]  = "DC-GX7MK3";
-    static const char gx9_bad1[]  = "DC-GX9X";
-    static const char gx9_bad2[]  = "DC-GX9 ";
-    static const char gx7_bad1[]  = "DC-GX7MK";
-    static const char gx7_bad2[]  = "DC-GX7MK2";
-    static const char gx7_bad3[]  = "DC-GX7MK30";
-    static const char gx7_bad4[]  = "DC-GX7MK3 ";
-    static const char gx85_bad[]  = "DC-GX85";
-    static const char gx80_bad[]  = "DC-GX80";
-    static const char gx7m2_bad[] = "DC-GX7MK2";
-    static const char gx8_bad[]   = "DC-GX8";
-    static const char dmc_bad[]   = "DMC-GX9";
-    static const char empty_bad[] = "";
-    assert(gx9_supported_model((const volatile u8 *)gx9_ok) == 1);
-    assert(gx9_supported_model((const volatile u8 *)gx7m3_ok) == 1);
-    assert(gx9_supported_model((const volatile u8 *)gx9_bad1) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx9_bad2) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx7_bad1) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx7_bad2) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx7_bad3) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx7_bad4) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx85_bad) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx80_bad) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx7m2_bad) == 0);
-    assert(gx9_supported_model((const volatile u8 *)gx8_bad) == 0);
-    assert(gx9_supported_model((const volatile u8 *)dmc_bad) == 0);
-    assert(gx9_supported_model((const volatile u8 *)empty_bad) == 0);
-    assert(gx9_supported_model(0) == 0);
-    printf("  [PASS] gx9_model: exact MC282 whitelist accepts DC-GX9 + DC-GX7MK3, rejects other GX models\n");
-}
 
 static void test_isp(void)
 {
@@ -156,131 +118,57 @@ static void test_novaluts(const char *nlut_path)
 
 static void test_cube_file(void)
 {
-    const char *p = "/tmp/test_v8_id.cube";
+    const char *p = "out/test_v8_id.cube";
     FILE *f = fopen(p, "w"); assert(f != NULL);
     fprintf(f, "# Custom LUT\nTITLE \"CineTeal 2383\"\nLUT_3D_SIZE 2\n"
                "0.0 0.0 0.0\n1.0 0.0 0.0\n0.0 1.0 0.0\n1.0 1.0 0.0\n"
                "0.0 0.0 1.0\n1.0 0.0 1.0\n0.0 1.0 1.0\n1.0 1.0 1.0\n");
     fclose(f);
     char peek_t[32] = {0};
-    assert(gx9_cube_peek_title(p, peek_t, sizeof(peek_t)) == 1);
-    assert(strcmp(peek_t, "CineTeal 2383") == 0);
+    int peek_sz = 0;
+    assert(gx9_cube_peek_info(p, peek_t, sizeof(peek_t), &peek_sz) == 1);
+    assert(strcmp(peek_t, "CineTeal 2383") == 0 && peek_sz == 2);
 
     u32 nodes[729]; char title[32] = {0};
-    static u8 cube_tmp[GX9_CUBE_TABLE_BYTES];
-    assert(gx9_cube_load_hw(p, cube_tmp, nodes, 0, title) == GX9_CUBE_OK);
+    assert(gx9_cube_load_hw(p, nodes, 0, title) == GX9_CUBE_OK);
     assert(strcmp(title, "CineTeal 2383") == 0 && nodes[0] == 0u);
 
-    /* 9^3 cube with UTF-8 TITLE: direct cube workflow default size */
-    const char *p9 = "/tmp/test_v152_9cube.cube";
-    f = fopen(p9, "w"); assert(f != NULL);
-    fprintf(f, "TITLE \"理光负片 9\"\nLUT_3D_SIZE 9\n");
-    for (int b = 0; b < 9; b++)
-        for (int g = 0; g < 9; g++)
-            for (int r = 0; r < 9; r++)
-                fprintf(f, "%.6f %.6f %.6f\n", r / 8.0, g / 8.0, b / 8.0);
-    fclose(f);
-    memset(title, 0, sizeof title);
-    assert(gx9_cube_peek_title(p9, title, sizeof title) == 1);
-    assert(strcmp(title, "理光负片 9") == 0);
-    memset(nodes, 0, sizeof nodes);
-    assert(gx9_cube_load_hw(p9, cube_tmp, nodes, 0, title) == GX9_CUBE_OK);
-    assert(nodes[0] == 0u);
-    /* Long UTF-8 title must be cut at a sequence boundary, not mid-character */
-    const char *plong = "/tmp/test_v152_longtitle.cube";
-    f = fopen(plong, "w"); assert(f != NULL);
-    fprintf(f, "TITLE \"质质感度降柔彩感度\"\nLUT_3D_SIZE 2\n"
-               "0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n");
-    fclose(f);
-    char short_title[8]; memset(short_title, 0, sizeof short_title);
-    assert(gx9_cube_peek_title(plong, short_title, sizeof short_title) == 1);
-    for (const unsigned char *q = (const unsigned char *)short_title; *q; q++) assert(*q < 0x80 || (*q & 0xc0) == 0x80 || (*q & 0xe0) >= 0xc0);
-    printf("  [PASS] gx9_cube: fast TITLE peek + UTF-8 TITLE + 9^3 cube + zero-FPU streaming parser verified\n");
-}
-
-/* ---- S5L1 17^3/33^3 -> GX9 9^3 (ported from the old navv route) ---- */
-static u32 test_crc32(const u8 *p, u32 n)
-{
-    u32 c = 0xFFFFFFFFu;
-    for (u32 i = 0; i < n; i++) {
-        c ^= p[i];
-        for (u32 k = 0; k < 8u; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+    /* Test in-camera streaming 33-pt -> 17-pt & 9-pt .cube resampler */
+    const char *p17 = "out/test_resamp_17.cube";
+    const char *p9  = "out/test_resamp_9.cube";
+    for (int k = 0; k < 2; k++) {
+        FILE *cf = fopen(k == 0 ? p17 : p9, "w"); assert(cf != NULL);
+        fprintf(cf, "TITLE \"WarmFilm33\"\nLUT_3D_SIZE 33\n");
+        for (int b = 0; b < 33; b++)
+            for (int g = 0; g < 33; g++)
+                for (int r = 0; r < 33; r++) {
+                    double rf = r / 32.0, gf = g / 32.0, bf = b / 32.0;
+                    double ro = rf * 0.96 + 0.03 * rf * rf;
+                    double go = gf * 0.98;
+                    double bo = bf * 0.92;
+                    fprintf(cf, "%.6f %.6f %.6f\n", ro, go, bo);
+                }
+        fclose(cf);
     }
-    return ~c;
-}
-static void test_put32(u8 *p, u32 v)
-{
-    p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24);
-}
-static void test_make_s5l(const char *path, int n, int bad_magic, int bad_crc)
-{
-    static u8 buf[147000];
-    u32 nodes = (u32)n * (u32)n * (u32)n;
-    u32 body = 2944u + nodes * 4u, total = 64u + body;
-    memset(buf, 0, total);
-    test_put32(buf + 0, bad_magic ? 0x314C3554u : 0x314C3553u);
-    test_put32(buf + 4, 1u);
-    test_put32(buf + 8, 1u | (n == 17 ? 2u : 4u));
-    memcpy(buf + 0x10, "TEST LUT", 8);
-    buf[0x40] = 0xEF; buf[0x41] = 0xBE; buf[0x42] = 1; buf[0x43] = 0;
-    u8 *tab = buf + 64u + 2944u;
-    u32 i = 0u, step = (n == 17) ? 16u : 8u;
-    for (u32 cr = 0u; cr < (u32)n; cr++) {
-        u32 cv = cr * step; if (cv > 255u) cv = 255u;
-        for (u32 cb = 0u; cb < (u32)n; cb++) {
-            u32 bv = cb * step; if (bv > 255u) bv = 255u;
-            for (u32 y = 0u; y < (u32)n; y++) {
-                u32 yv = y * step; if (yv > 255u) yv = 255u;
-                test_put32(tab + i * 4u, yv | (bv << 8) | (cv << 16));
-                i++;
-            }
-        }
+    u8 hw33[GX9_CUBE_TABLE_BYTES], hw17[GX9_CUBE_TABLE_BYTES], hw9[GX9_CUBE_TABLE_BYTES];
+    assert(gx9_cube_convert(p17, hw33, 0, NULL) == GX9_CUBE_OK);
+    int orig_n = 0;
+    assert(gx9_cube_resample_file(p17, 17, &orig_n) == GX9_CUBE_OK && orig_n == 33);
+    assert(gx9_cube_resample_file(p17, 17, &orig_n) == GX9_CUBE_SKIP && orig_n == 17);
+    assert(gx9_cube_peek_info(p17, peek_t, sizeof(peek_t), &peek_sz) == 1 && strcmp(peek_t, "WarmFilm33") == 0 && peek_sz == 17);
+    assert(gx9_cube_convert(p17, hw17, 0, NULL) == GX9_CUBE_OK);
+    assert(gx9_cube_resample_file(p9, 9, &orig_n) == GX9_CUBE_OK && orig_n == 33);
+    assert(gx9_cube_peek_info(p9, peek_t, sizeof(peek_t), &peek_sz) == 1 && strcmp(peek_t, "WarmFilm33") == 0 && peek_sz == 9);
+    assert(gx9_cube_convert(p9, hw9, 0, NULL) == GX9_CUBE_OK);
+    int max_d17 = 0, max_d9 = 0;
+    for (int i = 0; i < (int)GX9_CUBE_TABLE_BYTES; i++) {
+        int d1 = abs((int)hw33[i] - (int)hw17[i]); if (d1 > max_d17) max_d17 = d1;
+        int d2 = abs((int)hw33[i] - (int)hw9[i]);  if (d2 > max_d9)  max_d9  = d2;
     }
-    test_put32(buf + 12, bad_crc ? 0u : test_crc32(buf + 64, body));
-    FILE *f = fopen(path, "wb"); assert(f != NULL);
-    assert(fwrite(buf, 1, total, f) == total);
-    fclose(f);
-}
-static int test_s5l_expected_q(int k)
-{
-    int v = k * 32; if (v > 255) v = 255;
-    int q = (v + 2) >> 2;
-    return q > 63 ? 63 : q;
-}
-static void test_s5l_file(void)
-{
-    const char *p = "/tmp/test_v8_id.s5l";
-    static u8 out[GX9_S5L_TABLE];
-    static u8 scratch[GX9_S5L_SCRATCH];
-    char title[24];
-
-    test_make_s5l(p, 17, 0, 0);
-    assert(gx9_s5l_title(p, title, sizeof title) == 1 && strcmp(title, "TEST LUT") == 0);
-    assert(gx9_s5l_to_9x9x9(p, out, scratch) == GX9_S5L_OK);
-    for (int iy = 0; iy < 9; iy++)
-        for (int ib = 0; ib < 9; ib++)
-            for (int ir = 0; ir < 9; ir++) {
-                int i = (iy * 9 + ib) * 9 + ir;
-                assert(out[i * 3 + 0] == test_s5l_expected_q(iy));
-                assert(out[i * 3 + 1] == test_s5l_expected_q(ib));
-                assert(out[i * 3 + 2] == test_s5l_expected_q(ir));
-            }
-    test_make_s5l(p, 33, 0, 0);
-    assert(gx9_s5l_to_9x9x9(p, out, scratch) == GX9_S5L_OK);
-    assert(out[0] == 0 && out[3 * ((8 * 9 + 8) * 9 + 8) + 2] == 63);
-    test_make_s5l(p, 17, 1, 0);
-    assert(gx9_s5l_title(p, title, sizeof title) == 0);
-    assert(gx9_s5l_to_9x9x9(p, out, scratch) == GX9_S5L_E_MAGIC);
-    test_make_s5l(p, 17, 0, 1);
-    assert(gx9_s5l_to_9x9x9(p, out, scratch) == GX9_S5L_E_CRC);
-    test_make_s5l(p, 17, 0, 0);
-    {
-        FILE *f = fopen(p, "wb"); assert(f != NULL);
-        assert(fwrite("S5L1", 1, 4, f) == 4);
-        fclose(f);
-    }
-    assert(gx9_s5l_to_9x9x9(p, out, scratch) == GX9_S5L_E_READ);
-    printf("  [PASS] gx9_s5l: 17^3/33^3 S5L -> 9^3 subset, title, bad magic/CRC/short read refused\n");
+    assert(max_d17 <= 1 && max_d9 <= 1);
+    remove(p17); remove(p9); remove(p);
+    printf("  [PASS] gx9_cube: fast TITLE+SIZE peek + streaming .cube parser + 33->17/9 resampler (max_d17=%d max_d9=%d)\n",
+           max_d17, max_d9);
 }
 
 static int rgb_l1(u32 a, u32 b)
@@ -314,6 +202,21 @@ static void test_grade_and_vscope(void)
         }
     }
     gx9_recipe_t r; gx9_recipe_reset(&r);
+    {
+        u32 tinted[729], off[729];
+        for(int n=0;n<729;n++) tinted[n]=raw[n]+(icb[n]<=60 ? 3u<<22 : 0u);
+        r.strength=100; r.film_wb_off=1;
+        gx9_grade_build_hw_lut(tinted,iy,icb,icr,dq,&r,1,off);
+        r.film_wb_off=0;
+        gx9_grade_build_hw_lut(tinted,iy,icb,icr,dq,&r,1,out);
+        int checked=0;
+        for(int n=0;n<729;n++) if(iy[n]==32 && icb[n]==32 && icr[n]==32){
+            if(((off[n]>>22)&63)!=35 || ((out[n]>>22)&63)>33 || ((out[n]>>22)&63)<31) __builtin_trap();
+            checked++;
+        }
+        if(checked!=1) __builtin_trap();
+        gx9_recipe_reset(&r);
+    }
     r.exposure = +3; r.contrast = +4; r.shadows = +3; r.highlights = -2;
     r.blacks = +2; r.whites = +1; r.saturation = +3; r.hsl_h[0] = +4;
     gx9_grade_build_hw_lut(raw, iy, icb, icr, dq, &r, 1, out);
@@ -375,7 +278,6 @@ static void test_grade_and_vscope(void)
     r_ft.contrast = +5; r_ft.saturation = -3; r_ft.warmth = +4; r_ft.tint = -2; r_ft.film_wb_off = 1;
     gx9_recipe_reset_finetune(&r_ft);
     assert(r_ft.ft_contrast == 0 && r_ft.ft_saturation == 0 && r_ft.warmth == 0 && r_ft.tint == 0 && r_ft.film_wb_off == 0);
-    assert(r_ft.strength == 100 && r_ft.grain_level == 0 && r_ft.halation == 0);
     assert(r_ft.contrast == +5 && r_ft.saturation == -3); /* Pro Adjust untouched! */
 
     gx9_grade_build_false_color_lut(iy, out);
@@ -440,26 +342,6 @@ static void test_grain_and_post(void)
     gx9_post_apply_vignette_yuv(y_buf, c_buf, 0, w, h, w, 0, h, +6);
     assert((int)y_buf[(h / 2) * w + (w / 2)] >= 158 && (int)y_buf[(h / 2) * w + (w / 2)] <= 162);
     assert((int)y_buf[2 * w + 2] >= 200);
-
-    /* v15.3 Cool Edge: vig=0 + cool_edge>0 leaves Y untouched, tints outer chroma gray-cyan (+Cb,-Cr) */
-    memset(y_buf, 128, w * h);
-    for (u32 yy = 0u; yy < h; yy++) {
-        for (u32 xx = 0u; xx < w; xx += 2u) {
-            c_buf[yy * w + xx]      = (u8)(i8)20;
-            c_buf[yy * w + xx + 1u] = (u8)(i8)-20;
-        }
-    }
-    gx9_post_apply_vignette_ex_yuv(y_buf, c_buf, 0, w, h, w, 0, h, 0, 7);
-    {
-        u32 mid = (h / 2u) * w + ((w / 2u) & ~1u);
-        int cool_cb = (int)(i8)c_buf[0];
-        int cool_cr = (int)(i8)c_buf[1];
-        assert(y_buf[0] == 128u && y_buf[mid] == 128u);
-        assert((int)(i8)c_buf[mid] == 20 && (int)(i8)c_buf[mid + 1u] == -20);
-        assert(cool_cb > 20 && cool_cr < -20);
-        printf("  [PASS] gx9_post Cool Edge: vig=0 Y untouched, corner Cb=%+d Cr=%+d, center chroma preserved\n",
-               cool_cb, cool_cr);
-    }
 
     for (u32 ori = 0; ori <= WM_ORIENT_PORTRAIT_CCW; ori++) {
         for (u32 st = 0; st < WM_STYLE_COUNT; st++) {
@@ -545,13 +427,17 @@ static void test_live_controls(void)
     orig[0x3d]=orig[0x3f]=orig[0x40]=0;
     for (unsigned i=0x10;i<=0x1c;i+=4) orig[i]=0xa0;
     assert(!memcmp(e,orig,sizeof e));
-    memset(e,0,sizeof e); e[0x3d]=5;
-    gx9_read_dials(e,&f,&r);
-    assert(f==5 && r==0 && e[0x3d]==0 && e[0x3f]==0 && e[0x40]==0);
     assert(!gx9_qmenu_visible(3,56,0) && !gx9_qmenu_visible(12,9,0));
     assert(gx9_qmenu_visible(12,10,0) && gx9_qmenu_visible(0,8,1));
     assert(!gx9_qmenu_visible(0,7,1));
     gx9_live_exif_t ex={0};
+    gx9_live_exif_t scene={.av_ok=1,.tv_ok=1,.av_apex256=0x200,.tv_apex256=0x581};
+    for(int k=-9;k<=9;k++)assert(gx9_oem_manual_ev(k,0,0,&scene,99)==k);
+    assert(gx9_oem_manual_ev(-128,0,0,&scene,99)!=99);
+    for(int k=-15;k<=15;k++) assert(gx9_scene_ev(0x289+k*256/3,0x4f7,&scene,99)==k);
+    assert(gx9_scene_ev(32767,0x4f7,&scene,99)==99);
+    assert(gx9_scene_ev(6000,0x4f7,&scene,99)==15);
+    assert(gx9_scene_ev(-4000,0x4f7,&scene,99)==-15);
     assert(gx9_manual_ev(512,1792,512,1536,&ex,0)==3);
     assert(gx9_manual_ev(512,1792,512,1877,&ex,0)==-1);
     assert(gx9_manual_ev(512,4096,512,0,&ex,0)==15);
@@ -560,20 +446,6 @@ static void test_live_controls(void)
     assert(gx9_manual_ev(512,1792,0,16384,&ex,5)==5);
     ex.av_ok=ex.tv_ok=1; ex.av_apex256=512; ex.tv_apex256=2048;
     assert(gx9_manual_ev(512,1792,0,16384,&ex,5)==-3);
-    gx9_live_exif_t scene={.av_ok=1,.tv_ok=1,.av_apex256=0x200,.tv_apex256=0x581};
-    for(int k=-9;k<=9;k++) assert(gx9_oem_manual_ev((i8)k,32767,0,&scene,99)==k);
-    assert(gx9_oem_manual_ev((i8)10,32767,0,&scene,99)==99);
-    assert(gx9_oem_manual_ev((i8)-10,32767,0,&scene,99)==99);
-    assert(gx9_oem_manual_ev((i8)-128,0,0,&scene,99)>=-15);
-    assert(gx9_oem_manual_ev((i8)100,32767,0,&scene,99)==99);
-    for(int k=-15;k<=15;k++) assert(gx9_scene_ev(0x289+k*256/3,0x4f7,&scene,99)==k);
-    assert(gx9_scene_ev(32767,0x4f7,&scene,99)==99);
-    assert(gx9_scene_ev(-4097,0x4f7,&scene,99)==99);
-    assert(gx9_scene_ev(6000,0x4f7,&scene,99)==15);
-    assert(gx9_scene_ev(0,4097,&scene,99)==99);
-    assert(gx9_scene_ev(0,-513,&scene,99)==99);
-    assert(gx9_scene_ev(0,-512,&scene,99)==-15);
-    assert(gx9_scene_ev(0x200+0x581+512,-512,&scene,99)==0);
     assert(gx9_flash_icon(0,0,2)==HUD_FLASH_OFF && gx9_flash_icon(4,0,6)==HUD_FLASH_OFF);
     assert(gx9_flash_icon(4,0,2)==HUD_FLASH_ON && gx9_flash_icon(4,0,5)==HUD_FLASH_SLOW);
     assert(gx9_flash_icon(4,1,4)==HUD_FLASH_AUTO);
@@ -684,25 +556,6 @@ static void test_custom_hud(void)
     gx9_hud_render_full(&hst, fb);
     for (int y=60;y<430;y++) for (int x=48;x<816;x++)
         assert((fb[y*864+x]&255u)==0);
-
-    /* Composition grids: render inside 4:3, preserve 48px pillarbox, yield to Fn drawer, OFF clears */
-    hst.hud_grid = HUD_GRID_THIRDS;
-    gx9_hud_render_full(&hst, fb);
-    assert((fb[200u * 864u + 304u] & 0xffu) > 0u);
-    assert((fb[200u * 864u + 560u] & 0xffu) > 0u);
-    assert((fb[160u * 864u + 500u] & 0xffu) > 0u);
-    assert((fb[200u * 864u + 2u] & 0xffu) == 255u);
-    hst.fn_drawer_open = 1u;
-    gx9_hud_render_full(&hst, fb);
-    assert((fb[160u * 864u + 707u] & 0xffu) > 0u);
-    assert((fb[160u * 864u + 708u] & 0xffu) == 0u);
-    hst.fn_drawer_open = 0u;
-    hst.hud_grid = HUD_GRID_OFF;
-    gx9_hud_render_full(&hst, fb);
-    assert((fb[200u * 864u + 304u] & 0xffu) == 0u);
-    gx9_hud_state_t nost = {0};
-    u32 rr[4], pr[4];
-    assert(gx9_hud_level_axis_rects(&nost, rr, pr) == 0);
 
     free(fb);
     printf("  [PASS] gx9_hud v15.0 RC2: circle mode + A/S/M underlines + preserved native Fn strip + Fn-open auto-yield + Apple battery ring (green=%dpx, red=%dpx, hist=%dpx)\n",
@@ -833,32 +686,6 @@ static void test_fn1_peek_bar(void)
            list_fg);
 }
 
-static void test_halation(void)
-{
-    enum { HW = 320, HH = 240 };
-    u8 *hy = calloc(HW * HH, 1);
-    u8 *hc = calloc(HW * HH, 1);
-    assert(hy && hc);
-    memset(hy, 40, HW * HH);
-    gx9_post_apply_halation_yuv(hy, hc, 0u, HW, HH, HW, 6);
-    for (int i = 0; i < HW * HH; i++) assert(hy[i] == 40 && hc[i] == 0);
-    for (int y = 112; y < 128; y++)
-        for (int x = 152; x < 168; x++)
-            hy[y * HW + x] = 252;
-    gx9_post_apply_halation_yuv(hy, hc, 0u, HW, HH, HW, 7);
-    int halo_y  = hy[120 * HW + 146];
-    int halo_cb = (i8)hc[120 * HW + 146];
-    int halo_cr = (i8)hc[120 * HW + 147];
-    int vhalo_y  = hy[106 * HW + 160];
-    int vhalo_cr = (i8)hc[106 * HW + 161];
-    assert(halo_y > 42 && halo_cb < -2 && halo_cr > 4);
-    assert(vhalo_y > 42 && vhalo_cr > 4);
-    assert(hy[10 * HW + 10] == 40 && hc[10 * HW + 10] == 0 && hc[10 * HW + 11] == 0);
-    free(hy); free(hc);
-    printf("  [PASS] gx9_post Halation: dark-frame skip=exact, specular halo H(Y=%d Cb=%d Cr=%+d) V(Y=%d Cr=%+d)\n",
-           halo_y, halo_cb, halo_cr, vhalo_y, vhalo_cr);
-}
-
 static void test_watermark_zero_stretch(void)
 {
     static const u32 dims[4][2] = { {5184u, 3888u}, {5184u, 3456u}, {5184u, 2912u}, {3888u, 3888u} };
@@ -885,69 +712,19 @@ static void test_watermark_zero_stretch(void)
     printf("  [PASS] gx9_post v12.0: 0.000%% aspect stretch across all 36 (4:3/3:2/16:9/1:1 x 3 styles x 3 sizes) 2-band gallery watermarks!\n");
 }
 
-/* 2026-12-16: watermark CJK fallback (Futura ASCII + NOVAUI f0/f1 CJK).  Needs a NOVAUI.BIN
- * that contains the Chinese glyphs (e.g. out/novaui-opt/NOVAUI_M.BIN); opt-in via argv[2]. */
-static void test_watermark_cjk(const char *ui_path)
-{
-    FILE *f = fopen(ui_path, "rb");
-    assert(f != NULL);
-    fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
-    assert(sz > 108);
-    u8 *blob = (u8 *)malloc((size_t)sz);
-    assert(blob != NULL && fread(blob, 1, (size_t)sz, f) == (size_t)sz);
-    fclose(f);
-    assert(blob[0] == 0x4e && blob[1] == 0x56 && blob[2] == 0x55 && blob[3] == 0x49); /* "NVUI" */
-    const u8 *f0  = blob + post_rd32(blob + 12);
-    const u8 *f1  = blob + post_rd32(blob + 16);
-    const u8 *fm  = blob + post_rd32(blob + 100);
-    const u8 *m43 = blob + post_rd32(blob + 104);
-    gx9_post_set_aa_font(fm);
-    gx9_post_set_cjk_fonts(f0, f1);
-    gx9_post_set_m43_mask(m43);
-
-    int w_cjk      = wm_measure_aa_tracked("理光负片", 400, 3);
-    int w_ascii    = wm_measure_aa_tracked("My LUT 01", 400, 3);
-    gx9_post_set_cjk_fonts((const u8 *)0, (const u8 *)0);
-    int w_cjk_nofb = wm_measure_aa_tracked("理光负片", 400, 3);
-    int w_ascii2   = wm_measure_aa_tracked("My LUT 01", 400, 3);
-    gx9_post_set_cjk_fonts(f0, f1);
-    assert(w_cjk > w_cjk_nofb && w_cjk > 0);       /* fallback glyphs advance by CJK width */
-    assert(w_ascii == w_ascii2);                   /* ASCII Futura path is not affected */
-
-    u32 w = 640u, h = 480u;
-    u8 *y = (u8 *)malloc(w * h), *c = (u8 *)malloc(w * h);
-    assert(y != NULL && c != NULL);
-    memset(y, 120, w * h); memset(c, 0, w * h);
-    gx9_live_exif_t ex = { 597, 1366, 640u, 2000u, 1u, 1u, 1u, 1u };
-    gx9_wm_cfg_t wmc = { 1, WM_STYLE_HASSY_WHITE, WM_POS_BR, WM_CONTENT_NOVA_FILM, WM_SIZE_MEDIUM,
-                         WM_EXIF_AUTO, WM_EXIF_AUTO, WM_EXIF_AUTO };
-    gx9_post_apply_watermark_orient(y, c, 0u, w, h, w, 0u, h, &wmc, (const gx9_gallery_geom_t *)0,
-                                    "理光负片", "'26 12 16", &ex, WM_ORIENT_LANDSCAPE);
-    int dark = 0;
-    for (u32 i = 0u; i < w * h; i++) if (y[i] < 100u) dark++;
-    assert(dark > 100);
-    free(y); free(c); free(blob);
-    printf("  [PASS] gx9_post watermark CJK fallback: 理光负片 width=%d (no-fallback %d), %d dark px\n",
-           w_cjk, w_cjk_nofb, dark);
-}
-
 int main(int argc, char **argv)
 {
-    printf("Running NOVA GX9 v15.2 port host verification suite...\n");
-    test_model_identity();
+    printf("Running NOVAX9-Port v15.0 RC2 host verification suite...\n");
     test_isp();
     test_cube_file();
-    test_s5l_file();
     if (argc > 1) test_novaluts(argv[1]);
     test_grade_and_vscope();
     test_grain_and_post();
-    test_halation();
     test_watermark_zero_stretch();
     test_strength_repeat();
     test_live_controls();
     test_custom_hud();
-    if (argc > 2) test_watermark_cjk(argv[2]);
     test_fn1_peek_bar();
-    printf("ALL v15.2 PORT HOST TESTS PASSED!\n");
+    printf("ALL v15.1 HOST TESTS PASSED!\n");
     return 0;
 }

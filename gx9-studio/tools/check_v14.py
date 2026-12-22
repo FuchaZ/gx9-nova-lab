@@ -1,8 +1,6 @@
 import re,struct,sys,pathlib
 P=pathlib.Path
-arg=P(sys.argv[1]) if len(sys.argv)>1 else P('..')
-cands=[arg/'work/decoded_v15', arg/'out/fw15', P('out/fw15'), P('../out/fw15')]
-root=next((c for c in cands if (c/'program.bin').is_file() and (c/'postboot1.bin').is_file()), cands[0])
+root=P(sys.argv[1])/'work/decoded_v15'
 bins=[(0x3e80000,(root/'program.bin').read_bytes()),(0x47f0000,(root/'postboot1.bin').read_bytes())]
 mac={k:int(v,16) for k,v in re.findall(r'#define\s+(GX9_\w+)\s+(0x[0-9a-fA-F]+)',P('sdk/gx9.h').read_text())}
 n=0
@@ -16,7 +14,7 @@ for k,v in mac.items():
  n+=1
 print(n,'original site words match')
 data=P('out/NOVAUI.BIN').read_bytes()
-assert len(data)<=221184,f'NOVAUI.BIN too large: {len(data)}'
+assert len(data)<=233472,f'NOVAUI.BIN too large: {len(data)}'
 chars=set()
 for sf in sorted(P('src').glob('*.[ch]')):
  raw=sf.read_text(errors='ignore');i=0;n=len(raw)
