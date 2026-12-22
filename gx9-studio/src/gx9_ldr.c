@@ -65,9 +65,9 @@ static edge_angles edge;
                           GX9_K_Q_MENU | GX9_K_AF_AE_LOCK | GX9_K_FN1)
 
 #define MAX_CATS        16u
-#define MAX_LUTS        96u         /* 56 curated classics + up to 24 custom .cube + 16 spare */
+#define MAX_LUTS        96u         /* 56 curated + up to 40 custom, or up to 64 custom without NOVALUTS */
 #define MAX_FAVS        32u
-#define MAX_SD_CUBES    24u
+#define MAX_SD_CUBES    GX9_LMGR_MAX /* 64 custom .cube slots */
 #define CAT_FAV_ID      0xffu
 #define CAT_MYLUT_ID    0xfeu
 
@@ -421,7 +421,7 @@ static u32  g_browse_slot;
 static u8   g_peek_from_lv;
 static u8   g_peek_ret_page;
 static u8   g_ft_from_peek;
-static u32  g_cube_en_mask = 0x00ffffffu;
+static unsigned long long g_cube_en_mask = ~0ull;
 static u8   g_cube_sizes[MAX_SD_CUBES];
 static u8   g_lmgr_target_n = 17u;
 static u32  g_lmgr_dis_hashes[MAX_SD_CUBES];
@@ -1444,10 +1444,10 @@ static int lmgr_hash_disabled(u32 h)
 
 static void lmgr_rebuild_mask(void)
 {
-    u32 mask = 0u;
+    unsigned long long mask = 0u;
     for (u32 i = 0u; i < g_ldr.cube_count && i < MAX_SD_CUBES; i++) {
         u32 h = lmgr_path_hash(i);
-        if (!lmgr_hash_disabled(h)) mask |= (1u << i);
+        if (!lmgr_hash_disabled(h)) mask |= (1ull << i);
     }
     g_cube_en_mask = mask;
 }
@@ -3354,7 +3354,7 @@ static int gx9_load_nlut_pack(const char *path)
         off += c_cnt[c];
         ncats++;
     }
-    if (off == 0u || off > MAX_LUTS - MAX_SD_CUBES) return -4;
+    if (off == 0u || off > MAX_LUTS) return -4;
 
     for (u32 i = 0u; i < n_cur; i++) {
         if ((u32)g_curated_films[i].rec_idx >= count) continue;
@@ -3541,7 +3541,7 @@ static int gx9_load_luts_from_sd(void)
         if (fw_fread(&hdr, sizeof(hdr), fp) == sizeof(hdr) &&
             hdr.magic == LUT_PACK_MAGIC && hdr.version == LUT_PACK_VER &&
             hdr.cat_count > 0u && hdr.cat_count <= MAX_CATS &&
-            hdr.lut_count > 0u && hdr.lut_count <= MAX_LUTS - MAX_SD_CUBES) {
+            hdr.lut_count > 0u && hdr.lut_count <= MAX_LUTS) {
             u32 cb = hdr.cat_count * (u32)sizeof(gx9_cat_t);
             u32 db = hdr.lut_count * (u32)sizeof(gx9_lut_meta_t);
             if (fw_fread(g_cats, cb, fp) == cb && fw_fread(g_lut_meta, db, fp) == db) {

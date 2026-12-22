@@ -1,7 +1,7 @@
 #pragma once
 #include "../sdk/gx9.h"
 #define GX9_PATH_SIZE 64u
-#define GX9_DIR_CAP 24u
+#define GX9_DIR_CAP 64u
 /* MC282 0151. 03f9bf9c copies the full path (13..75), a truncated
  * 8.3 leaf at 0..11 and attributes at 88. Both 03f9c08c and 03f9c2cc
  * dispatch this record. Never do I/O while the directory lock is held. */
