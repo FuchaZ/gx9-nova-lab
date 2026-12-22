@@ -57,8 +57,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 macOS 版已升级到 **1.5.0**，与 Windows 版功能对齐；在 macOS 上打包：
 
 ```bash
-PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 bash gx9-mac/build-mac.sh
-# → gx9-mac/dist/NOVA GX9 固件刷入助手.app（arm64 / x64 视构建机）
+PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 TARGET_ARCH=universal2 bash gx9-mac/build-mac.sh
+# → gx9-mac/dist/NOVA-GX9-Assistant-macOS-universal2.zip（x86_64 + arm64 通用）
 ```
 
 - 与 Windows 版相同的 NOVA Lite / NOVA Max 双路线、本地目录自动识别与两条路线在线 Release 更新、直接 `.cube` LUT（上限 96/24）、引导固件下载、恢复原厂、分路线使用说明、更新日志与「关于」（含两个 GitHub 地址与 @JQK 致谢）。

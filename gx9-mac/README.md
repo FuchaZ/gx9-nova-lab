@@ -1,7 +1,7 @@
 # NOVA GX9 固件刷入助手 · macOS 版（`gx9-mac/`）
 
 版本：**1.5.0**（与 `gx9-win/` 1.5.0 功能对齐）
-适用：macOS 12 及以上（Apple Silicon `arm64` / Intel `x64` 分别构建）
+适用：macOS 12 及以上（PyInstaller `--target-arch universal2` 通用包，Intel `x64` 与 Apple Silicon `arm64` 共用）
 产物：`NOVA GX9 固件刷入助手.app`（PyInstaller 打包，内置 Python 3.12 + Tcl/Tk 8.6，无外部运行时依赖）
 
 > 之前归档的 v1.3.1 已重新取回并按当前 Windows 1.5.0 功能重做：内置 **NOVA GX9 v15.4** Lite 载荷（96 槽）、
@@ -102,10 +102,11 @@ PYTHON="$PY" bash gx9-mac/build-mac.sh
 输出：
 
 - `gx9-mac/dist/NOVA GX9 固件刷入助手.app`
-- `gx9-mac/dist/NOVA-GX9-Assistant-macOS-<arm64|x64>.zip`（含 App 与 `MACOS-使用说明.txt`）
+- `gx9-mac/dist/NOVA-GX9-Assistant-macOS-universal2.zip`（含通用 App 与 `MACOS-使用说明.txt`）
 
-GitHub Actions 工作流 [`.github/workflows/build-mac.yml`](../.github/workflows/build-mac.yml) 会在 `macos-latest`（当前 macOS 26 arm64）与
-`macos-15-intel`（x64）两个 runner 上分别构建、对产物运行 `--selftest`、`--uitest` 并上传 artifact。
+GitHub Actions 工作流 [`.github/workflows/build-mac.yml`](../.github/workflows/build-mac.yml) 在 `macos-15-intel` runner 上以
+`TARGET_ARCH=universal2` 构建通用 App（x86_64 + arm64），对产物运行 `--selftest`、`--uitest` 并上传 artifact。
+> 注：2026-12-23 构建时 GitHub macOS arm64 runner 持续排队超时，因此改为在 x64 runner 上生成 universal2 通用包。
 
 ## 离线验证
 

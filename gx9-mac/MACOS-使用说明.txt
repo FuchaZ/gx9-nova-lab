@@ -2,7 +2,7 @@ NOVA GX9 固件刷入助手 · macOS 版 v1.5.0
 ==========================================
 
 适用：Panasonic Lumix DC-GX9（非日版）/ DC-GX7MK3（日版 GX7 Mark III）（MC282），官方固件必须是 Ver. 1.5。
-系统：macOS 12 及以上；Apple Silicon（arm64）与 Intel（x64）请下载对应版本（文件名带 arm64 / x64）。
+系统：macOS 12 及以上；发布包为 universal2 通用版，Apple Silicon（arm64）与 Intel（x64）共用同一个 zip。
 两条固件路线（底包相同，只互换卡根运行文件）：
 · NOVA Lite（本项目 · 默认）：NOVA GX9 v15.4 移植版 + LUT 浮窗 v2；.cube 自定义 LUT 最多 96 个。
 · NOVA Max（上游 xwx-maker/nova）：上游最新版（默认基线 v15.3）+ NOVALUTS.BIN 内置胶卷库；.cube 最多 24 个。
