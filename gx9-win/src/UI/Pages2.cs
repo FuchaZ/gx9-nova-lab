@@ -1267,14 +1267,16 @@ namespace NovaGx9
             prepButton.Click += delegate { PrepareAndWrite(); };
             AddBlock("准备解锁文件", "依次完成：检查 GX9F.TXT → 生成解锁版 → 写入卡根三个文件。", prepButton, prepLabel);
 
-            Info("接着在相机上写回：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等写回完成。不要选 SDALL→DSC(ID CHECK)（只校验、不写入），其他项不要点。出现“请关闭相机，然后重新打开”属正常，照做后关机取卡，再回电脑点 ②。");
+            Info("在电脑上：点 ① 写入解锁版三件套 → 点“安全弹出”再拔卡。\r\n" +
+                 "在相机上：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（黑屏正常）→ 松手后按 MENU/SET 打开服务菜单 → 扳手（设置）页最后一页（4/4）→ ROM BACKUP → SDALL→DSC(FORCE) → 等完成 → 关机取卡（出现“请关闭相机，然后重新打开”属正常）。\r\n" +
+                 "回到电脑：插卡后点 ② 删除卡上三个文件。不要选 SDALL→DSC(ID CHECK)；其他菜单不要点；相机写回完成前不要点 ②。");
             Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（写回选 SDALL→DSC(FORCE)）。");
             DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
 
             cleanLabel = Label("", T.FSmall, T.Text2);
             cleanButton = Secondary("② 我已写回，删除卡上的三个文件", 300);
             cleanButton.Click += delegate { DeleteThree(); };
-            AddBlock("清理卡根", "写回完成后，把卡根这三个文件删掉（电脑母版保留）。", cleanButton, cleanLabel);
+            AddBlock("清理卡根", "相机写回完成并关机取卡后，再删卡根这三个文件（电脑母版保留）。", cleanButton, cleanLabel);
 
             resultCard = new CardPanel();
             resultCard.FillColor = T.InfoBg;
@@ -1284,7 +1286,7 @@ namespace NovaGx9
             resultCard.Controls.Add(result);
             AddRaw(resultCard, 100, 8);
 
-            Danger("写回时不要断电或拔卡；不要改用“只按住回放键（▶）开机”（那是下一步刷固件）。提示“读取错误请检查此卡”时，先确认三件套齐全、文件名正确。");
+            Danger("写回时不要断电或拔卡；不要改用“只按住回放键（▶）开机”（那是下一步刷固件）。若相机提示“读取错误，请检查此卡”：确认 GX9F.TXT / GX9A.TXT / GX9U.TXT 三件套都在卡根、已点过 ①、写卡后已安全弹出，且没有提前点 ②。");
         }
 
         void AddBlock(string title, string desc, RButton button, Label status)
@@ -1368,7 +1370,7 @@ namespace NovaGx9
                 prepLabel.ForeColor = T.Success;
                 prepButton.Enabled = false;
                 cleanButton.Enabled = !removed;
-                Show("✓ 已生成解锁版并写入卡根三个文件（自动备份：" + tx.Dir + "）。\r\n请按上方蓝色提示在相机上写回，完成后回电脑点 ②。", true);
+                Show("✓ 已生成解锁版并写入卡根三个文件（自动备份：" + tx.Dir + "）。\r\n请点“安全弹出”拔卡，按上方步骤去相机写回；相机完成后关机取卡，回电脑插卡再点 ②。", true);
                 UpdateNav();
             }
             catch (Exception ex)
@@ -1389,7 +1391,8 @@ namespace NovaGx9
         {
             if (!onCard) { Show("还没有把三件套写入 SD 卡。请先点 ①。", false); return; }
             if (MessageBox.Show(this,
-                "请确认：相机已完成 ROM BACKUP → SDALL→DSC(FORCE) 写回，并已关机取卡。\r\n\r\n" +
+                "请确认：相机已完成 ROM BACKUP → SDALL→DSC(FORCE) 写回，并已关机取卡。\r\n" +
+                "如果还没在相机上执行写回，请不要删除！\r\n\r\n" +
                 "现在删除卡根 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑母版不受影响）。继续吗？",
                 "确认删除卡上三件套", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             CardTx tx = null;

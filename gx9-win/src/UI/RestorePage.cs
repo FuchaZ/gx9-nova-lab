@@ -70,10 +70,12 @@ namespace NovaGx9
             AddRaw(writeBtn, 44, 6);
             writeState = Label("", T.FSmall, T.Text2);
             AddRaw(writeState, 46, 4);
-            Info("写好后在相机上：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等完成（不要选 SDALL→DSC(ID CHECK)，它只校验不写入）。出现“请关闭相机，然后重新打开”属正常，照做后关机取卡。");
+            Info("在电脑上：点“把原厂三个文件写入 SD 卡根” → 点“安全弹出”再拔卡。\r\n" +
+                 "在相机上：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（黑屏正常）→ 松手后按 MENU/SET 打开服务菜单 → 扳手（设置）页最后一页（4/4）→ ROM BACKUP → SDALL→DSC(FORCE) → 等完成 → 关机取卡（出现“请关闭相机，然后重新打开”属正常）。\r\n" +
+                 "回到电脑：插卡后点下面的“我已完成写回，删除卡上三个文件”。");
             Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（写回选 SDALL→DSC(FORCE)）。");
             DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
-            Warn("这里不要用“只按住回放键（▶）开机”（那是第 3 步刷官方固件）。若提示“读取错误请检查此卡”，确认三个文件齐全、文件名正确。");
+            Warn("不要用“只按住回放键（▶）开机”（那是第 3 步刷官方固件）。相机写回完成前不要删除三个文件。若提示“读取错误，请检查此卡”，确认三件套都在卡根且已安全弹出。");
             removeThreeBtn = Secondary("我已完成写回，删除卡上三个文件", 300);
             removeThreeBtn.Enabled = false;
             removeThreeBtn.Click += delegate { RemoveThree(); };
