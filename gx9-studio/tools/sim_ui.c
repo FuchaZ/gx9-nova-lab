@@ -406,13 +406,19 @@ int main(int argc, char **argv)
     if (!gx9_ui_hit_test(&st, 300, 100, &hit) || hit.kind != UI_HIT_SHELF_TILE || hit.param != 0u) { fprintf(stderr, "Touch FAIL: 4x3 tile 0\n"); return 2; }
     st.page = UI_PAGE_INTERFACE; st.iface_scroll = 0u;
     if (!gx9_ui_hit_test(&st, 450, 70, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Display row 0 Language\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 450, 54 + 4 * 64 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: Display row 4 LCD Match entry -> CAL\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 450, 54 + 5 * 64 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 5u) { fprintf(stderr, "Touch FAIL: Display row 5 Animation\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 30, 20, &hit) || hit.kind != UI_HIT_BACK) { fprintf(stderr, "Touch FAIL: Display header Back\n"); return 2; }
+    st.page = UI_PAGE_CAL;
+    if (!gx9_ui_hit_test(&st, 30, 20, &hit) || hit.kind != UI_HIT_BACK) { fprintf(stderr, "Touch FAIL: CAL header Back\n"); return 2; }
     st.page = UI_PAGE_PERSONAL;
     if (!gx9_ui_hit_test(&st, 18 + 48 + 3 * 74, 54 + 82 + 56, &hit) || hit.kind != UI_HIT_THEME_SWATCH || hit.param != 7u) { fprintf(stderr, "Touch FAIL: personal theme swatch 7\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 98 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: personal watermark row 2\n"); return 2; }
     st.page = UI_PAGE_TOOLS;
     if (!gx9_ui_hit_test(&st, 500, 54 + 4 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 4u) { fprintf(stderr, "Touch FAIL: 5-row Tools row 4 Disable\n"); return 2; }
     if (!gx9_ui_hit_test(&st, 500, 54 + 2 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 2u) { fprintf(stderr, "Touch FAIL: Tools row 2 Assist entry\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 500, 54 + 1 * 75 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Tools row 1 LCD Match entry -> CAL\n"); return 2; }
+    if (!gx9_ui_hit_test(&st, 30, 20, &hit) || hit.kind != UI_HIT_BACK) { fprintf(stderr, "Touch FAIL: Tools header Back\n"); return 2; }
     st.page = UI_PAGE_ASSIST;
     for (u32 row = 0u; row < 5u; row++) {
         if (!gx9_ui_hit_test(&st, 500, 54 + (int)row * 78 + 30, &hit) || hit.kind != UI_HIT_ROW || hit.param != row) {
@@ -666,8 +672,9 @@ int main(int argc, char **argv)
     st.prefs.lang = UI_LANG_CN; st.prefs.custom_hud_on = 1u;
     render_full(&st, "out/v11_ui_display_hud.ppm", NULL);
 
-    /* 4. UI Page: Clean 5-Row Tools (NO Spirit Level!) */
+    /* 4. UI Page: Tools with NOVA GX9 card + SD capacity ring + 5-row tool list */
     st.page = UI_PAGE_TOOLS; st.tools_row = 1u;
+    st.sd_free_mb = 90000u; st.sd_total_mb = 120000u;
     render_full(&st, "out/v11_ui_tools_5row.ppm", NULL);
 
     /* 5. UI Page: Watermark Editor (Equal 3-Side Narrow Frame Preview!) */
@@ -718,7 +725,7 @@ int main(int argc, char **argv)
     render_full(&st, "out/v13_ui_adjust_vig_en.ppm", NULL);
 
     /* v15.3 pages: Texture (10 rows incl global vignette/cool edge + per-roll halation), Palette / Studio,
-     * 3-way Color Grading, Interface HUD level, HUD edge level */
+     * 3-way Color Grading, Interface LCD Match entry (row 4 -> CAL), HUD edge level */
     st.prefs.lang = UI_LANG_CN;
     gx9_fx.value[FX_ROLL] = 4; gx9_fx.value[FX_DENSITY] = 3; gx9_fx.value[FX_HDF] = 5;
     gx9_fx.value[FX_DYNAMIC] = 1; gx9_fx.value[FX_WHEEL+0] = 4; gx9_fx.value[FX_WHEEL+1] = -3;
@@ -736,7 +743,7 @@ int main(int argc, char **argv)
     st.page = UI_PAGE_COLOR; st.fx_row = 1u;
     render_full(&st, "out/v152_ui_color.ppm", NULL);
     st.page = UI_PAGE_INTERFACE; st.iface_row = 4u; st.hud_level_on = 1u;
-    render_full(&st, "out/v152_ui_interface_hudlevel.ppm", NULL);
+    render_full(&st, "out/v152_ui_interface_calentry.ppm", NULL);
     hst.level_valid = 1u; hst.level_ori = 1u; hst.roll10 = 0; hst.pitch10 = 0;
     render_hud_preview("out/v152_hud_level.ppm", live_bg, &hst);
     hst.roll10 = 8; hst.pitch10 = -12;

@@ -228,6 +228,7 @@ typedef struct {
     u8 hud_level_on;      /* 1 = draw minimalist edge spirit level (default ON, persisted via reserved_ovl bit 0) */
     u8 hud_grid;          /* HUD_GRID_* composition grid overlay (persisted in ui_scale high nibble) */
     u8 cool_edge;         /* 0..9 global Cool Edge strength (GXTX; 0 = off) */
+    u8 cal_ret;           /* page to return to from UI_PAGE_CAL (TOOLS or INTERFACE) */
     gx9_rename_t rename;
     gx9_cal_t cal;
     u32 tools_row;
@@ -263,6 +264,8 @@ typedef struct {
     u32 wm_shots;
     u32 key_ok, hud_ok, isp_ok, grain_ok, assets_ok, touch_ok;
     u32 ram_free_kb;
+    u32 sd_free_mb;
+    u32 sd_total_mb;
     char clock_str[8];
     char date_str[16];
     char toast_msg[40];

@@ -34,6 +34,7 @@ static edge_angles edge;
 #include "gx9_float.h"
 #include "gx9_model.h"
 #include "gx9_catalog.h"
+#include "gx9_space.h"
 #include "gx9_index.h"
 
 #define FS_QUIET_MS     3000u
@@ -3772,7 +3773,9 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
     }
     if (g_ui.page == UI_PAGE_CAL) {
         gx9_cal_t *c = &g_ui.cal;
-        if (hit.kind == UI_HIT_BACK) g_ui.page = UI_PAGE_TOOLS;
+        if (hit.kind == UI_HIT_BACK) {
+            g_ui.page = (g_ui.cal_ret == UI_PAGE_INTERFACE) ? UI_PAGE_INTERFACE : UI_PAGE_TOOLS;
+        }
         else if (hit.kind == UI_HIT_ROW && hit.param >= 100u && hit.param <= 109u) {
             c->scroll = (u8)(hit.param - 100u);
             if (c->row < c->scroll) c->row = c->scroll;
@@ -3978,7 +3981,11 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
                 case 1u: g_prefs.nav_mode = (u8)((g_prefs.nav_mode + 1u) % UI_NAV_COUNT); break;
                 case 2u: g_prefs.lv_badge_on   ^= 1u; break;
                 case 3u: g_prefs.custom_hud_on ^= 1u; break;
-                case 4u: g_ui.hud_level_on ^= 1u; if (!g_ui.hud_level_on) edge.ori = 0; break;
+                case 4u:
+                    g_ui.cal_ret = UI_PAGE_INTERFACE;
+                    g_ui.page = UI_PAGE_CAL;
+                    *dirty_out = DIRTY_FULL;
+                    return 1;
                 case 5u: g_prefs.anim_on       ^= 1u; break;
             }
             g_cfg_dirty = 1u; g_cfg_wait_ticks = 0u;
@@ -4029,6 +4036,7 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
                     g_ui.shelf_focus_cat = 0u;
                 } else set_toast_bi("未发现 LUT (LUTS\\*.cube)", "No LUT in LUTS\\*.cube");
             } else if (hit.param == 1u) {
+                g_ui.cal_ret = UI_PAGE_TOOLS;
                 g_ui.page = UI_PAGE_CAL;
             } else if (hit.param == 2u) {
                 g_ui.page = UI_PAGE_ASSIST;
@@ -4647,28 +4655,36 @@ static int gx9_ldr_step(void)
                     dirty = DIRTY_FULL;
                 }
                 if (adj != 0 || btn_set) {
-                    int step = (adj != 0) ? adj : 1;
-                    switch (g_ui.iface_row) {
-                        case 0u: {
-                            int l = ((int)g_prefs.lang + step) % (int)UI_LANG_COUNT;
-                            if (l < 0) l += (int)UI_LANG_COUNT;
-                            g_prefs.lang = (u8)l;
-                            break;
+                    if (g_ui.iface_row == 4u) {
+                        /* Row 4: LCD Match entry. SET / dial-right opens CAL; left does nothing. */
+                        if (btn_set || adj > 0) {
+                            g_ui.cal_ret = UI_PAGE_INTERFACE;
+                            g_ui.page = UI_PAGE_CAL;
+                            dirty = DIRTY_FULL;
                         }
-                        case 1u: {
-                            int n = ((int)g_prefs.nav_mode + step) % (int)UI_NAV_COUNT;
-                            if (n < 0) n += (int)UI_NAV_COUNT;
-                            g_prefs.nav_mode = (u8)n;
-                            break;
+                    } else {
+                        int step = (adj != 0) ? adj : 1;
+                        switch (g_ui.iface_row) {
+                            case 0u: {
+                                int l = ((int)g_prefs.lang + step) % (int)UI_LANG_COUNT;
+                                if (l < 0) l += (int)UI_LANG_COUNT;
+                                g_prefs.lang = (u8)l;
+                                break;
+                            }
+                            case 1u: {
+                                int n = ((int)g_prefs.nav_mode + step) % (int)UI_NAV_COUNT;
+                                if (n < 0) n += (int)UI_NAV_COUNT;
+                                g_prefs.nav_mode = (u8)n;
+                                break;
+                            }
+                            case 2u: g_prefs.lv_badge_on   ^= 1u; break;
+                            case 3u: g_prefs.custom_hud_on ^= 1u; break;
+                            case 5u: g_prefs.anim_on       ^= 1u; break;
                         }
-                        case 2u: g_prefs.lv_badge_on   ^= 1u; break;
-                        case 3u: g_prefs.custom_hud_on ^= 1u; break;
-                        case 4u: g_ui.hud_level_on ^= 1u; if (!g_ui.hud_level_on) edge.ori = 0; break;
-                        case 5u: g_prefs.anim_on       ^= 1u; break;
+                        g_cfg_dirty = 1u;
+                        g_cfg_wait_ticks = 0u;
+                        dirty = DIRTY_FULL;
                     }
-                    g_cfg_dirty = 1u;
-                    g_cfg_wait_ticks = 0u;
-                    dirty = DIRTY_FULL;
                 }
             }
 
@@ -4762,7 +4778,7 @@ static int gx9_ldr_step(void)
                 dirty = DIRTY_FULL;
             } else if (btn_del) {
                 if (c->zoom) c->zoom = 0;
-                else g_ui.page = UI_PAGE_TOOLS;
+                else g_ui.page = (g_ui.cal_ret == UI_PAGE_INTERFACE) ? UI_PAGE_INTERFACE : UI_PAGE_TOOLS;
             } else if (btn_set) c->original ^= 1;
             else if (btn_disp) c->zoom ^= 1;
             else if (btn_afae) cal_reset(c);
@@ -4814,6 +4830,7 @@ static int gx9_ldr_step(void)
                             set_toast_bi("未发现 LUT (LUTS\\*.cube)", "No LUT in LUTS\\*.cube");
                         }
                     } else if (g_ui.tools_row == 1u) {
+                        g_ui.cal_ret = UI_PAGE_TOOLS;
                         g_ui.page = UI_PAGE_CAL;
                     } else if (g_ui.tools_row == 2u) {
                         g_ui.page = UI_PAGE_ASSIST;
@@ -4898,6 +4915,11 @@ static int gx9_ldr_step(void)
     }
 
     if (dirty != DIRTY_NONE) {
+        static u32 sd_card_tick;
+        if (g_ui.page == UI_PAGE_TOOLS && (!sd_card_tick || now - sd_card_tick > 1000u)) {
+            sd_card_tick = now;
+            gx9_sd_space(&g_ui.sd_free_mb, &g_ui.sd_total_mb);
+        }
         gx9_ui_refresh_state();
         if (force_clear) gx9_clear_fullscreen_both();
         gx9_paint_dirty(dirty);
