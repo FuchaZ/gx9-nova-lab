@@ -199,6 +199,7 @@ typedef struct {
     /* Per-page cursors */
     u32 home_focus;
     u32 ft_row;
+    u32 ft_scroll;
     u32 studio_row, fx_row;
     u32 adj_row;
     u32 adj_scroll;
@@ -210,6 +211,7 @@ typedef struct {
     u32 wm_scroll;
     u8 logo;
     u8 hud_level_on;      /* 1 = draw minimalist edge spirit level (default ON, persisted via reserved_ovl bit 0) */
+    u8 cool_edge;         /* 0..9 global Cool Edge strength (GXTX; 0 = off) */
     gx9_rename_t rename;
     gx9_cal_t cal;
     u32 tools_row;
