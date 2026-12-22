@@ -104,7 +104,7 @@ PYTHON="$PY" bash gx9-mac/build-mac.sh
 - `gx9-mac/dist/NOVA GX9 固件刷入助手.app`
 - `gx9-mac/dist/NOVA-GX9-Assistant-macOS-<arm64|x64>.zip`（含 App 与 `MACOS-使用说明.txt`）
 
-GitHub Actions 工作流 [`.github/workflows/build-mac.yml`](../.github/workflows/build-mac.yml) 会在 `macos-14`（arm64）与
+GitHub Actions 工作流 [`.github/workflows/build-mac.yml`](../.github/workflows/build-mac.yml) 会在 `macos-latest`（当前 macOS 26 arm64）与
 `macos-15-intel`（x64）两个 runner 上分别构建、对产物运行 `--selftest`、`--uitest` 并上传 artifact。
 
 ## 离线验证
