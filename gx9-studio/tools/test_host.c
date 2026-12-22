@@ -441,6 +441,26 @@ static void test_grain_and_post(void)
     assert((int)y_buf[(h / 2) * w + (w / 2)] >= 158 && (int)y_buf[(h / 2) * w + (w / 2)] <= 162);
     assert((int)y_buf[2 * w + 2] >= 200);
 
+    /* v15.3 Cool Edge: vig=0 + cool_edge>0 leaves Y untouched, tints outer chroma gray-cyan (+Cb,-Cr) */
+    memset(y_buf, 128, w * h);
+    for (u32 yy = 0u; yy < h; yy++) {
+        for (u32 xx = 0u; xx < w; xx += 2u) {
+            c_buf[yy * w + xx]      = (u8)(i8)20;
+            c_buf[yy * w + xx + 1u] = (u8)(i8)-20;
+        }
+    }
+    gx9_post_apply_vignette_ex_yuv(y_buf, c_buf, 0, w, h, w, 0, h, 0, 7);
+    {
+        u32 mid = (h / 2u) * w + ((w / 2u) & ~1u);
+        int cool_cb = (int)(i8)c_buf[0];
+        int cool_cr = (int)(i8)c_buf[1];
+        assert(y_buf[0] == 128u && y_buf[mid] == 128u);
+        assert((int)(i8)c_buf[mid] == 20 && (int)(i8)c_buf[mid + 1u] == -20);
+        assert(cool_cb > 20 && cool_cr < -20);
+        printf("  [PASS] gx9_post Cool Edge: vig=0 Y untouched, corner Cb=%+d Cr=%+d, center chroma preserved\n",
+               cool_cb, cool_cr);
+    }
+
     for (u32 ori = 0; ori <= WM_ORIENT_PORTRAIT_CCW; ori++) {
         for (u32 st = 0; st < WM_STYLE_COUNT; st++) {
             for (u32 y = 0; y < h; y++) {

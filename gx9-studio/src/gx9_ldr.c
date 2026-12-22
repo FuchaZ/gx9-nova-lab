@@ -238,6 +238,38 @@ static u32 fx_hash(void)
     return hash;
 }
 
+/* v15.3 Global Texture (GXTX) block — appended after gx9_cfg_t + fx_io.
+ * Covers roll/density/hdf/grain_level/dynamic/film_wb_off/cnr/vignette/cool_edge.
+ * Local deviation: Film Halation stays PER-ROLL in gx9_recipe_t (never cleared on load, not stored here). */
+#define TEX_CFG_MAGIC 0x58545847u /* "GXTX" */
+#define TEX_CFG_VER   1u
+typedef struct {
+    u32 magic;
+    u32 version;
+    i8  roll;        /* 0..9 */
+    i8  density;     /* -9..9 */
+    i8  hdf;         /* 0..9 */
+    u8  grain_level; /* 0..GX9_GRAIN_COUNT-1 */
+    u8  dynamic;     /* 0..1 */
+    u8  film_wb_off; /* 0..1 */
+    u8  cnr;         /* 0..1 */
+    i8  vignette;    /* -9..9 */
+    u8  cool_edge;   /* 0..9 */
+    u8  pad[3];
+    u32 checksum;
+} gx9_tex_cfg_t;
+_Static_assert(sizeof(gx9_tex_cfg_t) == 24u, "GXTX block must stay 24 bytes");
+static gx9_tex_cfg_t g_tex;
+static gx9_tex_cfg_t g_tex_io;
+static u32 tex_hash(const gx9_tex_cfg_t *t)
+{
+    const u8 *p = (const u8 *)t;
+    u32 h = 2166136261u;
+    u32 len = (u32)((const u8 *)&t->checksum - p);
+    for (u32 i = 0u; i < len; i++) { h ^= p[i]; h *= 16777619u; }
+    return h;
+}
+
 /* Shared 54.0 KiB band/scratch buffer (also serves .cube work, peek slices & diag!) */
 static gx9_ui_state_t g_ui;
 static gx9_strength_hold_t g_strength_hold;
@@ -1001,24 +1033,73 @@ static int fav_find(u32 slot)
     return -1;
 }
 
+/* Apply global Texture (GXTX) onto the live active state. Per-roll items (strength, 3-way
+ * grading wheels, halation, recipe adjustments) are intentionally untouched. */
+static void tex_apply_to_active(void)
+{
+    gx9_fx.value[FX_ROLL]    = g_tex.roll;
+    gx9_fx.value[FX_DENSITY] = g_tex.density;
+    gx9_fx.value[FX_HDF]     = g_tex.hdf;
+    gx9_fx.value[FX_DYNAMIC] = (i8)(g_tex.dynamic ? 1 : 0);
+    gx9_fx.value[FX_CNR]     = (i8)(g_tex.cnr ? 1 : 0);
+    g_cur_rec.grain_level    = g_tex.grain_level;
+    g_cur_rec.film_wb_off    = g_tex.film_wb_off;
+    g_cur_rec.vignette       = g_tex.vignette;
+}
+
+/* Capture live active state into global Texture (cool_edge is edited directly in g_tex). */
+static void tex_capture_from_active(void)
+{
+    g_tex.roll        = (i8)clamp_i(gx9_fx.value[FX_ROLL], 0, 9);
+    g_tex.density     = (i8)clamp_i(gx9_fx.value[FX_DENSITY], -9, 9);
+    g_tex.hdf         = (i8)clamp_i(gx9_fx.value[FX_HDF], 0, 9);
+    g_tex.dynamic     = (u8)(gx9_fx.value[FX_DYNAMIC] ? 1u : 0u);
+    g_tex.cnr         = (u8)(gx9_fx.value[FX_CNR] ? 1u : 0u);
+    g_tex.grain_level = (u8)((g_cur_rec.grain_level < GX9_GRAIN_COUNT) ? g_cur_rec.grain_level : 0u);
+    g_tex.film_wb_off = (u8)(g_cur_rec.film_wb_off ? 1u : 0u);
+    g_tex.vignette    = (i8)clamp_i((int)g_cur_rec.vignette, -9, 9);
+    g_tex.cool_edge   = (u8)clamp_i((int)g_tex.cool_edge, 0, 9);
+}
+
+/* Per-LUT "edited" flag: global Texture fields are excluded; local Film Halation stays per-roll. */
+static u8 recipe_per_lut_used(const gx9_recipe_t *r)
+{
+    if (r->strength != 100u || r->exposure != 0 || r->contrast != 0 || r->ft_contrast != 0 ||
+        r->shadows != 0 || r->highlights != 0 || r->blacks != 0 || r->whites != 0 ||
+        r->saturation != 0 || r->ft_saturation != 0 || r->warmth != 0 || r->tint != 0 ||
+        r->tone_preset != 0u || r->halation != 0u || gx9_recipe_hsl_active(r)) return 1u;
+    return 0u;
+}
+
 static void recipe_save_slot(u32 slot)
 {
     if (slot >= MAX_LUTS) return;
-    g_cur_rec.used = (u8)(gx9_recipe_is_modified(&g_cur_rec) ? 1u : 0u);
-    g_recipes[slot] = g_cur_rec;
-    film_fx[slot] = gx9_fx;
+    gx9_recipe_t r = g_cur_rec;
+    /* Keep global Texture fields out of per-LUT storage so switching LUTs never overwrites Texture.
+     * Local Film Halation (r.halation) IS stored per-roll and preserved. */
+    r.grain_level = 0u;
+    r.film_wb_off = 0u;
+    r.vignette    = 0;
+    r.used        = recipe_per_lut_used(&r);
+    g_recipes[slot] = r;
+    for (int i = 0; i < FX_COUNT; i++) film_fx[slot].value[i] = 0;
+    for (int i = FX_WHEEL; i < FX_CNR; i++) film_fx[slot].value[i] = gx9_fx.value[i];
 }
 
 static void recipe_load_slot(u32 slot)
 {
-    if(slot<MAX_LUTS) gx9_fx=film_fx[slot];
+    for (int i = FX_WHEEL; i < FX_CNR; i++) {
+        gx9_fx.value[i] = (slot < MAX_LUTS) ? film_fx[slot].value[i] : 0;
+    }
     if (slot < MAX_LUTS && g_recipes[slot].used) {
         g_cur_rec = g_recipes[slot];
-        g_cur_rec.ft_contrast=g_cur_rec.ft_saturation=g_cur_rec.exposure=0;
-        /* keep our Film Halation value (it is still a live Texture-page control) */
+        g_cur_rec.ft_contrast = g_cur_rec.ft_saturation = g_cur_rec.exposure = 0;
+        /* Local Film Halation is restored per-roll from g_recipes[slot].halation (never cleared). */
     } else {
         gx9_recipe_reset(&g_cur_rec);
     }
+    /* Global Texture always overrides the global fields so switching LUTs never changes them. */
+    tex_apply_to_active();
 }
 
 static void fav_toggle(u32 slot)
@@ -1054,6 +1135,9 @@ static int gx9_save_cfg_path(const char *path)
     if (!gx9_nova_fs_ok()) return -1;
     if (gx9_st_card_protected()) { g_cfg_dirty = 0u; return -4; }
 
+    recipe_save_slot(g_ldr.active_slot);
+    tex_capture_from_active();
+
     /* Uses dedicated g_cfg_io (4.2 KiB) — NEVER touches g_band_buf or g_ui_draw_lock (zero HUD flicker!) */
     gx9_cfg_t *io = &g_cfg_io;
     for (u32 i = 0u; i < sizeof(*io); i++) ((u8 *)io)[i] = 0u;
@@ -1078,7 +1162,14 @@ static int gx9_save_cfg_path(const char *path)
         nw = fw_fwrite(io, sizeof(*io), fp);
         fw_memcpy(fx_io.slots, film_fx, sizeof(film_fx));
         fx_io.checksum=fx_hash();
-        if(nw==sizeof(*io) && fw_fwrite(&fx_io,sizeof(fx_io),fp)!=sizeof(fx_io)) nw=0;
+        g_tex_io = g_tex;
+        g_tex_io.magic = TEX_CFG_MAGIC;
+        g_tex_io.version = TEX_CFG_VER;
+        g_tex_io.pad[0] = g_tex_io.pad[1] = g_tex_io.pad[2] = 0u;
+        g_tex_io.checksum = tex_hash(&g_tex_io);
+        if(nw==sizeof(*io) &&
+           (fw_fwrite(&fx_io,sizeof(fx_io),fp)!=sizeof(fx_io) ||
+            fw_fwrite(&g_tex_io,sizeof(g_tex_io),fp)!=sizeof(g_tex_io))) nw=0;
         fw_fclose(fp);
     }
 
@@ -1101,15 +1192,26 @@ static int gx9_load_cfg_path(const char *path)
     gx9_cfg_t *io = &g_cfg_io;
     u32 nr = fw_fread(io, sizeof(*io), fp);
     u32 ext=fw_fread(&fx_io,sizeof(fx_io),fp);
+    u32 tex_nr = 0u;
+    if (ext == sizeof(fx_io)) {
+        for (u32 i = 0u; i < sizeof(g_tex_io); i++) ((u8 *)&g_tex_io)[i] = 0u;
+        tex_nr = fw_fread(&g_tex_io, sizeof(g_tex_io), fp);
+    }
     fw_fclose(fp);
     int ok = (nr == sizeof(*io) && io->magic == CFG_MAGIC &&
               (io->version == CFG_VER || io->version == 10u || io->version == 9u) &&
               io->checksum == cfg_checksum(io)) ? 1 : 0;
     if (ok) {
+        /* Block 2 (fx_io) keeps strict validation; block 3 (GXTX) is optional and falls back
+         * to migration from the active slot when missing or corrupt. */
         if(ext && (ext!=sizeof(fx_io) || fx_io.checksum!=fx_hash())) return -3;
-        for(u32 k=0;k<MAX_LUTS;k++) for(int i=0;i<FX_COUNT;i++){
-            int v=ext?fx_io.slots[k].value[i]:0;
-            film_fx[k].value[i]=clamp_i(v,(i==FX_DENSITY || (i>=FX_WHEEL && i<FX_CNR))?-9:0,i==FX_DYNAMIC||i==FX_CNR?1:9);
+        int tex_valid = (tex_nr == sizeof(g_tex_io) && g_tex_io.magic == TEX_CFG_MAGIC &&
+                         g_tex_io.version == TEX_CFG_VER && g_tex_io.checksum == tex_hash(&g_tex_io));
+        /* Only the 6 per-LUT 3-way grading wheel values live in film_fx; Texture globals move to g_tex. */
+        for(u32 k=0;k<MAX_LUTS;k++) {
+            for(int i=0;i<FX_COUNT;i++) film_fx[k].value[i]=0;
+            if(ext) for(int i=FX_WHEEL;i<FX_CNR;i++)
+                film_fx[k].value[i]=(i8)clamp_i((int)fx_io.slots[k].value[i],-9,9);
         }
         int migrated_v9 = (io->version == 9u) ? 1 : 0;
         /* v9/v10 stored slot/fav/recipe indexes for the old built-in 7-category 56-film model.
@@ -1125,6 +1227,44 @@ static int gx9_load_cfg_path(const char *path)
         } else {
             for (u32 i = 0u; i < (u32)sizeof(g_recipes); i++) ((u8 *)g_recipes)[i] = 0u;
             g_cfg_dirty = 1u;
+        }
+        /* Strip global Texture fields from stored per-LUT recipes; local Halation stays per-roll. */
+        for (u32 k = 0u; k < MAX_LUTS; k++) {
+            g_recipes[k].grain_level = 0u;
+            g_recipes[k].film_wb_off = 0u;
+            g_recipes[k].vignette    = 0;
+            if (g_recipes[k].used) g_recipes[k].used = recipe_per_lut_used(&g_recipes[k]);
+        }
+        /* Global Texture (GXTX): load block 3, else migrate from the active slot's legacy fields. */
+        {
+            u32 mig_slot = legacy_luts ? 0u : ((io->active_slot < MAX_LUTS) ? (u32)io->active_slot : 0u);
+            for (u32 i = 0u; i < sizeof(g_tex); i++) ((u8 *)&g_tex)[i] = 0u;
+            if (tex_valid) {
+                g_tex.roll        = (i8)clamp_i((int)g_tex_io.roll, 0, 9);
+                g_tex.density     = (i8)clamp_i((int)g_tex_io.density, -9, 9);
+                g_tex.hdf         = (i8)clamp_i((int)g_tex_io.hdf, 0, 9);
+                g_tex.dynamic     = g_tex_io.dynamic ? 1u : 0u;
+                g_tex.grain_level = (!g_tex.dynamic && g_tex_io.grain_level < GX9_GRAIN_COUNT)
+                                    ? g_tex_io.grain_level : 0u;
+                g_tex.film_wb_off = g_tex_io.film_wb_off ? 1u : 0u;
+                g_tex.cnr         = g_tex_io.cnr ? 1u : 0u;
+                g_tex.vignette    = (i8)clamp_i((int)g_tex_io.vignette, -9, 9);
+                g_tex.cool_edge   = (u8)clamp_i((int)g_tex_io.cool_edge, 0, 9);
+            } else {
+                if (ext) {
+                    g_tex.roll    = (i8)clamp_i((int)fx_io.slots[mig_slot].value[FX_ROLL], 0, 9);
+                    g_tex.density = (i8)clamp_i((int)fx_io.slots[mig_slot].value[FX_DENSITY], -9, 9);
+                    g_tex.hdf     = (i8)clamp_i((int)fx_io.slots[mig_slot].value[FX_HDF], 0, 9);
+                    g_tex.dynamic = fx_io.slots[mig_slot].value[FX_DYNAMIC] ? 1u : 0u;
+                    g_tex.cnr     = fx_io.slots[mig_slot].value[FX_CNR] ? 1u : 0u;
+                }
+                if (io->recipes[mig_slot].used) {
+                    g_tex.grain_level = (!g_tex.dynamic && io->recipes[mig_slot].grain_level < GX9_GRAIN_COUNT)
+                                        ? io->recipes[mig_slot].grain_level : 0u;
+                    g_tex.film_wb_off = io->recipes[mig_slot].film_wb_off ? 1u : 0u;
+                    g_tex.vignette    = (i8)clamp_i((int)io->recipes[mig_slot].vignette, -9, 9);
+                }
+            }
         }
         g_prefs = io->prefs;
         u8 saved_grid = (io->prefs.ui_scale >> 4) & 7u;
@@ -1171,6 +1311,7 @@ static int gx9_load_cfg_path(const char *path)
             g_ldr.active_slot = 0u;
             g_ldr.active_cat  = CAT_MYLUT_ID;
             gx9_recipe_reset(&g_cur_rec);
+            tex_apply_to_active();
         }
         g_ldr.lut_enabled = en;
         return 0;
@@ -1209,6 +1350,7 @@ static void gx9_ui_refresh_state(void)
     g_ui.ram_free_kb = (0x047df000u > (u32)__bss_end) ? ((0x047df000u - (u32)__bss_end) / 1024u) : 0u;
     g_ui.is_fav      = (fav_find(slot) >= 0) ? 1u : 0u;
     g_ui.rec         = g_cur_rec;
+    g_ui.cool_edge   = g_tex.cool_edge;
     g_ui.prefs       = g_prefs;
     g_ui.wm          = g_wm;
 
@@ -2782,8 +2924,8 @@ static inline int gx9_post_any_active(void)
 {
     if (g_ldr.disabled_session) return 0;
     if (g_wm.enabled || gx9_fx.value[FX_HDF] || gx9_fx.value[FX_CNR]) return 1;
-    if (g_cur_rec.vignette != 0) return 1; /* Vignette works reliably whether or not a film LUT is toggled! */
-    if (g_cur_rec.halation > 0u) return 1; /* Cinema Film Halation glow */
+    if (g_tex.vignette != 0 || g_tex.cool_edge != 0u) return 1; /* Vignette & Cool Edge work even w/o LUT! */
+    if (g_cur_rec.halation > 0u) return 1; /* Cinema Film Halation glow (per-roll) */
     if (active_grain()) return 1;
     return 0;
 }
@@ -3104,19 +3246,21 @@ int gx9_grain_blend_hook(u32 *rq)
         }
     }
 
-    /* 2. Rich Optical Radial Vignette (confined to inner photo if gallery frame active; works even w/o LUT!) */
-    if (g_cur_rec.vignette != 0) {
+    /* 2. Rich Optical Radial Vignette + Cool Gray-Cyan Edge (confined to inner photo if gallery frame active; works even w/o LUT!) */
+    if (g_tex.vignette != 0 || g_tex.cool_edge != 0u) {
         if (did_gallery && geom.active) {
             u32 y0 = (cur_y < geom.pad_t) ? geom.pad_t : cur_y;
             u32 y1 = (cur_y + h > geom.pad_t + geom.inner_h) ? (geom.pad_t + geom.inner_h) : (cur_y + h);
             if (y0 < y1) {
                 u8 *sub_y = dy + (y0 - cur_y) * stride + geom.pad_x;
                 u8 *sub_c = dc ? (dc + ((fmt == 0u) ? (y0 - cur_y) : ((y0 - cur_y) >> 1)) * stride + (geom.pad_x & ~1u)) : (u8 *)0;
-                gx9_post_apply_vignette_yuv(sub_y, sub_c, fmt, geom.inner_w, y1 - y0, stride,
-                                            y0 - geom.pad_t, geom.inner_h, g_cur_rec.vignette);
+                gx9_post_apply_vignette_ex_yuv(sub_y, sub_c, fmt, geom.inner_w, y1 - y0, stride,
+                                               y0 - geom.pad_t, geom.inner_h,
+                                               g_tex.vignette, (int)g_tex.cool_edge);
             }
         } else {
-            gx9_post_apply_vignette_yuv(dy, dc, fmt, w, h, stride, cur_y, trk->full_h, g_cur_rec.vignette);
+            gx9_post_apply_vignette_ex_yuv(dy, dc, fmt, w, h, stride, cur_y, trk->full_h,
+                                           g_tex.vignette, (int)g_tex.cool_edge);
         }
     }
 
@@ -3294,6 +3438,7 @@ static void gx9_step_category(int delta)
 static void gx9_mark_recipe_edited(void)
 {
     g_cal_lr_hold.direction = 0;
+    tex_capture_from_active();
     g_ldr.lut_enabled = 1u;
     gx9_build_graded_lut();
     recipe_save_slot(g_ldr.active_slot);
@@ -3543,9 +3688,20 @@ static void palette_enter(u32 row)
 }
 static void texture_reset(void)
 {
-    gx9_recipe_reset_finetune(&g_cur_rec);
-    for(int i=0;i<FX_WHEEL;i++) gx9_fx.value[i]=0;
-    gx9_fx.value[FX_CNR]=0;
+    g_cur_rec.strength = 100u;
+    g_cur_rec.ft_contrast = g_cur_rec.ft_saturation = g_cur_rec.exposure = 0;
+    g_cur_rec.halation = 0u;
+    for (u32 i = 0u; i < sizeof(g_tex); i++) ((u8 *)&g_tex)[i] = 0u;
+    tex_apply_to_active();
+}
+/* 10-row Texture page (rows 0..9; save=10, reset=11); 7 visible rows with ft_scroll 0..3. */
+static void ft_sync_scroll(void)
+{
+    if (g_ui.ft_row < 10u) {
+        if (g_ui.ft_row < g_ui.ft_scroll) g_ui.ft_scroll = g_ui.ft_row;
+        if (g_ui.ft_row >= g_ui.ft_scroll + 7u) g_ui.ft_scroll = g_ui.ft_row - 6u;
+        if (g_ui.ft_scroll > 3u) g_ui.ft_scroll = 3u;
+    }
 }
 static void texture_step(u32 row,int change)
 {
@@ -3559,7 +3715,15 @@ static void texture_step(u32 row,int change)
         g_cur_rec.grain_level=n==7?0:n;
     }else if(row==5) g_cur_rec.film_wb_off^=1;
     else if(row==6) gx9_fx.value[FX_CNR]^=1;
-    else if(row==7) g_cur_rec.halation=(u8)clamp_i((int)g_cur_rec.halation+change,0,9);
+    else if(row==7) g_cur_rec.vignette=(i8)clamp_i((int)g_cur_rec.vignette+change,-9,9);
+    else if(row==8){
+        /* Cool Edge: toggle on at last strength / off (default 5). */
+        static u8 last_strength=5;
+        if(g_tex.cool_edge){last_strength=g_tex.cool_edge;g_tex.cool_edge=0;}
+        else g_tex.cool_edge=last_strength;
+    }
+    else if(row==9) g_cur_rec.halation=(u8)clamp_i((int)g_cur_rec.halation+change,0,9);
+    tex_capture_from_active();
     gx9_mark_recipe_edited();
 }
 static void grid_set(u8 mode)
@@ -3719,16 +3883,19 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
         int pct = hit.val_pct;
         if (g_ui.page == UI_PAGE_FINETUNE) {
             g_ui.ft_row = hit.param;
+            ft_sync_scroll();
             if(!hit.param) g_cur_rec.strength=((pct+2)/5)*5;
-            else if(hit.param==7) g_cur_rec.halation=(u8)clamp_i((pct*9+50)/100,0,9);
             else if(hit.param<=3) gx9_fx.value[hit.param-1]=hit.param==2?(pct*18+50)/100-9:(pct*9+50)/100;
+            else if(hit.param==7) g_cur_rec.vignette=(i8)clamp_i((pct*18+50)/100-9,-9,9);
+            else if(hit.param==9) g_cur_rec.halation=(u8)clamp_i((pct*9+50)/100,0,9);
+            tex_capture_from_active();
             gx9_mark_recipe_edited();
             *dirty_out=DIRTY_FULL;
         } else if(g_ui.page==UI_PAGE_ADJUST){
             g_ui.adj_row=hit.param;
             i8 *fields[]={&g_cur_rec.contrast,&g_cur_rec.shadows,&g_cur_rec.highlights,
-                &g_cur_rec.blacks,&g_cur_rec.whites,&g_cur_rec.saturation,&g_cur_rec.vignette};
-            if(hit.param>=1 && hit.param<=7) *fields[hit.param-1]=clamp_i((pct*18+50)/100-9,-9,9);
+                &g_cur_rec.blacks,&g_cur_rec.whites,&g_cur_rec.saturation};
+            if(hit.param>=1 && hit.param<=6) *fields[hit.param-1]=clamp_i((pct*18+50)/100-9,-9,9);
             gx9_mark_recipe_edited();
             *dirty_out=DIRTY_FULL;
         } else if (g_ui.page == UI_PAGE_HSL) {
@@ -3746,12 +3913,12 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
 
     if (hit.kind == UI_HIT_FT_BTN) {
         if (hit.param == 0u) {
-            g_ui.ft_row = 8u;
+            g_ui.ft_row = 10u;
             recipe_save_slot(g_ldr.active_slot);
             if (gx9_save_cfg_path(CFG_PATH_SD) == 0) set_toast_bi("✓ 质感已保存", "✓ Saved");
             else set_toast_bi("保存失败 (SD忙)", "Save Failed (SD Busy)");
         } else {
-            g_ui.ft_row = 9u;
+            g_ui.ft_row = 11u;
             texture_reset();
             gx9_mark_recipe_edited();
             set_toast_bi("已重置质感", "Texture reset");
@@ -3772,13 +3939,23 @@ static int gx9_handle_touch(int tx, int ty, int st, u32 *dirty_out, int *force_c
     }
 
     if (hit.kind == UI_HIT_ROW) {
-        if(g_ui.page==UI_PAGE_FINETUNE && hit.param>=4 && hit.param<=6){
-            g_ui.ft_row=hit.param;texture_step(hit.param,1);*dirty_out=DIRTY_FULL;return 1;
+        if(g_ui.page==UI_PAGE_FINETUNE){
+            if(hit.param>=100u && hit.param<=103u){
+                g_ui.ft_scroll=hit.param-100u;
+                if(g_ui.ft_row<10u){
+                    if(g_ui.ft_row<g_ui.ft_scroll) g_ui.ft_row=g_ui.ft_scroll;
+                    else if(g_ui.ft_row>=g_ui.ft_scroll+7u) g_ui.ft_row=g_ui.ft_scroll+6u;
+                }
+                *dirty_out=DIRTY_FULL;return 1;
+            }
+            if((hit.param>=4 && hit.param<=6)||hit.param==8){
+                g_ui.ft_row=hit.param;ft_sync_scroll();texture_step(hit.param,1);*dirty_out=DIRTY_FULL;return 1;
+            }
         }
         if (g_ui.page == UI_PAGE_ADJUST) {
             g_ui.adj_row=hit.param;
             if(hit.param==0) g_ui.page=UI_PAGE_STUDIO;
-            else if(hit.param==8){
+            else if(hit.param==7){
                 g_cur_rec.tone_preset = (u8)((g_cur_rec.tone_preset + 1u) % GX9_TONE_PRESET_COUNT);
                 gx9_mark_recipe_edited();
             }
@@ -4312,26 +4489,26 @@ static int gx9_ldr_step(void)
                 if (g_ui.peek) { g_ui.peek = 0u; force_clear = 1; }
                 g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
             } else {
-                if(ud) g_ui.ft_row=((int)g_ui.ft_row+ud+10)%10;
-                else if(btn_afae || (btn_set && g_ui.ft_row==9)){
+                if(ud){ g_ui.ft_row=((int)g_ui.ft_row+ud+12)%12; ft_sync_scroll(); }
+                else if(btn_afae || (btn_set && g_ui.ft_row==11)){
                     texture_reset();gx9_mark_recipe_edited();set_toast_bi("已重置质感","Texture reset");
-                }else if(btn_set && g_ui.ft_row==8){
+                }else if(btn_set && g_ui.ft_row==10){
                     recipe_save_slot(g_ldr.active_slot);
                     if(!gx9_save_cfg_path(CFG_PATH_SD))set_toast_bi("✓ 质感已保存","Saved");
                     else set_toast_bi("保存失败","Save failed");
-                }else if(adj && g_ui.ft_row>=8) g_ui.ft_row=g_ui.ft_row==8?9:8;
-                else if(adj || (btn_set && g_ui.ft_row>=4)) texture_step(g_ui.ft_row,adj?adj:1);
+                }else if(adj && g_ui.ft_row>=10) g_ui.ft_row=g_ui.ft_row==10?11:10;
+                else if(adj || (btn_set && ((g_ui.ft_row>=4 && g_ui.ft_row<=6)||g_ui.ft_row==8||g_ui.ft_row==9))) texture_step(g_ui.ft_row,adj?adj:1);
                 if(ud||adj||btn_set||btn_afae) dirty=DIRTY_FULL;
             }
 
-        /* === Page 3: PRO ADJUST (专业调整 + 硬件透明实时取景窗) === */
+        /* === Page 3: PRO ADJUST (专业调整 + 硬件透明实时取景窗; 暗角已移至质感!) === */
         } else if (g_ui.page == UI_PAGE_ADJUST) {
             if (btn_del) {
                 if (g_ui.peek) { g_ui.peek = 0u; force_clear = 1; }
                 g_ui.page = UI_PAGE_HOME; dirty = DIRTY_FULL;
             } else {
                 if (ud != 0) {
-                    int nr = ((int)g_ui.adj_row + ud) % 9; if (nr < 0) nr += 9;
+                    int nr = ((int)g_ui.adj_row + ud) % 8; if (nr < 0) nr += 8;
                     g_ui.adj_row = (u32)nr;
                     if (g_ui.adj_row < g_ui.adj_scroll) g_ui.adj_scroll = g_ui.adj_row;
                     if (g_ui.adj_row >= g_ui.adj_scroll + 7u) g_ui.adj_scroll = g_ui.adj_row - 6u;
@@ -4346,8 +4523,7 @@ static int gx9_ldr_step(void)
                         case 4u: g_cur_rec.blacks     = (i8)clamp_i((int)g_cur_rec.blacks     + adj,  -9,  9); break;
                         case 5u: g_cur_rec.whites     = (i8)clamp_i((int)g_cur_rec.whites     + adj,  -9,  9); break;
                         case 6u: g_cur_rec.saturation = (i8)clamp_i((int)g_cur_rec.saturation + adj,  -9,  9); break;
-                        case 7u: g_cur_rec.vignette   = (i8)clamp_i((int)g_cur_rec.vignette   + adj,  -9,  9); break;
-                        case 8u: {
+                        case 7u: {
                             int tp = ((int)g_cur_rec.tone_preset + adj) % (int)GX9_TONE_PRESET_COUNT;
                             if (tp < 0) tp += (int)GX9_TONE_PRESET_COUNT;
                             g_cur_rec.tone_preset = (u8)tp;
@@ -4356,7 +4532,7 @@ static int gx9_ldr_step(void)
                     }
                     if (g_ui.page == UI_PAGE_ADJUST) {
                         gx9_mark_recipe_edited();
-                        dirty = (g_ui.adj_row == 7u) ? DIRTY_FULL : DIRTY_ADJ_EDIT;
+                        dirty = DIRTY_ADJ_EDIT;
                     }
                 }
                 if (btn_set && g_ui.adj_row == 0u) {
@@ -4372,8 +4548,7 @@ static int gx9_ldr_step(void)
                         case 4u: g_cur_rec.blacks     = 0; break;
                         case 5u: g_cur_rec.whites     = 0; break;
                         case 6u: g_cur_rec.saturation = 0; break;
-                        case 7u: g_cur_rec.vignette   = 0; break;
-                        case 8u: g_cur_rec.tone_preset = 0u; break;
+                        case 7u: g_cur_rec.tone_preset = 0u; break;
                         default: break;
                     }
                     gx9_mark_recipe_edited();
@@ -4654,6 +4829,8 @@ static int gx9_ldr_step(void)
                             gx9_recipe_reset(&g_cur_rec);
                             for(u32 k=0;k<MAX_LUTS;k++) for(int j=0;j<FX_COUNT;j++) film_fx[k].value[j]=0;
                             gx9_fx=film_fx[0];
+                            for (u32 k = 0u; k < sizeof(g_tex); k++) ((u8 *)&g_tex)[k] = 0u;
+                            tex_apply_to_active();
                             init_default_prefs();
                             g_ldr.fav_count = 0u;
                             g_ldr.assist_mode = ASSIST_OFF;

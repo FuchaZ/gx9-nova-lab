@@ -381,10 +381,21 @@ int main(int argc, char **argv)
 
     /* Verify touch hit-test on ALL v11.0 elements (9-row Display + Minimal HUD + clean 5-row Tools)! */
     gx9_ui_hit_t hit;
-    st.page = UI_PAGE_FINETUNE; st.ft_row = 0u;
-    if (!gx9_ui_hit_test(&st, 500, 54 + 7 * 40 + 4, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Texture halation slider row 7"); return 2; }
+    st.page = UI_PAGE_FINETUNE; st.ft_row = 0u; st.ft_scroll = 0u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_ROW || hit.param != 6u) { fprintf(stderr, "Touch FAIL: Texture CNR toggle row 6"); return 2; }
+    st.ft_scroll = 1u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Texture vignette slider row 7"); return 2; }
+    st.ft_scroll = 2u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_ROW || hit.param != 8u) { fprintf(stderr, "Touch FAIL: Texture cool edge toggle row 8"); return 2; }
+    st.ft_scroll = 3u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 40 + 4, &hit) || hit.kind != UI_HIT_SLIDER || hit.param != 9u) { fprintf(stderr, "Touch FAIL: Texture halation slider row 9"); return 2; }
+    if (!gx9_ui_hit_test(&st, 860, 200, &hit) || hit.kind != UI_HIT_ROW || hit.param < 100u || hit.param > 103u) { fprintf(stderr, "Touch FAIL: Texture scrollbar"); return 2; }
     if (!gx9_ui_hit_test(&st, 500, 375 + 8, &hit) || hit.kind != UI_HIT_FT_BTN || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Texture save button"); return 2; }
     if (!gx9_ui_hit_test(&st, 700, 375 + 8, &hit) || hit.kind != UI_HIT_FT_BTN || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Texture reset button"); return 2; }
+    st.page = UI_PAGE_ADJUST; st.adj_row = 0u; st.adj_scroll = 0u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 0 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Adjust palette row 0"); return 2; }
+    st.adj_scroll = 1u;
+    if (!gx9_ui_hit_test(&st, 500, 54 + 6 * 55 + 20, &hit) || hit.kind != UI_HIT_ROW || hit.param != 7u) { fprintf(stderr, "Touch FAIL: Adjust tone curve row 7"); return 2; }
     st.page = UI_PAGE_STUDIO;
     if (!gx9_ui_hit_test(&st, 500, 80, &hit) || hit.kind != UI_HIT_ROW || hit.param != 0u) { fprintf(stderr, "Touch FAIL: Palette HSL card"); return 2; }
     if (!gx9_ui_hit_test(&st, 500, 300, &hit) || hit.kind != UI_HIT_ROW || hit.param != 1u) { fprintf(stderr, "Touch FAIL: Palette 3-way wheel card"); return 2; }
@@ -703,17 +714,21 @@ int main(int argc, char **argv)
     st.cal.zoom = 1u;
     render_full(&st, "out/v15_port_cal_zoom.ppm", NULL);
     st.cal.zoom = 0u;
-    st.page = UI_PAGE_ADJUST; st.adj_row = 7u; st.adj_scroll = 3u; st.rec.vignette = -4; st.prefs.lang = UI_LANG_EN;
+    st.page = UI_PAGE_ADJUST; st.adj_row = 7u; st.adj_scroll = 1u; st.prefs.lang = UI_LANG_EN;
     render_full(&st, "out/v13_ui_adjust_vig_en.ppm", NULL);
 
-    /* v15.2 pages: Texture (8 rows incl halation), Palette / Studio, 3-way Color Grading, Interface HUD level, HUD edge level */
+    /* v15.3 pages: Texture (10 rows incl global vignette/cool edge + per-roll halation), Palette / Studio,
+     * 3-way Color Grading, Interface HUD level, HUD edge level */
     st.prefs.lang = UI_LANG_CN;
     gx9_fx.value[FX_ROLL] = 4; gx9_fx.value[FX_DENSITY] = 3; gx9_fx.value[FX_HDF] = 5;
     gx9_fx.value[FX_DYNAMIC] = 1; gx9_fx.value[FX_WHEEL+0] = 4; gx9_fx.value[FX_WHEEL+1] = -3;
     gx9_fx.value[FX_WHEEL+2] = -2; gx9_fx.value[FX_WHEEL+3] = 3;
     gx9_fx.value[FX_WHEEL+4] = 2; gx9_fx.value[FX_WHEEL+5] = -4; gx9_fx.value[FX_CNR] = 1;
-    st.page = UI_PAGE_FINETUNE; st.ft_row = 7u; st.rec.halation = 5u;
+    st.page = UI_PAGE_FINETUNE; st.ft_row = 8u; st.ft_scroll = 3u;
+    st.rec.vignette = -4; st.cool_edge = 5u; st.rec.halation = 5u;
     render_full(&st, "out/v152_ui_texture.ppm", NULL);
+    st.ft_row = 0u; st.ft_scroll = 0u;
+    render_full(&st, "out/v153_ui_texture.ppm", NULL);
     st.page = UI_PAGE_STUDIO; st.studio_row = 0u;
     render_full(&st, "out/v152_ui_studio.ppm", NULL);
     st.page = UI_PAGE_STUDIO; st.studio_row = 1u;
