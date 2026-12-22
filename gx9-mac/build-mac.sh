@@ -57,6 +57,11 @@ if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1 && [ -
 fi
 
 APP_NAME="NOVA GX9 固件刷入助手"
+ARCH_ARGS=()
+if [ -n "${TARGET_ARCH:-}" ]; then
+  ARCH_ARGS=(--target-arch "$TARGET_ARCH")
+  echo "Target architecture: $TARGET_ARCH"
+fi
 EXTRA_ARGS=()
 if "$PY" -c "import certifi" >/dev/null 2>&1; then
   EXTRA_ARGS+=(--collect-data certifi)
@@ -72,6 +77,7 @@ echo "Building $APP_NAME.app with $("$PY" --version 2>&1) …"
   --add-data "$HERE/res:res" \
   --exclude-module PIL \
   --exclude-module pytest \
+  "${ARCH_ARGS[@]}" \
   "${EXTRA_ARGS[@]}" \
   "${ICON_ARGS[@]}" \
   "$HERE/gx9_mac.py"
@@ -95,8 +101,12 @@ if [ "${SKIP_SELFTEST:-0}" != "1" ]; then
 fi
 
 # ---- 打包 zip（app + 使用说明） ----
-ARCH_LABEL="$(uname -m)"
-if [ "$ARCH_LABEL" = "x86_64" ]; then ARCH_LABEL="x64"; fi
+if [ "${TARGET_ARCH:-}" = "universal2" ]; then
+  ARCH_LABEL="universal2"
+else
+  ARCH_LABEL="$(uname -m)"
+  if [ "$ARCH_LABEL" = "x86_64" ]; then ARCH_LABEL="x64"; fi
+fi
 STAGE="dist/NOVA-GX9-Assistant-macOS-$ARCH_LABEL"
 ZIP="$STAGE.zip"
 rm -rf "$STAGE" "$ZIP"

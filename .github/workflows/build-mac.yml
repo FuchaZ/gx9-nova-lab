@@ -16,10 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-latest
-            arch: arm64
           - runner: macos-15-intel
-            arch: x64
+            arch: universal2
+            target_arch: universal2
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +36,7 @@ jobs:
       - name: Build .app
         run: |
           uname -m
-          PYTHON="$PY" bash gx9-mac/build-mac.sh
+          PYTHON="$PY" TARGET_ARCH="${{ matrix.target_arch }}" bash gx9-mac/build-mac.sh
 
       - name: Self-test built app (CLI, no GUI)
         run: |
