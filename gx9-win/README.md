@@ -19,6 +19,8 @@
   - 卡根互换：Lite 写 2 个文件并清理旧 `NOVALUTS.BIN`；Max 写 3 个文件；先备份、逐个读回校验、失败回滚。
   - 自定义 LUT：Lite 槽位写入 `LUTS\N.cube`（1..64）+ TITLE 改名；Max 按上游规则原名直写 `LUTS\<原名>.cube`（最多 24 个，不做 TITLE 改写，可在相机内用 Fn1 重命名）。
   - 验收页、完成报告、哈希识别、`/uitest` 预览走查（新增 Max 30 张）与 `/selftest`（路线规格/哈希/附近探测/写卡）均按路线区分。
+  - **路线分开的使用说明**：顶栏「使用说明」打开分路线窗口，默认显示开始页当前所选路线的完整说明（`res\usage-lite.txt` / `res\usage-max.txt`），顶部两个标签可随时切换 NOVA Lite / NOVA Max，并显示程序当前路线与正在查看的路线；`assets\使用说明.txt` 与 `res\usage.txt` 保留为两条路线合并版（带清晰分隔）供分发包阅读。
+  - **内置各版本更新日志**：工具箱新增「更新日志」标签（左侧版本列表 v12.0 / v14.1 / v15.0 / v15.0.1 / v15.2 / v15.3 / v15.4，右侧 RichTextBox），说明窗口底部和「关于」页也可打开独立窗口；内容来自 `res\changelog.txt`（离线嵌入，汇总仓库内各版本 RELEASE_NOTES / CHANGELOG 事实）。
   - 界面适配：开始页选项「从来没有装过（首次安装）」排第一、「已经装过 NOVA」去除“推荐”；正文卡片/按钮/列表随窗口宽度自适应（最大化时按比例横向拉伸填满正文区，恢复窗口时还原；OptionCard、状态 Pill、LUT 列表列宽同步自适应）。
 
 ### 1.4.0 内容
@@ -76,14 +78,18 @@ NOVA GX9 源码工程\
       Pages1.cs             开始、选卡、检查文件、备份、写入运行文件
       Pages2.cs             自定义 LUT、相机验收、完成、EEPROM 备份、解锁策略、刷写引导固件
       RestorePage.cs        恢复原厂（卸载 NOVA）
-      Tools.cs              工具箱（EEPROM 解锁 / 文件校验 / 原始脚本 / 备份恢复 / 自动更新 / 关于）与文本对话框
+      HelpDialogs.cs        分路线使用说明窗口（HelpDialog）+ 更新日志窗口（ChangelogDialog）
+      Tools.cs              工具箱（EEPROM 解锁 / 文件校验 / 原始脚本 / 备份恢复 / 自动更新 / 更新日志 / 关于）与文本对话框
   res\                      编译时嵌入 exe 的资源
     GX9LDR.BIN              118,372 B / 26f1ac35…（v15.2 移植版）
     NOVAUI.BIN              135,022 B / ea9d8d8e…
     gx9_setpolicy.py        EEPROM 解锁脚本
-    usage.txt               内置帮助（= assets\使用说明.txt）
+    usage.txt               两条路线合并版使用说明（= assets\使用说明.txt）
+    usage-lite.txt          NOVA Lite 路线独立说明
+    usage-max.txt           NOVA Max 路线独立说明
+    changelog.txt           各版本更新日志（v12.0–v15.4）
   assets\
-    使用说明.txt            发布包里的用户说明（改完记得复制到 res\usage.txt 再编译）
+    使用说明.txt            发布包里的用户说明（两条路线完整内容；改完同步 res\usage.txt 再编译）
   tools\
     package-dist.ps1        从原始素材 zip 组装发布包（含 校验.txt）
     make_icon.py            可选：重新生成图标（需要 Python 3 + Pillow）
@@ -176,7 +182,8 @@ Start-Process $exe -ArgumentList '/uitest', '"' + (Resolve-Path .\test-uitest) +
 | 写卡、备份、清理、LUT 槽位 | `src\Core\CardDrive.cs`、`src\Core\Safety.cs` |
 | 自动更新 | `src\Core\Update.cs` |
 | 自测项 | `src\SelfTest.cs` |
-| 帮助窗口内容 | `assets\使用说明.txt`，改完复制到 `res\usage.txt` 再编译 |
+| 帮助窗口内容 | `res\usage-lite.txt`（NOVA Lite）、`res\usage-max.txt`（NOVA Max）；合并版 `assets\使用说明.txt` 同步 `res\usage.txt` 后编译 |
+| 各版本更新日志 | `res\changelog.txt`（`## 版本 · 标题` 分块；`Core\ReleaseNotes.cs` 解析，工具箱「更新日志」标签 / 说明窗口 / 关于页查看） |
 | 配色/按钮/顶栏 | `src\UI\Theme.cs` |
 
 注意：

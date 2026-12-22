@@ -109,6 +109,9 @@ namespace NovaGx9
         public const string ResUi = "res.NOVAUI.BIN";
         public const string ResPolicy = "res.gx9_setpolicy.py";
         public const string ResHelp = "res.usage.txt";
+        public const string ResHelpLite = "res.usage-lite.txt";
+        public const string ResHelpMax = "res.usage-max.txt";
+        public const string ResChangelog = "res.changelog.txt";
         public const string ResDemoMenu = "res.demo-rom-backup-menu.jpg";
         public const string ResDemoSubmenu = "res.demo-rom-backup-submenu.jpg";
 

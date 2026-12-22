@@ -48,6 +48,32 @@ namespace NovaGx9
                     BootDownload.DirectUrl.EndsWith("/v0.1.0/GX9__V15.bin", StringComparison.Ordinal), BootDownload.TargetPath);
                 Check("embedded policy script", Assets.Has(Assets.ResPolicy) && Assets.Get(Assets.ResPolicy).Length == 15743, "");
                 Check("embedded usage text", Assets.Has(Assets.ResHelp), "");
+                string liteHelp = Assets.Has(Assets.ResHelpLite) ? Encoding.UTF8.GetString(Assets.Get(Assets.ResHelpLite)) : "";
+                string maxHelp = Assets.Has(Assets.ResHelpMax) ? Encoding.UTF8.GetString(Assets.Get(Assets.ResHelpMax)) : "";
+                Check("route-specific usage texts",
+                    liteHelp.Contains("NOVA Lite") && liteHelp.Contains("LUT 浮窗 v2") &&
+                    maxHelp.Contains("NOVA Max") && maxHelp.Contains("NOVALUTS.BIN") &&
+                    liteHelp.IndexOf("固件版本：NOVA GX9 v15.2", StringComparison.Ordinal) >= 0 &&
+                    maxHelp.IndexOf("固件版本：NOVA GX9 v15.3", StringComparison.Ordinal) >= 0,
+                    "lite " + liteHelp.Length + " chars / max " + maxHelp.Length + " chars");
+                List<ReleaseNoteEntry> releaseNotes = ReleaseNotes.All();
+                string versions = "";
+                bool notesOk = releaseNotes.Count >= 6;
+                string[] needVersions = new string[] { "v12.0", "v14.1", "v15.0", "v15.2", "v15.3", "v15.4" };
+                foreach (ReleaseNoteEntry rn in releaseNotes)
+                {
+                    if (versions != "") versions += " ";
+                    versions += rn.Version;
+                    if (string.IsNullOrEmpty(rn.Body) || rn.Body.Length < 20) notesOk = false;
+                }
+                foreach (string need in needVersions)
+                {
+                    bool found = false;
+                    foreach (ReleaseNoteEntry rn in releaseNotes)
+                        if (rn.Version == need) found = true;
+                    if (!found) notesOk = false;
+                }
+                Check("embedded changelog versions", notesOk, versions);
                 RouteSpec rl = RouteSpec.For(NovaRoute.Lite);
                 RouteSpec rm = RouteSpec.For(NovaRoute.Max);
                 Check("route specs (lite/max)",
@@ -443,6 +469,24 @@ namespace NovaGx9
             catch { }
         }
 
+        static string ProbeRichText(Control root)
+        {
+            StringBuilder sb = new StringBuilder();
+            ProbeRichText(root, sb);
+            return sb.ToString();
+        }
+
+        static void ProbeRichText(Control root, StringBuilder sb)
+        {
+            RichTextBox box = root as RichTextBox;
+            if (box != null)
+            {
+                string first = box.TextLength > 0 ? box.Text.Substring(0, Math.Min(36, box.TextLength)).Replace("\r", "").Replace("\n", " ") : "";
+                sb.Append("len=").Append(box.TextLength).Append(" first=").Append(first).Append("; ");
+            }
+            foreach (Control c in root.Controls) ProbeRichText(c, sb);
+        }
+
         static string DumpBounds(Control parent)
         {
             StringBuilder sb = new StringBuilder();
@@ -540,6 +584,41 @@ namespace NovaGx9
                 catch (Exception ex)
                 {
                     LogException(outDir, prefix + "-tools", ex);
+                }
+                try
+                {
+                    using (HelpDialog hd = new HelpDialog(f.S.Route))
+                    {
+                        hd.Show();
+                        Application.DoEvents();
+                        Thread.Sleep(200);
+                        using (Bitmap bmp = new Bitmap(hd.Width, hd.Height))
+                        {
+                            hd.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                            bmp.Save(Path.Combine(outDir, prefix + "-help.png"), ImageFormat.Png);
+                        }
+                        File.AppendAllText(Path.Combine(outDir, "dialogs-probe.txt"),
+                            prefix + " help " + ProbeRichText(hd) + "\r\n", new UTF8Encoding(false));
+                        hd.Close();
+                    }
+                    using (ChangelogDialog cd = new ChangelogDialog())
+                    {
+                        cd.Show();
+                        Application.DoEvents();
+                        Thread.Sleep(200);
+                        using (Bitmap bmp = new Bitmap(cd.Width, cd.Height))
+                        {
+                            cd.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+                            bmp.Save(Path.Combine(outDir, prefix + "-changelog.png"), ImageFormat.Png);
+                        }
+                        File.AppendAllText(Path.Combine(outDir, "dialogs-probe.txt"),
+                            prefix + " changelog " + ProbeRichText(cd) + "\r\n", new UTF8Encoding(false));
+                        cd.Close();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogException(outDir, prefix + "-help", ex);
                 }
                 f.Close();
             }

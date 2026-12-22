@@ -41,7 +41,7 @@ namespace NovaGx9
         static readonly Font HelpHead = T.F(12f, FontStyle.Bold);
         static readonly Font HelpBold = T.F(10.5f, FontStyle.Bold);
 
-        static void FillBox(RichTextBox box, string raw)
+        internal static void FillBox(RichTextBox box, string raw)
         {
             box.Clear();
             string[] lines = Normalize(raw).Split(new string[] { "\r\n" }, StringSplitOptions.None);
@@ -212,6 +212,7 @@ namespace NovaGx9
             tabs.TabPages.Add(BuildScriptTab());
             tabs.TabPages.Add(BuildRecoveryTab());
             tabs.TabPages.Add(BuildUpdateTab());
+            tabs.TabPages.Add(BuildChangelogTab());
             tabs.TabPages.Add(BuildAboutTab());
             Controls.Add(tabs);
         }
@@ -642,6 +643,73 @@ namespace NovaGx9
             return p;
         }
 
+        TabPage BuildChangelogTab()
+        {
+            TabPage p = NewTab("更新日志");
+            int m = S(18);
+            int width = S(w) - m * 2;
+            int listW = S(236);
+
+            List<ReleaseNoteEntry> entries;
+            string intro = ReleaseNotes.ReadIntro(out entries);
+            Label introLabel = Lbl(string.IsNullOrEmpty(intro) ? "选择版本查看该版本的更新说明。" : intro,
+                m, S(12), width, false);
+            introLabel.Font = T.FSmall;
+            introLabel.ForeColor = T.Text2;
+            introLabel.Height = S(46);
+            p.Controls.Add(introLabel);
+
+            ListBox list = new ListBox();
+            list.Font = T.FBody;
+            list.BorderStyle = BorderStyle.FixedSingle;
+            list.IntegralHeight = false;
+            list.BackColor = Color.White;
+            list.ForeColor = T.Text;
+            list.SetBounds(m, S(64), listW, S(430));
+            p.Controls.Add(list);
+
+            RichTextBox view = new RichTextBox();
+            view.ReadOnly = true;
+            view.BorderStyle = BorderStyle.None;
+            view.ScrollBars = RichTextBoxScrollBars.Vertical;
+            view.WordWrap = true;
+            view.DetectUrls = false;
+            view.Font = T.F(10.5f, FontStyle.Regular);
+            view.BackColor = Color.White;
+            view.ForeColor = T.Text;
+            view.TabStop = false;
+            view.SetBounds(m + listW + S(14), S(64), Math.Max(100, width - listW - S(14)), S(430));
+            p.Controls.Add(view);
+
+            foreach (ReleaseNoteEntry e in entries) list.Items.Add(e.Heading);
+            list.SelectedIndexChanged += delegate
+            {
+                int i = list.SelectedIndex;
+                if (i < 0 || i >= entries.Count) return;
+                TextViewDialog.FillBox(view, entries[i].Text);
+                view.Select(0, 0);
+                view.SelectionLength = 0;
+            };
+            if (entries.Count > 0) list.SelectedIndex = 0;
+
+            RButton open = Btn("在独立窗口打开…", m, S(506), S(190), false);
+            open.Click += delegate
+            {
+                using (ChangelogDialog d = new ChangelogDialog())
+                {
+                    d.ShowDialog(this);
+                }
+            };
+            p.Controls.Add(open);
+
+            Label tip = Lbl("当前路线：NOVA Lite = v15.2 移植版；NOVA Max = 上游 v15.3。内容来自仓库内各版本 RELEASE_NOTES 与 CHANGELOG。", m + S(204), S(514), Math.Max(100, width - S(204)), false);
+            tip.Font = T.FSmall;
+            tip.ForeColor = T.Muted;
+            tip.Height = S(36);
+            p.Controls.Add(tip);
+            return p;
+        }
+
         TabPage BuildAboutTab()
         {
             TabPage p = NewTab("关于");
@@ -675,6 +743,20 @@ namespace NovaGx9
                 catch { }
             };
             p.Controls.Add(link);
+
+            LinkButton notes = new LinkButton();
+            notes.Text = "查看各版本更新日志";
+            notes.Font = T.FBodyBold;
+            notes.FillColor = T.Bg;
+            notes.SetBounds(m, S(502), S(220), S(26));
+            notes.Click += delegate
+            {
+                using (ChangelogDialog d = new ChangelogDialog())
+                {
+                    d.ShowDialog(this);
+                }
+            };
+            p.Controls.Add(notes);
             return p;
         }
     }

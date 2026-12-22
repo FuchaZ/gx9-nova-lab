@@ -73,16 +73,10 @@ namespace NovaGx9
 
             header.HelpButton.Click += delegate
             {
-                string text;
-                try
+                using (HelpDialog d = new HelpDialog(S.Route))
                 {
-                    text = System.Text.Encoding.UTF8.GetString(Assets.Get(Assets.ResHelp));
+                    d.ShowDialog(this);
                 }
-                catch
-                {
-                    text = "使用说明文件缺失。";
-                }
-                TextViewDialog.Show(this, "使用说明", text);
             };
             header.ToolsButton.Click += delegate { using (ToolsDialog d = new ToolsDialog(this)) d.ShowDialog(this); };
 
