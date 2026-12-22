@@ -29,8 +29,8 @@ namespace NovaGx9
         {
             Text = Consts.AppName + " v" + Consts.AppVersion;
             ClientSize = new Size(1120, 648);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = T.Bg;
             Font = T.FBody;
@@ -125,6 +125,15 @@ namespace NovaGx9
 
             BuildFlow();
             Go(0);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // 以默认 1120x648 客户区为基准；允许缩小到 1100x580（正文宽度仍够），并可任意放大/最大化。
+            int frameW = Math.Max(0, Width - ClientSize.Width);
+            int frameH = Math.Max(0, Height - ClientSize.Height);
+            MinimumSize = new Size(T.Px(1100) + frameW, T.Px(580) + frameH);
         }
 
         protected override void OnShown(EventArgs e)

@@ -370,7 +370,7 @@ namespace NovaGx9
 
         public float ItemScale
         {
-            get { return Height / 518f; }
+            get { return Math.Min(Height / 518f, T.DpiScale); }
         }
 
         public int ItemTop

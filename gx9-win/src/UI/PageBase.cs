@@ -79,9 +79,13 @@ namespace NovaGx9
         {
             base.OnResize(e);
             if (layoutLocked) return;
-            float s = Height / 518f;
-            Body.SetBounds((int)Math.Round(44 * s), (int)Math.Round(93 * s),
-                Width - (int)Math.Round(88 * s), Height - (int)Math.Round(100 * s));
+            float s = T.DpiScale;
+            int w = Math.Max(0, Width - (int)Math.Round(88 * s));
+            int h = Math.Max(0, Height - (int)Math.Round(100 * s));
+            if (stepLabel != null) stepLabel.Width = w;
+            if (titleLabel != null) titleLabel.Width = w;
+            if (subtitleLabel != null) subtitleLabel.Width = w;
+            Body.SetBounds((int)Math.Round(44 * s), (int)Math.Round(93 * s), w, h);
         }
 
         public void LockLayout(bool value)

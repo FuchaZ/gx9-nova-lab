@@ -1032,8 +1032,8 @@ namespace NovaGx9
 
     class PolicyPage : WizardPage
     {
-        Label step1, step2, step3, step4;
-        RButton b1, b2, b3, b4;
+        Label prepLabel, cleanLabel;
+        RButton prepButton, cleanButton;
         CardPanel resultCard;
         Label result;
         bool verified;
@@ -1044,7 +1044,7 @@ namespace NovaGx9
         public PolicyPage(MainForm m) : base(m)
         {
             PageTitle = "首次安装 2/3：解锁安全策略";
-            PageSubtitle = "按顺序点下面的按钮，并按提示在相机上写回一次。";
+            PageSubtitle = "先点 ① 自动准备解锁版并写入 SD 卡，再去相机写回一次，回来点 ②。";
             Hint = "三个文件必须同时在卡根，缺一不可。";
             Build();
         }
@@ -1053,34 +1053,24 @@ namespace NovaGx9
         {
             Warn("只改备份文件里的 1 处，其他内容不变。文件不完整会导致失败，请严格按顺序操作。");
 
-            step1 = Label("", T.FSmall, T.Text2);
-            b1 = Primary("① 检查相机导出的 GX9F.TXT", 280);
-            b1.Click += delegate { VerifyOriginal(); };
-            AddBlock("原始备份校验", "确认 GX9F.TXT 正常。", b1, step1);
+            prepLabel = Label("", T.FSmall, T.Text2);
+            prepButton = Primary("① 检查、生成解锁版并写入 SD 卡根", 340);
+            prepButton.Click += delegate { PrepareAndWrite(); };
+            AddBlock("准备解锁文件", "依次完成：检查 GX9F.TXT → 生成解锁版 → 写入卡根三个文件。", prepButton, prepLabel);
 
-            step2 = Label("", T.FSmall, T.Text2);
-            b2 = Primary("② 生成解锁版 GX9F.TXT", 280);
-            b2.Click += delegate { EmitUnlocked(); };
-            AddBlock("生成解锁版", "生成到电脑母版目录。", b2, step2);
-
-            step3 = Label("", T.FSmall, T.Text2);
-            b3 = Primary("③ 把三个文件写入 SD 卡根", 280);
-            b3.Click += delegate { WriteThree(); };
-            AddBlock("写入卡根", "GX9F.TXT（解锁版）+ GX9A.TXT + GX9U.TXT。", b3, step3);
-
-            Info("接着在相机上写回：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等写回完成。不要选 SDALL→DSC(ID CHECK)（只校验、不写入），其他项不要点。出现“请关闭相机，然后重新打开”属正常，照做后关机取卡，再回电脑点 ④。");
+            Info("接着在相机上写回：关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等写回完成。不要选 SDALL→DSC(ID CHECK)（只校验、不写入），其他项不要点。出现“请关闭相机，然后重新打开”属正常，照做后关机取卡，再回电脑点 ②。");
             Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（写回选 SDALL→DSC(FORCE)）。");
             DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
 
-            step4 = Label("", T.FSmall, T.Text2);
-            b4 = Secondary("④ 我已写回，删除卡上的三个文件", 300);
-            b4.Click += delegate { DeleteThree(); };
-            AddBlock("清理卡根", "写回完成后，把卡根这三个文件删掉（电脑母版保留）。", b4, step4);
+            cleanLabel = Label("", T.FSmall, T.Text2);
+            cleanButton = Secondary("② 我已写回，删除卡上的三个文件", 300);
+            cleanButton.Click += delegate { DeleteThree(); };
+            AddBlock("清理卡根", "写回完成后，把卡根这三个文件删掉（电脑母版保留）。", cleanButton, cleanLabel);
 
             resultCard = new CardPanel();
             resultCard.FillColor = T.InfoBg;
             resultCard.BorderColor = T.InfoBorder;
-            result = Label("按顺序完成 ① ② ③ ④。", T.FSmall, T.InfoText);
+            result = Label("按顺序完成 ① ②。", T.FSmall, T.InfoText);
             result.SetBounds(18, 12, W - 40, 80);
             resultCard.Controls.Add(result);
             AddRaw(resultCard, 100, 8);
@@ -1095,7 +1085,7 @@ namespace NovaGx9
             card.BorderColor = T.CardBorder;
             card.Radius = 8;
             Label t = Label(title, T.FBodyBold, T.Text);
-            t.SetBounds(16, 10, 380, 20);
+            t.SetBounds(16, 10, 520, 20);
             Label d = Label(desc, T.FSmall, T.Text2);
             d.SetBounds(16, 31, W - 40, 18);
             button.Location = new Point(16, 54);
@@ -1107,92 +1097,62 @@ namespace NovaGx9
             AddRaw(card, 130, 8);
         }
 
-        void VerifyOriginal()
+        void PrepareAndWrite()
         {
             if (S.MasterDir == "") { Show("请先完成上一页「备份相机 EEPROM」。", false); return; }
             string src = Path.Combine(S.MasterDir, Consts.EepromFFile);
             if (!File.Exists(src)) { Show("找不到母版目录里的 GX9F.TXT。", false); return; }
+            if (S.Card == null) { Show("没有选择 SD 卡。", false); return; }
+
             Cursor = Cursors.WaitCursor;
+            prepButton.Enabled = false;
+            CardTx tx = null;
             try
             {
                 PolicyTool.VerifyResult v = PolicyTool.Verify(src);
                 PolicyTool.LocateResult loc = PolicyTool.Locate(src);
-                if (!v.Ok) { Show("结构校验没有通过：\r\n" + string.Join("\r\n", v.Lines.ToArray()), false); return; }
+                if (!v.Ok)
+                {
+                    Show("结构校验没有通过：\r\n" + string.Join("\r\n", v.Lines.ToArray()), false);
+                    prepButton.Enabled = true;
+                    return;
+                }
                 if (!loc.Found)
                 {
                     Show("备份检查没通过，请重新导出备份。\r\n\r\n" + loc.Verdict, false);
+                    prepButton.Enabled = true;
                     return;
                 }
                 verified = true;
                 S.PolicyVerified = true;
-                step1.Text = "✓ 备份检查通过";
-                step1.ForeColor = T.Success;
-                b1.Enabled = false;
-                if (loc.PolicyByte == 1)
-                {
-                    Show("这份备份之前已解锁过。继续点第 ② 步、第 ③ 步即可。", true);
-                    step1.Text = "✓ 备份已解锁过，继续第 ② 步";
-                }
-                else
-                {
-                    Show("检查通过，可以点第 ② 步。", true);
-                }
-                UpdateNav();
-            }
-            finally { Cursor = Cursors.Default; }
-        }
+                bool alreadyUnlocked = loc.PolicyByte == 1;
 
-        void EmitUnlocked()
-        {
-            if (!verified) { Show("请先完成第 ① 步。", false); return; }
-            string src = Path.Combine(S.MasterDir, Consts.EepromFFile);
-            string dstDir = Path.Combine(S.MasterDir, "解锁版");
-            Fs.EnsureDir(dstDir);
-            string dst = Path.Combine(dstDir, Consts.EepromFFile);
-            Cursor = Cursors.WaitCursor;
-            try
-            {
+                string dstDir = Path.Combine(S.MasterDir, "解锁版");
+                Fs.EnsureDir(dstDir);
+                string dst = Path.Combine(dstDir, Consts.EepromFFile);
                 PolicyTool.EmitResult r = PolicyTool.EmitEdited(src, dst);
-                PolicyTool.VerifyResult v = PolicyTool.Verify(dst);
+                PolicyTool.VerifyResult v2 = PolicyTool.Verify(dst);
                 emitted = true;
                 S.PolicyEmitted = true;
-                string changeText = r.ChangedBytes == 0 ? "（无需改动）" : "（已修改）";
-                step2.Text = "✓ 已生成：" + Fs.FormatSize(new FileInfo(dst).Length) + " " + changeText;
-                step2.ForeColor = T.Success;
-                b2.Enabled = false;
-                Show("解锁版已生成：\r\n" + dst + "\r\n\r\n" + (v.Ok ? "校验通过。" : "校验需要检查。"), true);
-                UpdateNav();
-            }
-            catch (Exception ex)
-            {
-                Show("生成失败：\r\n" + ex.Message, false);
-            }
-            finally { Cursor = Cursors.Default; }
-        }
 
-        void WriteThree()
-        {
-            if (!emitted) { Show("请先完成第 ② 步。", false); return; }
-            if (S.Card == null) { Show("没有选择 SD 卡。", false); return; }
-            Cursor = Cursors.WaitCursor;
-            b3.Enabled = false;
-            CardTx tx = null;
-            try
-            {
-                string unlockedF = Path.Combine(S.MasterDir, "解锁版", Consts.EepromFFile);
                 string origA = Path.Combine(S.MasterDir, Consts.EepromAFile);
                 string origU = Path.Combine(S.MasterDir, Consts.EepromUFile);
                 tx = CardTx.Begin(S.CardRoot, "写入解锁三件套", false);
-                string shaF = tx.WriteFile(Consts.EepromFFile, unlockedF, null);
-                string shaA = tx.WriteFile(Consts.EepromAFile, origA, null);
-                string shaU = tx.WriteFile(Consts.EepromUFile, origU, null);
+                tx.WriteFile(Consts.EepromFFile, dst, null);
+                tx.WriteFile(Consts.EepromAFile, origA, null);
+                tx.WriteFile(Consts.EepromUFile, origU, null);
                 tx.Commit();
                 S.LastTxDir = tx.Dir;
                 onCard = true;
                 S.PolicyOnCard = true;
-                step3.Text = "✓ 三个文件已写入 SD 卡根并核对（自动备份：" + tx.Dir + "）";
-                step3.ForeColor = T.Success;
-                Show("已写入 SD 卡根目录。现在去相机：\r\n关机插卡（转盘拨到 P）→ 按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放，再拨电源开关开机（service mode 黑屏正常）→ 开机后松开按键，按 MENU/SET 打开服务菜单（第一屏是信息页，不是菜单），翻到扳手（设置）页最后一页（4/4）→ 选 ROM BACKUP → SDALL→DSC(FORCE)，等写回完成（不要选 SDALL→DSC(ID CHECK)，它只校验不写入）。\r\n出现“请关闭相机，然后重新打开”属正常，照做；关机取卡，插回电脑，再点 ④ 删除卡上三件套。", true);
+
+                string changeText = r.ChangedBytes == 0 ? "（无需改动）" : "（已修改 1 字节）";
+                prepLabel.Text = (alreadyUnlocked ? "✓ 备份之前已解锁过，" : "✓ 已检查并生成解锁版，") +
+                    "三个文件已写入 SD 卡根并核对（自动备份：" + tx.Dir + "）";
+                prepLabel.ForeColor = T.Success;
+                prepButton.Enabled = false;
+                if (!v2.Ok) Show("解锁版已生成并写入卡根，但解锁版校验需要检查。", true);
+                else Show("✓ 已生成解锁版并写入卡根三个文件（自动备份：" + tx.Dir + "）。\r\n请按上方蓝色提示在相机上写回，完成后回电脑点 ②。", true);
                 UpdateNav();
             }
             catch (Exception ex)
@@ -1203,15 +1163,15 @@ namespace NovaGx9
                     List<string> errs = tx.Rollback();
                     rb = errs.Count == 0 ? "\r\n已自动回滚写入前的卡内容。" : "\r\n回滚存在问题：" + string.Join("；", errs.ToArray());
                 }
-                b3.Enabled = true;
-                Show("写入失败：\r\n" + ex.Message + rb, false);
+                prepButton.Enabled = true;
+                Show("准备失败：\r\n" + ex.Message + rb, false);
             }
             finally { Cursor = Cursors.Default; }
         }
 
         void DeleteThree()
         {
-            if (!onCard) { Show("还没有把三件套写入 SD 卡。", false); return; }
+            if (!onCard) { Show("还没有把三件套写入 SD 卡。请先点 ①。", false); return; }
             if (MessageBox.Show(this,
                 "请确认：相机已完成 ROM BACKUP → SDALL→DSC(FORCE) 写回，并已关机取卡。\r\n\r\n" +
                 "现在删除卡根 GX9F.TXT、GX9A.TXT、GX9U.TXT（电脑母版不受影响）。继续吗？",
@@ -1226,9 +1186,9 @@ namespace NovaGx9
                 S.LastTxDir = tx.Dir;
                 removed = true;
                 S.PolicyRemoved = true;
-                step4.Text = "✓ 已删除卡上三个文件（电脑母版保留在 " + S.MasterDir + "）";
-                step4.ForeColor = T.Success;
-                b4.Enabled = false;
+                cleanLabel.Text = "✓ 已删除卡上三个文件（电脑母版保留在 " + S.MasterDir + "）";
+                cleanLabel.ForeColor = T.Success;
+                cleanButton.Enabled = false;
                 Show("卡上三个文件已删除。可以继续下一步刷写引导固件。", true);
                 UpdateNav();
             }
@@ -1256,6 +1216,12 @@ namespace NovaGx9
 
         public override void OnEnter()
         {
+            prepLabel.Text = "";
+            prepLabel.ForeColor = T.Text2;
+            prepButton.Enabled = true;
+            cleanLabel.Text = "";
+            cleanLabel.ForeColor = T.Text2;
+            cleanButton.Enabled = onCard && !removed;
             if (S.Preview)
             {
                 verified = true;
@@ -1267,18 +1233,12 @@ namespace NovaGx9
                 S.PolicyOnCard = true;
                 S.PolicyRemoved = true;
                 if (S.MasterDir == "") S.MasterDir = Path.Combine(Fs.DocumentsNew, "EEPROM母版-预览");
-                b1.Enabled = false;
-                b2.Enabled = false;
-                b3.Enabled = false;
-                b4.Enabled = false;
-                step1.Text = "✓ 备份检查通过（预览）";
-                step1.ForeColor = T.Success;
-                step2.Text = "✓ 解锁版已生成（预览）";
-                step2.ForeColor = T.Success;
-                step3.Text = "✓ 三个文件已写入 SD 卡根（预览）";
-                step3.ForeColor = T.Success;
-                step4.Text = "✓ 已删除卡上三个文件（预览）";
-                step4.ForeColor = T.Success;
+                prepButton.Enabled = false;
+                cleanButton.Enabled = false;
+                prepLabel.Text = "✓ 已检查、生成解锁版并写入 SD 卡根（预览）";
+                prepLabel.ForeColor = T.Success;
+                cleanLabel.Text = "✓ 已删除卡上三个文件（预览）";
+                cleanLabel.ForeColor = T.Success;
                 resultCard.FillColor = T.SuccessBg;
                 resultCard.BorderColor = Color.FromArgb(178, 227, 216);
                 result.ForeColor = T.Success;
@@ -1288,10 +1248,27 @@ namespace NovaGx9
                 UpdateNav();
                 return;
             }
-            if (S.PolicyVerified) { verified = true; b1.Enabled = false; step1.Text = "✓ 备份检查通过"; step1.ForeColor = T.Success; }
-            if (S.PolicyEmitted) { emitted = true; b2.Enabled = false; step2.Text = "✓ 解锁版已生成"; step2.ForeColor = T.Success; }
-            if (S.PolicyOnCard) { onCard = true; step3.Text = "✓ 三个文件已写入 SD 卡根"; step3.ForeColor = T.Success; }
-            if (S.PolicyRemoved) { removed = true; b4.Enabled = false; step4.Text = "✓ 已删除卡上三个文件"; step4.ForeColor = T.Success; }
+            if (S.PolicyVerified) verified = true;
+            if (S.PolicyEmitted) emitted = true;
+            if (S.PolicyOnCard) onCard = true;
+            if (S.PolicyRemoved) removed = true;
+            if (onCard && emitted)
+            {
+                prepLabel.Text = "✓ 解锁版已生成，卡根三件套已就绪";
+                prepLabel.ForeColor = T.Success;
+                prepButton.Enabled = false;
+            }
+            else if (verified)
+            {
+                prepLabel.Text = "✓ 备份检查通过，可以点 ① 继续";
+                prepLabel.ForeColor = T.Success;
+            }
+            if (removed)
+            {
+                cleanLabel.Text = "✓ 已删除卡上三个文件";
+                cleanLabel.ForeColor = T.Success;
+                cleanButton.Enabled = false;
+            }
             UpdateNav();
         }
 

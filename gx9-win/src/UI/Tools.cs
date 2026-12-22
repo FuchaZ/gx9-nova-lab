@@ -17,28 +17,105 @@ namespace NovaGx9
             }
         }
 
+        /// <summary>把任意来源的换行统一成 CRLF，避免 TextBox/RichTextBox 把 LF 文本显示成一整段。</summary>
+        public static string Normalize(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string s = text.TrimStart('\uFEFF');
+            return s.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n", "\r\n");
+        }
+
+        static bool IsSectionHeading(string line)
+        {
+            string t = line.Trim();
+            if (t.Length < 3 || t.Length > 44) return false;
+            if ("一二三四五六七八九十".IndexOf(t[0]) < 0) return false;
+            int comma = t.IndexOf('、');
+            if (comma < 0 || comma > 4) return false;
+            return t.IndexOf('。') < 0;
+        }
+
+        static void FillBox(RichTextBox box, string raw)
+        {
+            box.Clear();
+            string[] lines = Normalize(raw).Split(new string[] { "\r\n" }, StringSplitOptions.None);
+            Font bodyFont = T.F(10.5f, FontStyle.Regular);
+            Font titleFont = T.F(15f, FontStyle.Bold);
+            Font headFont = T.F(12f, FontStyle.Bold);
+            Font boldFont = T.F(10.5f, FontStyle.Bold);
+            bool firstNonEmpty = true;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string line = lines[i];
+                string trim = line.Trim();
+                Font f = bodyFont;
+                Color c = T.Text;
+                if (trim.Length > 0)
+                {
+                    if (firstNonEmpty && trim.Length <= 36 && trim.IndexOf('。') < 0)
+                    {
+                        f = titleFont;
+                        c = T.HeaderTop;
+                    }
+                    else if (IsSectionHeading(trim))
+                    {
+                        f = headFont;
+                        c = T.Accent;
+                    }
+                    else if (trim.StartsWith("Q：") || trim.StartsWith("Q:"))
+                    {
+                        f = boldFont;
+                    }
+                    firstNonEmpty = false;
+                }
+                if (i > 0)
+                {
+                    box.Select(box.TextLength, 0);
+                    box.SelectionFont = bodyFont;
+                    box.SelectionColor = T.Text;
+                    box.AppendText("\n");
+                }
+                box.Select(box.TextLength, 0);
+                box.SelectionFont = f;
+                box.SelectionColor = c;
+                box.AppendText(line);
+            }
+            box.Select(0, 0);
+            box.SelectionLength = 0;
+        }
+
         public TextViewDialog(string title, string text)
         {
             Text = title;
-            ClientSize = new Size(T.Px(760), T.Px(560));
+            ClientSize = new Size(T.Px(900), T.Px(690));
             FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
+            MaximizeBox = true;
+            ShowInTaskbar = false;
+            MinimumSize = new Size(T.Px(620), T.Px(460));
             Font = T.FBody;
-            BackColor = T.Bg;
+            BackColor = Color.White;
             AutoScaleMode = AutoScaleMode.None;
 
-            TextBox box = new TextBox();
-            box.Multiline = true;
+            RichTextBox box = new RichTextBox();
             box.ReadOnly = true;
-            box.ScrollBars = ScrollBars.Both;
+            box.BorderStyle = BorderStyle.None;
+            box.ScrollBars = RichTextBoxScrollBars.Vertical;
             box.WordWrap = true;
-            box.Font = T.FBody;
+            box.DetectUrls = false;
+            box.Font = T.F(10.5f, FontStyle.Regular);
             box.BackColor = Color.White;
             box.ForeColor = T.Text;
-            box.BorderStyle = BorderStyle.FixedSingle;
-            box.Text = text;
+            box.TabStop = false;
             box.Dock = DockStyle.Fill;
+            FillBox(box, text);
+
+            Panel pad = new Panel();
+            pad.Dock = DockStyle.Fill;
+            pad.Padding = new Padding(T.Px(26), T.Px(18), T.Px(14), T.Px(10));
+            pad.BackColor = Color.White;
+            pad.Controls.Add(box);
 
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
@@ -52,11 +129,15 @@ namespace NovaGx9
             close.Click += delegate { Close(); };
             bottom.Controls.Add(close);
 
-            Panel pad = new Panel();
-            pad.Dock = DockStyle.Fill;
-            pad.Padding = new Padding(T.Px(16));
-            pad.BackColor = T.Bg;
-            pad.Controls.Add(box);
+            Label tip = new Label();
+            tip.Text = "可以拉伸或最大化窗口；Ctrl+C 可复制整段文字。";
+            tip.Font = T.FSmall;
+            tip.ForeColor = T.Muted;
+            tip.AutoSize = false;
+            tip.UseMnemonic = false;
+            tip.SetBounds(T.Px(20), T.Px(18), T.Px(520), T.Px(22));
+            tip.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            bottom.Controls.Add(tip);
 
             Controls.Add(pad);
             Controls.Add(bottom);
