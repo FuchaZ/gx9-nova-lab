@@ -13,7 +13,7 @@
 - **代码简化**：`RouteSpec` / `route.py` 改为单一固件规格（必选 LDR/UI + 可选 LUTS）；`Payload` 本地/缓存识别支持可选 `NOVALUTS.BIN` 并忽略 `max`/`xwx`/`upstream` 旧路线目录；`UpdateService` 只查询本项目最新 Release（可选下载 Release 附带的 `NOVALUTS.BIN`）；LUT 页统一槽位/TITLE 规则，按勾选状态切换 96 / 40 上限与 1 / 57 起始槽位。
 - **帮助与对话框**：使用说明改为单页 `res/usage.txt`（删除 `usage-lite.txt`/`usage-max.txt`）；工具箱自动更新去掉路线选择；关于页保留两个 GitHub 地址与 @JQK 致谢；更新日志同步单一固件说明。
 - **版本/测试**：两平台 1.5.1 → 1.6.0；Windows `/selftest` ALL CHECKS PASSED、`/uitest` exit 0；macOS `--selftest` ALL CHECKS PASSED、`--uitest` UI TEST OK（新增写入内置库/不写入内置库、旧 Max 目录忽略等断言）。
-- **分享包同步**：`02-运行文件` 新增可选 `NOVALUTS.BIN`（`SHA256SUMS.txt` 更新），原 `02b` 上游路线目录移除；使用说明/更新公告/AI 提示词/图文教程/示意图全部改为单固件 + 内置胶卷库选项；macOS universal2 zip 重建回填：<<MAC_ZIP_SIZE>> B / `<<MAC_ZIP_SHA>>`。
+- **分享包同步**：`02-运行文件` 新增可选 `NOVALUTS.BIN`（`SHA256SUMS.txt` 更新），原 `02b` 上游路线目录移除；使用说明/更新公告/AI 提示词/图文教程/示意图全部改为单固件 + 内置胶卷库选项；macOS universal2 zip 重建回填：19,878,053 B / `2767880eab1f432cf1176f317475850fd5f9bbda9b3f0452475b2880c76a1b6e`。
 
 ### 分享包补齐上游 NOVA Max v15.4（助手 1.5.1）
 

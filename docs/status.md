@@ -68,7 +68,7 @@
 
 - 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；单固件 v15.4（含内置 NOVALUTS.BIN），支持是否写入内置胶卷库选项、载荷解析/更新/`.cube`/恢复原厂/预览/更新日志/关于与 `gx9-win` 1.6.0 对齐。
 - 关键模块：`route.py`（单固件规格）、`payload.py`（必选 LDR/UI + 可选 LUTS；忽略旧 max/xwx/upstream 目录）、`update.py`（本项目最新 Release）、`lut.py`（直接 `.cube`）、`pages.py` / `dialogs.py` / `helpdialogs.py` / `ui.py`。
-- 验证：`--selftest` ALL CHECKS PASSED；`--uitest` UI TEST OK（Windows Python 3.13 + Tk 8.6 离线验证，含写入/不写入内置库与预览截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）重建产物：`NOVA-GX9-Assistant-macOS-universal2.zip` <<MAC_ZIP_SIZE>> B / `<<MAC_ZIP_SHA>>`；真实 Mac/真卡实测待做。
+- 验证：`--selftest` ALL CHECKS PASSED；`--uitest` UI TEST OK（Windows Python 3.13 + Tk 8.6 离线验证，含写入/不写入内置库与预览截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）重建产物：`NOVA-GX9-Assistant-macOS-universal2.zip` 19,878,053 B / `2767880eab1f432cf1176f317475850fd5f9bbda9b3f0452475b2880c76a1b6e`；真实 Mac/真卡实测待做。
 
 ## 3. 已验证与待验证
 

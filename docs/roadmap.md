@@ -10,7 +10,7 @@
 | 本项目 96 槽扩展 | `MAX_SD_CUBES=96`、`GX9_DIR_CAP=96`、3×u32 掩码、LUT 管理器 96 项；无 `NOVALUTS.BIN` 时最多 96 自定义 |
 | NOVALUTS 热移除修复 | 扫描/热唤醒/软开机/菜单打开重校验内置包，清理残留内置槽位并重映射自定义槽位/收藏/配方 |
 | Windows 助手 `gx9-win/` v1.6.0 | 单一固件 + 是否写入内置胶卷库 NOVALUTS.BIN（56 款）；本地目录自动识别 + 本项目最新 Release 动态更新；单页说明/更新日志/About 与 @JQK 致谢；`/selftest`、`/uitest` 通过 |
-| macOS 助手 `gx9-mac/` v1.6.0 | 与 Windows 功能对齐（单固件 + 可选内置胶卷库/动态更新/直接 `.cube`/恢复原厂/预览/单页说明/更新日志/关于），原生 `/Volumes`+`diskutil` 探测；`--selftest`、`--uitest` 离线通过；universal2 `.app` 由 GitHub Actions 重建（`<<MAC_ZIP_SHA16>>…`） |
+| macOS 助手 `gx9-mac/` v1.6.0 | 与 Windows 功能对齐（单固件 + 可选内置胶卷库/动态更新/直接 `.cube`/恢复原厂/预览/单页说明/更新日志/关于），原生 `/Volumes`+`diskutil` 探测；`--selftest`、`--uitest` 离线通过；universal2 `.app` 由 GitHub Actions 重建（`2767880eab1f432c…`） |
 | 卡写入模拟 | 卡根已写入 v15.4（149,492 B / `ce195dbf…` + 219,808 B / `c6ecfb51…`），保留 `GX9CFG.BIN`/`GX9LMGR.BIN`/33 个 LUT；备份 `out/card-backup-20261223-before-v154-tool-sim/` |
 | 工作区整理 | 旧工具 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip` → `archive/legacy-tools/`；旧 SD 包 → `archive/gx9-studio-dist/`；`usb/` → `tools/usb/`；`gx9-mac/` 重做取回顶层；根 README/docs 同步 |
 
