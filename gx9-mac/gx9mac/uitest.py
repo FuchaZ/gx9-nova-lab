@@ -97,7 +97,7 @@ def run(args=None) -> int:
         set_tx_root_override(out_dir / "tx-backups")
         app.S.backup_dir = str(out_dir / "backup")
 
-        # ---- 升级流程（NOVA Lite，直接 .cube） ----
+        # ---- 升级流程（单固件，直接 .cube） ----
         start = app.pages["start"]
         start.agree_var.set(True)
         start._on_agree()
@@ -196,13 +196,10 @@ def run(args=None) -> int:
 
         # ---- 使用说明 / 更新日志 ----
         from .helpdialogs import ChangelogDialog, HelpDialog
-        help_dlg = HelpDialog(app, app.S.route)
+        help_dlg = HelpDialog(app)
         help_dlg.geometry("+70+40")
         help_dlg.update()
-        _snap(help_dlg, out_dir, "10-help-lite")
-        help_dlg.tabs.select(1)
-        help_dlg.update()
-        _snap(help_dlg, out_dir, "10-help-max")
+        _snap(help_dlg, out_dir, "10-help")
         help_dlg._close()
         app.update()
         ch_dlg = ChangelogDialog(app)
@@ -224,18 +221,18 @@ def run(args=None) -> int:
             _snap(app, out_dir, "12-first-%02d-%s" % (i, app.flow[i]))
         app.update()
 
-        # ---- 预览/演示模式（Lite/Max 路线、恢复原厂、首次安装） ----
+        # ---- 预览/演示模式（含/不含内置胶卷库、恢复原厂、首次安装） ----
         app.enter_preview()
         app.update()
         _snap(app, out_dir, "13-preview-start")
-        app.preview_select_route("max")
+        app.preview_select_include_luts(True)
         app.preview_select_mode(InstallMode.UPGRADE)
         app.update()
-        _snap(app, out_dir, "13-preview-max-start")
+        _snap(app, out_dir, "13-preview-luts-start")
         for i in range(1, len(app.flow)):
             app.go(i)
             app.update()
-            _snap(app, out_dir, "13-preview-max-%02d-%s" % (i, app.flow[i]))
+            _snap(app, out_dir, "13-preview-luts-%02d-%s" % (i, app.flow[i]))
         app.preview_select_mode(InstallMode.RESTORE)
         app.update()
         _snap(app, out_dir, "14-preview-restore-start")

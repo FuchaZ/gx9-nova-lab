@@ -65,9 +65,11 @@ def ensure_payload_extracted() -> Path:
     """把内置 Lite 载荷解包到缓存目录（工具箱/自测/导出脚本用）。"""
     from . import payload
     d = ensure_dir(work_dir() / "assets")
-    for name in (consts.LDR_NAME, consts.UI_NAME):
-        info = payload.get_info("lite", name)
+    for name in (consts.LDR_NAME, consts.UI_NAME, consts.LUTS_NAME):
+        info = payload.get_info(name)
         if info is None or not info.data:
+            if name == consts.LUTS_NAME:
+                continue
             raise ToolError("内置运行文件缺失：" + name)
         dst = d / name
         if not (dst.is_file() and dst.stat().st_size == len(info.data)):

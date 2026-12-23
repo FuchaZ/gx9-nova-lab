@@ -7,20 +7,19 @@ using System.Windows.Forms;
 namespace NovaGx9
 {
     /// <summary>使用说明窗口：按路线分标签显示独立说明，默认选中程序当前固件路线，并可打开更新日志。</summary>
+    /// <summary>使用说明窗口：单固件说明 + 更新日志入口。</summary>
     class HelpDialog : Form
     {
-        readonly NovaRoute appRoute;
-        TabControl tabs;
-        Label routeLabel;
-        RButton closeButton;
-        RButton changelogButton;
+        Label topLabel;
         Label tip;
         Panel bottom;
+        RButton closeButton;
+        RButton changelogButton;
+        RichTextBox box;
 
-        public HelpDialog(NovaRoute currentRoute)
+        public HelpDialog()
         {
-            appRoute = currentRoute;
-            Text = "使用说明";
+            Text = "使用说明 · NOVA GX9";
             ClientSize = new Size(T.Px(940), T.Px(720));
             FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.CenterParent;
@@ -34,48 +33,27 @@ namespace NovaGx9
 
             Panel top = new Panel();
             top.Dock = DockStyle.Top;
-            top.Height = T.Px(72);
+            top.Height = T.Px(64);
             top.BackColor = Color.White;
-            routeLabel = new Label();
-            routeLabel.Font = T.FBody;
-            routeLabel.ForeColor = T.Text;
-            routeLabel.AutoSize = false;
-            routeLabel.UseMnemonic = false;
-            routeLabel.BackColor = Color.White;
-            routeLabel.SetBounds(T.Px(24), T.Px(12), Math.Max(100, ClientSize.Width - T.Px(48)), T.Px(48));
-            top.Controls.Add(routeLabel);
+            topLabel = new Label();
+            topLabel.Font = T.FBody;
+            topLabel.ForeColor = T.Text;
+            topLabel.AutoSize = false;
+            topLabel.UseMnemonic = false;
+            topLabel.BackColor = Color.White;
+            topLabel.SetBounds(T.Px(24), T.Px(12), Math.Max(100, ClientSize.Width - T.Px(48)), T.Px(42));
+            topLabel.Text = RouteSpec.Label + " · " + RouteSpec.Current.Version + "\r\n单一固件：GX9LDR.BIN + NOVAUI.BIN；可选内置胶卷库 NOVALUTS.BIN（56 款）。";
+            top.Controls.Add(topLabel);
             top.Resize += delegate
             {
-                routeLabel.Width = Math.Max(100, top.ClientSize.Width - T.Px(48));
+                topLabel.Width = Math.Max(100, top.ClientSize.Width - T.Px(48));
             };
-
-            tabs = new TabControl();
-            tabs.Dock = DockStyle.Fill;
-            tabs.Font = T.FBody;
-            tabs.Padding = new Point(T.Px(18), T.Px(6));
-
-            TabPage litePage = new TabPage("NOVA Lite 使用说明");
-            litePage.BackColor = Color.White;
-            litePage.Controls.Add(BuildHelpPage(
-                "NOVA Lite 使用说明",
-                LoadHelp(Assets.ResHelpLite, "NOVA Lite 使用说明")));
-
-            TabPage maxPage = new TabPage("NOVA Max 使用说明");
-            maxPage.BackColor = Color.White;
-            maxPage.Controls.Add(BuildHelpPage(
-                "NOVA Max 使用说明",
-                LoadHelp(Assets.ResHelpMax, "NOVA Max 使用说明")));
-
-            tabs.TabPages.Add(litePage);
-            tabs.TabPages.Add(maxPage);
-            tabs.SelectedIndex = appRoute == NovaRoute.Max ? 1 : 0;
-            tabs.SelectedIndexChanged += delegate { UpdateBanner(); };
 
             Panel center = new Panel();
             center.Dock = DockStyle.Fill;
             center.BackColor = Color.White;
             center.Padding = new Padding(T.Px(18), T.Px(4), T.Px(18), T.Px(6));
-            center.Controls.Add(tabs);
+            center.Controls.Add(BuildHelpPage("使用说明", LoadHelp(Assets.ResHelp, "NOVA GX9 使用说明")));
 
             bottom = new Panel();
             bottom.Dock = DockStyle.Bottom;
@@ -107,7 +85,7 @@ namespace NovaGx9
             bottom.Controls.Add(closeButton);
 
             tip = new Label();
-            tip.Text = "顶部标签可切换 NOVA Lite / NOVA Max 两条路线的说明；Ctrl+C 可复制整段文字。";
+            tip.Text = "Ctrl+C 可复制整段说明；底部「查看更新日志…」可查看各版本更新说明。";
             tip.Font = T.FSmall;
             tip.ForeColor = T.Muted;
             tip.AutoSize = false;
@@ -132,12 +110,11 @@ namespace NovaGx9
             Controls.Add(top);
             Controls.Add(bottom);
             layoutBottom(this, EventArgs.Empty);
-            UpdateBanner();
         }
 
-        static Panel BuildHelpPage(string title, string text)
+        Panel BuildHelpPage(string title, string text)
         {
-            RichTextBox box = new RichTextBox();
+            box = new RichTextBox();
             box.ReadOnly = true;
             box.BorderStyle = BorderStyle.None;
             box.ScrollBars = RichTextBoxScrollBars.Vertical;
@@ -173,42 +150,19 @@ namespace NovaGx9
             }
         }
 
-        void UpdateBanner()
-        {
-            bool liteView = tabs.SelectedIndex == 0;
-            bool sameRoute = (appRoute == NovaRoute.Lite) == liteView;
-            try { Payload.GetInfo(appRoute, Consts.LdrName); } catch { }
-            RouteSpec spec = RouteSpec.For(appRoute);
-            string viewRoute = liteView ? "NOVA Lite（本项目）" : "NOVA Max（xwx-maker/nova 上游）";
-            routeLabel.Text = "程序当前路线：" + spec.Label + " · " + spec.Version + "\r\n" +
-                "正在查看：" + viewRoute + " 使用说明" +
-                (sameRoute ? "（当前路线）" : "（另一条路线；切换标签不会改变程序当前路线）");
-            Text = "使用说明 · " + (liteView ? "NOVA Lite" : "NOVA Max") + (sameRoute ? "（当前路线）" : "");
-        }
-
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
-            if (keyData == (Keys.Control | Keys.C))
+            if (keyData == (Keys.Control | Keys.C) && box != null && box.SelectionLength == 0)
             {
-                RichTextBox box = null;
-                Control pc = tabs.SelectedTab;
-                if (pc != null && pc.Controls.Count > 0)
+                try
                 {
-                    Panel pad = pc.Controls[0] as Panel;
-                    if (pad != null) box = pad.Tag as RichTextBox;
+                    box.SelectAll();
+                    box.Copy();
                 }
-                if (box != null && box.SelectionLength == 0)
-                {
-                    try
-                    {
-                        box.SelectAll();
-                        box.Copy();
-                    }
-                    catch { }
-                    box.Select(0, 0);
-                    box.SelectionLength = 0;
-                    return true;
-                }
+                catch { }
+                box.Select(0, 0);
+                box.SelectionLength = 0;
+                return true;
             }
             return base.ProcessCmdKey(ref msg, keyData);
         }

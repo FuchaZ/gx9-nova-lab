@@ -60,8 +60,8 @@
 | 位置 | 内容 |
 |---|---|
 | `gx9-studio/` | 现行固件源码（v15.4 + 96 槽）、`build.sh`、测试工具与当前 `dist/` |
-| `gx9-win/` | **官方 Windows 安装助手**（双路线、本地/在线动态更新） |
-| `gx9-mac/` | **官方 macOS 安装助手**（Python/Tkinter + PyInstaller；双路线、动态更新，与 `gx9-win` 1.5.1 对齐） |
+| `gx9-win/` | **官方 Windows 安装助手**（单固件 + 可选内置胶卷库、本地/在线动态更新） |
+| `gx9-mac/` | **官方 macOS 安装助手**（Python/Tkinter + PyInstaller；单固件 + 可选内置胶卷库、动态更新，与 `gx9-win` 1.6.0 对齐） |
 | `tools/` | 离线开发工具；`tools/usb/` 为 service-mode 工具（慎用） |
 | `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`、`lut-tool/`、旧 `gx9-mac.zip` |
 | `archive/gx9-studio-dist/` | 旧版 SD 卡升级包 v12.0–v15.3 |

@@ -6,16 +6,15 @@ using System.Text.RegularExpressions;
 
 namespace NovaGx9
 {
-    /// <summary>一条路线实际解析出来的运行载荷（内置 / 已下载缓存 / 邻近目录）。</summary>
+    /// <summary>单一固件实际解析出来的运行载荷（内置 / 已下载缓存 / 邻近目录）。</summary>
     class PayloadCandidate
     {
-        public NovaRoute Route;
         public string Dir = "";
         public string Source = "";
         public string Tag = "";
         public string VersionLabel = "";
         public int[] Version;
-        public int LutLimit = 64;
+        public int LutLimit = 96;
         public bool Verified;
         public bool Embedded;
         public int OriginRank;
@@ -23,7 +22,7 @@ namespace NovaGx9
         public Dictionary<string, byte[]> Files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>运行载荷的结构校验、版本解析与通用规则（不绑定具体固件版本哈希）。</summary>
+    /// <summary>运行载荷的结构校验、版本解析与通用规则。</summary>
     static class PayloadRules
     {
         static uint ReadU32(byte[] b, int off)
@@ -36,12 +35,14 @@ namespace NovaGx9
             return (ushort)((ushort)b[off] | ((ushort)b[off + 1] << 8));
         }
 
-        public static string[] RequiredNames(NovaRoute route)
+        public static string[] RequiredNames()
         {
-            RouteFileSpec[] files = RouteSpec.For(route).Files;
-            string[] names = new string[files.Length];
-            for (int i = 0; i < files.Length; i++) names[i] = files[i].Name;
-            return names;
+            return RouteSpec.RequiredNames;
+        }
+
+        public static string[] OptionalNames()
+        {
+            return RouteSpec.OptionalNames;
         }
 
         public static string FileKey(string name)
@@ -122,7 +123,7 @@ namespace NovaGx9
                 if (!int.TryParse(m.Groups[1].Value, out major)) continue;
                 if (!int.TryParse(m.Groups[2].Value, out minor)) continue;
                 if (m.Groups[3].Success) int.TryParse(m.Groups[3].Value, out patch);
-                if (major < 9) continue; // 忽略机身固件版本 v1.5 等
+                if (major < 9) continue;
                 int[] v = new int[] { major, minor, patch };
                 if (best == null || CompareVersion(v, best) > 0) best = v;
             }
@@ -138,15 +139,14 @@ namespace NovaGx9
             return s;
         }
 
-        public static int DefaultLutLimit(NovaRoute route, int[] version)
+        public static int DefaultLutLimit(int[] version)
         {
-            if (route == NovaRoute.Max) return 24;
-            if (version != null && CompareVersion(version, new int[] { 15, 4 }) >= 0) return 96;
+            if (version != null && CompareVersion(version, new int[] { 15, 4 }) >= 0) return RouteSpec.LutLimit;
             return 64;
         }
     }
 
-    /// <summary>按路线解析载荷：优先邻近目录/已下载缓存中的有效新版本，Lite 最终回退到内置载荷。</summary>
+    /// <summary>解析单固件载荷：优先邻近目录/已下载缓存中的有效新版本，最终回退内置载荷。</summary>
     static class PayloadResolver
     {
         public static readonly List<string> ExtraSearchRoots = new List<string>();
@@ -254,44 +254,43 @@ namespace NovaGx9
             }
         }
 
-        static string MakeVersionLabel(NovaRoute route, string manifestVersion, int[] ver)
+        static string MakeVersionLabel(string manifestVersion, int[] ver)
         {
             if (!string.IsNullOrEmpty(manifestVersion)) return manifestVersion;
-            if (ver != null)
-            {
-                string vt = PayloadRules.VersionText(ver);
-                if (route == NovaRoute.Max) return "NOVA GX9 " + vt + "（xwx-maker/nova 上游版）";
-                return "NOVA GX9 " + vt + " 移植版";
-            }
-            return route == NovaRoute.Max ? "NOVA GX9 本地版本（NOVA Max）" : "NOVA GX9 本地版本（NOVA Lite）";
+            if (ver != null) return "NOVA GX9 " + PayloadRules.VersionText(ver) + " 移植版";
+            return "NOVA GX9 本地版本";
         }
 
-        static PayloadCandidate TryLoadDir(NovaRoute route, string dir)
+        static bool IsLegacyUpstreamLeaf(string leaf)
         {
-            string[] names = PayloadRules.RequiredNames(route);
+            string low = (leaf ?? "").ToLowerInvariant();
+            return low.IndexOf("max", StringComparison.Ordinal) >= 0 ||
+                   low.IndexOf("xwx", StringComparison.Ordinal) >= 0 ||
+                   low.IndexOf("upstream", StringComparison.Ordinal) >= 0;
+        }
+
+        static PayloadCandidate TryLoadDir(string dir)
+        {
+            string[] names = PayloadRules.RequiredNames();
             string leafName = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            string lowLeafName = (leafName ?? "").ToLowerInvariant();
-            // 路线隔离：Lite 不采用 Max 三件套目录（含 NOVALUTS.BIN 或名称带 max/xwx/upstream）；
-            // Max 不采用明显是 Lite 的目录。
-            if (route == NovaRoute.Lite)
-            {
-                if (lowLeafName.IndexOf("max", StringComparison.Ordinal) >= 0 ||
-                    lowLeafName.IndexOf("xwx", StringComparison.Ordinal) >= 0 ||
-                    lowLeafName.IndexOf("upstream", StringComparison.Ordinal) >= 0) return null;
-                if (File.Exists(Fs.ResolveLoose(dir, Consts.LutsName))) return null;
-            }
-            else
-            {
-                if (lowLeafName.IndexOf("lite", StringComparison.Ordinal) >= 0 &&
-                    lowLeafName.IndexOf("max", StringComparison.Ordinal) < 0) return null;
-            }
+            if (IsLegacyUpstreamLeaf(leafName)) return null;
             PayloadCandidate c = new PayloadCandidate();
-            c.Route = route;
             c.Dir = dir;
             DateTime newest = DateTime.MinValue;
             foreach (string name in names)
             {
                 string p = Fs.ResolveLoose(dir, name);
+                byte[] data;
+                if (!TryRead(p, out data)) return null;
+                string err;
+                if (!PayloadRules.ValidateFile(name, data, out err)) return null;
+                c.Files[name] = data;
+                try { DateTime t = File.GetLastWriteTimeUtc(p); if (t > newest) newest = t; } catch { }
+            }
+            foreach (string name in PayloadRules.OptionalNames())
+            {
+                string p = Fs.ResolveLoose(dir, name);
+                if (!File.Exists(p)) continue;
                 byte[] data;
                 if (!TryRead(p, out data)) return null;
                 string err;
@@ -315,6 +314,13 @@ namespace NovaGx9
                         if (!sums.TryGetValue(name, out sha)) return null;
                         if (!Fs.EqualsHash(sha, Fs.Sha256Bytes(c.Files[name]))) return null;
                     }
+                    foreach (string name in PayloadRules.OptionalNames())
+                    {
+                        byte[] opt;
+                        string sha;
+                        if (c.Files.TryGetValue(name, out opt) && sums.TryGetValue(name, out sha))
+                            if (!Fs.EqualsHash(sha, Fs.Sha256Bytes(opt))) return null;
+                    }
                     sumsUsed = true;
                 }
             }
@@ -322,11 +328,10 @@ namespace NovaGx9
             string mver, mtag;
             int mlut;
             ReadMeta(dir, out mver, out mtag, out mlut);
-            string leaf = leafName;
             int[] ver = null;
             if (!PayloadRules.TryParseVersion(mver, out ver) &&
                 !PayloadRules.TryParseVersion(mtag, out ver) &&
-                !PayloadRules.TryParseVersion(leaf, out ver))
+                !PayloadRules.TryParseVersion(leafName, out ver))
             {
                 try
                 {
@@ -336,39 +341,25 @@ namespace NovaGx9
                 catch { }
             }
             c.Version = ver;
-            c.Tag = !string.IsNullOrEmpty(mtag) ? mtag : (ver != null ? PayloadRules.VersionText(ver) : leaf);
-            c.VersionLabel = MakeVersionLabel(route, mver, ver);
-            c.LutLimit = mlut > 0 ? mlut : PayloadRules.DefaultLutLimit(route, ver);
+            c.Tag = !string.IsNullOrEmpty(mtag) ? mtag : (ver != null ? PayloadRules.VersionText(ver) : leafName);
+            c.VersionLabel = MakeVersionLabel(mver, ver);
+            c.LutLimit = mlut > 0 ? mlut : PayloadRules.DefaultLutLimit(ver);
             c.Verified = sumsUsed;
             c.Embedded = false;
             c.OriginRank = sumsUsed ? 21 : 20;
-            string lowLeaf = leaf.ToLowerInvariant();
-            if (route == NovaRoute.Lite)
-            {
-                if (lowLeaf.IndexOf("lite", StringComparison.Ordinal) >= 0 ||
-                    lowLeaf.IndexOf("gx9-nova", StringComparison.Ordinal) >= 0) c.OriginRank += 4;
-                if (lowLeaf.IndexOf("max", StringComparison.Ordinal) >= 0) c.OriginRank -= 3;
-            }
-            else
-            {
-                if (lowLeaf.IndexOf("max", StringComparison.Ordinal) >= 0 ||
-                    lowLeaf.IndexOf("xwx", StringComparison.Ordinal) >= 0 ||
-                    lowLeaf.IndexOf("upstream", StringComparison.Ordinal) >= 0) c.OriginRank += 4;
-                if (lowLeaf.IndexOf("lite", StringComparison.Ordinal) >= 0) c.OriginRank -= 3;
-            }
+            string lowLeaf = (leafName ?? "").ToLowerInvariant();
+            if (lowLeaf.IndexOf("gx9-nova", StringComparison.Ordinal) >= 0 ||
+                lowLeaf.IndexOf("lite", StringComparison.Ordinal) >= 0) c.OriginRank += 4;
             c.Source = "邻近目录（" + DisplayDir(dir) + "）" + (sumsUsed ? " · SHA256 已校验" : " · 结构校验");
             return c;
         }
 
-        static PayloadCandidate TryLoadCache(NovaRoute route)
+        static PayloadCandidate TryLoadCache()
         {
-            string cacheDir = route == NovaRoute.Max
-                ? Path.Combine(UpdateService.UpdateRoot, "nova-max")
-                : Path.Combine(UpdateService.UpdateRoot, "payload");
+            string root = UpdateService.UpdateRoot;
+            string cacheDir = Path.Combine(root, "payload");
             if (!Directory.Exists(cacheDir)) return null;
-            string activePath = route == NovaRoute.Max
-                ? Path.Combine(cacheDir, "active.txt")
-                : Path.Combine(UpdateService.UpdateRoot, "active.txt");
+            string activePath = Path.Combine(root, "active.txt");
             Dictionary<string, string> active = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (File.Exists(activePath))
             {
@@ -383,27 +374,47 @@ namespace NovaGx9
                 catch { }
             }
             bool hasActive = active.Count > 0;
-            string[] names = PayloadRules.RequiredNames(route);
             PayloadCandidate c = new PayloadCandidate();
-            c.Route = route;
             c.Dir = cacheDir;
             DateTime newest = DateTime.MinValue;
-            foreach (string name in names)
+            foreach (string name in PayloadRules.RequiredNames())
             {
                 string p = Fs.ResolveLoose(cacheDir, name);
                 byte[] data;
                 if (!TryRead(p, out data)) return null;
                 string err;
                 if (!PayloadRules.ValidateFile(name, data, out err)) return null;
-                string key = PayloadRules.FileKey(name);
                 if (hasActive)
                 {
+                    string key = PayloadRules.FileKey(name);
                     string expSha, expSize;
                     long sz;
                     if (!active.TryGetValue(key + "_sha", out expSha) || expSha.Length != 64 ||
                         !active.TryGetValue(key + "_size", out expSize) ||
                         !long.TryParse(expSize, out sz) || sz != data.Length ||
                         !Fs.EqualsHash(expSha, Fs.Sha256Bytes(data))) return null;
+                }
+                c.Files[name] = data;
+                try { DateTime t = File.GetLastWriteTimeUtc(p); if (t > newest) newest = t; } catch { }
+            }
+            foreach (string name in PayloadRules.OptionalNames())
+            {
+                string p = Fs.ResolveLoose(cacheDir, name);
+                if (!File.Exists(p)) continue;
+                byte[] data;
+                if (!TryRead(p, out data)) continue;
+                string err;
+                if (!PayloadRules.ValidateFile(name, data, out err)) continue;
+                if (hasActive)
+                {
+                    string key = PayloadRules.FileKey(name);
+                    string expSha, expSize;
+                    if (!active.TryGetValue(key + "_sha", out expSha) || expSha == "") continue;
+                    long sz;
+                    if (expSha.Length != 64 ||
+                        !active.TryGetValue(key + "_size", out expSize) ||
+                        !long.TryParse(expSize, out sz) || sz != data.Length ||
+                        !Fs.EqualsHash(expSha, Fs.Sha256Bytes(data))) continue;
                 }
                 c.Files[name] = data;
                 try { DateTime t = File.GetLastWriteTimeUtc(p); if (t > newest) newest = t; } catch { }
@@ -423,32 +434,33 @@ namespace NovaGx9
             {
                 try
                 {
-                    string latin = Encoding.GetEncoding(28591).GetString(c.Files[names[0]]);
+                    string latin = Encoding.GetEncoding(28591).GetString(c.Files[PayloadRules.RequiredNames()[0]]);
                     PayloadRules.TryParseVersion(latin, out ver);
                 }
                 catch { }
             }
             c.Version = ver;
             c.Tag = !string.IsNullOrEmpty(tag) ? tag : (!string.IsNullOrEmpty(mtag) ? mtag : (ver != null ? PayloadRules.VersionText(ver) : "cache"));
-            c.VersionLabel = MakeVersionLabel(route, mver, ver);
+            c.VersionLabel = MakeVersionLabel(mver, ver);
             int activeLut;
             if (active.ContainsKey("lut_limit") && int.TryParse(active["lut_limit"], out activeLut) && activeLut > 0)
                 c.LutLimit = activeLut;
             else if (mlut > 0) c.LutLimit = mlut;
-            else c.LutLimit = PayloadRules.DefaultLutLimit(route, ver);
+            else c.LutLimit = PayloadRules.DefaultLutLimit(ver);
             c.Verified = hasActive;
             if (!hasActive)
             {
-                // 旧版 Max 缓存没有 active.txt：匹配旧固定规格时视为已校验。
-                bool matchesOld = true;
-                RouteSpec baseSpec = RouteSpec.For(route);
-                foreach (RouteFileSpec f in baseSpec.Files)
+                bool matches = true;
+                foreach (RouteFileSpec f in RouteSpec.RequiredFiles)
                 {
                     byte[] data;
                     if (!c.Files.TryGetValue(f.Name, out data) ||
-                        !Fs.EqualsHash(Fs.Sha256Bytes(data), f.Sha)) { matchesOld = false; break; }
+                        !Fs.EqualsHash(Fs.Sha256Bytes(data), f.Sha)) { matches = false; break; }
                 }
-                c.Verified = matchesOld;
+                if (matches && c.Files.ContainsKey(Consts.LutsName) &&
+                    !Fs.EqualsHash(Fs.Sha256Bytes(c.Files[Consts.LutsName]), RouteSpec.LutsFile.Sha)) matches = false;
+                if (!matches) return null;
+                c.Verified = true;
             }
             c.Embedded = false;
             c.OriginRank = 30;
@@ -456,10 +468,9 @@ namespace NovaGx9
             return c;
         }
 
-        static PayloadCandidate LoadEmbeddedLite()
+        static PayloadCandidate LoadEmbedded()
         {
             PayloadCandidate c = new PayloadCandidate();
-            c.Route = NovaRoute.Lite;
             c.Dir = "";
             c.Source = "内置";
             c.Tag = Consts.EmbeddedReleaseTag;
@@ -467,12 +478,13 @@ namespace NovaGx9
             int[] ver;
             PayloadRules.TryParseVersion(Consts.EmbeddedReleaseTag, out ver);
             c.Version = ver;
-            c.LutLimit = PayloadRules.DefaultLutLimit(NovaRoute.Lite, ver);
+            c.LutLimit = PayloadRules.DefaultLutLimit(ver);
             c.Verified = true;
             c.Embedded = true;
             c.OriginRank = 0;
             c.Files[Consts.LdrName] = Assets.Get(Assets.ResLdr);
             c.Files[Consts.UiName] = Assets.Get(Assets.ResUi);
+            try { c.Files[Consts.LutsName] = Assets.Get(Assets.ResLuts); } catch { }
             return c;
         }
 
@@ -488,7 +500,6 @@ namespace NovaGx9
             }
             else if (av != bv)
             {
-                // 未识别出版本号的本地/缓存文件，视为用户新放的文件，优先于旧内置载荷。
                 if (!av && !a.Embedded && b.Embedded) return 1;
                 if (!bv && !b.Embedded && a.Embedded) return -1;
                 return av ? 1 : -1;
@@ -498,20 +509,6 @@ namespace NovaGx9
             if (a.OriginRank != b.OriginRank) return a.OriginRank > b.OriginRank ? 1 : -1;
             if (a.ModifiedUtc != b.ModifiedUtc) return a.ModifiedUtc > b.ModifiedUtc ? 1 : -1;
             return string.Compare(a.Dir ?? "", b.Dir ?? "", StringComparison.OrdinalIgnoreCase);
-        }
-
-        static void AddRoot(List<string> roots, string dir)
-        {
-            if (string.IsNullOrEmpty(dir)) return;
-            try { dir = Path.GetFullPath(dir); } catch { return; }
-            if (dir.Length < 4) return;
-            string low = dir.ToLowerInvariant();
-            if (low == "c:\\windows" || low.StartsWith("c:\\windows\\") ||
-                low == "c:\\program files" || low.StartsWith("c:\\program files\\") ||
-                low == "c:\\program files (x86)" || low.StartsWith("c:\\program files (x86)\\")) return;
-            foreach (string r in roots)
-                if (string.Equals(r, dir, StringComparison.OrdinalIgnoreCase)) return;
-            roots.Add(dir);
         }
 
         static bool SkipDir(string name)
@@ -533,10 +530,14 @@ namespace NovaGx9
             budget--;
             try
             {
-                bool all = true;
-                foreach (string name in names)
+                string leaf = Path.GetFileName(root.TrimEnd('\\', '/'));
+                bool all = !IsLegacyUpstreamLeaf(leaf);
+                if (all)
                 {
-                    if (!File.Exists(Fs.ResolveLoose(root, name))) { all = false; break; }
+                    foreach (string name in names)
+                    {
+                        if (!File.Exists(Fs.ResolveLoose(root, name))) { all = false; break; }
+                    }
                 }
                 if (all)
                 {
@@ -555,10 +556,10 @@ namespace NovaGx9
             catch { }
         }
 
-        public static List<string> FindPayloadDirs(NovaRoute route)
+        public static List<string> FindPayloadDirs()
         {
             List<string> list = new List<string>();
-            string[] names = PayloadRules.RequiredNames(route);
+            string[] names = PayloadRules.RequiredNames();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string exeDir = Fs.ExeDir;
             int budget = 250;
@@ -588,26 +589,27 @@ namespace NovaGx9
             return list;
         }
 
-        public static PayloadCandidate Resolve(NovaRoute route)
+        public static PayloadCandidate Resolve()
         {
-            RouteSpec.ResetDefaults(route);
+            RouteSpec.ResetDefaults();
             List<PayloadCandidate> list = new List<PayloadCandidate>();
-            if (route == NovaRoute.Lite)
-            {
-                try { list.Add(LoadEmbeddedLite()); } catch { }
-            }
-            PayloadCandidate cache = TryLoadCache(route);
+            try { list.Add(LoadEmbedded()); } catch { }
+            PayloadCandidate cache = TryLoadCache();
             if (cache != null) list.Add(cache);
-            foreach (string dir in FindPayloadDirs(route))
+            foreach (string dir in FindPayloadDirs())
             {
-                PayloadCandidate c = TryLoadDir(route, dir);
-                if (c != null) list.Add(c);
+                try
+                {
+                    PayloadCandidate c = TryLoadDir(dir);
+                    if (c != null) list.Add(c);
+                }
+                catch { }
             }
             PayloadCandidate best = null;
             foreach (PayloadCandidate c in list)
                 if (CompareCandidates(c, best) > 0) best = c;
             if (best != null)
-                RouteSpec.SetEffective(route, best.VersionLabel, best.Tag, best.LutLimit);
+                RouteSpec.SetEffective(best.VersionLabel, best.Tag, best.LutLimit);
             return best;
         }
     }

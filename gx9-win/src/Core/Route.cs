@@ -1,15 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace NovaGx9
 {
-    /// <summary>固件路线：nova-lite（本项目分支）或 nova-max（上游 xwx-maker/nova）。</summary>
-    enum NovaRoute
-    {
-        Lite = 0,
-        Max = 1
-    }
-
     class RouteFileSpec
     {
         public string Name = "";
@@ -18,174 +11,111 @@ namespace NovaGx9
         public string Desc = "";
     }
 
-    /// <summary>一条路线的卡根运行文件规格、LUT 规则与来源信息。两条路线底包/引导固件/EEPROM 步骤相同，只互换卡根运行文件。</summary>
+    /// <summary>单一固件规格：NOVA GX9 v15.4 移植版；可选内置胶卷库 NOVALUTS.BIN（56 款）。</summary>
     class RouteSpec
     {
-        public const string MaxTag = "nova-gx9-v15.4";
-        public const string MaxDefaultVersion = "NOVA GX9 v15.4（xwx-maker/nova 上游版）";
-        public const string MaxProjectUrl = "https://github.com/xwx-maker/nova/tree/nova-gx9";
-        public const string MaxReleaseUrl = "https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v15.4";
+        public const string Id = "nova-gx9";
+        public const string Label = "NOVA GX9";
+        public const string ShortName = "NOVA";
+        public const string Tag = Consts.EmbeddedReleaseTag;
+        public const string ProjectUrl = Consts.ProjectUrl;
+        public const string UpstreamUrl = "https://github.com/xwx-maker/nova/tree/nova-gx9";
 
-        public const long MaxLdrSize = 148328;
-        public const long MaxUiSize = 219808;
-        public const long MaxLutsSize = 721120;
-        public const string MaxLdrSha = "56b8670f422eddf27c9f322bf298b7a2e85809fe6911912068a4d3d9f612a75f";
-        public const string MaxUiSha = "c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7";
-        public const string MaxLutsSha = "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8";
+        public const long LutsSize = Consts.LutsSize;
+        public const string LutsSha = Consts.LutsSha;
+        public const int LutLimit = 96;
+        public const int LutLimitWithBuiltin = 40;
+        public const int BuiltinLutCount = 56;
+        public const int SlotBaseWithBuiltin = BuiltinLutCount + 1;
+        public const int MaxSlot = 96;
 
-        public NovaRoute Route;
-        public string Id = "";
-        public string Label = "";
-        public string ShortName = "";
-        public string Version = "";
-        public string Tag = "";
-        public string ProjectUrl = "";
-        public string Summary = "";
-        public RouteFileSpec[] Files = new RouteFileSpec[0];
-        public int LutLimit = 64;
-        public bool EmbeddedPayload = true;
+        public string Version = Consts.NovaVersion;
+        public string EffectiveTag = Tag;
+        public string Summary = "NOVA GX9 v15.4 移植版：96 槽自定义 LUT、LUT 浮窗 v2、直接读取 .cube；可选内置 56 款胶卷库。";
 
-        static readonly RouteSpec liteSpec = BuildLite();
-        static readonly RouteSpec maxSpec = BuildMax();
-
-        public static RouteSpec Lite { get { return liteSpec; } }
-        public static RouteSpec Max { get { return maxSpec; } }
-
-        public static RouteSpec For(NovaRoute route)
+        public static readonly RouteFileSpec LdrFile = new RouteFileSpec
         {
-            return route == NovaRoute.Max ? maxSpec : liteSpec;
+            Name = Consts.LdrName, Size = Consts.LdrSize, Sha = Consts.LdrSha, Desc = "运行引导（v15.4 移植版 + 96 槽自定义 LUT）"
+        };
+        public static readonly RouteFileSpec UiFile = new RouteFileSpec
+        {
+            Name = Consts.UiName, Size = Consts.UiSize, Sha = Consts.UiSha, Desc = "界面与中文字库（4-bit，519 字形）"
+        };
+        public static readonly RouteFileSpec LutsFile = new RouteFileSpec
+        {
+            Name = Consts.LutsName, Size = LutsSize, Sha = LutsSha, Desc = "内置胶卷 3D LUT 库（56 款，可选）"
+        };
+        public static readonly RouteFileSpec[] BaseFiles = new RouteFileSpec[] { LdrFile, UiFile };
+
+        static readonly RouteSpec current = new RouteSpec();
+
+        public static RouteSpec Current { get { return current; } }
+
+        public static RouteFileSpec FindFile(string name)
+        {
+            if (string.Equals(name, LdrFile.Name, StringComparison.OrdinalIgnoreCase)) return LdrFile;
+            if (string.Equals(name, UiFile.Name, StringComparison.OrdinalIgnoreCase)) return UiFile;
+            if (string.Equals(name, LutsFile.Name, StringComparison.OrdinalIgnoreCase)) return LutsFile;
+            return null;
         }
 
-        /// <summary>恢复内置默认版本信息（刷新载荷解析前调用）。</summary>
-        public static void ResetDefaults(NovaRoute route)
+        public static RouteFileSpec[] RequiredFiles { get { return BaseFiles; } }
+
+        public static string[] RequiredNames
         {
-            RouteSpec s = For(route);
-            if (route == NovaRoute.Max)
-            {
-                s.Version = MaxDefaultVersion;
-                s.Tag = MaxTag;
-                s.LutLimit = 24;
-            }
-            else
-            {
-                s.Version = Consts.NovaVersion;
-                s.Tag = Consts.EmbeddedReleaseTag;
-                s.LutLimit = 96;
-            }
+            get { return new string[] { LdrFile.Name, UiFile.Name }; }
+        }
+
+        public static string[] OptionalNames
+        {
+            get { return new string[] { LutsFile.Name }; }
         }
 
         public static void ResetDefaults()
         {
-            ResetDefaults(NovaRoute.Lite);
-            ResetDefaults(NovaRoute.Max);
+            current.Version = Consts.NovaVersion;
+            current.EffectiveTag = Tag;
         }
 
-        /// <summary>把实际解析到的运行载荷版本/标签/LUT 上限同步给界面与写卡流程。</summary>
-        public static void SetEffective(NovaRoute route, string version, string tag, int lutLimit)
+        public static void SetEffective(string version, string tag, int lutLimit)
         {
-            RouteSpec s = For(route);
-            if (!string.IsNullOrEmpty(version)) s.Version = version;
-            if (!string.IsNullOrEmpty(tag)) s.Tag = tag;
-            if (lutLimit > 0) s.LutLimit = lutLimit;
+            if (!string.IsNullOrEmpty(version)) current.Version = version;
+            if (!string.IsNullOrEmpty(tag)) current.EffectiveTag = tag;
         }
 
-        public RouteFileSpec FindFile(string name)
+        public static int EffectiveLutLimit(bool includeLuts)
         {
-            foreach (RouteFileSpec f in Files)
-                if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) return f;
-            return null;
+            return includeLuts ? LutLimitWithBuiltin : LutLimit;
         }
 
-        /// <summary>把已知 SHA-256 识别成路线/文件名说明；未知返回空串。</summary>
+        public static int SlotBase(bool includeLuts)
+        {
+            return includeLuts ? SlotBaseWithBuiltin : 1;
+        }
+
+        /// <summary>把已知 SHA-256 识别成文件名说明；未知返回空串。</summary>
         public static string DescribeHash(string sha)
         {
-            foreach (RouteSpec spec in new RouteSpec[] { liteSpec, maxSpec })
+            if (string.IsNullOrEmpty(sha)) return "";
+            foreach (RouteFileSpec f in new RouteFileSpec[] { LdrFile, UiFile, LutsFile })
             {
-                foreach (RouteFileSpec f in spec.Files)
+                if (Fs.EqualsHash(sha, f.Sha))
                 {
-                    if (Fs.EqualsHash(sha, f.Sha))
-                        return spec.Label + " 的 " + f.Name + "（" + f.Desc + "，" + spec.Tag + "）";
+                    if (f == LutsFile) return Label + " 的 " + f.Name + "（" + f.Desc + "，可选内置胶卷库）";
+                    return Label + " 的 " + f.Name + "（" + f.Desc + "，" + Tag + "）";
                 }
             }
-            foreach (NovaRoute route in new NovaRoute[] { NovaRoute.Lite, NovaRoute.Max })
+            try
             {
-                try
+                foreach (RouteFileSpec f in new RouteFileSpec[] { LdrFile, UiFile, LutsFile })
                 {
-                    RouteSpec spec = For(route);
-                    foreach (RouteFileSpec f in spec.Files)
-                    {
-                        PayloadInfo pi = Payload.GetInfo(route, f.Name);
-                        if (pi != null && pi.Data != null && Fs.EqualsHash(sha, pi.Sha))
-                            return spec.Label + " 的 " + f.Name + "（" + f.Desc + "，" + pi.Tag + "）";
-                    }
+                    PayloadInfo pi = Payload.GetInfo(f.Name);
+                    if (pi != null && pi.Data != null && Fs.EqualsHash(sha, pi.Sha))
+                        return Label + " 的 " + f.Name + "（" + f.Desc + "，" + pi.Tag + "）";
                 }
-                catch { }
             }
+            catch { }
             return "";
-        }
-
-        public static string MaxDownloadUrl(string fileName)
-        {
-            return "https://github.com/xwx-maker/nova/releases/download/" + MaxTag + "/" + fileName;
-        }
-
-        static RouteSpec BuildLite()
-        {
-            RouteSpec s = new RouteSpec();
-            s.Route = NovaRoute.Lite;
-            s.Id = "nova-lite";
-            s.Label = "NOVA Lite";
-            s.ShortName = "Lite";
-            s.Version = Consts.NovaVersion;
-            s.Tag = Consts.EmbeddedReleaseTag;
-            s.ProjectUrl = Consts.ProjectUrl;
-            s.Summary = "本项目分支：NOVA GX9 移植版 + LUT 浮窗 v2 + 直接 .cube 自定义 LUT；运行文件支持本地/在线更新。";
-            s.LutLimit = 96;
-            s.EmbeddedPayload = true;
-            RouteFileSpec ldr = new RouteFileSpec();
-            ldr.Name = Consts.LdrName;
-            ldr.Size = Consts.LdrSize;
-            ldr.Sha = Consts.LdrSha;
-            ldr.Desc = "运行引导";
-            RouteFileSpec ui = new RouteFileSpec();
-            ui.Name = Consts.UiName;
-            ui.Size = Consts.UiSize;
-            ui.Sha = Consts.UiSha;
-            ui.Desc = "界面与中文字库（2-bit 大字库 M）";
-            s.Files = new RouteFileSpec[] { ldr, ui };
-            return s;
-        }
-
-        static RouteSpec BuildMax()
-        {
-            RouteSpec s = new RouteSpec();
-            s.Route = NovaRoute.Max;
-            s.Id = "nova-max";
-            s.Label = "NOVA Max";
-            s.ShortName = "Max";
-            s.Version = MaxDefaultVersion;
-            s.Tag = MaxTag;
-            s.ProjectUrl = MaxProjectUrl;
-            s.Summary = "上游 nova-gx9：控制中心/双面板/三边手势/构图线，附带 NOVALUTS.BIN；支持本地目录/上游 Release 更新。";
-            s.LutLimit = 24;
-            s.EmbeddedPayload = false;
-            RouteFileSpec ldr = new RouteFileSpec();
-            ldr.Name = Consts.LdrName;
-            ldr.Size = MaxLdrSize;
-            ldr.Sha = MaxLdrSha;
-            ldr.Desc = "运行引导";
-            RouteFileSpec ui = new RouteFileSpec();
-            ui.Name = Consts.UiName;
-            ui.Size = MaxUiSize;
-            ui.Sha = MaxUiSha;
-            ui.Desc = "界面与中文字库（4-bit，含图标包）";
-            RouteFileSpec luts = new RouteFileSpec();
-            luts.Name = Consts.LutsName;
-            luts.Size = MaxLutsSize;
-            luts.Sha = MaxLutsSha;
-            luts.Desc = "内置胶卷 3D LUT 库";
-            s.Files = new RouteFileSpec[] { ldr, ui, luts };
-            return s;
         }
     }
 }

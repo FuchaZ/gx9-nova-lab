@@ -63,7 +63,6 @@ class ToolsDialog(_ToplevelBase):
         self.app = app
         self.S = app.S
         self.latest = None
-        self.latest_route = route_mod.LITE
         self.txs: list[dict] = []
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=14, pady=14)
@@ -324,24 +323,15 @@ class ToolsDialog(_ToplevelBase):
         self.update_current.pack(fill="x", padx=18, pady=(12, 4))
         self._refresh_update_current()
 
-        row = tk.Frame(p, bg=BG)
-        row.pack(fill="x", padx=18, pady=(2, 4))
-        tk.Label(row, text="更新路线：", font=F_SMALL, fg=TEXT2, bg=BG).pack(side="left")
-        self.route_box = ttk.Combobox(row, state="readonly", width=30, font=F_SMALL,
-                                      values=["NOVA Lite（本项目）", "NOVA Max（上游 xwx-maker/nova）"])
-        self.route_box.current(1 if self.S.route == route_mod.MAX else 0)
-        self.route_box.pack(side="left", padx=(4, 0))
-        self.route_box.bind("<<ComboboxSelected>>", self._on_route_change)
-
         self.auto_update_var = tk.BooleanVar(value=assets.auto_check_enabled())
         cb = tk.Checkbutton(
-            p, text="启动时自动检查并下载两条路线的最新运行卡载荷（需要联网）", variable=self.auto_update_var,
+            p, text="启动时自动检查并下载最新运行卡载荷（需要联网）", variable=self.auto_update_var,
             onvalue=True, offvalue=False, command=self._toggle_auto_update, font=F_SMALL, fg=TEXT,
             bg=BG, activebackground=BG, selectcolor=CARD, highlightthickness=0, bd=0, anchor="w")
-        cb.pack(fill="x", padx=18, pady=(0, 4))
+        cb.pack(fill="x", padx=18, pady=(4, 4))
         hint = _label(p,
-                      "只更新运行卡载荷（Lite：GX9LDR.BIN / NOVAUI.BIN；Max：再加 NOVALUTS.BIN），不替换应用，也不下载引导固件。"
-                      "也可以把新版本文件放到程序旁/上级目录的文件夹，工具会自动识别最高版本。",
+                      "只更新运行卡载荷（GX9LDR.BIN / NOVAUI.BIN；Release 若附带 NOVALUTS.BIN 也会校验更新），"
+                      "不替换应用，也不下载引导固件。也可以把新版本文件放到程序旁/上级目录的文件夹，工具会自动识别最高版本。",
                       F_SMALL, TEXT2, wraplength=820)
         hint.pack(fill="x", padx=18, pady=(0, 8))
         btns = tk.Frame(p, bg=BG)
@@ -355,24 +345,19 @@ class ToolsDialog(_ToplevelBase):
         frame, self.update_log = text_with_scroll(p, height=14, font=F_MONO)
         frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
         set_text(self.update_log,
-                 "选择路线后点击「检查最新 Release」；启动时自动更新可勾选上方选项。\n"
-                 "当前程序 v%s，NOVA Lite 内置载荷 %s；NOVA Max 会自动检测附近文件或从上游最新 Release 获取。"
+                 "点击「检查最新 Release」；启动时自动更新可勾选上方选项。\n"
+                 "当前程序 v%s，内置固件载荷 %s；也可以把新版本两个 BIN 放到程序旁/上级目录自动识别。"
                  % (consts.APP_VERSION, consts.EMBEDDED_RELEASE_TAG))
-
-    def _on_route_change(self, _e=None):
-        self.latest = None
-        self.dl_btn.configure(state="disabled")
 
     def _refresh_update_current(self):
         try:
-            ldr = payload.get_info(route_mod.LITE, consts.LDR_NAME)
-            ui = payload.get_info(route_mod.LITE, consts.UI_NAME)
-            lite = route_mod.get(route_mod.LITE)
-            max_spec = route_mod.get(route_mod.MAX)
+            ldr = payload.get_info(consts.LDR_NAME)
+            ui = payload.get_info(consts.UI_NAME)
+            luts = payload.get_info(consts.LUTS_NAME)
             self.update_current.configure(
-                text="NOVA Lite：%s · %s（LDR %s / UI %s，LUT 上限 %d）\nNOVA Max：%s（LUT 上限 %d）" % (
+                text="当前固件：%s · %s（LDR %s / UI %s）\n内置胶卷库（可选）：%s · %s" % (
                     ldr.source, ldr.tag, fsutil.short_hash(ldr.sha), fsutil.short_hash(ui.sha),
-                    lite.lut_limit, payload.max_status_text(), max_spec.lut_limit))
+                    luts.source if luts else "缺失", fsutil.short_hash(luts.sha) if luts else "—"))
         except Exception as ex:  # noqa: BLE001
             self.update_current.configure(text="读取当前载荷失败：" + str(ex))
 
@@ -416,24 +401,21 @@ class ToolsDialog(_ToplevelBase):
             pass
 
     def _check_update(self):
-        route = route_mod.MAX if self.route_box.current() == 1 else route_mod.LITE
         self.check_btn.configure(state="disabled")
         self.dl_btn.configure(state="disabled")
         set_text(self.update_log, "正在检查 GitHub 最新 Release …")
 
         def work():
-            rel = update.check_latest(route)
-            avail, detail = update.is_update_available(route, rel)
-            return route, rel, avail, detail
+            rel = update.check_latest()
+            avail, detail = update.is_update_available(rel)
+            return rel, avail, detail
 
         self._run_bg(work, self._check_done, self._check_failed)
 
     def _check_done(self, res):
-        route, rel, avail, detail = res
+        rel, avail, detail = res
         self.latest = rel
-        self.latest_route = route
         lines = [
-            "更新路线：" + route_mod.get(route).label,
             "最新 Release：" + rel["tag"],
             "名称：" + rel["name"],
             "发布：" + rel["published_at"],
@@ -446,7 +428,8 @@ class ToolsDialog(_ToplevelBase):
         lines.extend(["", detail])
         set_text(self.update_log, "\n".join(lines))
         self.check_btn.configure(state="normal")
-        has_all = all(update.find_asset(rel, f.name) is not None for f in route_mod.get(route).files)
+        spec = route_mod.get()
+        has_all = all(update.find_asset(rel, f.name) is not None for f in spec.files)
         self.dl_btn.configure(state=("normal" if (avail and has_all) else "disabled"))
 
     def _check_failed(self, ex):
@@ -460,7 +443,6 @@ class ToolsDialog(_ToplevelBase):
         self.check_btn.configure(state="disabled")
         self.dl_btn.configure(state="disabled")
         self._append_update_log("\n开始下载并校验…\n")
-        route = self.latest_route
         rel = self.latest
 
         def status(s):
@@ -469,7 +451,7 @@ class ToolsDialog(_ToplevelBase):
             except (tk.TclError, RuntimeError):
                 pass
 
-        self._run_bg(lambda: update.download_payload(route, rel, status), self._download_done, self._download_failed)
+        self._run_bg(lambda: update.download_payload(rel, status), self._download_done, self._download_failed)
 
     def _download_done(self, msg):
         self._append_update_log("\n" + msg + "\n")
@@ -518,7 +500,7 @@ class ToolsDialog(_ToplevelBase):
         row = tk.Frame(p, bg=BG)
         row.pack(fill="x", padx=18, pady=(0, 12))
         RoundedButton(row, "在独立窗口打开…", self._open_changelog, kind="secondary", height=36, width=190).pack(side="left")
-        _label(row, "NOVA Lite / NOVA Max 两条路线均可从本地目录或在线 Release 更新。",
+        _label(row, "运行卡载荷可从本地目录或在线 Release 更新。",
                F_SMALL, MUTED).pack(side="left", padx=(12, 0))
 
     def _show_changelog(self):
@@ -535,23 +517,21 @@ class ToolsDialog(_ToplevelBase):
     # ---------------------------------------------------------------- 关于
     def _build_about_tab(self):
         p = self._tab("关于")
-        lite = route_mod.get(route_mod.LITE)
-        max_spec = route_mod.get(route_mod.MAX)
+        spec = route_mod.get()
         text = (
             "%s  v%s\n\n"
-            "可选两条固件路线（底包相同，只互换 SD 卡根运行文件）：\n"
-            "· NOVA Lite（本项目）：%s\n"
-            "  GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，内置并支持本地/在线更新）\n"
-            "· NOVA Max（上游 xwx-maker/nova）：%s\n"
-            "  GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN（AGPL-3.0，支持本地目录自动检测或从上游最新 Release 下载）\n"
-            "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\n\n"
+            "固件：%s\n"
+            "  %s（AGPL-3.0，内置并支持本地/在线更新）\n"
+            "  可选内置胶卷库 NOVALUTS.BIN（56 款，同样内置；勾选时写入卡根，不勾选则最多 96 个自定义 LUT）\n"
+            "适用机型：Panasonic Lumix DC-GX9 / 日版 DC-GX7MK3（MC282），官方固件 Ver. 1.5\n\n"
             "GitHub 项目地址：\n"
             "· 本项目（FuchaZ）：%s\n"
             "· 上游项目（xwx-maker/nova）：%s\n"
             "特别感谢：@JQK 对本工具源码的贡献！\n\n"
             "另集成：gx9_setpolicy.py（GPLv3，来自 hoangphi01/novax9 v0.1.0）\n"
             "首次安装涉及 EEPROM 修改和修改版引导固件刷写，风险由使用者自行承担。"
-            % (consts.APP_NAME, consts.APP_VERSION, lite.version, max_spec.version,
+            % (consts.APP_NAME, consts.APP_VERSION, spec.version,
+               consts.LDR_NAME + " / " + consts.UI_NAME,
                consts.PROJECT_URL, consts.MAX_PROJECT_URL)
         )
         _label(p, text, F_BODY, TEXT, wraplength=840).pack(fill="x", padx=20, pady=(20, 12))

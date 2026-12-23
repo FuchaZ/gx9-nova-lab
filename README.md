@@ -5,8 +5,8 @@ Panasonic Lumix DC-GX9 / DC-GX7MK3（`MC282`，官方固件 v1.5 / `0x0151`）�
 当前固件基于 [`xwx-maker/nova`](https://github.com/xwx-maker/nova) 的 `nova-gx9-v15.4` 移植，并在其之上加入本项目改动：
 
 - **96 个自定义 LUT 槽位**（上游默认 24；`NOVALUTS.BIN` 存在时 56 内置 + 40 自定义，删除 `NOVALUTS.BIN` 后最多 96 个自定义 `.cube`，并修复热唤醒后内置槽位残留问题）。
-- **Windows 安装助手 `gx9-win/`**：NOVA Lite / NOVA Max 双路线，支持从本地目录或各自 GitHub 最新 Release 动态识别/下载更新，不写死固件版本。
-- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.5.1 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、双路线动态更新、直接 `.cube` LUT、恢复原厂与预览模式。
+- **Windows 安装助手 `gx9-win/`**：单一固件 NOVA GX9 v15.4；开始页只提供一个选项——是否同时写入内置胶卷库 `NOVALUTS.BIN`（56 款）。支持从本地目录或本项目 GitHub 最新 Release 动态识别/下载更新，不写死固件版本。
+- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.6.0 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、单固件动态更新、可选内置胶卷库、直接 `.cube` LUT、恢复原厂与预览模式。
 - 工作区已整理：旧版工具与旧 SD 卡包归档到 `archive/`，当前有效内容集中在 `gx9-studio/`、`gx9-win/`、`docs/`、`tools/`。
 
 > 仅限 DC-GX9 / 日版 DC-GX7MK3（`MC282`）官方固件 v1.5。首次安装需要修改 EEPROM policy 并刷写一次修改版引导固件，有变砖/保修失效风险；详见 [`docs/operations/install.md`](docs/operations/install.md) 与 [`gx9-win/res/usage.txt`](gx9-win/res/usage.txt)。
@@ -42,26 +42,28 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 # → gx9-win\out\NOVA GX9 固件刷入助手.exe
 ```
 
-- 开始页可选 **NOVA Lite**（本项目，内置当前 v15.4 载荷）或 **NOVA Max**（`xwx-maker/nova` 上游最新 Release）。
+- 单一固件 NOVA GX9 v15.4 移植版；开始页只有一个安装选项：「同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）」（默认不勾选）。
+  - 不勾选：只写 `GX9LDR.BIN` + `NOVAUI.BIN`，旧 `NOVALUTS.BIN` 自动清理；自定义 LUT 最多 96 个。
+  - 勾选：写 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（已内置在 exe 中）；56 款内置 + 最多 40 个自定义 LUT（槽位 57–96）。
 - **动态更新**：
-  - 本地目录：把新版本 `GX9LDR.BIN` / `NOVAUI.BIN`（Max 再加 `NOVALUTS.BIN`）放到程序旁或上级目录的文件夹，程序自动识别最高有效版本；支持可选 `SHA256SUMS.txt` 与 `version.txt`（`version=` / `tag=` / `lut_limit=`）。
-  - 在线更新：工具箱「自动更新」可选择路线并检查/下载各自 GitHub 最新 Release；启动时自动更新会同时检查两条路线。
+  - 本地目录：把新版本 `GX9LDR.BIN` / `NOVAUI.BIN`（可选同时放 `NOVALUTS.BIN`）放到程序旁或上级目录的文件夹，程序自动识别最高有效版本；支持可选 `SHA256SUMS.txt` 与 `version.txt`（`version=` / `tag=` / `lut_limit=`）。旧命名带 `max` / `xwx` / `upstream` 的上游路线目录会被忽略。
+  - 在线更新：工具箱「自动更新」检查/下载本项目 GitHub 最新 Release；启动时自动更新也会检查。
   - 不再需要为每次固件更新重新发布助手（除非工具本身有特殊更新）。
 - 支持首次安装（EEPROM 备份/解锁、引导固件下载/探测/刷写）、升级写入、恢复原厂、LUT 直接写入（`.cube`）、写前备份与写后读回校验。
 - 「关于」页包含本项目与上游 GitHub 地址，并特别感谢 **@JQK** 的工具源码贡献。
 
-详细使用说明：[`gx9-win/res/usage.txt`](gx9-win/res/usage.txt) · 分路线说明：[`gx9-win/res/usage-lite.txt`](gx9-win/res/usage-lite.txt) / [`usage-max.txt`](gx9-win/res/usage-max.txt) · 工具开发说明：[`gx9-win/README.md`](gx9-win/README.md)。
+详细使用说明：[`gx9-win/res/usage.txt`](gx9-win/res/usage.txt) · 工具开发说明：[`gx9-win/README.md`](gx9-win/README.md)。
 
 ## macOS 安装助手（`gx9-mac/`）
 
-macOS 版已升级到 **1.5.1**，与 Windows 版功能对齐；在 macOS 上打包：
+macOS 版已升级到 **1.6.0**，与 Windows 版功能对齐；在 macOS 上打包：
 
 ```bash
 PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 TARGET_ARCH=universal2 bash gx9-mac/build-mac.sh
 # → gx9-mac/dist/NOVA-GX9-Assistant-macOS-universal2.zip（x86_64 + arm64 通用）
 ```
 
-- 与 Windows 版相同的 NOVA Lite / NOVA Max 双路线、本地目录自动识别与两条路线在线 Release 更新、直接 `.cube` LUT（上限 96/24）、引导固件下载、恢复原厂、分路线使用说明、更新日志与「关于」（含两个 GitHub 地址与 @JQK 致谢）。
+- 与 Windows 版相同的单一固件、是否写入内置胶卷库选项、本地目录自动识别与在线 Release 更新、直接 `.cube` LUT（未启用内置库 96 / 启用后 56 内置 + 40 自定义）、引导固件下载、恢复原厂、更新日志与「关于」（含两个 GitHub 地址与 @JQK 致谢）。
 - 原生 macOS SD 卡探测（`/Volumes` + `diskutil info -plist` 只读查询）；无 Apple 公证，首次打开见 [`gx9-mac/MACOS-使用说明.txt`](gx9-mac/MACOS-使用说明.txt)。
 - 离线验证（任意平台）：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest`、`python gx9-mac/gx9_mac.py --uitest out/mac-uitest`（当前已通过）；`.app` 与 zip 由 macOS 或 [`.github/workflows/build-mac.yml`](.github/workflows/build-mac.yml) 构建。
 - 详细说明：[`gx9-mac/README.md`](gx9-mac/README.md)。
@@ -95,8 +97,8 @@ MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 | 路径 | 内容 |
 |---|---|
 | `gx9-studio/` | **现行固件源码**（v15.4 移植 + 96 槽容量 + 内置包状态修复）、`build.sh`、测试工具与当前 `dist/` |
-| `gx9-win/` | **现行 Windows 安装助手**（C# WinForms，双路线，本地/在线动态更新） |
-| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.5.1 对齐） |
+| `gx9-win/` | **现行 Windows 安装助手**（C# WinForms，单固件 + 可选内置胶卷库，本地/在线动态更新） |
+| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.6.0 对齐） |
 | `docs/` | 现行文档索引、状态、路线图、操作手册与专题分析（入口 [`docs/README.md`](docs/README.md)） |
 | `tools/` | 离线开发工具与 `tools/usb/` service-mode 工具（慎用） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |

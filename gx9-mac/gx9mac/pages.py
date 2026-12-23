@@ -62,7 +62,7 @@ class AssetRow:
 class StartPage(PageBase):
     PAGE_TITLE = "把 NOVA 装进你的相机"
     PAGE_SUBTITLE = "适用 DC-GX9 / GX7 Mark III（MC282）· 官方固件必须为 Ver. 1.5"
-    HINT = "先选固件路线：NOVA Lite（本项目）或 NOVA Max（xwx-maker/nova 上游）；两条路线底包相同，只互换卡根运行文件。"
+    HINT = "单一固件 NOVA GX9 v15.4 移植版；只需选择是否写入内置胶卷库（NOVALUTS.BIN，56 款）。"
 
     def build(self):
         from .theme import OptionCard
@@ -72,19 +72,14 @@ class StartPage(PageBase):
                 "macOS 正在从临时只读位置运行这个应用（App Translocation），应用可能读不到分享包里的文件。"
                 "请退出后把 App 拖到「应用程序」或分享包文件夹，并在终端执行："
                 "xattr -dr com.apple.quarantine \"/路径/NOVA GX9 固件刷入助手.app\" 再打开。", pady=(0, 10))
-        self.h2("选择固件路线")
-        self.route_cards = {}
-        routes = [
-            (route_mod.LITE, "NOVA Lite（本项目 · 默认）",
-             "NOVA Lite 移植版 + LUT 浮窗 v2；.cube 放 LUTS/；运行文件已内置，可自动识别本地/在线新版本。"),
-            (route_mod.MAX, "NOVA Max（xwx-maker/nova 上游）",
-             "上游 NOVA Max：控制中心/双面板/三边手势/构图线 + NOVALUTS.BIN；自动检测附近文件或联网获取最新版。"),
-        ]
-        for r, title, desc in routes:
-            card = OptionCard(self.body, title, desc, lambda rr=r: self.pick_route(rr))
-            card.pack(fill="x", pady=(0, 8))
-            self.route_cards[r] = card
-        self.muted("两条路线底包相同（引导固件 / EEPROM 步骤完全一致），只互换 SD 卡根的运行文件；以后也可以直接互换卡根文件切换。")
+        self.h2("安装选项（固件版本 v15.4）")
+        self.include_var = tk.BooleanVar(value=bool(self.S.include_luts))
+        self.include_cb = self.check(
+            self.body,
+            "同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）",
+            self.include_var, on_change=self._on_include)
+        self.include_cb.pack(fill="x", pady=(0, 2))
+        self.muted("勾选：卡根写入 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN（56 款内置 + 最多 40 个自定义 LUT，自定义槽位 57–96）。不勾选：只写入 GX9LDR.BIN、NOVAUI.BIN，不写入 NOVALUTS.BIN，最多 96 个自定义 LUT。")
 
         self.preview_btn = self.btn(self.body, "预览全部界面（演示模式 · 不写卡）",
                                     self._on_preview, kind="secondary", width=340)
@@ -141,10 +136,8 @@ class StartPage(PageBase):
     def _on_agree(self):
         self.S.disclaimer = bool(self.agree_var.get())
 
-    def pick_route(self, route):
-        self.app.set_route(route)
-        for r, card in self.route_cards.items():
-            card.set_selected(r == self.S.route)
+    def _on_include(self):
+        self.app.set_include_luts(bool(self.include_var.get()))
         self.update_nav()
 
     def pick(self, mode: int):
@@ -155,8 +148,8 @@ class StartPage(PageBase):
         self.update_nav()
 
     def on_enter(self):
-        for r, card in self.route_cards.items():
-            card.set_selected(r == self.S.route)
+        if hasattr(self, "include_var"):
+            self.include_var.set(bool(self.S.include_luts))
         for m, card in self.option_cards.items():
             card.set_selected(m == self.S.mode)
         self.agree_var.set(bool(self.S.disclaimer))
@@ -291,7 +284,8 @@ class CardPage(PageBase):
         if self.S.preview:
             self.writable = True
             self.write_error = ""
-            names = "、".join(f.name for f in route_mod.get(self.S.route).files)
+            names = "、".join([consts.LDR_NAME, consts.UI_NAME] +
+                              ([consts.LUTS_NAME] if self.S.include_luts else []))
             self.detail.set(
                 "挂载点：%s      卷标：%s\n文件系统：%s      总容量：%s      可用：%s\n"
                 "检查通过（预览模拟：未向卡写入任何文件）\n卡根已有：%s、GX9CFG.BIN，LUTS 2 个"
@@ -344,18 +338,17 @@ def assets_volumes_list():
 
 class AssetsPage(PageBase):
     PAGE_TITLE = "检查安装文件"
-    PAGE_SUBTITLE = "NOVA Lite 的运行文件已内置；引导固件（约 98 MB）需要下载或放到程序旁边。"
+    PAGE_SUBTITLE = "GX9LDR.BIN / NOVAUI.BIN 与可选 NOVALUTS.BIN 已内置；引导固件（约 98 MB）需要下载或放到程序旁边。"
     HINT = "第 3 步只会检查，不会写卡。"
 
     def build(self):
         self.embedded_ok = False
         self.boot_ok = False
         self.downloaded_busy = False
-        self.max_busy = False
         self.text("安装需要的文件：")
         self.ldr_row = AssetRow(self, consts.LDR_NAME, "运行引导", "—", "？")
         self.ui_row = AssetRow(self, consts.UI_NAME, "界面与中文字库", "—", "？")
-        self.luts_row = AssetRow(self, consts.LUTS_NAME, "内置胶卷 LUT 库（NOVA Max 需要）", "—", "？")
+        self.luts_row = AssetRow(self, consts.LUTS_NAME, "内置胶卷 LUT 库（可选，56 款）", "—", "？")
         self.policy_row = AssetRow(self, assets.policy_script_name(), "EEPROM 解锁脚本 · 内置", "—", "—")
         self.boot_row = AssetRow(self, consts.BOOT_NAME, "修改版引导固件 · 需自备（首次安装用）", "—", "？")
 
@@ -365,12 +358,6 @@ class AssetsPage(PageBase):
         self.btn(row, "手动选择引导固件…", self.pick_boot, kind="secondary").pack(side="left", padx=(0, 8))
         self.download_btn = self.btn(row, "一键下载引导固件（约 98 MB）", self.download_boot, kind="secondary")
         self.download_btn.pack(side="left")
-
-        self.max_row = tk.Frame(self.body, bg=BG)
-        self.max_row.pack(fill="x", pady=(0, 8))
-        self.download_max_btn = self.btn(self.max_row, "下载最新 NOVA Max 运行文件（约 1.1 MB）",
-                                         self.download_max, kind="secondary")
-        self.download_max_btn.pack(side="left")
 
         self.note_label = tk.Label(self.body, text="", font=F_SMALL, fg=TEXT2, bg=BG,
                                    anchor="w", justify="left")
@@ -391,26 +378,15 @@ class AssetsPage(PageBase):
         self.app.update_header_version()
 
     def check_all(self):
-        spec = route_mod.get(self.S.route)
-        is_max = self.S.route == route_mod.MAX
+        spec = route_mod.get()
         self.set_texts(
-            subtitle=("NOVA Max 需要 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN：放到程序附近目录会自动识别最新版本，也可从上游最新 Release 下载。"
-                      if is_max else
-                      "NOVA Lite 的运行文件已内置；把新版本 GX9LDR.BIN / NOVAUI.BIN 放到程序附近目录会自动识别并使用。"))
-        if is_max:
-            if not self.max_row.winfo_manager():
-                self.max_row.pack(fill="x", pady=(0, 8), before=self.note_label)
-        else:
-            self.max_row.pack_forget()
-
+            subtitle="运行文件已内置；把新版本 GX9LDR.BIN / NOVAUI.BIN 放到程序附近目录会自动识别并使用。")
         if self.S.preview:
             self.embedded_ok = True
             self._set_preview_payload_row(self.ldr_row, spec, consts.LDR_NAME, "运行引导")
             self._set_preview_payload_row(self.ui_row, spec, consts.UI_NAME, "界面与中文字库")
-            if is_max:
-                self._set_preview_payload_row(self.luts_row, spec, consts.LUTS_NAME, "内置胶卷 LUT 库")
-            else:
-                self._set_lite_luts_row()
+            self._set_preview_payload_row(self.luts_row, spec, consts.LUTS_NAME, "内置胶卷 LUT 库")
+            self._set_luts_row()
             self._set_embedded_script(self.policy_row)
             self.boot_ok = True
             self.boot_row.size.configure(text=_fmt(consts.BOOT_SIZE))
@@ -423,12 +399,13 @@ class AssetsPage(PageBase):
             return
 
         self.embedded_ok = True
-        self.embedded_ok &= self._check_payload(self.ldr_row, payload.get_info(self.S.route, consts.LDR_NAME), "运行引导")
-        self.embedded_ok &= self._check_payload(self.ui_row, payload.get_info(self.S.route, consts.UI_NAME), "界面与中文字库")
-        if is_max:
-            self.embedded_ok &= self._check_payload(self.luts_row, payload.get_info(self.S.route, consts.LUTS_NAME), "内置胶卷 LUT 库")
-        else:
-            self._set_lite_luts_row()
+        self.embedded_ok &= self._check_payload(self.ldr_row, payload.get_info(consts.LDR_NAME), "运行引导")
+        self.embedded_ok &= self._check_payload(self.ui_row, payload.get_info(consts.UI_NAME), "界面与中文字库")
+        luts_ok = self._check_payload(self.luts_row, payload.get_info(consts.LUTS_NAME), "内置胶卷 LUT 库")
+        if luts_ok:
+            self._set_luts_row()
+        if self.S.include_luts:
+            self.embedded_ok &= luts_ok
         payload_ok = self.embedded_ok
         self._set_embedded_script(self.policy_row)
 
@@ -470,8 +447,8 @@ class AssetsPage(PageBase):
 
         if not payload_ok:
             self.note_label.configure(
-                text="还没找到 NOVA Max 运行文件（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN）。"
-                     "点「下载最新 NOVA Max 运行文件」，或把三个文件放到程序旁/上级目录的文件夹（会自动识别最新版本）。",
+                text="还没找到运行文件（GX9LDR.BIN / NOVAUI.BIN）。"
+                     "把新版本两个文件放到程序旁/上级目录的文件夹（会自动识别最新版本）。",
                 fg=DANGER)
         elif not self.boot_ok and self.S.mode != InstallMode.FIRST_INSTALL:
             self.boot_row.pill.set("可选", True, neutral=True)
@@ -483,11 +460,13 @@ class AssetsPage(PageBase):
         self.app.update_header_version()
         self.update_nav()
 
-    def _set_lite_luts_row(self):
-        self.luts_row.size.configure(text="—")
-        self.luts_row.sha.configure(text="—")
-        self.luts_row.desc.configure(text="内置胶卷 LUT 库 · NOVA Lite 不需要（直接读取 LUTS/*.cube）")
-        self.luts_row.pill.set("不需要", True, neutral=True)
+    def _set_luts_row(self):
+        if self.S.include_luts:
+            self.luts_row.desc.configure(text="内置胶卷 LUT 库（56 款）· 已勾选，将写入卡根 NOVALUTS.BIN")
+            self.luts_row.pill.set("✓ 将写入", True)
+        else:
+            self.luts_row.desc.configure(text="内置胶卷 LUT 库（56 款）· 未勾选，不写入（卡根旧文件会被清理）")
+            self.luts_row.pill.set("可选·不写入", True, neutral=True)
 
     def _set_preview_payload_row(self, row: AssetRow, spec, name: str, label: str):
         f = spec.find_file(name)
@@ -624,47 +603,6 @@ class AssetsPage(PageBase):
         except tk.TclError:
             pass
 
-    def download_max(self):
-        if self.S.preview:
-            self.note_label.configure(text="✓ 已模拟下载 NOVA Max 运行文件并通过校验（预览模式：不联网、不写文件）。", fg=SUCCESS)
-            self.update_nav()
-            return
-        if self.max_busy:
-            return
-        self.max_busy = True
-        self.download_max_btn.configure(state="disabled")
-        self.note_label.configure(text="正在从上游获取最新 NOVA Max 运行文件…", fg=TEXT2)
-
-        def status(s):
-            try:
-                self.after(0, lambda: self.note_label.configure(text=s, fg=TEXT2))
-            except (tk.TclError, RuntimeError):
-                pass
-
-        def runner():
-            try:
-                msg = update.download_max_payload(status)
-            except Exception as ex:  # noqa: BLE001
-                self.after(0, lambda: self._download_max_done(None, ex))
-                return
-            self.after(0, lambda: self._download_max_done(msg, None))
-
-        threading.Thread(target=runner, daemon=True).start()
-
-    def _download_max_done(self, msg, err):
-        self.max_busy = False
-        try:
-            self.download_max_btn.configure(state="normal")
-            if msg:
-                self.check_all()
-                self.note_label.configure(text="✓ " + msg.replace("\n", " "), fg=SUCCESS)
-            else:
-                self.note_label.configure(text=str(err).replace("\n", " "), fg=DANGER)
-                messagebox.showwarning("下载 NOVA Max 运行文件失败", str(err), parent=self)
-            self.update_nav()
-        except tk.TclError:
-            pass
-
     @property
     def can_next(self) -> bool:
         return bool(self.embedded_ok and (self.S.mode != InstallMode.FIRST_INSTALL or self.boot_ok))
@@ -700,8 +638,8 @@ class BackupPage(PageBase):
         if self.S.preview:
             self.existing.set(
                 "检测到以下文件（预览示例）：\nGX9LDR.BIN  %s   NOVAUI.BIN  %s\nGX9CFG.BIN 12.0 KB   LUTS/ 共 2 个 LUT 文件"
-                % (_fmt(route_mod.get(self.S.route).files[0].size),
-                   _fmt(route_mod.get(self.S.route).files[1].size)), "neutral")
+                % (_fmt(route_mod.get().files[0].size),
+                   _fmt(route_mod.get().files[1].size)), "neutral")
             self.backup_btn.configure(state="normal")
             self.update_nav()
             return
@@ -838,22 +776,28 @@ class WritePage(PageBase):
         h.pack(anchor="e")
         self.plan[name] = {"desc": d, "size": s, "sha": h}
 
+    def _write_names(self) -> list[str]:
+        names = [consts.LDR_NAME, consts.UI_NAME]
+        if self.S.include_luts:
+            names.append(consts.LUTS_NAME)
+        return names
+
     def _refresh_plan(self):
-        spec = route_mod.get(self.S.route)
-        is_max = self.S.route == route_mod.MAX
+        spec = route_mod.get()
         self.set_texts(
             subtitle=("把 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN 复制到 SD 卡根目录并核对。"
-                      if is_max else "把 GX9LDR.BIN 和 NOVAUI.BIN 复制到 SD 卡根目录并核对。"))
+                      if self.S.include_luts else
+                      "把 GX9LDR.BIN 和 NOVAUI.BIN 复制到 SD 卡根目录并核对（不写入 NOVALUTS.BIN，并清理卡根旧文件）。"))
         if self.S.preview:
             for name, label in ((consts.LDR_NAME, "运行引导"), (consts.UI_NAME, "界面与中文字库"),
                                 (consts.LUTS_NAME, "内置胶卷 LUT 库")):
                 f = spec.find_file(name)
                 row = self.plan[name]
-                if f is None:
-                    row["desc"].configure(text="内置胶卷 LUT 库 · NOVA Lite 不需要")
+                if name == consts.LUTS_NAME and not self.S.include_luts:
+                    row["desc"].configure(text="内置胶卷 LUT 库 · 未勾选：不写入（会清理卡根旧 NOVALUTS.BIN）")
                     row["size"].configure(text="—")
                     row["sha"].configure(text="")
-                else:
+                elif f is not None:
                     row["desc"].configure(text=label + " · 预览（演示）")
                     row["size"].configure(text=_fmt(f.size))
                     row["sha"].configure(text="SHA " + _short_hash(f.sha))
@@ -861,12 +805,12 @@ class WritePage(PageBase):
         for name, label in ((consts.LDR_NAME, "运行引导"), (consts.UI_NAME, "界面与中文字库"),
                             (consts.LUTS_NAME, "内置胶卷 LUT 库")):
             row = self.plan[name]
-            if name == consts.LUTS_NAME and not is_max:
-                row["desc"].configure(text="内置胶卷 LUT 库 · NOVA Lite 不需要")
+            if name == consts.LUTS_NAME and not self.S.include_luts:
+                row["desc"].configure(text="内置胶卷 LUT 库 · 未勾选：不写入（会清理卡根旧 NOVALUTS.BIN）")
                 row["size"].configure(text="—")
                 row["sha"].configure(text="")
                 continue
-            info = payload.get_info(self.S.route, name)
+            info = payload.get_info(name)
             if info is None:
                 continue
             row["desc"].configure(text="%s · %s · %s" % (label, info.source, info.tag))
@@ -874,18 +818,19 @@ class WritePage(PageBase):
             row["sha"].configure(text="SHA " + _short_hash(info.sha))
 
     def _route_files_still_there(self) -> bool:
-        spec = route_mod.get(self.S.route)
-        for f in spec.files:
-            p = fsutil.resolve_loose(self.S.card_root, f.name)
+        for name in self._write_names():
+            p = fsutil.resolve_loose(self.S.card_root, name)
             if not p.is_file():
                 return False
-            info = payload.get_info(self.S.route, f.name)
-            want = info.sha if (info and info.data) else f.sha
+            info = payload.get_info(name)
+            want = info.sha if (info and info.data) else ""
             try:
-                if not fsutil.equals_hash(fsutil.sha256_file(p), want):
+                if not want or not fsutil.equals_hash(fsutil.sha256_file(p), want):
                     return False
             except OSError:
                 return False
+        if not self.S.include_luts and fsutil.resolve_loose(self.S.card_root, consts.LUTS_NAME).is_file():
+            return False
         return True
 
     def on_enter(self):
@@ -898,7 +843,7 @@ class WritePage(PageBase):
             self.confirm_var.set(True)
             self.write_btn.configure(state="normal")
             if self.S.runtime_written:
-                names = "  ".join(f.name for f in route_mod.get(self.S.route).files)
+                names = "  ".join(self._write_names())
                 self.result.set("写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\n" + names, "success")
             else:
                 self.result.set("还没有写入。", "neutral")
@@ -957,8 +902,8 @@ class WritePage(PageBase):
     def run_write(self):
         if self.S.preview:
             self.S.runtime_written = True
-            self.app.seed_written_for_route(self.S.card.root if self.S.card else "/Volumes/LUMIX")
-            names = "  ".join(f.name for f in route_mod.get(self.S.route).files)
+            self.app.seed_written(self.S.card.root if self.S.card else "/Volumes/LUMIX")
+            names = "  ".join(self._write_names())
             self.result.set("写入完成，已逐个读回校验（预览模式：模拟结果，未写卡）：\n" + names, "success")
             self.status.configure(text="完成（预览模式）。")
             self.update_nav()
@@ -972,13 +917,11 @@ class WritePage(PageBase):
         self.progress.configure(value=0)
         tx = None
         try:
-            spec = route_mod.get(self.S.route)
             infos = []
-            for f in spec.files:
-                info = payload.get_info(self.S.route, f.name)
+            for name in self._write_names():
+                info = payload.get_info(name)
                 if info is None or not info.data:
-                    raise fsutil.ToolError("找不到 %s（%s），请回到「检查文件」页处理后再写入。"
-                                           % (f.name, spec.label))
+                    raise fsutil.ToolError("找不到 %s，请回到「检查文件」页处理后再写入。" % name)
                 infos.append(info)
             root = self.S.card_root
             tx = CardTx.begin(root, "写入运行卡")
@@ -989,7 +932,7 @@ class WritePage(PageBase):
                 self.progress.configure(value=int((i + 1) * 100 / len(infos)))
                 self.update_idletasks()
             removed_foreign = False
-            if self.S.route == route_mod.LITE and tx.delete(consts.LUTS_NAME):
+            if not self.S.include_luts and tx.delete(consts.LUTS_NAME):
                 removed_foreign = True
             tx.commit()
             self.S.last_tx_dir = tx.dir
@@ -998,9 +941,9 @@ class WritePage(PageBase):
             for info in infos:
                 self.S.add_written(str(Path(root) / info.name), info.sha, info.name, info.size)
             self.S.runtime_written = True
-            msg = "写入完成，已读回校验 %d 个文件（%s）" % (len(infos), spec.label)
+            msg = "写入完成，已读回校验 %d 个文件" % len(infos)
             if removed_foreign:
-                msg += "；已清理旧路线的 NOVALUTS.BIN"
+                msg += "；已清理卡根旧 NOVALUTS.BIN"
             msg += "\n写入前自动备份：" + tx.dir
             self.result.set(msg, "success")
             self.status.configure(text="完成。")
@@ -1630,7 +1573,7 @@ class LutPage(PageBase):
         self.occupied: list[int] = []
         self.auto_lut_tried = False
         self._selected_idx = None
-        self._last_route = None
+        self._last_include = None
 
         self.occupancy = tk.Label(self.body, text="正在读取卡上的 LUT…", font=F_SMALL, fg=TEXT2, bg=BG, anchor="w")
         self.occupancy.pack(fill="x", pady=(0, 6))
@@ -1692,52 +1635,49 @@ class LutPage(PageBase):
 
     @property
     def lut_limit(self) -> int:
-        return route_mod.get(self.S.route).lut_limit
+        return route_mod.effective_lut_limit(self.S.include_luts)
 
     @property
-    def use_slots(self) -> bool:
-        return self.S.route != route_mod.MAX
+    def slot_base(self) -> int:
+        return route_mod.get().slot_base(self.S.include_luts)
 
-    def apply_route_ui(self):
-        is_max = self.S.route == route_mod.MAX
+    def apply_include_ui(self):
+        include = bool(self.S.include_luts)
+        base = self.slot_base
+        limit = self.lut_limit
         self.set_texts(
-            subtitle=("把 .cube 直接放进 SD 卡的 LUTS/ 文件夹（最多 24 个，保留原文件名）；没有可直接跳过。"
-                      if is_max else
-                      "把 .cube 文件复制到 SD 卡的 LUTS/ 文件夹（最多 %d 个）；没有可直接跳过。" % self.lut_limit),
-            hint=("这一步可以跳过；NOVA Max 直接读取原文件名，可在相机内用 Fn1 重命名。"
-                  if is_max else "这一步可以跳过；已写入的 LUT 不会被覆盖。"))
-        if is_max:
-            self.slot_row.pack_forget()
-            self.edit_row.pack_forget()
-        else:
-            if not self.slot_row.winfo_manager():
-                self.slot_row.pack(fill="x", pady=(0, 6), before=self.tree.master)
-            if not self.edit_row.winfo_manager():
-                self.edit_row.pack(fill="x", pady=(0, 6), before=self.tree.master)
-        self.slot_spin.configure(to=self.lut_limit)
+            subtitle=("把 .cube 文件复制到 SD 卡的 LUTS/ 文件夹（最多 %d 个自定义 LUT%s）；没有可直接跳过。"
+                      % (limit, "；已启用内置胶卷库 56 款" if include else "；未启用内置胶卷库")),
+            hint="这一步可以跳过；已写入的 LUT 不会被覆盖。")
+        self.slot_spin.configure(from_=base, to=route_mod.MAX_SLOT)
         try:
-            if int(self.start_slot.get()) > self.lut_limit:
-                self.start_slot.set(self.lut_limit)
+            cur = int(self.start_slot.get())
         except (tk.TclError, ValueError):
-            self.start_slot.set(1)
+            cur = base
+        if cur < base:
+            self.start_slot.set(base)
+        elif cur > route_mod.MAX_SLOT:
+            self.start_slot.set(base)
         self.muted_line.configure(
-            text=("NOVA Max 保留原文件名写入；最多 24 个，可在相机内用 Fn1 重命名。"
-                  if is_max else
+            text=("已启用内置胶卷库 56 款：自定义最多 40 个（槽位 57–96）。"
+                  "机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。"
+                  if include else
+                  "未启用内置胶卷库：自定义最多 96 个（槽位 1–96）。"
                   "机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。"))
-        self.tree.heading("title", text="名称（按文件名）" if is_max else "机内名称")
-        self.tree.heading("slot", text="写入方式" if is_max else "槽位")
 
     def on_enter(self):
-        if self._last_route != self.S.route:
-            self._last_route = self.S.route
+        include = bool(self.S.include_luts)
+        if self._last_include != include:
+            self._last_include = include
             self.entries.clear()
             self.occupied.clear()
             self.status.configure(text="")
-        self.apply_route_ui()
+        self.apply_include_ui()
         if self.S.preview:
             if not self.entries:
-                self._add_preview_entry("Kodak 2383.cube", "Kodak 2383", 1)
-                self._add_preview_entry("Portra 400.cube", "Portra 400", 2)
+                base = self.slot_base
+                self._add_preview_entry("Kodak 2383.cube", "Kodak 2383", base)
+                self._add_preview_entry("Portra 400.cube", "Portra 400", base + 1)
                 self._set_status("预览模式：已放入 2 个示例 LUT（不会读取或写入真实文件）。", TEXT2)
             self.reload_occupancy()
             self.update_nav()
@@ -1763,52 +1703,46 @@ class LutPage(PageBase):
         self.entries.append({
             "source": "preview/" + file_name, "file_name": file_name, "cube_size": 9,
             "title_override": "", "title": title, "slot": slot, "done": True,
-            "status": "✓ 已写入 %s.cube（预览）" % slot if self.use_slots else "✓ 已写入 %s（预览）" % file_name,
+            "status": "✓ 已写入 %s.cube（预览）" % slot,
             "output_size": 4096, "sha": "preview",
         })
 
     def reload_occupancy(self):
+        base = self.slot_base
+        limit = self.lut_limit
+        include = bool(self.S.include_luts)
+        extra = "；另含内置 56 款" if include else ""
         if self.S.preview:
-            self.occupied = [e["slot"] for e in self.entries if e["slot"] > 0] if self.use_slots else []
-            if self.use_slots:
-                first = 1
-                while first in self.occupied and first <= self.lut_limit:
-                    first += 1
-                self.start_slot.set(min(first, self.lut_limit))
-            else:
-                self.start_slot.set(1)
+            self.occupied = [e["slot"] for e in self.entries if e["slot"] > 0]
+            first = base
+            while first in self.occupied and first <= route_mod.MAX_SLOT:
+                first += 1
+            self.start_slot.set(min(first, route_mod.MAX_SLOT))
             self.occupancy.configure(
-                text="卡上已有 %d / %d 个 LUT（预览示例）" % (len(self.entries), self.lut_limit), fg=TEXT2)
+                text="卡上已有 %d / %d 个自定义 LUT（预览示例）%s" % (len(self.entries), limit, extra), fg=TEXT2)
             self.assign_slots()
             self.refresh_grid()
             return
         if self.S.card is None:
             self.occupancy.configure(text="尚未选择 SD 卡。", fg=TEXT2)
             return
-        if self.use_slots:
-            cubes, s5l = cardops.lut_counts(self.S.card_root)
-            self.occupied = cardops.occupied_slots(self.S.card_root)
-            total = cubes + s5l
-            if total == 0:
-                self.occupancy.configure(text="卡上 LUTS/ 目录为空（0 / %d）。" % self.lut_limit, fg=TEXT2)
-            else:
-                self.occupancy.configure(
-                    text="卡上已有 %d / %d 个 LUT%s" % (
-                        total, self.lut_limit,
-                        ("（已占用编号：" + ",".join(str(i) for i in self.occupied) + "）") if self.occupied else ""),
-                    fg=TEXT2)
-            first = 1
-            while first in self.occupied and first <= self.lut_limit:
-                first += 1
-            self.start_slot.set(min(first, self.lut_limit))
+        cubes, s5l = cardops.lut_counts(self.S.card_root)
+        self.occupied = cardops.occupied_slots(self.S.card_root)
+        total = cubes + s5l
+        if total == 0:
+            text = "卡上 LUTS/ 目录为空（自定义 0 / %d）%s" % (limit, extra)
         else:
-            cubes, _s5l = cardops.lut_counts(self.S.card_root)
-            self.occupied = []
-            self.occupancy.configure(
-                text=("卡上 LUTS/ 目录为空（0 / %d）。" % self.lut_limit) if cubes == 0 else
-                ("卡上已有 %d / %d 个 .cube LUT（NOVA Max 保留原文件名）" % (cubes, self.lut_limit)),
-                fg=TEXT2)
-            self.start_slot.set(1)
+            text = "卡上已有 %d / %d 个自定义 LUT%s%s" % (
+                total, limit,
+                ("（已占用编号：" + ",".join(str(i) for i in self.occupied) + "）") if self.occupied else "",
+                extra)
+            if total > limit:
+                text += " ⚠ 超过上限，请减少或删除部分 LUT"
+        self.occupancy.configure(text=text, fg=TEXT2)
+        first = base
+        while first in self.occupied and first <= route_mod.MAX_SLOT:
+            first += 1
+        self.start_slot.set(min(first, route_mod.MAX_SLOT))
         self.assign_slots()
         self.refresh_grid()
 
@@ -1842,18 +1776,13 @@ class LutPage(PageBase):
         limit = self.lut_limit
         for p in paths:
             if len(self.entries) >= limit:
-                errors.append("最多 %d 个 LUT，其余文件已忽略。" % limit)
+                errors.append("最多 %d 个自定义 LUT，其余文件已忽略。" % limit)
                 break
             if lut.key(p) in existing:
                 continue
             try:
                 cube = lut.read_cube(p)
                 fn = Path(p).name
-                if not self.use_slots:
-                    if not lut.is_valid_card_name(fn):
-                        raise fsutil.ToolError("文件名不能直接写入 SD 卡（需以 .cube/.CUB 结尾、不超过 55 字节且不含特殊字符）。")
-                    if any(e["file_name"].lower() == fn.lower() for e in self.entries):
-                        raise fsutil.ToolError("列表里已有同名文件（NOVA Max 按原文件名写入）。")
                 self.entries.append({
                     "source": str(Path(p).resolve()), "file_name": fn,
                     "cube_size": cube.size, "title_override": "",
@@ -1879,10 +1808,6 @@ class LutPage(PageBase):
             self._set_status(str(ex), DANGER)
 
     def rebuild_plans(self):
-        if not self.use_slots:
-            for e in self.entries:
-                e["title"] = Path(e["file_name"]).stem
-            return
         if self.S.preview:
             for e in self.entries:
                 e["title"] = (e["title_override"] or Path(e["file_name"]).stem.replace("_", " "))
@@ -1902,23 +1827,18 @@ class LutPage(PageBase):
             e["title"] = plans[i]["title"]
 
     def assign_slots(self):
-        if not self.use_slots:
-            for e in self.entries:
-                e["slot"] = 0
-            self.refresh_grid()
-            return
         try:
             slot = int(self.start_slot.get())
         except (tk.TclError, ValueError):
-            slot = 1
-        if slot < 1:
-            slot = 1
+            slot = self.slot_base
+        if slot < self.slot_base:
+            slot = self.slot_base
         for e in self.entries:
             if e["done"]:
                 continue
             while slot in self.occupied:
                 slot += 1
-            if slot > self.lut_limit:
+            if slot > route_mod.MAX_SLOT:
                 e["slot"] = 0
                 continue
             e["slot"] = slot
@@ -1943,8 +1863,8 @@ class LutPage(PageBase):
             pass
         self.tree.delete(*self.tree.get_children())
         for i, e in enumerate(self.entries):
-            tag = "done" if e["done"] else ("err" if (self.use_slots and e["slot"] == 0) else "")
-            slot_text = ("原名" if not self.use_slots else (str(e["slot"]) if e["slot"] > 0 else "无空位"))
+            tag = "done" if e["done"] else ("err" if e["slot"] == 0 else "")
+            slot_text = str(e["slot"]) if e["slot"] > 0 else "无空位"
             self.tree.insert("", "end", iid=str(i), tags=(tag,), values=(
                 e["file_name"], e["title"], slot_text, e["status"]))
         if self.entries:
@@ -2013,15 +1933,14 @@ class LutPage(PageBase):
         self.refresh_grid()
 
     def write_all(self):
-        slots = self.use_slots
         if self.S.preview:
             ok = 0
             for e in self.entries:
-                if slots and e["slot"] <= 0:
+                if e["slot"] <= 0:
                     e["status"] = "失败：无空位（预览）"
                     continue
                 e["done"] = True
-                e["status"] = ("✓ 已写入 %d.cube（预览）" % e["slot"]) if slots else ("✓ 已写入 %s（预览）" % e["file_name"])
+                e["status"] = "✓ 已写入 %d.cube（预览）" % e["slot"]
                 e["output_size"] = 4096
                 e["sha"] = "preview"
                 ok += 1
@@ -2044,23 +1963,25 @@ class LutPage(PageBase):
         if not todo:
             self._set_status("所有 LUT 都已经写入。")
             return
-        if slots:
-            invalid = sum(1 for e in self.entries if e["slot"] == 0)
-            if invalid > 0:
-                messagebox.showwarning(
-                    "位置不足",
-                    "有 %d 个文件没有位置（已满 %d 个），请减少文件或调整起始编号。" % (invalid, self.lut_limit),
-                    parent=self)
-                return
-        else:
-            names = {n.lower() for n in cardops.list_lut_names(self.S.card_root)}
-            names |= {e["file_name"].lower() for e in self.entries}
-            if len(names) > self.lut_limit:
-                messagebox.showwarning(
-                    "数量超过上限",
-                    "LUTS/ 最多 %d 个 .cube（现有和待写入合计 %d 个）。请减少文件或先删除卡上部分 LUT。"
-                    % (self.lut_limit, len(names)), parent=self)
-                return
+        invalid = sum(1 for e in self.entries if e["slot"] == 0)
+        if invalid > 0:
+            messagebox.showwarning(
+                "位置不足",
+                "有 %d 个文件没有位置（可用槽位范围 %d–%d），请减少文件或调整起始编号。"
+                % (invalid, self.slot_base, route_mod.MAX_SLOT),
+                parent=self)
+            return
+        cubes, s5l = cardops.lut_counts(self.S.card_root)
+        existing_total = cubes + s5l
+        if existing_total + len(todo) > self.lut_limit:
+            messagebox.showwarning(
+                "数量超过上限",
+                "LUTS/ 最多 %d 个自定义 LUT%s（现有 %d 个 + 待写入 %d 个 = %d 个）。\n"
+                "请减少文件或先删除卡上部分 LUT。"
+                % (self.lut_limit, "（已启用内置 56 款）" if self.S.include_luts else "",
+                   existing_total, len(todo), existing_total + len(todo)),
+                parent=self)
+            return
         self.write_btn.configure(state="disabled")
         ok = 0
         tx = None
@@ -2069,38 +1990,23 @@ class LutPage(PageBase):
             for e in todo:
                 try:
                     src_data = Path(e["source"]).read_bytes()
-                    if slots:
-                        self._set_status("正在写入 %s → %d.cube …" % (e["file_name"], e["slot"]), TEXT2)
-                        self.update_idletasks()
-                        data = lut.with_title(src_data, e["title"])
-                        fn = "%d.cube" % e["slot"]
-                        tx.write_bytes("LUTS/" + fn, data)
-                        card_path = Path(self.S.card_root) / "LUTS" / fn
-                        info = lut.read_cube(card_path)
-                        want_title = lut.expected_title(e["title"])
-                        if info.title != want_title:
-                            raise fsutil.ToolError('写入后读回的名称不一致："%s"（应为 "%s"）' % (info.title, want_title))
-                    else:
-                        self._set_status("正在写入 %s …" % e["file_name"], TEXT2)
-                        self.update_idletasks()
-                        fn = e["file_name"]
-                        if not lut.is_valid_card_name(fn):
-                            raise fsutil.ToolError("文件名不符合 SD 卡规则：" + fn)
-                        data = src_data
-                        tx.write_bytes("LUTS/" + fn, data)
-                        card_path = Path(self.S.card_root) / "LUTS" / fn
-                        info = lut.read_cube(card_path)
-                        if info.size <= 0:
-                            raise fsutil.ToolError("写入后读回失败：" + fn)
-                        if not fsutil.equals_hash(fsutil.sha256_file(card_path), fsutil.sha256_bytes(data)):
-                            raise fsutil.ToolError("写入后校验不一致：" + fn)
+                    self._set_status("正在写入 %s → %d.cube …" % (e["file_name"], e["slot"]), TEXT2)
+                    self.update_idletasks()
+                    data = lut.with_title(src_data, e["title"])
+                    fn = "%d.cube" % e["slot"]
+                    tx.write_bytes("LUTS/" + fn, data)
+                    card_path = Path(self.S.card_root) / "LUTS" / fn
+                    info = lut.read_cube(card_path)
+                    want_title = lut.expected_title(e["title"])
+                    if info.title != want_title:
+                        raise fsutil.ToolError('写入后读回的名称不一致："%s"（应为 "%s"）' % (info.title, want_title))
                     e["done"] = True
                     e["status"] = "✓ 已写入 " + fn
                     e["output_size"] = len(data)
                     e["sha"] = fsutil.sha256_bytes(data)
                     self.S.luts = [x for x in self.S.luts if x.get("output_path", "").lower() != str(card_path).lower()]
                     self.S.luts.append({
-                        "name": e["file_name"], "slot": e["slot"] if slots else 0,
+                        "name": e["file_name"], "slot": e["slot"],
                         "title": e["title"], "output_path": str(card_path),
                         "sha": e["sha"], "size": len(data),
                     })
@@ -2190,9 +2096,9 @@ class VerifyPage(PageBase):
             self.app.switch_to_first_install()
 
     def _show_troubleshoot(self):
-        need = ("1. 卡根有 GX9LDR.BIN、NOVAUI.BIN 和 NOVALUTS.BIN（不是套在文件夹里）。\n"
-                if self.S.route == route_mod.MAX else
-                "1. 卡根有 GX9LDR.BIN 和 NOVAUI.BIN（不是套在文件夹里）。\n")
+        need = ("1. 卡根有 GX9LDR.BIN 和 NOVAUI.BIN"
+                + ("，以及 NOVALUTS.BIN（已勾选内置胶卷库）" if self.S.include_luts else "")
+                + "（不是套在文件夹里）。\n")
         TextViewDialog.show(
             self, "排查清单",
             "按顺序检查，不要急着重刷：\n\n" + need +
@@ -2201,20 +2107,12 @@ class VerifyPage(PageBase):
             "4. 开机时没有按住 DISP（按住会跳过 NOVA）。\n"
             "5. 换一张卡，或在相机里格式化卡（先备份照片）后只放这套运行文件。")
 
-    def apply_route_ui(self):
-        is_max = self.S.route == route_mod.MAX
-        if is_max:
-            self.set_texts(hint="长按 MENU/SET 约 0.5 秒进主菜单；长按 DISP 打开双面板；主菜单「拍摄辅助」可选构图线。")
-            t1, d1 = "长按 MENU/SET 0.5 秒以上", "屏幕应出现 NOVA GX9 主菜单（质感/胶卷架/个性化/拍摄辅助/调整/系统 6 张卡片）。"
-            t2, d2 = "长按 DISP 约 0.5 秒", "应同时出现左侧胶片列表与右侧控制中心（双面板）；三边手势可跟手操作。"
-            t3, d3 = "打开「拍摄辅助 → 构图线」", "可选关闭/三分法/4×4/对角线/黄金分割，取景画面出现对应构图线。"
-            texts = ("我能进入 NOVA GX9 主菜单", "双面板 / 控制中心正常", "构图线 / 拍摄辅助正常")
-        else:
-            self.set_texts(hint="长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。")
-            t1, d1 = "长按 MENU/SET 0.5 秒以上", "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。"
-            t2, d2 = "长按 AF/AE 0.6 秒以上", "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。"
-            t3, d3 = "打开「显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。"
-            texts = ("我能进入 NOVA GX9 菜单", "我能唤出 LUT 浮窗", "极简 HUD 开关正常")
+    def apply_include_ui(self):
+        self.set_texts(hint="长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。")
+        t1, d1 = "长按 MENU/SET 0.5 秒以上", "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。"
+        t2, d2 = "长按 AF/AE 0.6 秒以上", "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。"
+        t3, d3 = "打开「显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。"
+        texts = ("我能进入 NOVA GX9 菜单", "我能唤出 LUT 浮窗", "极简 HUD 开关正常")
         for labels, t, d in ((self.k1_labels, t1, d1), (self.k2_labels, t2, d2), (self.k3_labels, t3, d3)):
             if len(labels) >= 2:
                 labels[0].configure(text=t)
@@ -2223,7 +2121,7 @@ class VerifyPage(PageBase):
             cb.configure(text=txt)
 
     def on_enter(self):
-        self.apply_route_ui()
+        self.apply_include_ui()
         self.menu_var.set(bool(self.S.verify_menu))
         self.lut_var.set(bool(self.S.verify_lut))
         self.hud_var.set(bool(self.S.verify_hud))
@@ -2259,25 +2157,26 @@ class DonePage(PageBase):
             "neutral",
             "后续添加 LUT：把新的 .cube 放进卡根 LUTS/ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。")
 
-    def apply_route_ui(self):
-        if self.S.route == route_mod.MAX:
-            self.warn.set("后续添加 LUT：把 .cube 放进卡根 LUTS/（最多 24 个，保留原文件名），或在相机内用 Fn1 重命名；换 LUT 不需要重新刷机。", "neutral")
+    def apply_include_ui(self):
+        if self.S.include_luts:
+            self.warn.set("已启用内置胶卷库 56 款：后续自定义 LUT 写入 LUTS/ 最多 40 个（槽位 57–96），或用本工具「自定义 LUT」页；不需要转换。换 LUT 不需要重新刷机。", "neutral")
         else:
             self.warn.set("后续添加 LUT：把新的 .cube 放进卡根 LUTS/ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。", "neutral")
 
     def on_enter(self):
-        self.apply_route_ui()
+        self.apply_include_ui()
         self.summary.configure(text=self.summary_text())
 
     def summary_text(self) -> str:
         lines = []
-        spec = route_mod.get(self.S.route)
+        spec = route_mod.get()
         mode_label = (InstallMode.LABELS.get(self.S.mode, "未选择")
                       if self.S.mode != InstallMode.FIRST_INSTALL else "首次安装（原厂未解锁机身）")
         if self.S.mode == InstallMode.PROBE:
             mode_label = "安全探测（按已解锁处理）"
         lines.append("安装方式：" + mode_label)
-        lines.append("固件路线：%s · %s" % (spec.label, spec.version))
+        lines.append("固件版本：%s · %s" % (spec.label, spec.version))
+        lines.append("内置胶卷库：" + ("已写入 NOVALUTS.BIN（56 款，自定义最多 40 个）" if self.S.include_luts else "未写入（自定义最多 96 个）"))
         if self.S.card is not None:
             lines.append("SD 卡：%s  %s" % (self.S.card.root, self.S.card.label))
         else:
@@ -2295,20 +2194,12 @@ class DonePage(PageBase):
                                             else ("卡上三件套已写入，等待相机写回" if self.S.policy_on_card else "未完成")))
             lines.append("引导固件：" + ("已刷写，卡根已清理" if self.S.firmware_flashed else "未完成"))
         verify = []
-        if self.S.route == route_mod.MAX:
-            if self.S.verify_menu:
-                verify.append("NOVA 主菜单正常")
-            if self.S.verify_lut:
-                verify.append("双面板/控制中心正常")
-            if self.S.verify_hud:
-                verify.append("构图线/拍摄辅助正常")
-        else:
-            if self.S.verify_menu:
-                verify.append("NOVA 菜单正常")
-            if self.S.verify_lut:
-                verify.append("LUT 浮窗正常")
-            if self.S.verify_hud:
-                verify.append("HUD 正常")
+        if self.S.verify_menu:
+            verify.append("NOVA 菜单正常")
+        if self.S.verify_lut:
+            verify.append("LUT 浮窗正常")
+        if self.S.verify_hud:
+            verify.append("HUD 正常")
         lines.append("相机验收：" + ("  ".join(verify) if verify else "未标记（可回到验收页勾选）"))
         lines.append("备份位置：" + (self.S.backup_dir or "无（卡上没有旧文件）"))
         if self.S.preview:
@@ -2333,9 +2224,9 @@ class DonePage(PageBase):
             d = Path(self.S.backup_dir) if self.S.backup_dir else fsutil.documents_new()
             fsutil.ensure_dir(d)
             path = d / ("NOVA-GX9-安装报告-" + fsutil.stamp() + ".txt")
-            spec = route_mod.get(self.S.route)
+            spec = route_mod.get()
             text = ("NOVA GX9 固件刷入助手（macOS）· 完成报告\n"
-                    "时间：%s\n工具版本：%s\n路线：%s · %s  %s\n\n%s\n\n%s"
+                    "时间：%s\n工具版本：%s\n固件：%s · %s  %s\n\n%s\n\n%s"
                     % (time.strftime("%Y-%m-%d %H:%M:%S"), consts.APP_VERSION,
                        spec.label, spec.version, spec.project_url, self.summary_text(), self.rollback_text()))
             path.write_text(text, encoding="utf-8-sig")

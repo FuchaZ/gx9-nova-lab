@@ -108,10 +108,13 @@ def run(args=None) -> int:
         # ---- 内置资源 ----
         ldr_asset = assets.asset_bytes(consts.LDR_NAME)
         ui_asset = assets.asset_bytes(consts.UI_NAME)
+        luts_asset = assets.asset_bytes(consts.LUTS_NAME)
         _check("embedded GX9LDR.BIN",
                len(ldr_asset) == consts.LDR_SIZE and equals_hash(sha256_bytes(ldr_asset), consts.LDR_SHA))
         _check("embedded NOVAUI.BIN",
                len(ui_asset) == consts.UI_SIZE and equals_hash(sha256_bytes(ui_asset), consts.UI_SHA))
+        _check("embedded NOVALUTS.BIN",
+               len(luts_asset) == consts.LUTS_SIZE and equals_hash(sha256_bytes(luts_asset), consts.LUTS_SHA))
         _check("JP boot filename helpers",
                consts.boot_name(False) == "GX9__V15.bin"
                and consts.boot_name(True) == "GX7M3V15.bin"
@@ -130,24 +133,28 @@ def run(args=None) -> int:
         _check("embedded policy script",
                assets.has_asset(assets.policy_script_name()) and len(assets.policy_script_bytes()) == 15743,
                assets.policy_script_name())
-        for res in ("usage-lite.txt", "usage-max.txt", "usage.txt", "changelog.txt"):
+        for res in ("usage.txt", "changelog.txt"):
             _check("embedded " + res, assets.has_asset(res) and len(assets.asset_bytes(res)) > 100)
         extracted = assets.ensure_payload_extracted()
         _check("extract payload",
-               (extracted / consts.LDR_NAME).is_file() and (extracted / consts.UI_NAME).is_file(), str(extracted))
+               (extracted / consts.LDR_NAME).is_file() and (extracted / consts.UI_NAME).is_file()
+               and (extracted / consts.LUTS_NAME).is_file(), str(extracted))
 
-        # ---- 路线规格 ----
-        lite = route_mod.get(route_mod.LITE)
-        max_spec = route_mod.get(route_mod.MAX)
-        _check("route specs",
-               lite.label == "NOVA Lite" and max_spec.label == "NOVA Max"
-               and len(lite.files) == 2 and len(max_spec.files) == 3
-               and lite.lut_limit == 96 and max_spec.lut_limit == 24
-               and lite.files[0].name == consts.LDR_NAME
-               and any(f.name == consts.LUTS_NAME for f in max_spec.files))
-        _check("route describe hash",
-               "NOVA Lite" in route_mod.describe_hash(consts.LDR_SHA)
-               and "NOVA Max" in route_mod.describe_hash(route_mod.MAX_LUTS_SHA))
+        # ---- 固件规格 ----
+        spec = route_mod.get()
+        _check("single firmware spec",
+               spec.label == "NOVA GX9"
+               and len(spec.files) == 2
+               and spec.files[0].name == consts.LDR_NAME
+               and spec.files[1].name == consts.UI_NAME
+               and spec.luts is not None and spec.luts.name == consts.LUTS_NAME
+               and spec.effective_lut_limit(False) == 96
+               and spec.effective_lut_limit(True) == 40
+               and spec.slot_base(False) == 1
+               and spec.slot_base(True) == 57)
+        _check("firmware describe hash",
+               "NOVA GX9" in route_mod.describe_hash(consts.LDR_SHA)
+               and "NOVALUTS.BIN" in route_mod.describe_hash(consts.LUTS_SHA))
 
         # ---- policy tool ----
         fix_path = out_dir / "GX9F.TXT"
@@ -236,57 +243,45 @@ def run(args=None) -> int:
                payload.try_parse_version("gx9-nova-v15.4") == [15, 4, 0]
                and payload.try_parse_version("NOVA GX9 v15.12.3") == [15, 12, 3]
                and payload.try_parse_version("官方固件 Ver. 1.5") is None
-               and payload.default_lut_limit(route_mod.LITE, [15, 4, 0]) == 96
-               and payload.default_lut_limit(route_mod.LITE, [15, 3, 0]) == 64
-               and payload.default_lut_limit(route_mod.MAX, [15, 9, 0]) == 24)
-        _check("payload info embedded lite",
+               and payload.default_lut_limit([15, 4, 0]) == 96
+               and payload.default_lut_limit([15, 3, 0]) == 64)
+        _check("payload info embedded",
                payload.get_ldr_info().data == ldr_asset and payload.get_ldr_info().source == "内置"
-               and payload.get_ui_info().data == ui_asset)
+               and payload.get_ui_info().data == ui_asset
+               and payload.get_luts_info().data == luts_asset
+               and payload.get_luts_info().source == "内置")
 
-        # ---- 本地目录动态识别（Lite 新版本） ----
-        local_lite = out_dir / "NOVA Lite v15.5"
-        fsutil.ensure_dir(local_lite)
-        (local_lite / consts.LDR_NAME).write_bytes(ldr_asset)
-        (local_lite / consts.UI_NAME).write_bytes(ui_asset)
-        (local_lite / "SHA256SUMS.txt").write_text(
-            "%s  GX9LDR.BIN\n%s *NOVAUI.BIN\n" % (consts.LDR_SHA, consts.UI_SHA), encoding="utf-8")
+        # ---- 本地目录动态识别（单固件 + 可选 NOVALUTS） ----
+        local_new = out_dir / "NOVA GX9 v15.5"
+        fsutil.ensure_dir(local_new)
+        (local_new / consts.LDR_NAME).write_bytes(ldr_asset)
+        (local_new / consts.UI_NAME).write_bytes(ui_asset)
+        (local_new / consts.LUTS_NAME).write_bytes(luts_asset)
+        (local_new / "SHA256SUMS.txt").write_text(
+            "%s  GX9LDR.BIN\n%s *NOVAUI.BIN\n%s *NOVALUTS.BIN\n" % (
+                consts.LDR_SHA, consts.UI_SHA, consts.LUTS_SHA), encoding="utf-8")
         payload.PayloadResolver.extra_search_roots = [str(out_dir)]
         payload.refresh()
-        c = payload.PayloadResolver.resolve(route_mod.LITE)
-        _check("local Lite dir discovered",
+        c = payload.PayloadResolver.resolve()
+        _check("local dir discovered",
                c is not None and c.source.startswith("邻近目录")
                and c.version == [15, 5, 0] and c.verified is True
-               and route_mod.get(route_mod.LITE).version == "NOVA GX9 v15.5 移植版"
-               and route_mod.get(route_mod.LITE).tag == "v15.5",
+               and c.files.get(consts.LUTS_NAME) == luts_asset
+               and route_mod.get().version == "NOVA GX9 v15.5 移植版"
+               and route_mod.get().tag == "v15.5",
                "%s | %s" % (c.source if c else "none", c.version_label if c else ""))
 
-        # ---- 本地目录动态识别（Max 三件套，结构校验） ----
+        # 旧上游 Max 目录应被忽略（避免未移植版覆盖本项目固件）
         local_max = out_dir / "NOVA Max v15.9"
         fsutil.ensure_dir(local_max)
-        max_ldr = fake_gxld()
-        max_ui = fake_nvui()
-        max_luts = fake_nlut(1)
-        (local_max / consts.LDR_NAME).write_bytes(max_ldr)
-        (local_max / consts.UI_NAME).write_bytes(max_ui)
-        (local_max / consts.LUTS_NAME).write_bytes(max_luts)
-        payload.refresh()
-        c = payload.PayloadResolver.resolve(route_mod.MAX)
-        _check("local Max dir discovered",
-               c is not None and c.source.startswith("邻近目录")
-               and c.files.get(consts.LDR_NAME) == max_ldr
-               and c.files.get(consts.LUTS_NAME) == max_luts
-               and route_mod.get(route_mod.MAX).version == "NOVA GX9 v15.9（xwx-maker/nova 上游版）"
-               and route_mod.get(route_mod.MAX).lut_limit == 24,
-               "%s | %s" % (c.source if c else "none", c.version_label if c else ""))
-        _check("Max info ready",
-               payload.get_info(route_mod.MAX, consts.LUTS_NAME).data == max_luts
-               and payload.max_status_text().startswith("已就绪"))
-        written_max = cardops.write_runtime(out_dir / "write-max-test", route_mod.MAX)
-        _check("Max runtime write", len(written_max) == 3
-               and (out_dir / "write-max-test" / consts.LUTS_NAME).read_bytes() == max_luts)
+        (local_max / consts.LDR_NAME).write_bytes(fake_gxld())
+        (local_max / consts.UI_NAME).write_bytes(fake_nvui())
+        (local_max / consts.LUTS_NAME).write_bytes(fake_nlut(1))
+        _check("legacy Max dir ignored", payload.try_load_dir(local_max) is None)
 
+        # ---- 下载缓存动态识别（带 active 校验） ----
         # ---- 下载缓存动态识别（Max 新版本，带 active 校验） ----
-        cache_dir = assets.update_root() / "nova-max"
+        cache_dir = assets.update_root() / "payload"
         fsutil.ensure_dir(cache_dir)
         cache_ldr = fake_gxld(512)
         cache_ui = fake_nvui(512)
@@ -294,30 +289,32 @@ def run(args=None) -> int:
         (cache_dir / consts.LDR_NAME).write_bytes(cache_ldr)
         (cache_dir / consts.UI_NAME).write_bytes(cache_ui)
         (cache_dir / consts.LUTS_NAME).write_bytes(cache_luts)
-        (cache_dir / "active.txt").write_text(
+        (assets.update_root() / "active.txt").write_text(
             "tag=nova-gx9-v16.0\nname=NOVA GX9 v16.0\n"
             "ldr_sha=%s\nldr_size=%d\nui_sha=%s\nui_size=%d\nluts_sha=%s\nluts_size=%d\n"
             % (sha256_bytes(cache_ldr), len(cache_ldr), sha256_bytes(cache_ui), len(cache_ui),
                sha256_bytes(cache_luts), len(cache_luts)), encoding="utf-8")
         payload.PayloadResolver.extra_search_roots = []
         payload.refresh()
-        c = payload.PayloadResolver.resolve(route_mod.MAX)
-        _check("Max cache discovered",
+        c = payload.PayloadResolver.resolve()
+        _check("cache discovered",
                c is not None and c.source == "已下载（缓存）" and c.files.get(consts.LDR_NAME) == cache_ldr
-               and route_mod.get(route_mod.MAX).tag == "nova-gx9-v16.0"
+               and c.files.get(consts.LUTS_NAME) == cache_luts
+               and route_mod.get().tag == "nova-gx9-v16.0"
                and c.version == [16, 0, 0], "%s | %s" % (c.source if c else "none", c.version_label if c else ""))
         # active 校验不通过时不被采用
         (cache_dir / consts.LDR_NAME).write_bytes(fake_gxld(600))
         payload.refresh()
-        c_bad = payload.PayloadResolver.resolve(route_mod.MAX)
-        _check("Max cache rejects digest mismatch", c_bad is None or c_bad.files.get(consts.LDR_NAME) != fake_gxld(600))
-        (cache_dir / "active.txt").unlink()
+        c_bad = payload.PayloadResolver.resolve()
+        _check("cache rejects digest mismatch", c_bad is None or c_bad.files.get(consts.LDR_NAME) != fake_gxld(600))
+        (assets.update_root() / "active.txt").unlink()
         payload.refresh()
         payload.PayloadResolver.extra_search_roots = []
-        c = payload.PayloadResolver.resolve(route_mod.LITE)
-        _check("Lite fallback embedded when no local/cache",
+        c = payload.PayloadResolver.resolve()
+        _check("fallback embedded when no local/cache",
                c is not None and c.source == "内置" and c.embedded
-               and route_mod.get(route_mod.LITE).version == consts.NOVA_VERSION,
+               and c.files.get(consts.LUTS_NAME) == luts_asset
+               and route_mod.get().version == consts.NOVA_VERSION,
                "%s | %s" % (c.source if c else "none", c.version_label if c else ""))
 
         # ---- 假 SD 卡上的文件操作 ----
@@ -351,11 +348,19 @@ def run(args=None) -> int:
             removed = cardops.clean_legacy(card)
             _check("card cleanup", len(removed) == 1 and not (card / "NOVAUI.CFG").exists(), ",".join(removed))
             payload.refresh()
-            written = cardops.write_runtime(card, route_mod.LITE)
-            _check("runtime write", len(written) == 2
+            written = cardops.write_runtime(card, False)
+            _check("runtime write without builtin LUTs", len(written) == 2
                    and equals_hash(written[0]["sha"], consts.LDR_SHA)
-                   and equals_hash(written[1]["sha"], consts.UI_SHA),
+                   and equals_hash(written[1]["sha"], consts.UI_SHA)
+                   and not (card / consts.LUTS_NAME).exists(),
                    short_hash(written[0]["sha"]) + " / " + short_hash(written[1]["sha"]))
+            written3 = cardops.write_runtime(card, True)
+            _check("runtime write with builtin LUTs", len(written3) == 3
+                   and equals_hash(written3[2]["sha"], consts.LUTS_SHA)
+                   and (card / consts.LUTS_NAME).is_file())
+            written2 = cardops.write_runtime(card, False)
+            _check("runtime write removes old NOVALUTS when unchecked",
+                   len(written2) == 2 and not (card / consts.LUTS_NAME).exists())
 
             # ---- 只读 guard 不写探测文件 ----
             before = sorted(p.name for p in card.rglob("*"))
@@ -470,35 +475,31 @@ def run(args=None) -> int:
                and update.parse_sum_file(sums_text, "NOVAUI.BIN") == consts.UI_SHA)
         payload.refresh()
         payload.PayloadResolver.extra_search_roots = []
-        # 清空 Max 缓存，让当前 Max 为未就绪
-        shutil.rmtree(assets.update_root() / "nova-max", ignore_errors=True)
+        shutil.rmtree(assets.update_root() / "payload", ignore_errors=True)
+        try:
+            (assets.update_root() / "active.txt").unlink()
+        except OSError:
+            pass
         payload.refresh()
         rel_same = {"tag": consts.EMBEDDED_RELEASE_TAG, "name": "same",
                     "assets": [{"name": consts.LDR_NAME, "size": consts.LDR_SIZE, "url": "x", "sha": consts.LDR_SHA},
                                {"name": consts.UI_NAME, "size": consts.UI_SIZE, "url": "y", "sha": consts.UI_SHA}]}
-        avail_same, detail_same = update.is_update_available(route_mod.LITE, rel_same)
+        avail_same, detail_same = update.is_update_available(rel_same)
         _check("update check detects same payload", not avail_same, detail_same)
         rel_new = {"tag": "gx9-nova-v99.0", "name": "new",
                    "assets": [{"name": consts.LDR_NAME, "size": 1, "url": "x", "sha": "0" * 64},
                               {"name": consts.UI_NAME, "size": 1, "url": "y", "sha": "1" * 64}]}
-        avail_new, detail_new = update.is_update_available(route_mod.LITE, rel_new)
+        avail_new, detail_new = update.is_update_available(rel_new)
         _check("update check detects newer payload", avail_new, detail_new)
         rel_old = {"tag": "gx9-nova-v15.0", "name": "old",
                    "assets": [{"name": consts.LDR_NAME, "size": 1, "url": "x", "sha": "2" * 64},
                               {"name": consts.UI_NAME, "size": 1, "url": "y", "sha": "3" * 64}]}
-        avail_old, detail_old = update.is_update_available(route_mod.LITE, rel_old)
+        avail_old, detail_old = update.is_update_available(rel_old)
         _check("update check ignores older tag", not avail_old, detail_old)
-        rel_max_missing = {"tag": "nova-gx9-v99.0", "name": "max-new",
-                           "assets": [{"name": consts.LDR_NAME, "size": 1, "url": "x", "sha": "4" * 64},
-                                      {"name": consts.UI_NAME, "size": 1, "url": "y", "sha": "5" * 64}]}
-        avail_mm, detail_mm = update.is_update_available(route_mod.MAX, rel_max_missing)
-        _check("update check Max requires all 3 files", not avail_mm and consts.LUTS_NAME in detail_mm, detail_mm)
-        rel_max_new = {"tag": "nova-gx9-v99.0", "name": "max-new",
-                       "assets": [{"name": consts.LDR_NAME, "size": 1, "url": "x", "sha": "4" * 64},
-                                  {"name": consts.UI_NAME, "size": 1, "url": "y", "sha": "5" * 64},
-                                  {"name": consts.LUTS_NAME, "size": 1, "url": "z", "sha": "6" * 64}]}
-        avail_mn, detail_mn = update.is_update_available(route_mod.MAX, rel_max_new)
-        _check("update check Max available when all assets present", avail_mn, detail_mn)
+        rel_missing = {"tag": "gx9-nova-v99.0", "name": "missing",
+                       "assets": [{"name": consts.LDR_NAME, "size": 1, "url": "x", "sha": "4" * 64}]}
+        avail_missing, detail_missing = update.is_update_available(rel_missing)
+        _check("update check requires LDR+UI", not avail_missing and consts.UI_NAME in detail_missing, detail_missing)
 
         # ---- 更新日志资源 ----
         intro, entries = update and __import__("gx9mac.releasenotes", fromlist=["x"]).read_intro()

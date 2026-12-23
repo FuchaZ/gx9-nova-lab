@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.5.1 保持一致）。"""
+"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.6.0 保持一致）。"""
 
 APP_NAME = "NOVA GX9 固件刷入助手"
-APP_VERSION = "1.5.1"
+APP_VERSION = "1.6.0"
 EMBEDDED_RELEASE_TAG = "gx9-nova-v15.4"
 NOVA_VERSION = "NOVA GX9 v15.4 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
 PROJECT_URL = "https://github.com/FuchaZ/gx9-nova-lab"
@@ -16,11 +16,14 @@ BOOT_NAME_JAPAN = "GX7M3V15.bin"
 
 LDR_SHA = "ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f"
 UI_SHA = "c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7"
+LUTS_SHA = "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8"
 BOOT_SHA = "e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918"
 OFFICIAL_SHA = "c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801"
 
 LDR_SIZE = 149492
 UI_SIZE = 219808
+LUTS_SIZE = 721120
+BUILTIN_LUT_COUNT = 56
 BOOT_SIZE = 102538240
 
 EEPROM_F_FILE = "GX9F.TXT"

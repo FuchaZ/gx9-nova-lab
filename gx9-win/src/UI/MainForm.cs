@@ -73,7 +73,7 @@ namespace NovaGx9
 
             header.HelpButton.Click += delegate
             {
-                using (HelpDialog d = new HelpDialog(S.Route))
+                using (HelpDialog d = new HelpDialog())
                 {
                     d.ShowDialog(this);
                 }
@@ -127,9 +127,10 @@ namespace NovaGx9
         {
             try
             {
-                RouteSpec spec = RouteSpec.For(S.Route);
-                string tag = string.IsNullOrEmpty(spec.Tag) ? "" : " · " + spec.Tag;
-                header.Version = "v" + Consts.AppVersion + " · " + spec.Label + tag;
+                RouteSpec spec = RouteSpec.Current;
+                string tag = string.IsNullOrEmpty(spec.EffectiveTag) ? "" : " · " + spec.EffectiveTag;
+                string opt = S.IncludeLuts ? " · 含内置胶卷库" : "";
+                header.Version = "v" + Consts.AppVersion + " · " + RouteSpec.Label + tag + opt;
             }
             catch
             {
@@ -155,20 +156,16 @@ namespace NovaGx9
             ThreadPool.QueueUserWorkItem(delegate (object state)
             {
                 List<string> msgs = new List<string>();
-                foreach (NovaRoute route in new NovaRoute[] { NovaRoute.Lite, NovaRoute.Max })
+                try
                 {
-                    try
-                    {
-                        ReleaseInfo rel = UpdateService.CheckLatest(route);
-                        string detail;
-                        if (!UpdateService.IsUpdateAvailable(route, rel, out detail)) continue;
-                        string msg = UpdateService.DownloadPayload(route, rel, null);
-                        msgs.Add(msg);
-                    }
-                    catch
-                    {
-                        // 某条路线更新失败不打断当前流程，可到工具箱手动检查
-                    }
+                    ReleaseInfo rel = UpdateService.CheckLatest();
+                    string detail;
+                    if (UpdateService.IsUpdateAvailable(rel, out detail))
+                        msgs.Add(UpdateService.DownloadPayload(rel, null));
+                }
+                catch
+                {
+                    // 自动更新失败不打断当前流程，可到工具箱手动检查
                 }
                 if (msgs.Count == 0) return;
                 this.BeginInvoke((MethodInvoker)delegate
@@ -371,12 +368,13 @@ namespace NovaGx9
             get { return header; }
         }
 
-        /// <summary>按当前路线填充预览/测试用的已写文件列表（不读取真实载荷）。</summary>
-        void SeedWrittenForRoute(string root)
+        /// <summary>按当前安装选项填充预览/测试用的已写文件列表（不读取真实载荷）。</summary>
+        void SeedWritten(string root)
         {
             S.Written.Clear();
-            RouteSpec spec = RouteSpec.For(S.Route);
-            foreach (RouteFileSpec f in spec.Files)
+            List<RouteFileSpec> files = new List<RouteFileSpec>(RouteSpec.RequiredFiles);
+            if (S.IncludeLuts) files.Add(RouteSpec.LutsFile);
+            foreach (RouteFileSpec f in files)
             {
                 WrittenFile w = new WrittenFile();
                 w.Name = f.Name;
@@ -387,11 +385,25 @@ namespace NovaGx9
             }
         }
 
-        /// <summary>切换固件路线；清掉与路线绑定的运行/验收状态（预览模式会按新路线重新填充演示状态）。</summary>
-        public void SetRoute(NovaRoute route)
+        void SeedPreviewLuts()
         {
-            if (S.Route == route) return;
-            S.Route = route;
+            S.Luts.Clear();
+            int slot = RouteSpec.SlotBase(S.IncludeLuts);
+            LutRecord l1 = new LutRecord();
+            l1.Name = "Kodak 2383.cube"; l1.Slot = slot; l1.Title = "Kodak 2383";
+            l1.OutputPath = "D:\\LUTS\\" + slot + ".cube"; l1.Sha = "preview"; l1.Size = 4096;
+            LutRecord l2 = new LutRecord();
+            l2.Name = "Portra400.cube"; l2.Slot = slot + 1; l2.Title = "Portra400";
+            l2.OutputPath = "D:\\LUTS\\" + (slot + 1) + ".cube"; l2.Sha = "preview"; l2.Size = 4096;
+            S.Luts.Add(l1);
+            S.Luts.Add(l2);
+        }
+
+        /// <summary>切换是否写入内置胶卷库（NOVALUTS.BIN）；清掉写入状态，预览模式会重新填充演示状态。</summary>
+        public void SetIncludeLuts(bool include)
+        {
+            if (S.IncludeLuts == include) return;
+            S.IncludeLuts = include;
             S.RuntimeWritten = false;
             S.Written.Clear();
             S.Luts.Clear();
@@ -401,7 +413,8 @@ namespace NovaGx9
             if (S.Preview)
             {
                 S.RuntimeWritten = true;
-                SeedWrittenForRoute(S.Card == null ? "D:\\" : S.Card.Root);
+                SeedWritten(S.Card == null ? "D:\\" : S.Card.Root);
+                SeedPreviewLuts();
                 S.VerifyMenu = true;
                 S.VerifyLut = true;
                 S.VerifyHud = true;
@@ -429,14 +442,8 @@ namespace NovaGx9
             S.FirmwareFlashed = true;
             S.FirmwareTargetName = Consts.BootNameFor(S.JapanModel);
             S.RuntimeWritten = true;
-            SeedWrittenForRoute(S.Card.Root);
-            S.Luts.Clear();
-            LutRecord l1 = new LutRecord();
-            l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.OutputPath = @"D:\LUTS\1.cube"; l1.Sha = "preview"; l1.Size = 4096;
-            LutRecord l2 = new LutRecord();
-            l2.Name = "Portra400.cube"; l2.Slot = 2; l2.Title = "Portra400"; l2.OutputPath = @"D:\LUTS\2.cube"; l2.Sha = "preview"; l2.Size = 4096;
-            S.Luts.Add(l1);
-            S.Luts.Add(l2);
+            SeedWritten(S.Card.Root);
+            SeedPreviewLuts();
             S.VerifyMenu = true;
             S.VerifyLut = true;
             S.VerifyHud = true;
@@ -466,10 +473,10 @@ namespace NovaGx9
             Go(0);
         }
 
-        /// <summary>供 /uitest 预览走查切换路线。</summary>
-        public void PreviewSelectRoute(NovaRoute route)
+        /// <summary>供 /uitest 预览走查切换是否写入内置胶卷库。</summary>
+        public void PreviewSelectIncludeLuts(bool include)
         {
-            SetRoute(route);
+            SetIncludeLuts(include);
             BuildFlow();
             Go(0);
         }
@@ -486,12 +493,8 @@ namespace NovaGx9
             if (card != null) S.Card = card;
             if (!string.IsNullOrEmpty(bootPath)) S.BootFirmwarePath = bootPath;
             S.RuntimeWritten = true;
-            SeedWrittenForRoute("D:\\");
-            LutRecord l1 = new LutRecord();
-            l1.Name = "Kodak 2383.cube"; l1.Slot = 1; l1.Title = "Kodak 2383"; l1.Sha = "demo";
-            LutRecord l2 = new LutRecord();
-            l2.Name = "Portra400.cube"; l2.Slot = 2; l2.Title = "Portra400"; l2.Sha = "demo";
-            S.Luts.Add(l1); S.Luts.Add(l2);
+            SeedWritten("D:\\");
+            SeedPreviewLuts();
             S.VerifyMenu = true; S.VerifyLut = true; S.VerifyHud = true;
             if (mode == InstallMode.FirstInstall)
             {

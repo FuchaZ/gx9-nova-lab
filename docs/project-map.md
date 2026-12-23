@@ -22,8 +22,8 @@
 | 位置 | 内容 |
 |---|---|
 | `gx9-studio/` | 现行固件源码（v15.4 移植 + 96 槽 + 包状态修复）、`build.sh`、测试工具、`dist/` 当前产物 |
-| `gx9-win/` | 官方 Windows 安装助手 v1.5.1（双路线、本地目录/在线 Release 动态更新、引导固件下载、恢复原厂） |
-| `gx9-mac/` | 官方 macOS 安装助手 v1.5.1（Python/Tkinter，PyInstaller `.app`，功能与 `gx9-win` 对齐） |
+| `gx9-win/` | 官方 Windows 安装助手 v1.6.0（单一固件 + 可选内置胶卷库、本地目录/在线 Release 动态更新、引导固件下载、恢复原厂） |
+| `gx9-mac/` | 官方 macOS 安装助手 v1.6.0（Python/Tkinter，PyInstaller `.app`，功能与 `gx9-win` 对齐） |
 | `tools/` | 离线开发工具（造包/验签/解包/字库/文档检查） |
 | `tools/usb/` | service-mode 工具（会连相机，慎用；原根 `usb/` 整合到此） |
 | `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`、`lut-tool/`、旧 `gx9-mac.zip`（v1.3.1） |

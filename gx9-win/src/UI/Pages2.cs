@@ -35,40 +35,35 @@ namespace NovaGx9
         Panel slotRow;
         Panel editRow;
         Label mutedLine;
-        int lastRouteInt = -1;
+        bool? lastInclude;
 
         public LutPage(MainForm m) : base(m)
         {
             PageTitle = "自定义 LUT（可选）";
-            PageSubtitle = "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 96 个）；没有可直接跳过。";
+            PageSubtitle = "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹；没有可直接跳过。";
             Hint = "这一步可以跳过；已写入的 LUT 不会被覆盖。";
             Build();
         }
 
-        int LutLimit { get { return RouteSpec.For(S.Route).LutLimit; } }
-        bool UseSlots { get { return S.Route != NovaRoute.Max; } }
+        int LutLimit { get { return RouteSpec.EffectiveLutLimit(S.IncludeLuts); } }
+        int SlotBase { get { return RouteSpec.SlotBase(S.IncludeLuts); } }
 
-        void ApplyRouteUi()
+        void ApplyIncludeUi()
         {
-            bool max = S.Route == NovaRoute.Max;
-            PageSubtitle = max
-                ? "把 .cube 直接放进 SD 卡的 LUTS\\ 文件夹（最多 24 个，保留原文件名）；没有可直接跳过。"
-                : "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 96 个）；没有可直接跳过。";
-            Hint = max
-                ? "这一步可以跳过；NOVA Max 直接读取原文件名，可在相机内用 Fn1 重命名。"
-                : "这一步可以跳过；已写入的 LUT 不会被覆盖。";
+            bool include = S.IncludeLuts;
+            int limit = LutLimit;
+            PageSubtitle = "把 .cube 文件复制到 SD 卡的 LUTS\\ 文件夹（最多 " + limit + " 个自定义 LUT" +
+                (include ? "；已启用内置胶卷库 56 款" : "；未启用内置胶卷库") + "）；没有可直接跳过。";
+            Hint = "这一步可以跳过；已写入的 LUT 不会被覆盖。";
             ApplyTexts();
-            slotRow.Visible = !max;
-            editRow.Visible = !max;
-            startSlot.Maximum = LutLimit;
+            slotRow.Visible = true;
+            editRow.Visible = true;
+            LimitSync();
             if (mutedLine != null)
-                mutedLine.Text = max
-                    ? "NOVA Max 保留原文件名写入；最多 24 个，可在相机内用 Fn1 重命名。"
-                    : "机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。";
-            if (grid != null && grid.Columns.Count >= 3)
             {
-                grid.Columns[1].Text = max ? "名称（按文件名）" : "机内名称";
-                grid.Columns[2].Text = max ? "写入方式" : "槽位";
+                mutedLine.Text = include
+                    ? "已启用内置胶卷库 56 款：自定义最多 40 个（槽位 57–96）。机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。"
+                    : "未启用内置胶卷库：自定义最多 96 个（槽位 1–96）。机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。";
             }
         }
 
@@ -103,7 +98,7 @@ namespace NovaGx9
             slotRow.Controls.Add(lbl);
             startSlot = new NumericUpDown();
             startSlot.Minimum = 1;
-            startSlot.Maximum = 64;
+            startSlot.Maximum = RouteSpec.MaxSlot;
             startSlot.Value = 1;
             startSlot.Font = T.FBody;
             startSlot.SetBounds(70, 8, 70, 26);
@@ -202,22 +197,23 @@ namespace NovaGx9
 
         public override void OnEnter()
         {
-            int routeNow = (int)S.Route;
-            if (lastRouteInt != routeNow)
+            bool include = S.IncludeLuts;
+            if (lastInclude == null || lastInclude.Value != include)
             {
-                lastRouteInt = routeNow;
+                lastInclude = include;
                 entries.Clear();
                 occupied.Clear();
                 status.Text = "";
             }
-            ApplyRouteUi();
+            ApplyIncludeUi();
             LayoutGridColumns();
             if (S.Preview)
             {
                 if (entries.Count == 0)
                 {
-                    AddPreviewEntry("Kodak 2383.cube", "Kodak 2383", 1);
-                    AddPreviewEntry("Portra 400.cube", "Portra 400", 2);
+                    int b = SlotBase;
+                    AddPreviewEntry("Kodak 2383.cube", "Kodak 2383", b);
+                    AddPreviewEntry("Portra 400.cube", "Portra 400", b + 1);
                     status.Text = "预览模式：已放入 2 个示例 LUT（不会读取或写入真实文件）。";
                     status.ForeColor = T.Text2;
                 }
@@ -263,16 +259,13 @@ namespace NovaGx9
         {
             LimitSync();
             occupied = new List<int>();
-            if (UseSlots)
-            {
-                foreach (LutEntry e in entries) if (e.Slot > 0) occupied.Add(e.Slot);
-                int first = 1;
-                while (occupied.Contains(first) && first <= LutLimit) first++;
-                if (first > LutLimit) first = LutLimit;
-                startSlot.Value = first;
-            }
-            else startSlot.Value = 1;
-            occupancy.Text = "卡上已有 " + entries.Count + " / " + LutLimit + " 个 LUT（预览示例）";
+            foreach (LutEntry e in entries) if (e.Slot > 0) occupied.Add(e.Slot);
+            int first = SlotBase;
+            while (occupied.Contains(first) && first <= RouteSpec.MaxSlot) first++;
+            if (first > RouteSpec.MaxSlot) first = RouteSpec.MaxSlot;
+            startSlot.Value = first;
+            occupancy.Text = "卡上已有 " + entries.Count + " / " + LutLimit + " 个自定义 LUT（预览示例）" +
+                (S.IncludeLuts ? "；另含内置 56 款" : "");
             occupancy.ForeColor = T.Text2;
             AssignSlots();
             RefreshGrid();
@@ -286,34 +279,25 @@ namespace NovaGx9
                 occupancy.Text = "尚未选择 SD 卡。";
                 return;
             }
-            LimitSync();
             int cubes, s5l;
             CardOps.LutCounts(S.CardRoot, out cubes, out s5l);
-            occupied = UseSlots ? CardOps.OccupiedSlots(S.CardRoot) : new List<int>();
-            if (UseSlots)
+            occupied = CardOps.OccupiedSlots(S.CardRoot);
+            int total = cubes + s5l;
+            string extra = S.IncludeLuts ? "；另含内置 56 款" : "";
+            if (total == 0)
             {
-                int total = cubes + s5l;
-                if (total == 0)
-                {
-                    occupancy.Text = "卡上 LUTS\\ 目录为空（0 / " + LutLimit + "）。";
-                }
-                else
-                {
-                    occupancy.Text = "卡上已有 " + total + " / " + LutLimit + " 个 LUT" +
-                        (occupied.Count > 0 ? "（已占用编号：" + string.Join(",", occupied.ConvertAll(delegate (int i) { return i.ToString(); }).ToArray()) + "）" : "");
-                }
-                int first = 1;
-                while (occupied.Contains(first) && first <= LutLimit) first++;
-                if (first > LutLimit) first = LutLimit;
-                startSlot.Value = first;
+                occupancy.Text = "卡上 LUTS\\ 目录为空（自定义 0 / " + LutLimit + "）" + extra;
             }
             else
             {
-                occupancy.Text = cubes == 0
-                    ? "卡上 LUTS\\ 目录为空（0 / " + LutLimit + "）。"
-                    : "卡上已有 " + cubes + " / " + LutLimit + " 个 .cube LUT（NOVA Max 保留原文件名）";
-                startSlot.Value = 1;
+                occupancy.Text = "卡上已有 " + total + " / " + LutLimit + " 个自定义 LUT" +
+                    (occupied.Count > 0 ? "（已占用编号：" + string.Join(",", occupied.ConvertAll(delegate (int i) { return i.ToString(); }).ToArray()) + "）" : "") +
+                    extra + (total > LutLimit ? " ⚠ 超过上限，请减少或删除部分 LUT" : "");
             }
+            int first = SlotBase;
+            while (occupied.Contains(first) && first <= RouteSpec.MaxSlot) first++;
+            if (first > RouteSpec.MaxSlot) first = RouteSpec.MaxSlot;
+            startSlot.Value = first;
             occupancy.ForeColor = T.Text2;
             AssignSlots();
             RefreshGrid();
@@ -321,9 +305,11 @@ namespace NovaGx9
 
         void LimitSync()
         {
-            int limit = LutLimit;
-            if (startSlot.Maximum != limit) startSlot.Maximum = limit;
-            if (startSlot.Value > limit) startSlot.Value = limit;
+            int baseSlot = SlotBase;
+            if (startSlot.Maximum != RouteSpec.MaxSlot) startSlot.Maximum = RouteSpec.MaxSlot;
+            if (startSlot.Minimum != baseSlot) startSlot.Minimum = baseSlot;
+            if (startSlot.Value < baseSlot) startSlot.Value = baseSlot;
+            if (startSlot.Value > RouteSpec.MaxSlot) startSlot.Value = baseSlot;
         }
 
         void AddFiles()
@@ -363,20 +349,13 @@ namespace NovaGx9
             {
                 if (entries.Count >= limit)
                 {
-                    errors.Add("最多 " + limit + " 个 LUT，其余文件已忽略。");
+                    errors.Add("最多 " + limit + " 个自定义 LUT，其余文件已忽略。");
                     break;
                 }
                 try
                 {
                     CubeInfo cube = CubeFile.Read(p);
                     string fn = Path.GetFileName(p);
-                    if (!UseSlots)
-                    {
-                        if (!CubeFile.IsValidCardName(fn))
-                            throw new ToolException("文件名不能直接写入 SD 卡（需以 .cube/.CUB 结尾、不超过 55 字节且不含特殊字符）。");
-                        if (entries.Exists(delegate (LutEntry x) { return string.Equals(x.FileName, fn, StringComparison.OrdinalIgnoreCase); }))
-                            throw new ToolException("列表里已有同名文件（NOVA Max 按原文件名写入）。");
-                    }
                     LutEntry e = new LutEntry();
                     e.Source = p;
                     e.FileName = fn;
@@ -416,12 +395,6 @@ namespace NovaGx9
 
         void RebuildPlans()
         {
-            if (!UseSlots)
-            {
-                foreach (LutEntry e in entries)
-                    e.Title = Path.GetFileNameWithoutExtension(e.FileName);
-                return;
-            }
             if (S.Preview)
             {
                 foreach (LutEntry e in entries)
@@ -450,18 +423,13 @@ namespace NovaGx9
 
         void AssignSlots()
         {
-            if (!UseSlots)
-            {
-                foreach (LutEntry e in entries) e.Slot = 0;
-                RefreshGrid();
-                return;
-            }
             int slot = (int)startSlot.Value;
+            if (slot < SlotBase) slot = SlotBase;
             foreach (LutEntry e in entries)
             {
                 if (e.Done) continue;
                 while (occupied.Contains(slot)) slot++;
-                if (slot > LutLimit) { e.Slot = 0; continue; }
+                if (slot > RouteSpec.MaxSlot) { e.Slot = 0; continue; }
                 e.Slot = slot;
                 slot++;
             }
@@ -490,22 +458,21 @@ namespace NovaGx9
             syncing = true;
             grid.BeginUpdate();
             grid.Items.Clear();
-            bool slots = UseSlots;
             foreach (LutEntry e in entries)
             {
                 ListViewItem item = new ListViewItem(e.FileName);
                 item.SubItems.Add(e.Title);
-                item.SubItems.Add(slots ? (e.Slot > 0 ? e.Slot.ToString() : "无空位") : "原名");
+                item.SubItems.Add(e.Slot > 0 ? e.Slot.ToString() : "无空位");
                 item.SubItems.Add(e.Status);
                 if (e.Done) item.ForeColor = T.Success;
-                else if (slots && e.Slot == 0) item.ForeColor = T.Danger;
+                else if (e.Slot == 0) item.ForeColor = T.Danger;
                 grid.Items.Add(item);
             }
             grid.EndUpdate();
             if (sel >= 0 && sel < grid.Items.Count) grid.Items[sel].Selected = true;
             syncing = false;
             occupancy.ForeColor = T.Text2;
-            startSlot.Enabled = slots;
+            startSlot.Enabled = true;
             LoadSelectedEditor();
         }
 
@@ -571,15 +538,14 @@ namespace NovaGx9
 
         void WriteAll()
         {
-            bool slots = UseSlots;
             if (S.Preview)
             {
                 int previewOk = 0;
                 foreach (LutEntry e in entries)
                 {
-                    if (slots && e.Slot <= 0) { e.Status = "失败：无空位（预览）"; continue; }
+                    if (e.Slot <= 0) { e.Status = "失败：无空位（预览）"; continue; }
                     e.Done = true;
-                    e.Status = slots ? "✓ 已写入 " + e.Slot + ".cube（预览）" : "✓ 已写入 " + e.FileName + "（预览）";
+                    e.Status = "✓ 已写入 " + e.Slot + ".cube（预览）";
                     e.OutputSize = 4096;
                     e.Sha = "preview";
                     previewOk++;
@@ -613,39 +579,23 @@ namespace NovaGx9
                 status.Text = "所有 LUT 都已经写入。";
                 return;
             }
-            if (slots)
+            int invalid = entries.FindAll(delegate (LutEntry e) { return e.Slot == 0; }).Count;
+            if (invalid > 0)
             {
-                int invalid = entries.FindAll(delegate (LutEntry e) { return e.Slot == 0; }).Count;
-                if (invalid > 0)
-                {
-                    MessageBox.Show(this, "有 " + invalid + " 个文件没有位置（已满 " + LutLimit + " 个），请减少文件或调整起始编号。",
-                        "位置不足", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                MessageBox.Show(this, "有 " + invalid + " 个文件没有位置（可用槽位范围 " + SlotBase + "–" + RouteSpec.MaxSlot + "），请减少文件或调整起始编号。",
+                    "位置不足", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
-            else
+            int cubes, s5l;
+            CardOps.LutCounts(S.CardRoot, out cubes, out s5l);
+            int existingTotal = cubes + s5l;
+            if (existingTotal + todo.Count > LutLimit)
             {
-                HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    string lutDir = Path.Combine(S.CardRoot, "LUTS");
-                    if (Directory.Exists(lutDir))
-                    {
-                        foreach (string p in Directory.GetFiles(lutDir, "*", SearchOption.TopDirectoryOnly))
-                        {
-                            string n = Path.GetFileName(p);
-                            if (!n.StartsWith(".") && CubeFile.HasCubeExt(n)) names.Add(n);
-                        }
-                    }
-                }
-                catch { }
-                foreach (LutEntry e in entries) names.Add(e.FileName);
-                if (names.Count > LutLimit)
-                {
-                    MessageBox.Show(this, "LUTS\\ 最多 " + LutLimit + " 个 .cube（现有和待写入合计 " + names.Count + " 个）。请减少文件或先删除卡上部分 LUT。",
-                        "数量超过上限", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
+                MessageBox.Show(this, "LUTS\\ 最多 " + LutLimit + " 个自定义 LUT" +
+                    (S.IncludeLuts ? "（已启用内置 56 款）" : "") + "（现有 " + existingTotal + " 个 + 待写入 " + todo.Count +
+                    " 个 = " + (existingTotal + todo.Count) + " 个）。\r\n请减少文件或先删除卡上部分 LUT。",
+                    "数量超过上限", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
 
             bakeButton.Enabled = false;
@@ -660,43 +610,23 @@ namespace NovaGx9
                     try
                     {
                         byte[] srcData = File.ReadAllBytes(e.Source);
-                        byte[] data;
-                        string fn;
-                        string cardPath;
-                        if (slots)
-                        {
-                            status.Text = "正在写入 " + e.FileName + " → " + e.Slot + ".cube …";
-                            Application.DoEvents();
-                            data = CubeFile.WithTitle(srcData, e.Title);
-                            fn = e.Slot + ".cube";
-                            tx.WriteBytes("LUTS/" + fn, data);
-                            cardPath = Path.Combine(Path.Combine(S.CardRoot, "LUTS"), fn);
-                            CubeInfo info = CubeFile.Read(cardPath);
-                            string wantTitle = CubeFile.ExpectedTitle(e.Title);
-                            if (!string.Equals(info.Title, wantTitle, StringComparison.Ordinal))
-                                throw new ToolException("写入后读回的名称不一致：\"" + info.Title + "\"（应为 \"" + wantTitle + "\"）");
-                        }
-                        else
-                        {
-                            status.Text = "正在写入 " + e.FileName + " …";
-                            Application.DoEvents();
-                            fn = Path.GetFileName(e.Source);
-                            if (!CubeFile.IsValidCardName(fn)) throw new ToolException("文件名不符合 SD 卡规则：" + fn);
-                            data = srcData;
-                            tx.WriteBytes("LUTS/" + fn, data);
-                            cardPath = Path.Combine(Path.Combine(S.CardRoot, "LUTS"), fn);
-                            CubeInfo info = CubeFile.Read(cardPath);
-                            if (info.Size <= 0) throw new ToolException("写入后读回失败：" + fn);
-                            if (!Fs.EqualsHash(Fs.Sha256File(cardPath), Fs.Sha256Bytes(data)))
-                                throw new ToolException("写入后校验不一致：" + fn);
-                        }
+                        status.Text = "正在写入 " + e.FileName + " → " + e.Slot + ".cube …";
+                        Application.DoEvents();
+                        byte[] data = CubeFile.WithTitle(srcData, e.Title);
+                        string fn = e.Slot + ".cube";
+                        tx.WriteBytes("LUTS/" + fn, data);
+                        string cardPath = Path.Combine(Path.Combine(S.CardRoot, "LUTS"), fn);
+                        CubeInfo info = CubeFile.Read(cardPath);
+                        string wantTitle = CubeFile.ExpectedTitle(e.Title);
+                        if (!string.Equals(info.Title, wantTitle, StringComparison.Ordinal))
+                            throw new ToolException("写入后读回的名称不一致：\"" + info.Title + "\"（应为 \"" + wantTitle + "\"）");
                         e.Done = true;
                         e.Status = "✓ 已写入 " + fn;
                         e.OutputSize = data.Length;
                         e.Sha = Fs.Sha256Bytes(data);
                         LutRecord lr = new LutRecord();
                         lr.Name = e.FileName;
-                        lr.Slot = slots ? e.Slot : 0;
+                        lr.Slot = e.Slot;
                         lr.Title = e.Title;
                         lr.OutputPath = cardPath;
                         lr.Sha = e.Sha;
@@ -807,9 +737,9 @@ namespace NovaGx9
 
             Link("菜单或界面没出现，先排查这些", delegate
             {
-                string need = S.Route == NovaRoute.Max
-                    ? "1. 卡根有 GX9LDR.BIN、NOVAUI.BIN 和 NOVALUTS.BIN（不是套在文件夹里）。\r\n"
-                    : "1. 卡根有 GX9LDR.BIN 和 NOVAUI.BIN（不是套在文件夹里）。\r\n";
+                string need = "1. 卡根有 GX9LDR.BIN 和 NOVAUI.BIN" +
+                    (S.IncludeLuts ? "，以及 NOVALUTS.BIN（已勾选内置胶卷库）" : "") +
+                    "（不是套在文件夹里）。\r\n";
                 TextViewDialog.Show(this, "排查清单",
                     "按顺序检查，不要急着重刷：\r\n\r\n" + need +
                     "2. 真的冷启动了：拔电池约 30 秒，不是只关电源开关。\r\n" +
@@ -823,34 +753,16 @@ namespace NovaGx9
 
         void ApplyRouteUi()
         {
-            bool max = S.Route == NovaRoute.Max;
-            Hint = max
-                ? "长按 MENU/SET 约 0.5 秒进主菜单；长按 DISP 打开双面板；主菜单「拍摄辅助」可选构图线。"
-                : "长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。";
-            if (max)
-            {
-                k1t.Text = "长按 MENU/SET 0.5 秒以上";
-                k1d.Text = "屏幕应出现 NOVA GX9 主菜单（质感/胶卷架/个性化/拍摄辅助/调整/系统 6 张卡片）。";
-                k2t.Text = "长按 DISP 约 0.5 秒";
-                k2d.Text = "应同时出现左侧胶片列表与右侧控制中心（双面板）；三边手势可跟手操作。";
-                k3t.Text = "打开「拍摄辅助 → 构图线」";
-                k3d.Text = "可选关闭/三分法/4×4/对角线/黄金分割，取景画面出现对应构图线。";
-                menuCheck.Text = "我能进入 NOVA GX9 主菜单";
-                lutCheck.Text = "双面板 / 控制中心正常";
-                hudCheck.Text = "构图线 / 拍摄辅助正常";
-            }
-            else
-            {
-                k1t.Text = "长按 MENU/SET 0.5 秒以上";
-                k1d.Text = "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。";
-                k2t.Text = "长按 AF/AE 0.6 秒以上";
-                k2d.Text = "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。";
-                k3t.Text = "打开「显示 → 极简取景 HUD」";
-                k3d.Text = "极简 HUD 可以正常开关。";
-                menuCheck.Text = "我能进入 NOVA GX9 菜单";
-                lutCheck.Text = "我能唤出 LUT 浮窗";
-                hudCheck.Text = "极简 HUD 开关正常";
-            }
+            Hint = "长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。";
+            k1t.Text = "长按 MENU/SET 0.5 秒以上";
+            k1d.Text = "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。";
+            k2t.Text = "长按 AF/AE 0.6 秒以上";
+            k2d.Text = "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。";
+            k3t.Text = "打开「显示 → 极简取景 HUD」";
+            k3d.Text = "极简 HUD 可以正常开关。";
+            menuCheck.Text = "我能进入 NOVA GX9 菜单";
+            lutCheck.Text = "我能唤出 LUT 浮窗";
+            hudCheck.Text = "极简 HUD 开关正常";
         }
 
         public override void OnEnter()
@@ -943,11 +855,10 @@ namespace NovaGx9
 
         void ApplyRouteUi()
         {
-            bool max = S.Route == NovaRoute.Max;
             if (tipLabel != null)
             {
-                tipLabel.Text = max
-                    ? "后续添加 LUT：把 .cube 放进卡根 LUTS\\（最多 24 个，保留原文件名），或在相机内用 Fn1 重命名；换 LUT 不需要重新刷机。"
+                tipLabel.Text = S.IncludeLuts
+                    ? "已启用内置胶卷库 56 款：后续自定义 LUT 写入 LUTS\\（最多 40 个，槽位 57–96），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。"
                     : "后续添加 LUT：把新的 .cube 放进卡根 LUTS\\ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。";
                 tipLabel.Height = T.U(T.MeasureHeight(tipLabel.Text, T.FBody, W - 40) + 2);
                 tipCard.Height = tipLabel.Height + T.U(20);
@@ -968,9 +879,10 @@ namespace NovaGx9
         string SummaryText()
         {
             List<string> lines = new List<string>();
-            RouteSpec spec = RouteSpec.For(S.Route);
+            RouteSpec spec = RouteSpec.Current;
             lines.Add("安装方式：" + (S.Mode == InstallMode.FirstInstall ? "首次安装（原厂未解锁机身）" : (S.Mode == InstallMode.Probe ? "安全探测（按已解锁处理）" : "已解锁机身升级")));
-            lines.Add("固件路线：" + spec.Label + " · " + spec.Version);
+            lines.Add("固件版本：" + RouteSpec.Label + " · " + spec.Version);
+            lines.Add("内置胶卷库：" + (S.IncludeLuts ? "已写入 NOVALUTS.BIN（56 款，自定义最多 40 个）" : "未写入（自定义最多 96 个）"));
             lines.Add("SD 卡：" + (S.Card == null ? "未选择" : S.Card.Root + "  " + S.Card.Label));
             if (S.Written.Count > 0)
             {
@@ -992,18 +904,9 @@ namespace NovaGx9
                 lines.Add("引导固件：" + (S.FirmwareFlashed ? "已刷写，卡根已清理" : "未完成"));
             }
             string verifyText = "";
-            if (S.Route == NovaRoute.Max)
-            {
-                if (S.VerifyMenu) verifyText += "NOVA 主菜单正常  ";
-                if (S.VerifyLut) verifyText += "双面板/控制中心正常  ";
-                if (S.VerifyHud) verifyText += "构图线/拍摄辅助正常";
-            }
-            else
-            {
-                if (S.VerifyMenu) verifyText += "NOVA 菜单正常  ";
-                if (S.VerifyLut) verifyText += "LUT 浮窗正常  ";
-                if (S.VerifyHud) verifyText += "HUD 正常";
-            }
+            if (S.VerifyMenu) verifyText += "NOVA 菜单正常  ";
+            if (S.VerifyLut) verifyText += "LUT 浮窗正常  ";
+            if (S.VerifyHud) verifyText += "HUD 正常";
             lines.Add("相机验收：" + (verifyText.Trim() == "" ? "未标记（可回到验收页勾选）" : verifyText.Trim()));
             lines.Add("备份位置：" + (S.BackupDir == "" ? "无（卡上没有旧文件）" : S.BackupDir));
             if (S.Preview) lines.Add("（当前为预览模式：以上内容均为演示数据）");
@@ -1029,10 +932,10 @@ namespace NovaGx9
                 string dir = S.BackupDir != "" ? S.BackupDir : Fs.DocumentsNew;
                 Fs.EnsureDir(dir);
                 string path = Path.Combine(dir, "NOVA-GX9-安装报告-" + Fs.Stamp() + ".txt");
-                RouteSpec spec = RouteSpec.For(S.Route);
+                RouteSpec spec = RouteSpec.Current;
                 string text = "NOVA GX9 固件刷入助手 · 完成报告\r\n" +
                     "时间：" + DateTime.Now + "\r\n工具版本：" + Consts.AppVersion + "\r\n" +
-                    "路线：" + spec.Label + " · " + spec.Version + "  " + spec.ProjectUrl + "\r\n\r\n" +
+                    "固件：" + RouteSpec.Label + " · " + spec.Version + "  " + RouteSpec.ProjectUrl + "\r\n\r\n" +
                     SummaryText() + "\r\n\r\n" + RollbackText();
                 File.WriteAllText(path, text, new System.Text.UTF8Encoding(true));
                 S.ReportPath = path;

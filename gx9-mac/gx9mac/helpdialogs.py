@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""使用说明窗口（分路线标签）与更新日志窗口。"""
+"""单页使用说明窗口与更新日志窗口。"""
 
 from __future__ import annotations
 
@@ -49,24 +49,29 @@ class _Modal(tk.Toplevel):
 
 
 class HelpDialog(_Modal):
-    """使用说明：顶部标签切换 NOVA Lite / NOVA Max 两条路线，默认选中程序当前路线。"""
+    """使用说明窗口：单一固件说明（NOVA GX9 v15.4 移植版 + 可选内置胶卷库）。"""
 
-    def __init__(self, parent, app_route):
-        super().__init__(parent, "使用说明", "960x740", (720, 540))
-        self.app_route = route_mod.normalize_route(app_route)
+    def __init__(self, parent):
+        super().__init__(parent, "使用说明 · NOVA GX9", "960x740", (720, 540))
+        spec = route_mod.get()
 
-        self.route_label = tk.Label(self, text="", font=F_SMALL, fg=TEXT, bg=BG, anchor="w", justify="left")
-        self.route_label.pack(fill="x", padx=24, pady=(12, 4))
+        self.top_label = tk.Label(
+            self,
+            text="%s · %s%s" % (
+                spec.label, spec.version,
+                "  ·  已勾选内置胶卷库" if getattr(parent, "S", None) is not None and parent.S.include_luts else ""),
+            font=F_SMALL, fg=TEXT, bg=BG, anchor="w", justify="left")
+        self.top_label.pack(fill="x", padx=24, pady=(12, 4))
 
-        self.tabs = ttk.Notebook(self)
-        self.tabs.pack(fill="both", expand=True, padx=18, pady=(4, 6))
-
-        lite_page, self.lite_box = self._build_page("NOVA Lite 使用说明", "usage-lite.txt", "NOVA Lite 使用说明")
-        max_page, self.max_box = self._build_page("NOVA Max 使用说明", "usage-max.txt", "NOVA Max 使用说明")
-        self.tabs.add(lite_page, text="NOVA Lite 使用说明")
-        self.tabs.add(max_page, text="NOVA Max 使用说明")
-        self.tabs.select(1 if self.app_route == route_mod.MAX else 0)
-        self.tabs.bind("<<NotebookTabChanged>>", lambda _e: self.update_banner())
+        pad = tk.Frame(self, bg=BG)
+        pad.pack(fill="both", expand=True, padx=20, pady=(4, 6))
+        frame, self.box = text_with_scroll(pad, height=22, font=F_BODY, bg=CARD, wrap="word")
+        frame.pack(fill="both", expand=True)
+        try:
+            text = assets.asset_bytes("usage.txt").decode("utf-8-sig", errors="replace")
+        except Exception:  # noqa: BLE001
+            text = "NOVA GX9 使用说明\n\n内置说明文件缺失，请重新下载完整的应用。"
+        set_text(self.box, text)
 
         bottom = tk.Frame(self, bg=BG)
         bottom.pack(fill="x", padx=20, pady=(0, 12))
@@ -75,37 +80,12 @@ class HelpDialog(_Modal):
         self.changelog_btn.pack(side="left")
         self.close_btn = RoundedButton(bottom, "关闭", self._close, kind="primary", height=38, width=120)
         self.close_btn.pack(side="right")
-        tip = tk.Label(bottom, text="顶部标签可切换 NOVA Lite / NOVA Max 两条路线的说明。",
+        tip = tk.Label(bottom, text="Ctrl+C 可复制整段文字；底部可打开各版本更新日志。",
                        font=F_SMALL, fg=MUTED, bg=BG, anchor="w")
         tip.pack(side="left", fill="x", expand=True, padx=(12, 8))
-        self.update_banner()
-
-    def _build_page(self, title: str, res_name: str, fallback_title: str):
-        page = tk.Frame(self.tabs, bg=BG)
-        pad = tk.Frame(page, bg=BG)
-        pad.pack(fill="both", expand=True, padx=20, pady=14)
-        frame, box = text_with_scroll(pad, height=22, font=F_BODY, bg=CARD, wrap="word")
-        frame.pack(fill="both", expand=True)
-        try:
-            text = assets.asset_bytes(res_name).decode("utf-8-sig", errors="replace")
-        except Exception:  # noqa: BLE001
-            text = fallback_title + "\n\n内置说明文件缺失，请重新下载完整的应用。"
-        set_text(box, text)
-        return page, box
 
     def _open_changelog(self):
         ChangelogDialog(self).show_modal()
-
-    def update_banner(self):
-        lite_view = self.tabs.index(self.tabs.select()) == 0
-        same = (self.app_route == route_mod.LITE) == lite_view
-        spec = route_mod.get(self.app_route)
-        view_route = "NOVA Lite（本项目）" if lite_view else "NOVA Max（xwx-maker/nova 上游）"
-        self.route_label.configure(
-            text="程序当前路线：%s · %s\n正在查看：%s 使用说明%s" % (
-                spec.label, spec.version, view_route,
-                "（当前路线）" if same else "（另一条路线；切换标签不会改变程序当前路线）"))
-        self.title("使用说明 · " + ("NOVA Lite" if lite_view else "NOVA Max") + ("（当前路线）" if same else ""))
 
 
 class ChangelogDialog(_Modal):

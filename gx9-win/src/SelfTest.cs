@@ -47,15 +47,13 @@ namespace NovaGx9
                 Check("boot download target", BootDownload.TargetPath.EndsWith(Path.Combine("素材", "引导固件-修改版", Consts.BootName), StringComparison.OrdinalIgnoreCase) &&
                     BootDownload.DirectUrl.EndsWith("/v0.1.0/GX9__V15.bin", StringComparison.Ordinal), BootDownload.TargetPath);
                 Check("embedded policy script", Assets.Has(Assets.ResPolicy) && Assets.Get(Assets.ResPolicy).Length == 15743, "");
-                Check("embedded usage text", Assets.Has(Assets.ResHelp), "");
-                string liteHelp = Assets.Has(Assets.ResHelpLite) ? Encoding.UTF8.GetString(Assets.Get(Assets.ResHelpLite)) : "";
-                string maxHelp = Assets.Has(Assets.ResHelpMax) ? Encoding.UTF8.GetString(Assets.Get(Assets.ResHelpMax)) : "";
-                Check("route-specific usage texts",
-                    liteHelp.Contains("NOVA Lite") && liteHelp.Contains("LUT 浮窗 v2") &&
-                    maxHelp.Contains("NOVA Max") && maxHelp.Contains("NOVALUTS.BIN") &&
-                    liteHelp.IndexOf("固件版本：NOVA GX9 v15.4", StringComparison.Ordinal) >= 0 &&
-                    maxHelp.IndexOf("固件版本：NOVA GX9 v15.4", StringComparison.Ordinal) >= 0,
-                    "lite " + liteHelp.Length + " chars / max " + maxHelp.Length + " chars");
+                Check("embedded NOVALUTS.BIN", Assets.Has(Assets.ResLuts) &&
+                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResLuts)), Consts.LutsSha) &&
+                    Assets.Get(Assets.ResLuts).Length == Consts.LutsSize, "");
+                string helpText = Assets.Has(Assets.ResHelp) ? Encoding.UTF8.GetString(Assets.Get(Assets.ResHelp)) : "";
+                Check("embedded usage text",
+                    helpText.Contains("NOVA GX9") && helpText.Contains("NOVALUTS.BIN"),
+                    helpText.Length + " chars");
                 List<ReleaseNoteEntry> releaseNotes = ReleaseNotes.All();
                 string versions = "";
                 bool notesOk = releaseNotes.Count >= 6;
@@ -74,24 +72,23 @@ namespace NovaGx9
                     if (!found) notesOk = false;
                 }
                 Check("embedded changelog versions", notesOk, versions);
-                RouteSpec rl = RouteSpec.For(NovaRoute.Lite);
-                RouteSpec rm = RouteSpec.For(NovaRoute.Max);
-                Check("route specs (lite/max)",
-                    rl.Files.Length == 2 && rm.Files.Length == 3 &&
-                    rl.LutLimit == 96 && rm.LutLimit == 24 &&
-                    rl.FindFile(Consts.LdrName) != null && rl.FindFile(Consts.UiName) != null &&
-                    rm.FindFile(Consts.LdrName) != null && rm.FindFile(Consts.UiName) != null && rm.FindFile(Consts.LutsName) != null &&
-                    RouteSpec.MaxDownloadUrl(Consts.LutsName).EndsWith("/" + RouteSpec.MaxTag + "/" + Consts.LutsName),
-                    "lite 2 files / 96 LUT, max 3 files / 24 LUT");
-                Check("route lite payload matches embedded",
-                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResLdr)), rl.FindFile(Consts.LdrName).Sha) &&
-                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResUi)), rl.FindFile(Consts.UiName).Sha) &&
-                    Assets.Get(Assets.ResLdr).Length == rl.FindFile(Consts.LdrName).Size &&
-                    Assets.Get(Assets.ResUi).Length == rl.FindFile(Consts.UiName).Size, "");
-                Check("route hash recognition",
-                    RouteSpec.DescribeHash(RouteSpec.MaxLdrSha).Contains("NOVA Max") &&
-                    RouteSpec.DescribeHash(RouteSpec.MaxLutsSha).Contains("NOVALUTS.BIN") &&
-                    RouteSpec.DescribeHash(Consts.LdrSha).Contains("NOVA Lite") &&
+                RouteSpec spec = RouteSpec.Current;
+                Check("single firmware spec",
+                    RouteSpec.RequiredFiles.Length == 2 &&
+                    RouteSpec.FindFile(Consts.LdrName) != null && RouteSpec.FindFile(Consts.UiName) != null &&
+                    RouteSpec.FindFile(Consts.LutsName) != null &&
+                    RouteSpec.LutLimit == 96 && RouteSpec.LutLimitWithBuiltin == 40 &&
+                    RouteSpec.SlotBase(false) == 1 && RouteSpec.SlotBase(true) == 57,
+                    "2 required files + optional NOVALUTS; LUT 96 / builtin 40");
+                Check("firmware payload matches embedded",
+                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResLdr)), RouteSpec.FindFile(Consts.LdrName).Sha) &&
+                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResUi)), RouteSpec.FindFile(Consts.UiName).Sha) &&
+                    Fs.EqualsHash(Fs.Sha256Bytes(Assets.Get(Assets.ResLuts)), RouteSpec.FindFile(Consts.LutsName).Sha) &&
+                    Assets.Get(Assets.ResLdr).Length == RouteSpec.FindFile(Consts.LdrName).Size &&
+                    Assets.Get(Assets.ResUi).Length == RouteSpec.FindFile(Consts.UiName).Size, "");
+                Check("firmware hash recognition",
+                    RouteSpec.DescribeHash(Consts.LutsSha).Contains("NOVALUTS.BIN") &&
+                    RouteSpec.DescribeHash(Consts.LdrSha).Contains("NOVA GX9") &&
                     RouteSpec.DescribeHash(new string('0', 64)) == "", "");
                 int[] parsedVer;
                 string vErr;
@@ -101,12 +98,14 @@ namespace NovaGx9
                     !PayloadRules.TryParseVersion("v1.5", out parsedVer) &&
                     PayloadRules.ValidateFile(Consts.LdrName, Assets.Get(Assets.ResLdr), out vErr) &&
                     PayloadRules.ValidateFile(Consts.UiName, Assets.Get(Assets.ResUi), out vErr) &&
-                    PayloadRules.DefaultLutLimit(NovaRoute.Lite, new int[] { 15, 4 }) == 96 &&
-                    PayloadRules.DefaultLutLimit(NovaRoute.Max, new int[] { 15, 4 }) == 24, "");
+                    PayloadRules.ValidateFile(Consts.LutsName, Assets.Get(Assets.ResLuts), out vErr) &&
+                    PayloadRules.DefaultLutLimit(new int[] { 15, 4 }) == 96 &&
+                    PayloadRules.DefaultLutLimit(new int[] { 15, 3 }) == 64, "");
 
                 string extracted = Assets.EnsurePayloadExtracted();
                 Check("extract payload", File.Exists(Path.Combine(extracted, Consts.LdrName)) &&
-                    File.Exists(Path.Combine(extracted, Consts.UiName)), extracted);
+                    File.Exists(Path.Combine(extracted, Consts.UiName)) &&
+                    File.Exists(Path.Combine(extracted, Consts.LutsName)), extracted);
 
                 // ---- policy tool ----
                 string fixPath = Path.Combine(outDir, "GX9F.TXT");
@@ -181,10 +180,18 @@ namespace NovaGx9
                 Check("card cleanup", removed.Count == 1 && !File.Exists(Path.Combine(card, "NOVAUI.CFG")), string.Join(",", removed.ToArray()));
                 PayloadInfo curLiteLdr = Payload.GetLdrInfo();
                 PayloadInfo curLiteUi = Payload.GetUiInfo();
-                List<WrittenFile> written = CardOps.WriteRuntime(card);
-                Check("runtime write", written.Count == 2 &&
-                    Fs.EqualsHash(written[0].Sha, curLiteLdr.Sha) && Fs.EqualsHash(written[1].Sha, curLiteUi.Sha),
+                List<WrittenFile> written = CardOps.WriteRuntime(card, false);
+                Check("runtime write without builtin LUTs", written.Count == 2 &&
+                    Fs.EqualsHash(written[0].Sha, curLiteLdr.Sha) && Fs.EqualsHash(written[1].Sha, curLiteUi.Sha) &&
+                    !File.Exists(Path.Combine(card, Consts.LutsName)),
                     Fs.ShortHash(written[0].Sha) + " / " + Fs.ShortHash(written[1].Sha));
+                List<WrittenFile> written3 = CardOps.WriteRuntime(card, true);
+                Check("runtime write with builtin LUTs", written3.Count == 3 &&
+                    Fs.EqualsHash(written3[2].Sha, Consts.LutsSha) &&
+                    File.Exists(Path.Combine(card, Consts.LutsName)), written3.Count + " files");
+                List<WrittenFile> written2 = CardOps.WriteRuntime(card, false);
+                Check("runtime write removes old NOVALUTS when unchecked",
+                    written2.Count == 2 && !File.Exists(Path.Combine(card, Consts.LutsName)), "");
                 Fs.EnsureDir(Path.Combine(card, "LUTS"));
                 string lutPath = Path.Combine(card, "LUTS", "3.cube");
                 File.WriteAllBytes(lutPath, titled);
@@ -265,39 +272,21 @@ namespace NovaGx9
                     Check("payload fallback is embedded when no update installed",
                         Payload.GetLdrInfo().Data != null &&
                         Payload.GetLdrInfo().Source.Length > 0, Payload.GetLdrInfo().Source);
-                    Check("route lite payload resolves via route API",
-                        Payload.GetInfo(NovaRoute.Lite, Consts.LdrName).Data != null &&
-                        Payload.GetInfo(NovaRoute.Lite, Consts.UiName).Data != null &&
-                        Payload.GetInfo(NovaRoute.Lite, Consts.LutsName) == null, "");
-                    PayloadInfo maxLdr = Payload.GetInfo(NovaRoute.Max, Consts.LdrName);
-                    PayloadInfo maxUi = Payload.GetInfo(NovaRoute.Max, Consts.UiName);
-                    PayloadInfo maxLuts = Payload.GetInfo(NovaRoute.Max, Consts.LutsName);
-                    bool maxReady = maxLdr != null && maxLdr.Data != null &&
-                                    maxUi != null && maxUi.Data != null &&
-                                    maxLuts != null && maxLuts.Data != null;
-                    bool maxAllMissing = maxLdr != null && maxLdr.Data == null &&
-                                         maxUi != null && maxUi.Data == null &&
-                                         maxLuts != null && maxLuts.Data == null;
-                    Check("route max payload lookup", maxAllMissing || maxReady, maxLdr == null ? "null" : maxLdr.Source);
-                    if (maxReady)
-                    {
-                        string e1, e2, e3;
-                        Check("route max payload structure",
-                            PayloadRules.ValidateFile(Consts.LdrName, maxLdr.Data, out e1) &&
-                            PayloadRules.ValidateFile(Consts.UiName, maxUi.Data, out e2) &&
-                            PayloadRules.ValidateFile(Consts.LutsName, maxLuts.Data, out e3) &&
-                            maxLdr.Source != "内置", maxLdr.Source);
-                        string maxCard = Path.Combine(outDir, "fake-sd-max");
-                        if (Directory.Exists(maxCard)) Directory.Delete(maxCard, true);
-                        Fs.EnsureDir(maxCard);
-                        List<WrittenFile> mw = CardOps.WriteRuntime(maxCard, NovaRoute.Max);
-                        Check("route max runtime write",
-                            mw.Count == 3 &&
-                            File.Exists(Path.Combine(maxCard, Consts.LdrName)) &&
-                            File.Exists(Path.Combine(maxCard, Consts.UiName)) &&
-                            File.Exists(Path.Combine(maxCard, Consts.LutsName)),
-                            mw.Count + " files");
-                    }
+                    Check("payload resolves embedded single firmware",
+                        Payload.GetInfo(Consts.LdrName).Data != null &&
+                        Payload.GetInfo(Consts.UiName).Data != null &&
+                        Payload.GetInfo(Consts.LutsName).Data != null &&
+                        Payload.GetInfo(Consts.LutsName).Source == "内置", Payload.GetInfo(Consts.LutsName).Source);
+                    string lutsCard = Path.Combine(outDir, "fake-sd-luts");
+                    if (Directory.Exists(lutsCard)) Directory.Delete(lutsCard, true);
+                    Fs.EnsureDir(lutsCard);
+                    List<WrittenFile> lw = CardOps.WriteRuntime(lutsCard, true);
+                    Check("runtime write with NOVALUTS",
+                        lw.Count == 3 &&
+                        File.Exists(Path.Combine(lutsCard, Consts.LdrName)) &&
+                        File.Exists(Path.Combine(lutsCard, Consts.UiName)) &&
+                        File.Exists(Path.Combine(lutsCard, Consts.LutsName)),
+                        lw.Count + " files");
                 }
                 finally
                 {
@@ -309,45 +298,44 @@ namespace NovaGx9
                 try
                 {
                     if (Directory.Exists(dynRoot)) Directory.Delete(dynRoot, true);
-                    string liteDir = Path.Combine(dynRoot, "NOVA Lite v15.4");
-                    Fs.EnsureDir(liteDir);
+                    string newDir = Path.Combine(dynRoot, "NOVA GX9 v15.5");
+                    Fs.EnsureDir(newDir);
                     byte[] baseLdr = Assets.Get(Assets.ResLdr);
-                    byte[] marker = Encoding.ASCII.GetBytes("v15.4\0");
+                    byte[] marker = Encoding.ASCII.GetBytes("v15.5\0");
                     byte[] dynLdr = new byte[baseLdr.Length + marker.Length];
                     Array.Copy(baseLdr, dynLdr, baseLdr.Length);
                     Array.Copy(marker, 0, dynLdr, baseLdr.Length, marker.Length);
                     int dl = dynLdr.Length;
                     dynLdr[4] = (byte)(dl & 0xff); dynLdr[5] = (byte)((dl >> 8) & 0xff);
                     dynLdr[6] = (byte)((dl >> 16) & 0xff); dynLdr[7] = (byte)((dl >> 24) & 0xff);
-                    File.WriteAllBytes(Path.Combine(liteDir, Consts.LdrName), dynLdr);
+                    File.WriteAllBytes(Path.Combine(newDir, Consts.LdrName), dynLdr);
                     byte[] baseUi = Assets.Get(Assets.ResUi);
-                    File.WriteAllBytes(Path.Combine(liteDir, Consts.UiName), baseUi);
+                    byte[] baseLuts = Assets.Get(Assets.ResLuts);
+                    File.WriteAllBytes(Path.Combine(newDir, Consts.UiName), baseUi);
+                    File.WriteAllBytes(Path.Combine(newDir, Consts.LutsName), baseLuts);
                     string sums = Fs.Sha256Bytes(dynLdr) + "  " + Consts.LdrName + "\r\n" +
-                                  Fs.Sha256Bytes(baseUi) + "  " + Consts.UiName + "\r\n";
-                    File.WriteAllText(Path.Combine(liteDir, "SHA256SUMS.txt"), sums, new UTF8Encoding(false));
+                                  Fs.Sha256Bytes(baseUi) + "  " + Consts.UiName + "\r\n" +
+                                  Fs.Sha256Bytes(baseLuts) + "  " + Consts.LutsName + "\r\n";
+                    File.WriteAllText(Path.Combine(newDir, "SHA256SUMS.txt"), sums, new UTF8Encoding(false));
                     PayloadResolver.ExtraSearchRoots.Add(dynRoot);
                     Payload.Refresh();
                     PayloadInfo dynInfo = Payload.GetLdrInfo();
-                    Check("local payload auto-detect (Lite v15.4)",
+                    PayloadInfo dynLuts = Payload.GetLutsInfo();
+                    Check("local payload auto-detect (v15.5 + optional NOVALUTS)",
                         dynInfo.Data != null && dynInfo.Source.IndexOf("邻近目录", StringComparison.Ordinal) >= 0 &&
-                        dynInfo.Tag == "v15.4" && dynInfo.Verified && dynInfo.Size == dynLdr.Length &&
-                        RouteSpec.For(NovaRoute.Lite).LutLimit == 96,
-                        dynInfo.Source + " · " + dynInfo.Tag + " · LUT " + RouteSpec.For(NovaRoute.Lite).LutLimit);
+                        dynInfo.Tag == "v15.5" && dynInfo.Verified && dynInfo.Size == dynLdr.Length &&
+                        dynLuts.Data != null && dynLuts.Size == Consts.LutsSize &&
+                        RouteSpec.Current.Version == "NOVA GX9 v15.5 移植版",
+                        dynInfo.Source + " · " + dynInfo.Tag + " · " + RouteSpec.Current.Version);
 
-                    string maxDir = Path.Combine(dynRoot, "NOVA Max v15.4");
-                    Fs.EnsureDir(maxDir);
-                    File.WriteAllBytes(Path.Combine(maxDir, Consts.LdrName), dynLdr);
-                    File.WriteAllBytes(Path.Combine(maxDir, Consts.UiName), baseUi);
-                    byte[] nl = new byte[8 + 2212];
-                    nl[0] = (byte)'N'; nl[1] = (byte)'L'; nl[2] = (byte)'U'; nl[3] = (byte)'T';
-                    nl[4] = 1; nl[5] = 0; nl[6] = 2212 & 0xff; nl[7] = (2212 >> 8) & 0xff;
-                    File.WriteAllBytes(Path.Combine(maxDir, Consts.LutsName), nl);
+                    // 旧上游 Max 目录名应被忽略，避免未移植版覆盖本项目固件
+                    string legacyMax = Path.Combine(dynRoot, "NOVA Max v15.9");
+                    Fs.EnsureDir(legacyMax);
+                    File.WriteAllBytes(Path.Combine(legacyMax, Consts.LdrName), dynLdr);
+                    File.WriteAllBytes(Path.Combine(legacyMax, Consts.UiName), baseUi);
+                    File.WriteAllBytes(Path.Combine(legacyMax, Consts.LutsName), baseLuts);
                     Payload.Refresh();
-                    PayloadInfo maxDyn = Payload.GetInfo(NovaRoute.Max, Consts.LdrName);
-                    Check("local payload auto-detect (Max v15.4)",
-                        maxDyn.Data != null && maxDyn.Source.IndexOf("邻近目录", StringComparison.Ordinal) >= 0 &&
-                        maxDyn.Tag == "v15.4" && RouteSpec.For(NovaRoute.Max).LutLimit == 24,
-                        maxDyn.Source + " · " + maxDyn.Tag);
+                    Check("legacy Max dir ignored", !Payload.GetLdrInfo().Source.Contains("NOVA Max"), Payload.GetLdrInfo().Source);
                 }
                 finally
                 {
@@ -355,8 +343,10 @@ namespace NovaGx9
                     Payload.Refresh();
                     try { if (Directory.Exists(dynRoot)) Directory.Delete(dynRoot, true); } catch { }
                 }
-                Check("payload refresh restores embedded Lite",
-                    Payload.GetLdrInfo().Source == "内置" && RouteSpec.For(NovaRoute.Lite).LutLimit == 96,
+                Check("payload refresh restores embedded firmware",
+                    Payload.GetLdrInfo().Source == "内置" &&
+                    Payload.GetLutsInfo().Source == "内置" &&
+                    RouteSpec.Current.Version == Consts.NovaVersion,
                     Payload.GetLdrInfo().Source);
 
                 // ---- LUT title naming rules (25-byte UTF-8, -2/-3 disambiguation) ----
@@ -496,9 +486,9 @@ namespace NovaGx9
                 Thread.Sleep(150);
                 InstallMode[] modes = new InstallMode[] { InstallMode.Upgrade, InstallMode.FirstInstall, InstallMode.Probe, InstallMode.Restore };
                 WalkPreview(f, modes, "preview", "", outDir);
-                f.PreviewSelectRoute(NovaRoute.Max);
+                f.PreviewSelectIncludeLuts(true);
                 Application.DoEvents();
-                WalkPreview(f, modes, "previewmax", "max ", outDir);
+                WalkPreview(f, modes, "previewluts", "builtin-luts ", outDir);
                 f.Close();
             }
         }
@@ -655,7 +645,7 @@ namespace NovaGx9
                 }
                 try
                 {
-                    using (HelpDialog hd = new HelpDialog(f.S.Route))
+                    using (HelpDialog hd = new HelpDialog())
                     {
                         hd.Show();
                         Application.DoEvents();

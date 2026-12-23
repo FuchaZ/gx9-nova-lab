@@ -1,7 +1,7 @@
 # 安装、升级与用卡（现行）
 
 > 状态：**现行**（2026-12-23 更新）。普通用户优先使用 [`gx9-win/`](../../gx9-win/README.md) 的 Windows 安装助手；
-> 分路线完整说明见 [`gx9-win/res/usage-lite.txt`](../../gx9-win/res/usage-lite.txt) / [`usage-max.txt`](../../gx9-win/res/usage-max.txt)。
+> 完整说明见 [`gx9-win/res/usage.txt`](../../gx9-win/res/usage.txt)。
 
 ## 1. 两层部署
 
@@ -42,12 +42,12 @@
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 ```
 
-- 双路线：NOVA Lite（本项目，内置 v15.4，LUT 上限 96）/ NOVA Max（上游最新 Release 三件套，LUT 上限默认 24）。
-- 动态更新：本地目录自动识别最高有效版本；工具箱「自动更新」可在线检查/下载各自最新 Release；启动自动更新可同时检查两条路线。
+- 单一固件 NOVA GX9 v15.4 移植版；开始页可选是否同时写入内置胶卷库 NOVALUTS.BIN（56 款）：不勾选写 2 个运行文件（自定义 LUT 最多 96），勾选写 3 个文件（56 内置 + 最多 40 自定义，槽位 57–96）。
+- 动态更新：本地目录自动识别最高有效版本（忽略旧 max/xwx/upstream 目录）；工具箱「自动更新」检查/下载本项目最新 Release；启动自动更新也会检查。
 - 首次安装/升级/恢复原厂向导、引导固件一键下载/探测/手动选择、写前备份、写后读回校验、失败回滚。
 - 使用说明与「关于」（含两个 GitHub 地址与 @JQK 致谢）见 [`gx9-win/README.md`](../../gx9-win/README.md)。
 
-macOS 版（与 Windows 1.5.1 对齐，双路线/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
+macOS 版（与 Windows 1.6.0 对齐，单固件/可选内置胶卷库/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
 
 ```bash
 python gx9-mac/gx9_mac.py --selftest out/mac-selftest

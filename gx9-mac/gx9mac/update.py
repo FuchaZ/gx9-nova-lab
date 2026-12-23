@@ -1,10 +1,9 @@
 # -*- coding: utf-8 -*-
-"""自动更新：按路线检查 GitHub 最新 Release，下载并校验运行卡载荷。
+"""自动更新：检查本项目 GitHub 最新 Release，下载并校验运行卡载荷。
 
-只更新运行卡载荷（Lite：GX9LDR.BIN / NOVAUI.BIN；Max：再加 NOVALUTS.BIN）；
+只更新运行卡载荷（必选 GX9LDR.BIN / NOVAUI.BIN；若 Release 同时提供 NOVALUTS.BIN 也会校验更新）；
 不替换应用本身，也不下载 102 MB 引导固件。
-更新格式与 gx9-win 完全一致：<更新目录>/payload/*.BIN + active.txt（Lite），
-<更新目录>/nova-max/*.BIN + active.txt（Max）。
+更新格式与 gx9-win 完全一致：<更新目录>/payload/*.BIN + <更新目录>/active.txt。
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ from . import assets, consts, payload as payload_mod, route as route_mod
 from .fsutil import ToolError, ensure_dir, equals_hash, format_size, sha256_bytes, short_hash
 
 API_LATEST = "https://api.github.com/repos/FuchaZ/gx9-nova-lab/releases/latest"
-API_LATEST_MAX = "https://api.github.com/repos/xwx-maker/nova/releases/latest"
 REPO_URL = consts.PROJECT_URL
 USER_AGENT = "NovaGx9Assistant/" + consts.APP_VERSION + " (+" + REPO_URL + ")"
 
@@ -92,15 +90,12 @@ def find_asset(rel: dict, name: str):
 
 
 def check_latest(route=None) -> dict:
-    route = route_mod.normalize_route(route)
-    url = API_LATEST_MAX if route == route_mod.MAX else API_LATEST
-    raw = _http_get(url)
+    raw = _http_get(API_LATEST)
     try:
         data = json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as ex:
         raise ToolError("GitHub 返回的数据无法解析：%s" % ex)
     rel = {
-        "route": route,
         "tag": str(data.get("tag_name") or ""),
         "name": str(data.get("name") or ""),
         "html_url": str(data.get("html_url") or ""),
@@ -159,13 +154,12 @@ def _version_cmp(a, b) -> int:
     return 0
 
 
-def is_update_available(route, rel: dict) -> tuple[bool, str]:
-    route = route_mod.normalize_route(route)
-    spec = route_mod.get(route)
+def is_update_available(rel: dict, route=None) -> tuple[bool, str]:
+    spec = route_mod.get()
     for f in spec.files:
         if find_asset(rel, f.name) is None:
-            return False, "最新 Release 里没有找到 %s，无法自动更新 %s 运行文件。" % (f.name, spec.label)
-    cur_ldr = payload_mod.get_info(route, consts.LDR_NAME)
+            return False, "最新 Release 里没有找到 %s，无法自动更新运行文件。" % f.name
+    cur_ldr = payload_mod.get_info(consts.LDR_NAME)
     cur_tag = cur_ldr.tag if cur_ldr else ""
     rel_v = _tag_version(rel.get("tag", ""))
     cur_v = _tag_version(cur_tag)
@@ -178,7 +172,7 @@ def is_update_available(route, rel: dict) -> tuple[bool, str]:
         a = find_asset(rel, f.name)
         if a and a.get("sha"):
             any_known = True
-            pi = payload_mod.get_info(route, f.name)
+            pi = payload_mod.get_info(f.name)
             if pi is None or not equals_hash(pi.sha, a["sha"]):
                 different = True
     if not any_known and rel.get("tag") != cur_tag:
@@ -189,17 +183,20 @@ def is_update_available(route, rel: dict) -> tuple[bool, str]:
     return True, "发现新版本 %s：%s" % (rel.get("tag", ""), rel.get("name", ""))
 
 
-def download_payload(route, rel: dict, status=None) -> str:
-    route = route_mod.normalize_route(route)
-    spec = route_mod.get(route)
-    for f in spec.files:
+def download_payload(rel: dict, status=None, route=None) -> str:
+    spec = route_mod.get()
+    targets = list(spec.files)
+    for f in targets:
         if find_asset(rel, f.name) is None:
-            raise ToolError("Release 里没有找到 %s，无法自动更新 %s。" % (f.name, spec.label))
+            raise ToolError("Release 里没有找到 %s，无法自动更新。" % f.name)
+    luts_asset = find_asset(rel, spec.luts.name) if spec.luts is not None else None
     need_sums = False
-    for f in spec.files:
+    for f in targets:
         a = find_asset(rel, f.name)
         if not a.get("sha") or len(a["sha"]) != 64:
             need_sums = True
+    if luts_asset is not None and (not luts_asset.get("sha") or len(luts_asset["sha"]) != 64):
+        need_sums = True
     sums_text = ""
     if need_sums:
         sums_asset = find_asset(rel, "SHA256SUMS.txt")
@@ -211,33 +208,40 @@ def download_payload(route, rel: dict, status=None) -> str:
 
     datas: dict[str, bytes] = {}
     shas: dict[str, str] = {}
-    for f in spec.files:
-        a = find_asset(rel, f.name)
+    items = [(f.name, find_asset(rel, f.name)) for f in targets]
+    if luts_asset is not None:
+        items.append((spec.luts.name, luts_asset))
+    for name, a in items:
         sha = _expected_sha(rel, a, sums_text)
         if len(sha) != 64:
-            raise ToolError("无法取得 %s 的 SHA-256 校验值，已停止自动更新。" % f.name)
+            raise ToolError("无法取得 %s 的 SHA-256 校验值，已停止自动更新。" % name)
         if status:
-            status("下载 %s …" % f.name)
+            status("下载 %s …" % name)
         data = _http_download(a["url"])
         if not equals_hash(sha256_bytes(data), sha):
-            raise ToolError("%s 下载后 SHA-256 与 Release 不一致，已拒绝写入更新目录。" % f.name)
-        ok, err = payload_mod.validate_file(f.name, data)
+            raise ToolError("%s 下载后 SHA-256 与 Release 不一致，已拒绝写入更新目录。" % name)
+        ok, err = payload_mod.validate_file(name, data)
         if not ok:
-            raise ToolError("%s 下载后结构校验失败：%s" % (f.name, err))
-        datas[f.name] = data
-        shas[f.name] = sha
+            raise ToolError("%s 下载后结构校验失败：%s" % (name, err))
+        datas[name] = data
+        shas[name] = sha
 
     root = assets.update_root()
-    payload_dir = ensure_dir(root / ("nova-max" if route == route_mod.MAX else "payload"))
-    for f in spec.files:
-        tmp = payload_dir / (f.name + ".tmp")
-        dst = payload_dir / f.name
-        tmp.write_bytes(datas[f.name])
-        if dst.exists():
-            dst.unlink()
-        tmp.replace(dst)
+    payload_dir = ensure_dir(root / "payload")
+    for f in targets:
+        _write_file(payload_dir, f.name, datas[f.name])
+    if spec.luts is not None:
+        if spec.luts.name in datas:
+            _write_file(payload_dir, spec.luts.name, datas[spec.luts.name])
+        else:
+            stale = payload_dir / spec.luts.name
+            try:
+                if stale.is_file():
+                    stale.unlink()
+            except OSError:
+                pass
     rel_ver = _tag_version(rel.get("tag", ""))
-    lut_limit = payload_mod.default_lut_limit(route, list(rel_ver) if rel_ver else None)
+    lut_limit = payload_mod.default_lut_limit(list(rel_ver) if rel_ver else None)
     lines = [
         "tag=" + rel.get("tag", ""),
         "name=" + (rel.get("name", "") or "").replace("\r", " ").replace("\n", " "),
@@ -245,29 +249,30 @@ def download_payload(route, rel: dict, status=None) -> str:
         "updated=" + time.strftime("%Y-%m-%d %H:%M:%S"),
         "lut_limit=%d" % lut_limit,
     ]
-    for f in spec.files:
+    for f in targets + ([spec.luts] if spec.luts is not None and spec.luts.name in datas else []):
         key = payload_mod.file_key(f.name)
         lines.append("%s_sha=%s" % (key, shas[f.name]))
         lines.append("%s_size=%d" % (key, len(datas[f.name])))
-    active_path = (payload_dir / "active.txt") if route == route_mod.MAX else (root / "active.txt")
+    active_path = root / "active.txt"
     active_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     payload_mod.refresh()
-    parts = ["已下载并校验 %s %s 运行文件：" % (spec.label, rel.get("tag", ""))]
-    for f in spec.files:
-        parts.append("%s  %s（%s）" % (f.name, short_hash(shas[f.name]), format_size(len(datas[f.name]))))
+    parts = ["已下载并校验 %s 运行文件：" % rel.get("tag", "")]
+    for name in datas:
+        parts.append("%s  %s（%s）" % (name, short_hash(shas[name]), format_size(len(datas[name]))))
     parts.append("保存位置：" + str(payload_dir))
     parts.append("后续写入 SD 卡会自动使用这套已校验的新载荷。")
     return "\n".join(parts)
 
 
-def download_max_payload(status=None) -> str:
-    """下载上游 xwx-maker/nova 最新 Release 的 NOVA Max 三件套（动态 tag/资产哈希）。"""
-    rel = check_latest(route_mod.MAX)
-    return download_payload(route_mod.MAX, rel, status)
+def _write_file(dir_path: Path, name: str, data: bytes) -> None:
+    tmp = dir_path / (name + ".tmp")
+    dst = dir_path / name
+    tmp.write_bytes(data)
+    if dst.exists():
+        dst.unlink()
+    tmp.replace(dst)
 
 
 def active_tag(route=None) -> str:
-    route = route_mod.normalize_route(route)
-    ldr = payload_mod.get_info(route, consts.LDR_NAME)
-    return (ldr.tag if ldr and ldr.tag else
-            (consts.EMBEDDED_RELEASE_TAG if route == route_mod.LITE else route_mod.MAX_TAG))
+    ldr = payload_mod.get_info(consts.LDR_NAME)
+    return ldr.tag if ldr and ldr.tag else consts.EMBEDDED_RELEASE_TAG

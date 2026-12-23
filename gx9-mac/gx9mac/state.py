@@ -26,7 +26,7 @@ class InstallMode:
 class AppState:
     def __init__(self):
         self.mode = InstallMode.UNSET
-        self.route = "lite"
+        self.include_luts = False
         self.disclaimer = False
         self.preview = False
 

@@ -2,7 +2,7 @@
 
 > **项目官方 Windows 安装工具**（`gx9-win/`），取代旧版工具（已归档到 [`../archive/legacy-tools/`](../archive/legacy-tools/README.md)）。
 
-版本：1.5.1
+版本：1.6.0
 适用：Windows 10 / 11（x64）
 产物：单文件 `NOVA GX9 固件刷入助手.exe`（.NET Framework 4.x WinForms，无 Python / Node 运行时依赖）
 
@@ -10,20 +10,19 @@
 
 ---
 
-## 0. 动态载荷更新（两条路线均可免重编助手更新）
+## 0. 单一固件 + 可选内置胶卷库 / 动态载荷更新（免重编助手）
 
-- **开始页选择固件路线：`NOVA Lite`（本项目，默认）/ `NOVA Max`（xwx-maker/nova 上游）**：
-  - 两条路线底包相同（引导固件、EEPROM、解锁步骤一致），只互换 SD 卡根运行文件；可随时切换路线重新写入运行卡（自动备份旧文件，保留 `GX9CFG.BIN` 与 `LUTS`）。
-  - **自动识别本地新版本**：`PayloadResolver` 在程序所在目录（向下 2 层）、上级目录（向下 1 层）、当前目录（向下 1 层）查找包含路线所需文件的文件夹，按结构校验（GXLD/NVUI/NLUT 头与大小）+ 可选 `SHA256SUMS.txt` 校验，自动选择版本号最高的有效载荷；文件夹可放可选 `version.txt`（`version=` / `tag=` / `lut_limit=`）。当前路线实际版本、标签、LUT 上限会同步显示在标题/检查文件/说明/报告里。
-  - **在线更新**：工具箱「自动更新」可选择 NOVA Lite / NOVA Max，查询各自 GitHub 最新 Release 并动态读取 tag 与资产 SHA-256（asset digest 或 `SHA256SUMS.txt`），下载校验后缓存到 `更新\payload\` / `更新\nova-max\`；启动时勾选自动更新会同时检查两条路线。不替换 exe，也不下载引导固件。
-  - `NOVA Lite`：内置基线 `GX9LDR.BIN`（149,492 B / `ce195dbf…`，v15.4 移植版）+ `NOVAUI.BIN`（219,808 B / `c6ecfb51…`），直接 `.cube` 最多 96 个。
-  - `NOVA Max`：不内嵌，支持本地目录三件套（GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN）自动识别，或从上游 `xwx-maker/nova` 最新 Release 动态下载校验；LUT 上限默认 24。
-  - 卡根互换：Lite 写 2 个文件并清理旧 `NOVALUTS.BIN`；Max 写 3 个文件；先备份、逐个读回校验、失败回滚。
-  - 自定义 LUT：Lite 槽位写入 `LUTS\N.cube` + TITLE 改名；Max 按上游规则原名直写 `LUTS\<原名>.cube`（最多 24 个，不做 TITLE 改写，可在相机内用 Fn1 重命名）。
-  - 验收页、完成报告、哈希识别、`/uitest` 预览走查与 `/selftest`（路线规格/动态识别/写卡）均按路线区分。
-  - **路线分开的使用说明**：顶栏「使用说明」打开分路线窗口，默认显示开始页当前所选路线的完整说明（`res\usage-lite.txt` / `res\usage-max.txt`），顶部两个标签可随时切换 NOVA Lite / NOVA Max，并显示程序当前路线与正在查看的路线；`assets\使用说明.txt` 与 `res\usage.txt` 保留为两条路线合并版（带清晰分隔）供分发包阅读。
-  - **内置各版本更新日志**：工具箱新增「更新日志」标签（左侧版本列表 v12.0 / v14.1 / v15.0 / v15.0.1 / v15.2 / v15.3 / v15.4，右侧 RichTextBox），说明窗口底部和「关于」页也可打开独立窗口；内容来自 `res\changelog.txt`（离线嵌入，汇总仓库内各版本 RELEASE_NOTES / CHANGELOG 事实）。
-  - 界面适配：开始页选项「从来没有装过（首次安装）」排第一、「已经装过 NOVA」去除“推荐”；正文卡片/按钮/列表随窗口宽度自适应（最大化时按比例横向拉伸填满正文区，恢复窗口时还原；OptionCard、状态 Pill、LUT 列表列宽同步自适应）。
+- **统一固件（不再分 NOVA Lite / NOVA Max 路线）**：NOVA GX9 v15.4 移植版；开始页只有一个安装选项：
+  「同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）」（默认不勾选）。
+  - 不勾选：写入 `GX9LDR.BIN` + `NOVAUI.BIN`（2 个文件），不写入 `NOVALUTS.BIN` 并清理卡根旧文件；自定义 LUT 最多 96 个（槽位 1–96）。
+  - 勾选：写入 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（3 个文件）；56 款内置 + 最多 40 个自定义 LUT（自定义槽位 57–96）。
+  - `NOVALUTS.BIN` 已内置于 exe（`res\NOVALUTS.BIN`，721,120 B / `bd14acf9…`），与运行文件一起校验，无需另外下载。
+- **自动识别本地新版本**：`PayloadResolver` 在程序所在目录（向下 2 层）、上级目录（向下 1 层）、当前目录（向下 1 层）查找含 `GX9LDR.BIN` + `NOVAUI.BIN` 的文件夹（同目录有 `NOVALUTS.BIN` 时一并采用，否则回退内置），按结构校验（GXLD/NVUI/NLUT 头与大小）+ 可选 `SHA256SUMS.txt` 校验，自动选择版本号最高的有效载荷；文件夹可放可选 `version.txt`（`version=` / `tag=` / `lut_limit=`）。名称带 `max`/`xwx`/`upstream` 的旧上游路线目录会被忽略。
+- **在线更新**：工具箱「自动更新」查询本项目（`FuchaZ/gx9-nova-lab`）GitHub 最新 Release，动态读取 tag 与资产 SHA-256（asset digest 或 `SHA256SUMS.txt`），下载校验后缓存到 `更新\payload\`（`active.txt` 记录校验值）；Release 若附带 `NOVALUTS.BIN` 也会校验更新。启动时勾选自动更新会检查。不替换 exe，也不下载引导固件。
+- **自定义 LUT**：统一槽位写入 `LUTS\N.cube` + TITLE 改名（25 UTF-8 字节截断、重名自动 -2/-3）；不写入内置库时槽位 1–96，写入内置库时自定义槽位 57–96（最多 40 个）。旧的 `.S5L` 仍可读取。
+- **使用说明**：顶栏「使用说明」为单页 `res\usage.txt`（不再有 Lite/Max 两个标签）；`assets\使用说明.txt` 同步 `res\usage.txt` 后编译。
+- **内置各版本更新日志**：工具箱「更新日志」标签（左侧版本列表 v12.0 / v14.1 / v15.0 / v15.0.1 / v15.2 / v15.3 / v15.4，右侧 RichTextBox），说明窗口底部和「关于」页也可打开独立窗口；内容来自 `res\changelog.txt`。
+- **界面适配**：开始页选项与安装选项、正文卡片/按钮/列表随窗口宽度自适应；`/selftest` 与 `/uitest` 覆盖单固件、可选内置库、旧 Max 目录忽略与预览走查。
 
 ### 1.4.0 内容
 
@@ -67,11 +66,11 @@ NOVA GX9 源码工程\
       PolicyTool.cs         gx9_setpolicy.py 的 C# 移植（EEPROM policy 解析/校验/解锁版生成）
       CubeFile.cs           .cube 读取校验、TITLE 写入（WithTitle）、卡片文件名规则、LutRecord
       LutNaming.cs          机内名称规则（默认 TITLE/文件名、25 字节截断、重名 -2/-3）
-      Route.cs              固件路线规格（NOVA Lite / Max 文件清单、哈希、LUT 上限、下载地址）
+      Route.cs              单固件规格（必选 LDR/UI + 可选 NOVALUTS，哈希/LUT 上限/槽位）
       CardDrive.cs          磁盘检测、备份/清理、LUT 计数与编号槽位、EEPROM 文件查找
-      AppState.cs           向导状态、内置资源、引导固件 / LUT 文件夹 / NOVA Max 附近分发目录定位
+      AppState.cs           向导状态（含 IncludeLuts）、内置资源、引导固件 / LUT 文件夹定位
       Safety.cs             只读选卡检查、卷身份绑定、CardTx 事务（备份/校验/回滚/恢复）、白名单
-      Update.cs             运行载荷（路线感知：Lite 自动更新 / Max 下载缓存）+ GitHub Release 更新
+      Update.cs             运行载荷（单固件动态解析）+ GitHub Release 更新
       BootDownload.cs       修改版引导固件一键下载 + 大小/SHA-256 校验
     UI\
       Theme.cs              配色、字体、圆角按钮/卡片/侧边栏/顶栏/底栏
@@ -80,18 +79,17 @@ NOVA GX9 源码工程\
       Pages1.cs             开始、选卡、检查文件、备份、写入运行文件
       Pages2.cs             自定义 LUT、相机验收、完成、EEPROM 备份、解锁策略、刷写引导固件
       RestorePage.cs        恢复原厂（卸载 NOVA）
-      HelpDialogs.cs        分路线使用说明窗口（HelpDialog）+ 更新日志窗口（ChangelogDialog）
+      HelpDialogs.cs        单页使用说明窗口（HelpDialog）+ 更新日志窗口（ChangelogDialog）
       Tools.cs              工具箱（EEPROM 解锁 / 文件校验 / 原始脚本 / 备份恢复 / 自动更新 / 更新日志 / 关于）与文本对话框
   res\                      编译时嵌入 exe 的资源
-    GX9LDR.BIN              118,372 B / 26f1ac35…（v15.2 移植版）
-    NOVAUI.BIN              135,022 B / ea9d8d8e…
+    GX9LDR.BIN              149,492 B / ce195dbf…（v15.4 移植版 + 96 槽）
+    NOVAUI.BIN              219,808 B / c6ecfb51…（v15.4 UI/字库）
+    NOVALUTS.BIN            721,120 B / bd14acf9…（可选内置胶卷库 56 款）
     gx9_setpolicy.py        EEPROM 解锁脚本
-    usage.txt               两条路线合并版使用说明（= assets\使用说明.txt）
-    usage-lite.txt          NOVA Lite 路线独立说明
-    usage-max.txt           NOVA Max 路线独立说明
+    usage.txt               单页使用说明（= assets\使用说明.txt）
     changelog.txt           各版本更新日志（v12.0–v15.4）
   assets\
-    使用说明.txt            发布包里的用户说明（两条路线完整内容；改完同步 res\usage.txt 再编译）
+    使用说明.txt            发布包里的用户说明（改完同步 res\usage.txt 再编译）
   tools\
     package-dist.ps1        从原始素材 zip 组装发布包（含 校验.txt）
     make_icon.py            可选：重新生成图标（需要 Python 3 + Pillow）
@@ -184,7 +182,7 @@ Start-Process $exe -ArgumentList '/uitest', '"' + (Resolve-Path .\test-uitest) +
 | 写卡、备份、清理、LUT 槽位 | `src\Core\CardDrive.cs`、`src\Core\Safety.cs` |
 | 自动更新 | `src\Core\Update.cs` |
 | 自测项 | `src\SelfTest.cs` |
-| 帮助窗口内容 | `res\usage-lite.txt`（NOVA Lite）、`res\usage-max.txt`（NOVA Max）；合并版 `assets\使用说明.txt` 同步 `res\usage.txt` 后编译 |
+| 帮助窗口内容 | `res\usage.txt`（单页）；`assets\使用说明.txt` 同步 `res\usage.txt` 后编译 |
 | 各版本更新日志 | `res\changelog.txt`（`## 版本 · 标题` 分块；`Core\ReleaseNotes.cs` 解析，工具箱「更新日志」标签 / 说明窗口 / 关于页查看） |
 | 配色/按钮/顶栏 | `src\UI\Theme.cs` |
 

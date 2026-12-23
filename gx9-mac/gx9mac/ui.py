@@ -184,9 +184,10 @@ class AssistantApp(tk.Tk):
 
     def update_header_version(self):
         try:
-            spec = route_mod.get(self.S.route)
+            spec = route_mod.get()
             tag = (" · " + spec.tag) if spec.tag else ""
-            text = "v%s  ·  %s%s  ·  macOS" % (consts.APP_VERSION, spec.label, tag)
+            opts = "  ·  含内置胶卷库" if self.S.include_luts else ""
+            text = "v%s  ·  %s%s%s  ·  macOS" % (consts.APP_VERSION, spec.label, tag, opts)
             if self.S.preview:
                 text += "  ·  预览模式（不写卡）"
             self.header_sub.configure(text=text)
@@ -330,13 +331,22 @@ class AssistantApp(tk.Tk):
         i = self.flow.index("eeprom") if "eeprom" in self.flow else 0
         self.go(i)
 
-    # ---------------------------------------------------------------- 路线 / 预览
+    # ---------------------------------------------------------------- 安装选项 / 预览
 
-    def set_route(self, route):
-        route = route_mod.normalize_route(route)
-        if self.S.route == route:
+    def _preview_luts(self):
+        base = route_mod.get().slot_base(self.S.include_luts)
+        return [
+            {"name": "Kodak 2383.cube", "slot": base, "title": "Kodak 2383",
+             "output_path": "/Volumes/LUMIX/LUTS/%d.cube" % base, "sha": "preview", "size": 4096},
+            {"name": "Portra400.cube", "slot": base + 1, "title": "Portra400",
+             "output_path": "/Volumes/LUMIX/LUTS/%d.cube" % (base + 1), "sha": "preview", "size": 4096},
+        ]
+
+    def set_include_luts(self, value):
+        value = bool(value)
+        if bool(self.S.include_luts) == value:
             return
-        self.S.route = route
+        self.S.include_luts = value
         self.S.runtime_written = False
         self.S.written.clear()
         self.S.luts.clear()
@@ -345,16 +355,20 @@ class AssistantApp(tk.Tk):
         self.S.verify_hud = False
         if self.S.preview:
             self.S.runtime_written = True
-            self.seed_written_for_route(self.S.card.root if self.S.card else "/Volumes/LUMIX")
+            self.seed_written(self.S.card.root if self.S.card else "/Volumes/LUMIX")
+            self.S.luts = self._preview_luts()
             self.S.verify_menu = True
             self.S.verify_lut = True
             self.S.verify_hud = True
         self.update_header_version()
 
-    def seed_written_for_route(self, root: str):
+    def seed_written(self, root: str):
         self.S.written.clear()
-        spec = route_mod.get(self.S.route)
-        for f in spec.files:
+        spec = route_mod.get()
+        files = list(spec.files)
+        if self.S.include_luts and spec.luts is not None:
+            files.append(spec.luts)
+        for f in files:
             self.S.add_written(str(Path(root) / f.name), f.sha, f.name, f.size)
 
     @staticmethod
@@ -385,13 +399,8 @@ class AssistantApp(tk.Tk):
         self.S.firmware_flashed = True
         self.S.firmware_target_name = consts.boot_name(self.S.japan_model)
         self.S.runtime_written = True
-        self.seed_written_for_route(self.S.card.root)
-        self.S.luts = [
-            {"name": "Kodak 2383.cube", "slot": 1, "title": "Kodak 2383",
-             "output_path": "/Volumes/LUMIX/LUTS/1.cube", "sha": "preview", "size": 4096},
-            {"name": "Portra400.cube", "slot": 2, "title": "Portra400",
-             "output_path": "/Volumes/LUMIX/LUTS/2.cube", "sha": "preview", "size": 4096},
-        ]
+        self.seed_written(self.S.card.root)
+        self.S.luts = self._preview_luts()
         self.S.verify_menu = True
         self.S.verify_lut = True
         self.S.verify_hud = True
@@ -404,8 +413,8 @@ class AssistantApp(tk.Tk):
         self.build_flow()
         self.go(0)
 
-    def preview_select_route(self, route):
-        self.set_route(route)
+    def preview_select_include_luts(self, value):
+        self.set_include_luts(value)
         self.build_flow()
         self.go(0)
 
@@ -417,7 +426,7 @@ class AssistantApp(tk.Tk):
 
     def show_help(self):
         from .helpdialogs import HelpDialog
-        HelpDialog(self, self.S.route).show_modal()
+        HelpDialog(self).show_modal()
 
     def show_changelog(self):
         from .helpdialogs import ChangelogDialog
@@ -434,15 +443,13 @@ class AssistantApp(tk.Tk):
 
         def worker():
             msgs: list[str] = []
-            for route in route_mod.ROUTES:
-                try:
-                    rel = update.check_latest(route)
-                    avail, _detail = update.is_update_available(route, rel)
-                    if not avail:
-                        continue
-                    msgs.append(update.download_payload(route, rel, None))
-                except Exception:  # noqa: BLE001
-                    continue
+            try:
+                rel = update.check_latest()
+                avail, _detail = update.is_update_available(rel)
+                if avail:
+                    msgs.append(update.download_payload(rel, None))
+            except Exception:  # noqa: BLE001
+                pass
             if not msgs:
                 return
             try:

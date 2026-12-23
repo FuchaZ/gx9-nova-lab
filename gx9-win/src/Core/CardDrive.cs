@@ -182,15 +182,16 @@ namespace NovaGx9
             return removed;
         }
 
-        public static List<WrittenFile> WriteRuntime(string root, NovaRoute route = NovaRoute.Lite)
+        public static List<WrittenFile> WriteRuntime(string root, bool includeLuts = false)
         {
-            RouteSpec spec = RouteSpec.For(route);
             List<WrittenFile> result = new List<WrittenFile>();
-            foreach (RouteFileSpec f in spec.Files)
+            List<RouteFileSpec> files = new List<RouteFileSpec>(RouteSpec.RequiredFiles);
+            if (includeLuts) files.Add(RouteSpec.LutsFile);
+            foreach (RouteFileSpec f in files)
             {
-                PayloadInfo info = Payload.GetInfo(route, f.Name);
+                PayloadInfo info = Payload.GetInfo(f.Name);
                 if (info == null || info.Data == null || info.Data.Length == 0)
-                    throw new ToolException("找不到运行文件 " + f.Name + "（" + spec.Label + "），无法写入。");
+                    throw new ToolException("找不到运行文件 " + f.Name + "，无法写入。");
                 string dst = Path.Combine(root, f.Name);
                 Fs.CopyVerifyBytes(info.Data, dst);
                 WrittenFile w = new WrittenFile();
@@ -199,6 +200,15 @@ namespace NovaGx9
                 w.Sha = Fs.Sha256Bytes(info.Data);
                 w.Path = dst;
                 result.Add(w);
+            }
+            if (!includeLuts)
+            {
+                try
+                {
+                    string stale = Fs.ResolveLoose(root, Consts.LutsName);
+                    if (File.Exists(stale)) File.Delete(stale);
+                }
+                catch { }
             }
             return result;
         }

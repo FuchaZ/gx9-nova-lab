@@ -7,7 +7,7 @@ namespace NovaGx9
     static class Consts
     {
         public const string AppName = "NOVA GX9 固件刷入助手";
-        public const string AppVersion = "1.5.1";
+        public const string AppVersion = "1.6.0";
         public const string EmbeddedReleaseTag = "gx9-nova-v15.4";
         public const string NovaVersion = "NOVA GX9 v15.4 移植版（GX7MK3 兼容） + LUT 浮窗 v2";
         public const string ProjectUrl = "https://github.com/FuchaZ/gx9-nova-lab";
@@ -20,11 +20,13 @@ namespace NovaGx9
 
         public const string LdrSha = "ce195dbfcc83fecc52087f97daa2a879199d902271b8d97200f5ea8227991c3f";
         public const string UiSha = "c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7";
+        public const string LutsSha = "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8";
         public const string BootSha = "e74d9bc906cd3903207fbefec05dc2f759d2cf3f8c65ae8a55c831ad836cc918";
         public const string OfficialSha = "c08354c91d083d74b274c4884ab4f06d3f72e47ea289ea80c9685f2292f5b801";
 
         public const long LdrSize = 149492;
         public const long UiSize = 219808;
+        public const long LutsSize = 721120;
         public const long BootSize = 102538240;
 
         public const string EepromFFile = "GX9F.TXT";

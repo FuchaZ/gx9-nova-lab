@@ -16,10 +16,9 @@ $resDir = Join-Path $PSScriptRoot "res"
 $res = @(
   "/resource:$resDir\GX9LDR.BIN,res.GX9LDR.BIN",
   "/resource:$resDir\NOVAUI.BIN,res.NOVAUI.BIN",
+  "/resource:$resDir\NOVALUTS.BIN,res.NOVALUTS.BIN",
   "/resource:$resDir\gx9_setpolicy.py,res.gx9_setpolicy.py",
   "/resource:$resDir\usage.txt,res.usage.txt",
-  "/resource:$resDir\usage-lite.txt,res.usage-lite.txt",
-  "/resource:$resDir\usage-max.txt,res.usage-max.txt",
   "/resource:$resDir\changelog.txt,res.changelog.txt",
   "/resource:$resDir\demo-rom-backup-menu.jpg,res.demo-rom-backup-menu.jpg",
   "/resource:$resDir\demo-rom-backup-submenu.jpg,res.demo-rom-backup-submenu.jpg",

@@ -1,7 +1,7 @@
 # 当前状态
 
 > 状态：**现行**（2026-12-23 更新）。当前分支 `main`（已合并 v15.4 移植并推送）；固件基于上游 `nova-gx9-v15.4`，
-> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 与 macOS 安装助手 `gx9-mac/` 均已支持双路线动态更新。
+> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 与 macOS 安装助手 `gx9-mac/` 均为 v1.6.0（单一固件 + 可选内置胶卷库 NOVALUTS.BIN，动态更新）。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0. 当前版本
@@ -42,32 +42,33 @@
 |---|---|
 | `GX9LDR.BIN` | `ce195dbf…` / 149,492 B（v15.4 + 96 槽 + 包状态修复） |
 | `NOVAUI.BIN` | `c6ecfb51…` / 219,808 B（v15.4） |
-| `NOVALUTS.BIN` | 当前无（Lite 路线，自定义 LUT 可用 96 槽） |
+| `NOVALUTS.BIN` | 当前无（未写入内置胶卷库，自定义 LUT 可用 96 槽） |
 | `LUTS/` | 33 个 `.cube` |
 | `GX9CFG.BIN` / `GX9LMGR.BIN` | 保留（5,408 B / 736 B） |
 | 写入前备份 | `out/card-backup-20261223-before-v154-tool-sim/` |
 
 待做：在真机上冷启动验证 v15.4 菜单、LUT 转换/应用与 33 个 LUT 显示。
 
-## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.5.1）
+## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.6.0）
 
-- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（891,904 B / `00a4f769ee143196…`；源码工程 `gx9-win/`）。
-- 路线：
-  - **NOVA Lite**（本项目）：内置 v15.4 `GX9LDR.BIN` / `NOVAUI.BIN`，LUT 上限 96。
-  - **NOVA Max**（`xwx-maker/nova` 上游）：三件套 `GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN`，基线同步上游 **v15.4**（`nova-gx9-v15.4`），LUT 上限默认 24。
+- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（1,579,520 B / `b573a52ed3e12f01…`；源码工程 `gx9-win/`）。
+- 单一固件 NOVA GX9 v15.4 移植版：
+  - 必选 `GX9LDR.BIN` / `NOVAUI.BIN`；可选内置胶卷库 `NOVALUTS.BIN`（56 款，已内置于两平台助手）。
+  - 开始页只有一个安装选项：「同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）」。
+    - 不勾选（默认）：写 2 个运行文件、清理旧 `NOVALUTS.BIN`；自定义 LUT 最多 96（槽位 1–96）。
+    - 勾选：写 3 个文件；56 内置 + 最多 40 个自定义 LUT（自定义槽位 57–96）。
 - 动态更新：
-  - 本地目录自动识别（exe 目录向下 2 层、上级目录 1 层、当前目录 1 层；结构校验 + 可选 `SHA256SUMS.txt` / `version.txt`）；
-  - 在线查询 Lite（`FuchaZ/gx9-nova-lab`）与 Max（`xwx-maker/nova`）各自最新 GitHub Release，动态读取 tag 与 SHA-256 校验后缓存；
-  - 不替换 exe，不下载 98 MB 引导固件。
+  - 本地目录自动识别（exe 目录向下 2 层、上级目录 1 层、当前目录 1 层；结构校验 + 可选 `SHA256SUMS.txt` / `version.txt`；可选 NOVALUTS.BIN 同目录识别）；名称带 `max`/`xwx`/`upstream` 的旧上游路线目录被忽略；
+  - 在线查询本项目（`FuchaZ/gx9-nova-lab`）最新 GitHub Release，动态读取 tag 与 SHA-256 校验后缓存；不替换 exe，不下载引导固件。
 - 引导固件仍固定识别修改版哈希 `e74d9bc9…`。
-- 使用说明：`gx9-win/res/usage-lite.txt` / `usage-max.txt` / `usage.txt`；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
-- 验证：`build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）、本地 v15.4 识别、在线 Max 最新 Release 下载校验均通过。
+- 使用说明：`gx9-win/res/usage.txt` / `gx9-mac/res/usage.txt`（单页）；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
+- 验证：Windows `build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）；macOS `--selftest`（ALL CHECKS PASSED）、`--uitest`（UI TEST OK）。
 
-### macOS 安装助手 `gx9-mac/` v1.5.1
+### macOS 安装助手 `gx9-mac/` v1.6.0
 
-- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；内置 v15.4 Lite 载荷（96 槽），路线规格/载荷解析/更新/`.cube`/恢复原厂/预览/分路线说明/更新日志/关于与 `gx9-win` 1.5.1 对齐。
-- 新增 `gx9mac/route.py`、`payload.py`、`bootdownload.py`、`releasenotes.py`、`helpdialogs.py`，重写 `lut.py`（直接 `.cube`）、`update.py`、`cardops.py`、`safety.py` 逻辑与全部向导页面/工具箱；保留 macOS `/Volumes` + `diskutil` 只读卷探测与 `build-mac.sh` / `.github/workflows/build-mac.yml`。
-- 验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → **ALL CHECKS PASSED**；`python gx9-mac/gx9_mac.py --uitest out/mac-uitest` → **UI TEST OK**（Windows Python 3.13 + Tk 8.6 离线验证，50+ 截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）构建通用 `.app` 成功并通过产物自测：`NOVA-GX9-Assistant-macOS-universal2.zip` 19,457,031 B / `bc60837aa0fc24fdbeecb68da19f0795e7fdcaabb3f61dfe44d3a1d7d4f32363`（主程序/Python/Tcl/Tk 均含 x86_64+arm64）；真实 Mac/真卡实测待做。
+- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；单固件 v15.4（含内置 NOVALUTS.BIN），支持是否写入内置胶卷库选项、载荷解析/更新/`.cube`/恢复原厂/预览/更新日志/关于与 `gx9-win` 1.6.0 对齐。
+- 关键模块：`route.py`（单固件规格）、`payload.py`（必选 LDR/UI + 可选 LUTS；忽略旧 max/xwx/upstream 目录）、`update.py`（本项目最新 Release）、`lut.py`（直接 `.cube`）、`pages.py` / `dialogs.py` / `helpdialogs.py` / `ui.py`。
+- 验证：`--selftest` ALL CHECKS PASSED；`--uitest` UI TEST OK（Windows Python 3.13 + Tk 8.6 离线验证，含写入/不写入内置库与预览截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）重建产物：`NOVA-GX9-Assistant-macOS-universal2.zip` <<MAC_ZIP_SIZE>> B / `<<MAC_ZIP_SHA>>`；真实 Mac/真卡实测待做。
 
 ## 3. 已验证与待验证
 
@@ -77,7 +78,7 @@
 
 ## 4. 工作区整理（2026-12-23）
 
-- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.5.1 并取回顶层。
+- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.6.0 并取回顶层。
 - 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`。
 - `usb/` 已整合到 `tools/usb/`。
 - 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../gx9-mac/README.md`](../gx9-mac/README.md)、[`../archive/README.md`](../archive/README.md)。

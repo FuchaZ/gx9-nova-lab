@@ -535,43 +535,31 @@ namespace NovaGx9
                 {
                     PayloadInfo ldr = Payload.GetLdrInfo();
                     PayloadInfo ui = Payload.GetUiInfo();
-                    RouteSpec lite = RouteSpec.For(NovaRoute.Lite);
-                    RouteSpec max = RouteSpec.For(NovaRoute.Max);
-                    current.Text = "NOVA Lite：" + ldr.Source + " · " + ldr.Tag +
-                        "（LDR " + Fs.ShortHash(ldr.Sha) + " / UI " + Fs.ShortHash(ui.Sha) + "，LUT 上限 " + lite.LutLimit + "）" +
-                        "\r\nNOVA Max：" + Payload.MaxStatusText() + "（LUT 上限 " + max.LutLimit + "）";
+                    PayloadInfo luts = Payload.GetLutsInfo();
+                    current.Text = "当前固件：" + ldr.Source + " · " + ldr.Tag +
+                        "（LDR " + Fs.ShortHash(ldr.Sha) + " / UI " + Fs.ShortHash(ui.Sha) + "）" +
+                        "\r\n内置胶卷库（可选）：" + (luts == null ? "缺失" : luts.Source + " · " + Fs.ShortHash(luts.Sha));
                 }
                 catch (Exception ex) { current.Text = "读取当前载荷失败：" + ex.Message; }
             };
             refreshCurrent();
 
-            Label routeLbl = Lbl("更新路线：", m, S(68), S(86), false);
-            p.Controls.Add(routeLbl);
-            ComboBox routeBox = new ComboBox();
-            routeBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            routeBox.Font = T.FBody;
-            routeBox.Items.Add("NOVA Lite（本项目）");
-            routeBox.Items.Add("NOVA Max（上游 xwx-maker/nova）");
-            routeBox.SelectedIndex = main != null && main.S.Route == NovaRoute.Max ? 1 : 0;
-            routeBox.SetBounds(m + S(90), S(64), S(300), S(26));
-            p.Controls.Add(routeBox);
-
             CheckBox auto = new CheckBox();
-            auto.Text = "启动时自动检查并下载两条路线的最新运行卡载荷（需要联网）";
+            auto.Text = "启动时自动检查并下载最新运行卡载荷（需要联网）";
             auto.Font = T.FBody;
             auto.AutoSize = false;
             auto.Checked = UpdateService.AutoCheckEnabled;
-            auto.SetBounds(m, S(100), width, S(26));
+            auto.SetBounds(m, S(70), width, S(26));
             auto.CheckedChanged += delegate { UpdateService.AutoCheckEnabled = auto.Checked; };
             p.Controls.Add(auto);
 
-            Label hint = Lbl("只更新运行卡载荷（Lite：GX9LDR.BIN / NOVAUI.BIN；Max：再加 NOVALUTS.BIN），不替换 exe，也不下载引导固件。也可以把新版本文件放到程序旁/上级目录的文件夹，工具会自动识别最高版本。", m, S(128), width, false);
+            Label hint = Lbl("只更新运行卡载荷（GX9LDR.BIN / NOVAUI.BIN；Release 若附带 NOVALUTS.BIN 也会校验更新），不替换 exe，也不下载引导固件。也可以把新版本文件放到程序旁/上级目录的文件夹，工具会自动识别最高版本。", m, S(104), width, false);
             hint.Height = S(42);
             p.Controls.Add(hint);
 
-            RButton check = Btn("检查最新 Release", m, S(176), S(180), true);
-            RButton dl = Btn("下载并校验最新运行文件", m + S(192), S(176), S(240), false);
-            RButton open = Btn("打开更新目录", m + S(444), S(176), S(160), false);
+            RButton check = Btn("检查最新 Release", m, S(156), S(180), true);
+            RButton dl = Btn("下载并校验最新运行文件", m + S(192), S(156), S(240), false);
+            RButton open = Btn("打开更新目录", m + S(444), S(156), S(160), false);
             dl.Enabled = false;
             p.Controls.Add(check);
             p.Controls.Add(dl);
@@ -583,31 +571,22 @@ namespace NovaGx9
             log.ScrollBars = ScrollBars.Vertical;
             log.Font = T.FMono;
             log.BackColor = Color.White;
-            log.SetBounds(m, S(226), width, S(340));
-            log.Text = "选择路线后点击「检查最新 Release」；启动时自动更新可勾选上方选项。\r\n当前程序 v" + Consts.AppVersion + "，NOVA Lite 内置载荷 " + Consts.EmbeddedReleaseTag + "；NOVA Max 会自动检测附近文件或从上游最新 Release 获取。";
+            log.SetBounds(m, S(206), width, S(360));
+            log.Text = "点击「检查最新 Release」；启动时自动更新可勾选上方选项。\r\n当前程序 v" + Consts.AppVersion + "，内置固件载荷 " + Consts.EmbeddedReleaseTag + "；也可以把新版本两个 BIN 放到程序旁/上级目录自动识别。";
             p.Controls.Add(log);
 
             ReleaseInfo latest = null;
-            NovaRoute latestRoute = NovaRoute.Lite;
-            routeBox.SelectedIndexChanged += delegate
-            {
-                latest = null;
-                dl.Enabled = false;
-            };
             check.Click += delegate
             {
-                NovaRoute route = routeBox.SelectedIndex == 1 ? NovaRoute.Max : NovaRoute.Lite;
                 check.Enabled = false;
                 Cursor = Cursors.WaitCursor;
                 Application.DoEvents();
                 try
                 {
-                    latest = UpdateService.CheckLatest(route);
-                    latestRoute = route;
+                    latest = UpdateService.CheckLatest();
                     string detail;
-                    bool avail = UpdateService.IsUpdateAvailable(route, latest, out detail);
+                    bool avail = UpdateService.IsUpdateAvailable(latest, out detail);
                     StringBuilder sb = new StringBuilder();
-                    sb.AppendLine("更新路线：" + RouteSpec.For(route).Label);
                     sb.AppendLine("最新 Release：" + latest.Tag);
                     sb.AppendLine("名称：" + latest.Name);
                     sb.AppendLine("发布：" + latest.PublishedAt);
@@ -619,7 +598,7 @@ namespace NovaGx9
                     sb.AppendLine(detail);
                     log.Text = sb.ToString();
                     bool hasAll = true;
-                    foreach (RouteFileSpec f in RouteSpec.For(route).Files)
+                    foreach (RouteFileSpec f in RouteSpec.RequiredFiles)
                         if (latest.Find(f.Name) == null) hasAll = false;
                     dl.Enabled = avail && hasAll;
                 }
@@ -643,7 +622,7 @@ namespace NovaGx9
                 try
                 {
                     log.AppendText("\r\n开始下载并校验…\r\n");
-                    string res = UpdateService.DownloadPayload(latestRoute, latest, delegate (string s)
+                    string res = UpdateService.DownloadPayload(latest, delegate (string s)
                     {
                         log.AppendText(s + "\r\n");
                         Application.DoEvents();
@@ -729,7 +708,7 @@ namespace NovaGx9
             };
             p.Controls.Add(open);
 
-            Label tip = Lbl("NOVA Lite / NOVA Max 两条路线均可从本地目录或在线 Release 更新；内容来自仓库内各版本 RELEASE_NOTES 与 CHANGELOG。", m + S(204), S(514), Math.Max(100, width - S(204)), false);
+            Label tip = Lbl("运行卡载荷可从本地目录或在线 Release 更新；内容来自仓库内各版本 RELEASE_NOTES 与 CHANGELOG。", m + S(204), S(514), Math.Max(100, width - S(204)), false);
             tip.Font = T.FSmall;
             tip.ForeColor = T.Muted;
             tip.Height = S(36);
@@ -749,12 +728,10 @@ namespace NovaGx9
             l.SetBounds(m, S(22), S(w) - m * 2, S(430));
             l.Text =
                 Consts.AppName + "  v" + Consts.AppVersion + "\r\n\r\n" +
-                "可选两条固件路线（底包相同，只互换 SD 卡根运行文件）：\r\n" +
-                "· NOVA Lite（本项目）：" + RouteSpec.For(NovaRoute.Lite).Version + "\r\n" +
+                "固件：NOVA GX9 v15.4 移植版（单一固件）\r\n" +
                 "  GX9LDR.BIN / NOVAUI.BIN（AGPL-3.0，内置并支持本地/在线更新）\r\n" +
-                "· NOVA Max（上游 xwx-maker/nova）：" + RouteSpec.For(NovaRoute.Max).Version + "\r\n" +
-                "  GX9LDR.BIN / NOVAUI.BIN / NOVALUTS.BIN（AGPL-3.0，支持本地目录自动检测或从上游最新 Release 下载）\r\n" +
-                "适用机型：Panasonic Lumix DC-GX9 / GX7 Mark III（MC282），官方固件 Ver. 1.5\r\n\r\n" +
+                "  可选内置胶卷库 NOVALUTS.BIN（56 款，同样内置；勾选时写入卡根，不勾选则最多 96 个自定义 LUT）\r\n" +
+                "适用机型：Panasonic Lumix DC-GX9 / 日版 DC-GX7MK3（MC282），官方固件 Ver. 1.5\r\n\r\n" +
                 "GitHub 项目地址：\r\n" +
                 "· 本项目（FuchaZ）：" + Consts.ProjectUrl + "\r\n" +
                 "· 上游项目（xwx-maker/nova）：https://github.com/xwx-maker/nova/tree/nova-gx9\r\n" +

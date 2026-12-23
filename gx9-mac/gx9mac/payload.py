@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """运行载荷解析：内置 / 已下载缓存 / 邻近目录（与 gx9-win Core/PayloadResolver.cs 对齐）。
 
-按路线（NOVA Lite / NOVA Max）动态识别：
+单一固件动态识别：
+  * 必选 GX9LDR.BIN / NOVAUI.BIN；可选 NOVALUTS.BIN（同目录有则采用，否则回退内置）；
   * 结构校验（GXLD / NVUI / NLUT 头与长度），可选 SHA256SUMS.txt 完整哈希校验；
   * 版本号从 version.txt/manifest.txt、tag、目录名或二进制文本解析（忽略机身固件 v1.5）；
-  * 自动选择版本号最高的有效载荷；同版本按 非内置 > 已校验 > 路线名提示 > 修改时间 排序。
+  * 自动选择版本号最高的有效载荷；同版本按 非内置 > 已校验 > 名称提示 > 修改时间 排序；
+  * 名称带 max/xwx/upstream 的目录视为旧上游路线目录，不采用（避免旧 v15.4 上游包覆盖本项目移植版）。
 """
 
 from __future__ import annotations
@@ -35,13 +37,12 @@ class PayloadInfo:
 
 @dataclass
 class PayloadCandidate:
-    route: str
     dir: str = ""
     source: str = ""
     tag: str = ""
     version_label: str = ""
     version: list[int] | None = None
-    lut_limit: int = 64
+    lut_limit: int = 96
     verified: bool = False
     embedded: bool = False
     origin_rank: int = 0
@@ -59,8 +60,13 @@ def read_u16(b: bytes, off: int) -> int:
     return b[off] | (b[off + 1] << 8)
 
 
-def required_names(route) -> list[str]:
-    return [f.name for f in route_mod.get(route).files]
+def required_names() -> list[str]:
+    return [f.name for f in route_mod.get().files]
+
+
+def optional_names() -> list[str]:
+    spec = route_mod.get()
+    return [spec.luts.name] if spec.luts is not None else []
 
 
 def file_key(name: str) -> str:
@@ -156,11 +162,9 @@ def version_text(v) -> str:
     return s
 
 
-def default_lut_limit(route, version) -> int:
-    if route_mod.normalize_route(route) == route_mod.MAX:
-        return 24
+def default_lut_limit(version) -> int:
     if version is not None and compare_version(version, [15, 4]) >= 0:
-        return 96
+        return route_mod.LUT_LIMIT
     return 64
 
 
@@ -263,38 +267,43 @@ def _read_meta(dir_path: str | Path) -> tuple[str, str, int]:
     return version, tag, lut_limit
 
 
-def _make_version_label(route, manifest_version: str, ver) -> str:
+def _make_version_label(manifest_version: str, ver) -> str:
     if manifest_version:
         return manifest_version
     if ver is not None:
-        vt = version_text(ver)
-        if route_mod.normalize_route(route) == route_mod.MAX:
-            return "NOVA GX9 %s（xwx-maker/nova 上游版）" % vt
-        return "NOVA GX9 %s 移植版" % vt
-    if route_mod.normalize_route(route) == route_mod.MAX:
-        return "NOVA GX9 本地版本（NOVA Max）"
-    return "NOVA GX9 本地版本（NOVA Lite）"
+        return "NOVA GX9 %s 移植版" % version_text(ver)
+    return "NOVA GX9 本地版本"
 
 
-def try_load_dir(route, dir_path: str | Path) -> PayloadCandidate | None:
-    route = route_mod.normalize_route(route)
-    names = required_names(route)
+def _is_legacy_upstream_dir(leaf: str) -> bool:
+    low = (leaf or "").lower()
+    return "max" in low or "xwx" in low or "upstream" in low
+
+
+def try_load_dir(dir_path: str | Path) -> PayloadCandidate | None:
+    names = required_names()
     leaf = Path(str(dir_path).rstrip("/\\")).name
-    low_leaf = leaf.lower()
-    # 路线隔离：Lite 不采用 Max 三件套目录（含 NOVALUTS.BIN 或名称带 max/xwx/upstream）；
-    # Max 不采用明显是 Lite 的目录。
-    if route == route_mod.LITE:
-        if low_leaf and ("max" in low_leaf or "xwx" in low_leaf or "upstream" in low_leaf):
-            return None
-        if resolve_loose(dir_path, consts.LUTS_NAME).is_file():
-            return None
-    else:
-        if "lite" in low_leaf and "max" not in low_leaf:
-            return None
-    c = PayloadCandidate(route=route, dir=str(dir_path))
+    if _is_legacy_upstream_dir(leaf):
+        return None
+    c = PayloadCandidate(dir=str(dir_path))
     newest = 0.0
     for name in names:
         p = resolve_loose(dir_path, name)
+        data = _try_read(p)
+        if data is None:
+            return None
+        ok, _err = validate_file(name, data)
+        if not ok:
+            return None
+        c.files[name] = data
+        try:
+            newest = max(newest, p.stat().st_mtime)
+        except OSError:
+            pass
+    for name in optional_names():
+        p = resolve_loose(dir_path, name)
+        if not p.is_file():
+            continue
         data = _try_read(p)
         if data is None:
             return None
@@ -310,13 +319,16 @@ def try_load_dir(route, dir_path: str | Path) -> PayloadCandidate | None:
 
     sums = _read_sums(dir_path)
     sums_used = False
-    if sums:
-        if any(name.lower() in sums for name in names):
-            for name in names:
-                sha = sums.get(name.lower())
-                if not sha or not equals_hash(sha, sha256_bytes(c.files[name])):
+    if sums and any(name.lower() in sums for name in names):
+        for name in names:
+            sha = sums.get(name.lower())
+            if not sha or not equals_hash(sha, sha256_bytes(c.files[name])):
+                return None
+        for name in optional_names():
+            if name in c.files and name.lower() in sums:
+                if not equals_hash(sums[name.lower()], sha256_bytes(c.files[name])):
                     return None
-            sums_used = True
+        sums_used = True
 
     mver, mtag, mlut = _read_meta(dir_path)
     ver = try_parse_version(mver) or try_parse_version(mtag) or try_parse_version(leaf)
@@ -327,33 +339,24 @@ def try_load_dir(route, dir_path: str | Path) -> PayloadCandidate | None:
             ver = None
     c.version = ver
     c.tag = mtag or (version_text(ver) if ver is not None else leaf)
-    c.version_label = _make_version_label(route, mver, ver)
-    c.lut_limit = mlut if mlut > 0 else default_lut_limit(route, ver)
+    c.version_label = _make_version_label(mver, ver)
+    c.lut_limit = mlut if mlut > 0 else default_lut_limit(ver)
     c.verified = sums_used
     c.embedded = False
     c.origin_rank = 21 if sums_used else 20
     low_leaf = leaf.lower()
-    if route == route_mod.LITE:
-        if "lite" in low_leaf or "gx9-nova" in low_leaf:
-            c.origin_rank += 4
-        if "max" in low_leaf:
-            c.origin_rank -= 3
-    else:
-        if "max" in low_leaf or "xwx" in low_leaf or "upstream" in low_leaf:
-            c.origin_rank += 4
-        if "lite" in low_leaf:
-            c.origin_rank -= 3
+    if "gx9-nova" in low_leaf or "lite" in low_leaf:
+        c.origin_rank += 4
     c.source = "邻近目录（%s）%s" % (_display_dir(c.dir), " · SHA256 已校验" if sums_used else " · 结构校验")
     return c
 
 
-def try_load_cache(route) -> PayloadCandidate | None:
-    route = route_mod.normalize_route(route)
+def try_load_cache() -> PayloadCandidate | None:
     root = assets.update_root()
-    cache_dir = root / ("nova-max" if route == route_mod.MAX else "payload")
+    cache_dir = root / "payload"
     if not cache_dir.is_dir():
         return None
-    active_path = cache_dir / "active.txt" if route == route_mod.MAX else root / "active.txt"
+    active_path = root / "active.txt"
     active: dict[str, str] = {}
     if active_path.is_file():
         try:
@@ -364,8 +367,8 @@ def try_load_cache(route) -> PayloadCandidate | None:
         except OSError:
             pass
     has_active = bool(active)
-    names = required_names(route)
-    c = PayloadCandidate(route=route, dir=str(cache_dir))
+    names = required_names()
+    c = PayloadCandidate(dir=str(cache_dir))
     newest = 0.0
     for name in names:
         p = resolve_loose(cache_dir, name)
@@ -390,6 +393,33 @@ def try_load_cache(route) -> PayloadCandidate | None:
             newest = max(newest, p.stat().st_mtime)
         except OSError:
             pass
+    for name in optional_names():
+        p = resolve_loose(cache_dir, name)
+        if not p.is_file():
+            continue
+        data = _try_read(p)
+        if data is None:
+            continue
+        ok, _err = validate_file(name, data)
+        if not ok:
+            continue
+        if has_active:
+            key = file_key(name)
+            exp_sha = active.get(key + "_sha", "")
+            exp_size = active.get(key + "_size", "")
+            if not exp_sha:
+                continue
+            try:
+                sz = int(exp_size or 0)
+            except ValueError:
+                sz = 0
+            if len(exp_sha) != 64 or sz != len(data) or not equals_hash(exp_sha, sha256_bytes(data)):
+                continue
+        c.files[name] = data
+        try:
+            newest = max(newest, p.stat().st_mtime)
+        except OSError:
+            pass
     c.modified_utc = newest
     tag = active.get("tag", "")
     name_meta = active.get("name", "")
@@ -404,7 +434,7 @@ def try_load_cache(route) -> PayloadCandidate | None:
             ver = None
     c.version = ver
     c.tag = tag or mtag or (version_text(ver) if ver is not None else "cache")
-    c.version_label = _make_version_label(route, mver, ver)
+    c.version_label = _make_version_label(mver, ver)
     active_lut = 0
     try:
         active_lut = int(active.get("lut_limit", "0") or 0)
@@ -415,37 +445,44 @@ def try_load_cache(route) -> PayloadCandidate | None:
     elif mlut > 0:
         c.lut_limit = mlut
     else:
-        c.lut_limit = default_lut_limit(route, ver)
+        c.lut_limit = default_lut_limit(ver)
     c.verified = has_active
     if not has_active:
-        # 旧版 Max 缓存没有 active.txt：匹配旧固定规格时视为已校验。
         matches_old = True
-        for f in route_mod.get(route).files:
+        spec = route_mod.get()
+        check_files = list(spec.files) + ([spec.luts] if spec.luts is not None else [])
+        for f in check_files:
             data = c.files.get(f.name)
-            if data is None or not equals_hash(sha256_bytes(data), f.sha):
+            if f.name in c.files and (data is None or not equals_hash(sha256_bytes(data), f.sha)):
                 matches_old = False
                 break
-        c.verified = matches_old
+        if not matches_old:
+            return None
+        c.verified = True
     c.embedded = False
     c.origin_rank = 30
     c.source = "已下载（缓存）"
     return c
 
 
-def load_embedded_lite() -> PayloadCandidate:
-    c = PayloadCandidate(route=route_mod.LITE)
+def load_embedded() -> PayloadCandidate:
+    c = PayloadCandidate()
     c.dir = ""
     c.source = "内置"
     c.tag = consts.EMBEDDED_RELEASE_TAG
     c.version_label = consts.NOVA_VERSION
     ver = try_parse_version(consts.EMBEDDED_RELEASE_TAG)
     c.version = ver
-    c.lut_limit = default_lut_limit(route_mod.LITE, ver)
+    c.lut_limit = default_lut_limit(ver)
     c.verified = True
     c.embedded = True
     c.origin_rank = 0
     c.files[consts.LDR_NAME] = assets.asset_bytes(consts.LDR_NAME)
     c.files[consts.UI_NAME] = assets.asset_bytes(consts.UI_NAME)
+    try:
+        c.files[consts.LUTS_NAME] = assets.asset_bytes(consts.LUTS_NAME)
+    except Exception:  # noqa: BLE001
+        pass
     return c
 
 
@@ -507,7 +544,9 @@ def _collect_payload_dirs(root: str, depth: int, names: list[str], out: list[str
         return
     budget[0] -= 1
     try:
-        if all(resolve_loose(root, name).is_file() for name in names):
+        leaf = Path(root.rstrip("/\\")).name
+        if (not _is_legacy_upstream_dir(leaf)
+                and all(resolve_loose(root, name).is_file() for name in names)):
             full = str(Path(root).resolve())
             if full not in seen:
                 seen.add(full)
@@ -533,8 +572,8 @@ def _collect_payload_dirs(root: str, depth: int, names: list[str], out: list[str
         return
 
 
-def find_payload_dirs(route) -> list[str]:
-    names = required_names(route)
+def find_payload_dirs() -> list[str]:
+    names = required_names()
     out: list[str] = []
     seen: set[str] = set()
     base = str(app_dir().resolve())
@@ -560,20 +599,18 @@ class PayloadResolver:
     extra_search_roots: list[str] = []
 
     @classmethod
-    def resolve(cls, route) -> PayloadCandidate | None:
-        route = route_mod.normalize_route(route)
-        route_mod.reset_defaults(route)
+    def resolve(cls) -> PayloadCandidate | None:
+        route_mod.reset_defaults()
         candidates: list[PayloadCandidate] = []
-        if route == route_mod.LITE:
-            try:
-                candidates.append(load_embedded_lite())
-            except Exception:  # noqa: BLE001
-                pass
-        cache = try_load_cache(route)
+        try:
+            candidates.append(load_embedded())
+        except Exception:  # noqa: BLE001
+            pass
+        cache = try_load_cache()
         if cache is not None:
             candidates.append(cache)
-        for d in find_payload_dirs(route):
-            c = try_load_dir(route, d)
+        for d in find_payload_dirs():
+            c = try_load_dir(d)
             if c is not None:
                 candidates.append(c)
         best = None
@@ -581,7 +618,7 @@ class PayloadResolver:
             if _compare_candidates(c, best) > 0:
                 best = c
         if best is not None:
-            route_mod.set_effective(route, best.version_label, best.tag, best.lut_limit)
+            route_mod.set_effective(best.version_label, best.tag, best.lut_limit)
         return best
 
 
@@ -591,69 +628,86 @@ _lock = threading.Lock()
 _resolved: dict[str, PayloadCandidate | None] = {}
 
 
-def _ensure(route) -> PayloadCandidate | None:
-    route = route_mod.normalize_route(route)
+def _ensure() -> PayloadCandidate | None:
     with _lock:
-        if route not in _resolved:
-            _resolved[route] = PayloadResolver.resolve(route)
-        return _resolved[route]
+        if "current" not in _resolved:
+            _resolved["current"] = PayloadResolver.resolve()
+        return _resolved["current"]
 
 
-def get_info(route, file_name: str) -> PayloadInfo | None:
-    route = route_mod.normalize_route(route)
-    spec = route_mod.get(route)
+def get_info(file_name: str) -> PayloadInfo | None:
+    spec = route_mod.get()
     f = spec.find_file(file_name)
     if f is None:
         return None
-    c = _ensure(route)
+    c = _ensure()
     data = None
+    source = "未找到"
+    tag = spec.tag
+    verified = False
     if c is not None:
         for k, v in c.files.items():
             if k.lower() == file_name.lower():
                 data = v
+                source = c.source
+                tag = c.tag
+                verified = c.verified
                 break
+    if data is None and spec.luts is not None and f.name.lower() == spec.luts.name.lower():
+        try:
+            data = assets.asset_bytes(spec.luts.name)
+            source = "内置"
+            tag = consts.EMBEDDED_RELEASE_TAG
+            verified = True
+        except Exception:  # noqa: BLE001
+            data = None
     info = PayloadInfo(name=f.name, size=f.size, sha=f.sha, data=None,
-                       source="未找到", tag=spec.tag, verified=False)
+                       source=source, tag=tag, verified=verified)
     if data:
         info.data = data
         info.size = len(data)
         info.sha = sha256_bytes(data)
-        info.source = c.source
-        info.tag = c.tag
-        info.verified = c.verified
+        info.source = source
+        info.tag = tag
+        info.verified = verified
     return info
 
 
-def get_route_infos(route) -> list[PayloadInfo]:
+def get_route_infos() -> list[PayloadInfo]:
+    spec = route_mod.get()
+    files = list(spec.files) + ([spec.luts] if spec.luts is not None else [])
     out: list[PayloadInfo] = []
-    for f in route_mod.get(route).files:
-        info = get_info(route, f.name)
+    for f in files:
+        info = get_info(f.name)
         if info is not None:
             out.append(info)
     return out
 
 
-def max_status_text() -> str:
-    infos = get_route_infos(route_mod.MAX)
-    for i in infos:
-        if i is None or not i.data:
-            return "未就绪（把三件套放到程序旁/上级目录，或点「下载最新 NOVA Max 运行文件」）"
-    return "已就绪（%s · %s）" % (infos[0].source, infos[0].tag)
+def luts_status_text() -> str:
+    info = get_info(consts.LUTS_NAME)
+    if info is None or not info.data:
+        return "未就绪（内置胶卷库缺失）"
+    return "已就绪（%s · %s）" % (info.source, info.tag)
 
 
 def get_ldr_info() -> PayloadInfo:
-    return get_info(route_mod.LITE, consts.LDR_NAME)
+    return get_info(consts.LDR_NAME)
 
 
 def get_ui_info() -> PayloadInfo:
-    return get_info(route_mod.LITE, consts.UI_NAME)
+    return get_info(consts.UI_NAME)
+
+
+def get_luts_info() -> PayloadInfo:
+    return get_info(consts.LUTS_NAME)
 
 
 def ldr_bytes() -> bytes:
     info = get_ldr_info()
     if not info or not info.data:
         from .fsutil import ToolError
-        raise ToolError("找不到运行文件 " + consts.LDR_NAME + "（NOVA Lite）")
+        raise ToolError("找不到运行文件 " + consts.LDR_NAME)
     return info.data
 
 
@@ -661,7 +715,7 @@ def ui_bytes() -> bytes:
     info = get_ui_info()
     if not info or not info.data:
         from .fsutil import ToolError
-        raise ToolError("找不到运行文件 " + consts.UI_NAME + "（NOVA Lite）")
+        raise ToolError("找不到运行文件 " + consts.UI_NAME)
     return info.data
 
 
@@ -673,6 +727,6 @@ def refresh() -> None:
 
 
 def reset_cache_for_tests() -> None:
-    """测试用：清空解析缓存，不重置路线默认值。"""
+    """测试用：清空解析缓存，不重置规格默认值。"""
     with _lock:
         _resolved.clear()

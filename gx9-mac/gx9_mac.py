@@ -9,9 +9,9 @@
   gx9_mac.py --uitest [目录]      界面冒烟测试（遍历所有页面并截图）
   gx9_mac.py --hash 文件
   gx9_mac.py --policy GX9F.TXT
-  gx9_mac.py --payloadinfo [lite|max]
-  gx9_mac.py --updatecheck [lite|max]
-  gx9_mac.py --updatedl [lite|max]
+  gx9_mac.py --payloadinfo
+  gx9_mac.py --updatecheck
+  gx9_mac.py --updatedl
   gx9_mac.py --bootdl
 """
 
@@ -24,10 +24,6 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from gx9mac import consts, fsutil, policy, route as route_mod  # noqa: E402
-
-
-def _route_arg(args) -> str:
-    return route_mod.MAX if (len(args) > 1 and "max" in args[1].lower()) else route_mod.LITE
 
 
 def main(argv=None) -> int:
@@ -76,10 +72,10 @@ def main(argv=None) -> int:
     if cmd in ("--payloadinfo", "/payloadinfo", "--payload-info"):
         try:
             from gx9mac import payload
-            route = _route_arg(args)
-            spec = route_mod.get(route)
-            infos = payload.get_route_infos(route)
-            print("route=%s version=%s tag=%s lut_limit=%d" % (spec.label, spec.version, spec.tag, spec.lut_limit))
+            spec = route_mod.get()
+            infos = payload.get_route_infos()
+            print("firmware=%s version=%s tag=%s lut_limit=%d builtin_lut_count=%d" % (
+                spec.label, spec.version, spec.tag, spec.lut_limit, spec.builtin_lut_count))
             for pi in infos:
                 print("%s|%s|%s|%d|%s|%s|%s" % (
                     pi.name, pi.source, pi.tag, pi.size, pi.sha,
@@ -93,10 +89,9 @@ def main(argv=None) -> int:
     if cmd in ("--updatecheck", "/updatecheck"):
         try:
             from gx9mac import update
-            route = _route_arg(args)
-            rel = update.check_latest(route)
-            avail, detail = update.is_update_available(route, rel)
-            print("route=" + route_mod.get(route).label)
+            rel = update.check_latest()
+            avail, detail = update.is_update_available(rel)
+            print("firmware=" + route_mod.get().label)
             print("tag=" + rel["tag"])
             print("name=" + rel["name"])
             print("published=" + rel["published_at"])
@@ -112,9 +107,8 @@ def main(argv=None) -> int:
     if cmd in ("--updatedl", "/updatedl"):
         try:
             from gx9mac import update
-            route = _route_arg(args)
-            rel = update.check_latest(route)
-            msg = update.download_payload(route, rel, lambda s: print(s, flush=True))
+            rel = update.check_latest()
+            msg = update.download_payload(rel, lambda s: print(s, flush=True))
             print(msg)
             return 0
         except Exception as ex:  # noqa: BLE001

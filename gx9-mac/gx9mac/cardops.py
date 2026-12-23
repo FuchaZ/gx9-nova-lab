@@ -6,7 +6,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from . import consts, lut, payload, route as route_mod
+from . import consts, lut, payload
 from .fsutil import (
     ToolError, copy_verify, ensure_dir, resolve_loose, sha256_bytes, sha256_file,
 )
@@ -155,22 +155,30 @@ def clean_legacy(root: str | Path) -> list[str]:
     return removed
 
 
-def write_runtime(root: str | Path, route=None) -> list[dict]:
+def write_runtime(root: str | Path, include_luts: bool = False) -> list[dict]:
     """非事务式写入运行文件（仅自测/兼容用；界面走 CardTx + Payload）。"""
-    route = route_mod.normalize_route(route)
-    spec = route_mod.get(route)
     root_p = Path(root)
     ensure_dir(root_p)
+    names = [consts.LDR_NAME, consts.UI_NAME]
+    if include_luts:
+        names.append(consts.LUTS_NAME)
     result: list[dict] = []
-    for f in spec.files:
-        info = payload.get_info(route, f.name)
+    for name in names:
+        info = payload.get_info(name)
         if info is None or not info.data:
-            raise ToolError("找不到运行文件 %s（%s），无法写入。" % (f.name, spec.label))
-        dst = root_p / f.name
+            raise ToolError("找不到运行文件 %s，无法写入。" % name)
+        dst = root_p / name
         dst.write_bytes(info.data)
         if not (dst.is_file() and sha256_file(dst) == sha256_bytes(info.data)):
             raise ToolError("写入后校验不一致：" + str(dst))
-        result.append({"name": f.name, "size": len(info.data), "sha": sha256_bytes(info.data), "path": str(dst)})
+        result.append({"name": name, "size": len(info.data), "sha": sha256_bytes(info.data), "path": str(dst)})
+    if not include_luts:
+        for old in (root_p / consts.LUTS_NAME,):
+            try:
+                if old.is_file():
+                    old.unlink()
+            except OSError:
+                pass
     return result
 
 
