@@ -11,7 +11,7 @@ NOVA GX9 固件刷入助手 · 使用说明
   自定义 LUT：LUTS\*.cube / *.CUB，最多 96 个，可改机内名称
   不需要 NOVALUTS.BIN。
 · NOVA Max（上游 xwx-maker/nova）
-  固件版本：NOVA GX9 v15.3（控制中心 / 双面板 / 三边手势 / 构图线）
+  固件版本：NOVA GX9 v15.4（控制中心 / 双面板 / 三边手势 / 构图线）
   卡根运行文件：GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN（不内置；工具自动查找附近文件，或联网下载校验）
   自定义 LUT：LUTS\*.cube 按原文件名读取，最多 24 个，可在相机内用 Fn1 重命名。
 

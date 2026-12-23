@@ -194,3 +194,10 @@ out/share-selftest/
 out/uitest-*/
 out/mac-*/
 out/uitest-stdout.txt
+
+# 2026-12-23: NOVA Max v15.4 同步临时产物/备份
+out/old-share-backup/
+out/upstream-*/
+out/win-selftest*/
+out/win-uitest*/
+out/update_*_docs.py

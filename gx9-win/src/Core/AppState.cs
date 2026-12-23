@@ -309,7 +309,7 @@ namespace NovaGx9
         static bool maxScanned;
         static string maxDir = "";
 
-        /// <summary>在程序所在目录、上级目录与当前目录附近查找 NOVA Max 三件套（大小与 SHA-256 必须匹配上游 v15.3）。</summary>
+        /// <summary>在程序所在目录、上级目录与当前目录附近查找 NOVA Max 三件套（大小与 SHA-256 必须匹配上游当前基线 v15.4）。</summary>
         public static string FindMaxPayloadDir(out string note)
         {
             note = "";

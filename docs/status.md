@@ -49,12 +49,12 @@
 
 待做：在真机上冷启动验证 v15.4 菜单、LUT 转换/应用与 33 个 LUT 显示。
 
-## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.5.0）
+## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.5.1）
 
-- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（891,904 B；源码工程 `gx9-win/`）。
+- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（891,904 B / `00a4f769ee143196…`；源码工程 `gx9-win/`）。
 - 路线：
   - **NOVA Lite**（本项目）：内置 v15.4 `GX9LDR.BIN` / `NOVAUI.BIN`，LUT 上限 96。
-  - **NOVA Max**（`xwx-maker/nova` 上游）：三件套 `GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN`，LUT 上限默认 24。
+  - **NOVA Max**（`xwx-maker/nova` 上游）：三件套 `GX9LDR.BIN` / `NOVAUI.BIN` / `NOVALUTS.BIN`，基线同步上游 **v15.4**（`nova-gx9-v15.4`），LUT 上限默认 24。
 - 动态更新：
   - 本地目录自动识别（exe 目录向下 2 层、上级目录 1 层、当前目录 1 层；结构校验 + 可选 `SHA256SUMS.txt` / `version.txt`）；
   - 在线查询 Lite（`FuchaZ/gx9-nova-lab`）与 Max（`xwx-maker/nova`）各自最新 GitHub Release，动态读取 tag 与 SHA-256 校验后缓存；
@@ -63,11 +63,11 @@
 - 使用说明：`gx9-win/res/usage-lite.txt` / `usage-max.txt` / `usage.txt`；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
 - 验证：`build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）、本地 v15.4 识别、在线 Max 最新 Release 下载校验均通过。
 
-### macOS 安装助手 `gx9-mac/` v1.5.0
+### macOS 安装助手 `gx9-mac/` v1.5.1
 
-- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；内置 v15.4 Lite 载荷（96 槽），路线规格/载荷解析/更新/`.cube`/恢复原厂/预览/分路线说明/更新日志/关于与 `gx9-win` 1.5.0 对齐。
+- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；内置 v15.4 Lite 载荷（96 槽），路线规格/载荷解析/更新/`.cube`/恢复原厂/预览/分路线说明/更新日志/关于与 `gx9-win` 1.5.1 对齐。
 - 新增 `gx9mac/route.py`、`payload.py`、`bootdownload.py`、`releasenotes.py`、`helpdialogs.py`，重写 `lut.py`（直接 `.cube`）、`update.py`、`cardops.py`、`safety.py` 逻辑与全部向导页面/工具箱；保留 macOS `/Volumes` + `diskutil` 只读卷探测与 `build-mac.sh` / `.github/workflows/build-mac.yml`。
-- 验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → **ALL CHECKS PASSED**；`python gx9-mac/gx9_mac.py --uitest out/mac-uitest` → **UI TEST OK**（Windows Python 3.13 + Tk 8.6 离线验证，50+ 截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）构建通用 `.app` 成功并通过产物自测：`NOVA-GX9-Assistant-macOS-universal2.zip` 19,457,419 B / `a5b1f19d93159574e115532466bc94cb284adf0be56fa67063dbedebba05ba3c`（主程序/Python/Tcl/Tk 均含 x86_64+arm64）；真实 Mac/真卡实测待做。
+- 验证：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest` → **ALL CHECKS PASSED**；`python gx9-mac/gx9_mac.py --uitest out/mac-uitest` → **UI TEST OK**（Windows Python 3.13 + Tk 8.6 离线验证，50+ 截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）构建通用 `.app` 成功并通过产物自测：`NOVA-GX9-Assistant-macOS-universal2.zip` <<MAC_ZIP_SIZE>> B / `<<MAC_ZIP_SHA>>`（主程序/Python/Tcl/Tk 均含 x86_64+arm64）；真实 Mac/真卡实测待做。
 
 ## 3. 已验证与待验证
 
@@ -77,7 +77,7 @@
 
 ## 4. 工作区整理（2026-12-23）
 
-- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.5.0 并取回顶层。
+- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.5.1 并取回顶层。
 - 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`。
 - `usb/` 已整合到 `tools/usb/`。
 - 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../gx9-mac/README.md`](../gx9-mac/README.md)、[`../archive/README.md`](../archive/README.md)。

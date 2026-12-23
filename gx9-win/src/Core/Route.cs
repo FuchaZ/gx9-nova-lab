@@ -21,16 +21,16 @@ namespace NovaGx9
     /// <summary>一条路线的卡根运行文件规格、LUT 规则与来源信息。两条路线底包/引导固件/EEPROM 步骤相同，只互换卡根运行文件。</summary>
     class RouteSpec
     {
-        public const string MaxTag = "nova-gx9-v15.3";
-        public const string MaxDefaultVersion = "NOVA GX9 v15.3（xwx-maker/nova 上游版）";
+        public const string MaxTag = "nova-gx9-v15.4";
+        public const string MaxDefaultVersion = "NOVA GX9 v15.4（xwx-maker/nova 上游版）";
         public const string MaxProjectUrl = "https://github.com/xwx-maker/nova/tree/nova-gx9";
-        public const string MaxReleaseUrl = "https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v15.3";
+        public const string MaxReleaseUrl = "https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v15.4";
 
-        public const long MaxLdrSize = 147248;
-        public const long MaxUiSize = 218020;
+        public const long MaxLdrSize = 148328;
+        public const long MaxUiSize = 219808;
         public const long MaxLutsSize = 721120;
-        public const string MaxLdrSha = "ad4f4226fb5ad1b9f0cf07fbfe1c98e49400dad5a68716bfc55de405c31fb960";
-        public const string MaxUiSha = "74d6229a4e230efc5721dc2df0a1253f33384c4de22be455e71805a9bf9d9f23";
+        public const string MaxLdrSha = "56b8670f422eddf27c9f322bf298b7a2e85809fe6911912068a4d3d9f612a75f";
+        public const string MaxUiSha = "c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7";
         public const string MaxLutsSha = "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8";
 
         public NovaRoute Route;

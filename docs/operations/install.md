@@ -47,7 +47,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 - 首次安装/升级/恢复原厂向导、引导固件一键下载/探测/手动选择、写前备份、写后读回校验、失败回滚。
 - 使用说明与「关于」（含两个 GitHub 地址与 @JQK 致谢）见 [`gx9-win/README.md`](../../gx9-win/README.md)。
 
-macOS 版（与 Windows 1.5.0 对齐，双路线/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
+macOS 版（与 Windows 1.5.1 对齐，双路线/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
 
 ```bash
 python gx9-mac/gx9_mac.py --selftest out/mac-selftest

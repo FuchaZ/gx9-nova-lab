@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.5.0 保持一致）。"""
+"""版本、文件名、SHA-256 锚点与免责声明（与 gx9-win 1.5.1 保持一致）。"""
 
 APP_NAME = "NOVA GX9 固件刷入助手"
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.5.1"
 EMBEDDED_RELEASE_TAG = "gx9-nova-v15.4"
 NOVA_VERSION = "NOVA GX9 v15.4 移植版（GX7MK3 兼容） + LUT 浮窗 v2"
 PROJECT_URL = "https://github.com/FuchaZ/gx9-nova-lab"

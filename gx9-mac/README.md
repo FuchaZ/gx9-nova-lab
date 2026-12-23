@@ -1,16 +1,16 @@
 # NOVA GX9 固件刷入助手 · macOS 版（`gx9-mac/`）
 
-版本：**1.5.0**（与 `gx9-win/` 1.5.0 功能对齐）
+版本：**1.5.1**（与 `gx9-win/` 1.5.1 功能对齐）
 适用：macOS 12 及以上（PyInstaller `--target-arch universal2` 通用包，Intel `x64` 与 Apple Silicon `arm64` 共用）
 产物：`NOVA GX9 固件刷入助手.app`（PyInstaller 打包，内置 Python 3.12 + Tcl/Tk 8.6，无外部运行时依赖）
 
-> 之前归档的 v1.3.1 已重新取回并按当前 Windows 1.5.0 功能重做：内置 **NOVA GX9 v15.4** Lite 载荷（96 槽）、
+> 之前归档的 v1.3.1 已重新取回并按当前 Windows 1.5.x 功能重做：内置 **NOVA GX9 v15.4** Lite 载荷（96 槽）、
 > NOVA Lite / NOVA Max 双路线、本地目录/在线 Release 动态更新、直接 `.cube`（不再烘焙 S5L）、
 > 恢复原厂、预览模式、分路线使用说明、更新日志与关于页。
 
 ---
 
-## 0. 功能（与 `gx9-win` 1.5.0 对齐）
+## 0. 功能（与 `gx9-win` 1.5.1 对齐）
 
 - **固件路线**（开始页顶部切换）：
   - **NOVA Lite**（本项目 · 默认）：内置 `GX9LDR.BIN`（149,492 B / `ce195dbf…`，v15.4 移植版）+ `NOVAUI.BIN`（219,808 B / `c6ecfb51…`）；自定义 LUT 上限 96。

@@ -54,7 +54,7 @@ namespace NovaGx9
                     liteHelp.Contains("NOVA Lite") && liteHelp.Contains("LUT 浮窗 v2") &&
                     maxHelp.Contains("NOVA Max") && maxHelp.Contains("NOVALUTS.BIN") &&
                     liteHelp.IndexOf("固件版本：NOVA GX9 v15.4", StringComparison.Ordinal) >= 0 &&
-                    maxHelp.IndexOf("固件版本：NOVA GX9 v15.3", StringComparison.Ordinal) >= 0,
+                    maxHelp.IndexOf("固件版本：NOVA GX9 v15.4", StringComparison.Ordinal) >= 0,
                     "lite " + liteHelp.Length + " chars / max " + maxHelp.Length + " chars");
                 List<ReleaseNoteEntry> releaseNotes = ReleaseNotes.All();
                 string versions = "";

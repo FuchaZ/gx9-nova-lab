@@ -6,7 +6,7 @@ Panasonic Lumix DC-GX9 / DC-GX7MK3（`MC282`，官方固件 v1.5 / `0x0151`）�
 
 - **96 个自定义 LUT 槽位**（上游默认 24；`NOVALUTS.BIN` 存在时 56 内置 + 40 自定义，删除 `NOVALUTS.BIN` 后最多 96 个自定义 `.cube`，并修复热唤醒后内置槽位残留问题）。
 - **Windows 安装助手 `gx9-win/`**：NOVA Lite / NOVA Max 双路线，支持从本地目录或各自 GitHub 最新 Release 动态识别/下载更新，不写死固件版本。
-- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.5.0 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、双路线动态更新、直接 `.cube` LUT、恢复原厂与预览模式。
+- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.5.1 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、双路线动态更新、直接 `.cube` LUT、恢复原厂与预览模式。
 - 工作区已整理：旧版工具与旧 SD 卡包归档到 `archive/`，当前有效内容集中在 `gx9-studio/`、`gx9-win/`、`docs/`、`tools/`。
 
 > 仅限 DC-GX9 / 日版 DC-GX7MK3（`MC282`）官方固件 v1.5。首次安装需要修改 EEPROM policy 并刷写一次修改版引导固件，有变砖/保修失效风险；详见 [`docs/operations/install.md`](docs/operations/install.md) 与 [`gx9-win/res/usage.txt`](gx9-win/res/usage.txt)。
@@ -54,7 +54,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 
 ## macOS 安装助手（`gx9-mac/`）
 
-macOS 版已升级到 **1.5.0**，与 Windows 版功能对齐；在 macOS 上打包：
+macOS 版已升级到 **1.5.1**，与 Windows 版功能对齐；在 macOS 上打包：
 
 ```bash
 PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 TARGET_ARCH=universal2 bash gx9-mac/build-mac.sh
@@ -96,7 +96,7 @@ MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 |---|---|
 | `gx9-studio/` | **现行固件源码**（v15.4 移植 + 96 槽容量 + 内置包状态修复）、`build.sh`、测试工具与当前 `dist/` |
 | `gx9-win/` | **现行 Windows 安装助手**（C# WinForms，双路线，本地/在线动态更新） |
-| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.5.0 对齐） |
+| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.5.1 对齐） |
 | `docs/` | 现行文档索引、状态、路线图、操作手册与专题分析（入口 [`docs/README.md`](docs/README.md)） |
 | `tools/` | 离线开发工具与 `tools/usb/` service-mode 工具（慎用） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |

@@ -68,8 +68,11 @@ def run(args=None) -> int:
     _errors = []
     old_update_root = assets._update_root_cache
     old_extras = list(payload.PayloadResolver.extra_search_roots)
+    old_find_lut = assets.find_lut_folder
     app = None
     try:
+        # 冒烟测试不自动导入工作区里的真实 LUT 文件夹，避免干扰断言。
+        assets.find_lut_folder = lambda: ""
         assets._update_root_cache = str(out_dir / "update-root")
         fsutil.ensure_dir(out_dir / "update-root")
         payload.PayloadResolver.extra_search_roots = []
@@ -266,6 +269,7 @@ def run(args=None) -> int:
         payload.PayloadResolver.extra_search_roots = old_extras
         assets._update_root_cache = old_update_root
         payload.reset_cache_for_tests()
+        assets.find_lut_folder = old_find_lut
         try:
             if app is not None:
                 app.destroy()

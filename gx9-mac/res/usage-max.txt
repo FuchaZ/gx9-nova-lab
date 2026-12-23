@@ -1,7 +1,7 @@
 NOVA GX9 固件刷入助手 · 使用说明 — NOVA Max
 
 适用路线：NOVA Max（上游 xwx-maker/nova）
-固件版本：NOVA GX9 v15.3（内置基线，支持自动识别/更新后续版本）
+固件版本：NOVA GX9 v15.4（内置基线，支持自动识别/更新后续版本）
 卡根运行文件：GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN（不内置，工具自动查找或联网下载）
 自定义 LUT：LUTS/*.cube 按原文件名读取，最多 24 个；可在相机内用 Fn1 重命名
 适用机型：Panasonic Lumix DC-GX9 / 日版 DC-GX7MK3（内部型号 MC282）

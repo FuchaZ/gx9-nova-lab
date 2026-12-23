@@ -14,7 +14,7 @@
 
 | 分支 | 内容 |
 |---|---|
-| `main`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win/gx9-mac 1.5.0 双路线动态更新 + 工作区整理（已推送 `origin/main`） |
+| `main`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win/gx9-mac 1.5.1 双路线动态更新（NOVA Max 基线同步上游 v15.4） + 工作区整理（已推送 `origin/main`） |
 | `feat/v15.3-port` | 上一版 v15.3 + 96 槽扩展 |
 | `backup/local-v15.3-port` | 本地旧版备份 |
 | `main` | 旧文档/工具基线（保留历史） |

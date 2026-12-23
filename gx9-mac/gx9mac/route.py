@@ -50,16 +50,16 @@ class RouteSpec:
         return None
 
 
-MAX_TAG = "nova-gx9-v15.3"
-MAX_DEFAULT_VERSION = "NOVA GX9 v15.3（xwx-maker/nova 上游版）"
+MAX_TAG = "nova-gx9-v15.4"
+MAX_DEFAULT_VERSION = "NOVA GX9 v15.4（xwx-maker/nova 上游版）"
 MAX_PROJECT_URL = consts.MAX_PROJECT_URL
-MAX_RELEASE_URL = "https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v15.3"
+MAX_RELEASE_URL = "https://github.com/xwx-maker/nova/releases/tag/nova-gx9-v15.4"
 
-MAX_LDR_SIZE = 147248
-MAX_UI_SIZE = 218020
+MAX_LDR_SIZE = 148328
+MAX_UI_SIZE = 219808
 MAX_LUTS_SIZE = 721120
-MAX_LDR_SHA = "ad4f4226fb5ad1b9f0cf07fbfe1c98e49400dad5a68716bfc55de405c31fb960"
-MAX_UI_SHA = "74d6229a4e230efc5721dc2df0a1253f33384c4de22be455e71805a9bf9d9f23"
+MAX_LDR_SHA = "56b8670f422eddf27c9f322bf298b7a2e85809fe6911912068a4d3d9f612a75f"
+MAX_UI_SHA = "c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7"
 MAX_LUTS_SHA = "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8"
 
 
