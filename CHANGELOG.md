@@ -11,7 +11,7 @@
 - **分享包 02b 同步上游 v15.4**：`gx9nova所需文件分享/02b-运行文件-NOVA Max（可选，上游 v15.4）` 由上游 v15.3 更新为 `nova-gx9-v15.4` 三件套：`GX9LDR.BIN` 148,328 B / `56b8670f422eddf27c9f322bf298b7a2e85809fe6911912068a4d3d9f612a75f`、`NOVAUI.BIN` 219,808 B / `c6ecfb51e3cd3cd6ad8e8fb122149ba2cf3f4c58347c1fd7ae6a13dfcd40b5c7`、`NOVALUTS.BIN` 721,120 B / `bd14acf9…`（与 v15.3 相同）；`version.txt` 改为 `tag=nova-gx9-v15.4`，旧 v15.3 目录归档到 `out/old-share-backup/`。
 - **助手 1.5.1（Windows / macOS）**：`gx9-win/src/Core/Route.cs` 与 `gx9-mac/gx9mac/route.py` 的 NOVA Max 基线（tag/版本/大小/SHA/Release URL）同步到上游 v15.4；内置 `usage.txt` / `usage-max.txt` / `changelog.txt` 与 `MACOS-使用说明.txt` 同步；版本号 1.5.0 → 1.5.1。
 - **测试修正**：`gx9-mac --uitest` 禁用工作区 LUT 自动导入，避免 `gx9-win/test-selftest/*.cube` 污染 LUT 页断言。
-- **验证**：Windows exe 891,904 B / `00a4f769ee143196963f2b46cdae213b2a44eb6496e543ae637eb2f1c6b4cfea`，`/selftest` ALL CHECKS PASSED、`/uitest` exit 0；macOS `--selftest` ALL CHECKS PASSED、`--uitest` UI TEST OK；GitHub Actions 重新构建 universal2 zip：<<MAC_ZIP_SIZE>> B / `<<MAC_ZIP_SHA>>`。
+- **验证**：Windows exe 891,904 B / `00a4f769ee143196963f2b46cdae213b2a44eb6496e543ae637eb2f1c6b4cfea`，`/selftest` ALL CHECKS PASSED、`/uitest` exit 0；macOS `--selftest` ALL CHECKS PASSED、`--uitest` UI TEST OK；GitHub Actions 重新构建 universal2 zip：19,457,031 B / `bc60837aa0fc24fdbeecb68da19f0795e7fdcaabb3f61dfe44d3a1d7d4f32363`。
 - **分享包产物/文档**：Windows exe 与 macOS zip 更新为 1.5.1；使用说明/图文教程/AI 提示词/更新公告/RELEASE_NOTES 同步上游 v15.4 与 02b 新哈希。
 
 ### macOS 安装助手 `gx9-mac/` 1.5.0：与 Windows 1.5.0 功能对齐
