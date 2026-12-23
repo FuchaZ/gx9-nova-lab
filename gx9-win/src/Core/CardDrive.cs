@@ -213,6 +213,34 @@ namespace NovaGx9
             return result;
         }
 
+        /// <summary>按相机机型把卡根已写入的引导固件改名为正确文件名（GX9__V15.bin ↔ GX7M3V15.bin），保留内容并自动备份。</summary>
+        public static string RenameBootFile(string root, string oldName, string newName, bool allowFixed = false)
+        {
+            if (string.IsNullOrEmpty(root)) throw new ToolException("还没有选择 SD 卡。");
+            if (string.IsNullOrEmpty(oldName) || string.IsNullOrEmpty(newName))
+                throw new ToolException("引导固件文件名无效。");
+            if (string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase)) return "";
+            string oldPath = Fs.ResolveLoose(root, oldName);
+            if (!File.Exists(oldPath))
+                throw new ToolException("卡根找不到待改名的引导固件：" + oldName);
+            byte[] data = File.ReadAllBytes(oldPath);
+            CardTx tx = CardTx.Begin(root, "按机型重命名引导固件", allowFixed);
+            try
+            {
+                tx.WriteBytes(newName, data);
+                if (!tx.Delete(oldName))
+                    throw new ToolException("删除旧文件名失败：" + oldName);
+                tx.Commit();
+                return tx.Dir;
+            }
+            catch (Exception ex)
+            {
+                List<string> errs = tx.Rollback();
+                throw new ToolException("改名失败：" + ex.Message +
+                    (errs.Count == 0 ? "（已自动回滚）" : "（回滚问题：" + string.Join("；", errs.ToArray()) + "）"));
+            }
+        }
+
         public static List<string> FindEepromFiles(string root)
         {
             List<string> found = new List<string>();

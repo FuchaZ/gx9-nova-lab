@@ -434,6 +434,24 @@ def run(args=None) -> int:
             _check("JP boot firmware write target",
                    (card / "GX7M3V15.bin").is_file()
                    and (card / "GX9LDR.BIN").read_text(encoding="utf-8") == "before-tx")
+            rename_card = out_dir / "fake-sd-rename"
+            if rename_card.exists():
+                shutil.rmtree(rename_card)
+            fsutil.ensure_dir(rename_card)
+            fake.register(rename_card, label="RENAMECARD", fs_type="EXFAT", uuid="RENAME-UUID-0003")
+            (rename_card / "GX9__V15.bin").write_text("boot-rename-bytes", encoding="utf-8")
+            rename_tx = cardops.rename_boot_file(rename_card, "GX9__V15.bin", "GX7M3V15.bin")
+            _check("auto rename boot firmware to JP filename",
+                   (rename_card / "GX7M3V15.bin").is_file()
+                   and not (rename_card / "GX9__V15.bin").exists()
+                   and (rename_card / "GX7M3V15.bin").read_text(encoding="utf-8") == "boot-rename-bytes"
+                   and Path(rename_tx).is_dir(), rename_tx)
+            rename_tx2 = cardops.rename_boot_file(rename_card, "GX7M3V15.bin", "GX9__V15.bin")
+            _check("auto rename boot firmware back to standard filename",
+                   (rename_card / "GX9__V15.bin").is_file()
+                   and not (rename_card / "GX7M3V15.bin").exists()
+                   and (rename_card / "GX9__V15.bin").read_text(encoding="utf-8") == "boot-rename-bytes"
+                   and Path(rename_tx2).is_dir(), rename_tx2)
         finally:
             set_tx_root_override(None)
             volumes.set_test_backend(None)

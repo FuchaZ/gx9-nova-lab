@@ -269,6 +269,22 @@ namespace NovaGx9
                     Check("JP boot firmware write target",
                         File.Exists(Path.Combine(card, "GX7M3V15.bin")) &&
                         File.ReadAllText(Path.Combine(card, "GX9LDR.BIN")) == "before-tx", "");
+                    string renameCard = Path.Combine(outDir, "fake-sd-rename");
+                    if (Directory.Exists(renameCard)) Directory.Delete(renameCard, true);
+                    Fs.EnsureDir(renameCard);
+                    File.WriteAllText(Path.Combine(renameCard, "GX9__V15.bin"), "boot-rename-bytes");
+                    string renameTx = CardOps.RenameBootFile(renameCard, "GX9__V15.bin", "GX7M3V15.bin", true);
+                    Check("auto rename boot firmware to JP filename",
+                        File.Exists(Path.Combine(renameCard, "GX7M3V15.bin")) &&
+                        !File.Exists(Path.Combine(renameCard, "GX9__V15.bin")) &&
+                        File.ReadAllText(Path.Combine(renameCard, "GX7M3V15.bin")) == "boot-rename-bytes" &&
+                        Directory.Exists(renameTx), renameTx);
+                    string renameTx2 = CardOps.RenameBootFile(renameCard, "GX7M3V15.bin", "GX9__V15.bin", true);
+                    Check("auto rename boot firmware back to standard filename",
+                        File.Exists(Path.Combine(renameCard, "GX9__V15.bin")) &&
+                        !File.Exists(Path.Combine(renameCard, "GX7M3V15.bin")) &&
+                        File.ReadAllText(Path.Combine(renameCard, "GX9__V15.bin")) == "boot-rename-bytes" &&
+                        Directory.Exists(renameTx2), renameTx2);
                     Check("payload fallback is embedded when no update installed",
                         Payload.GetLdrInfo().Data != null &&
                         Payload.GetLdrInfo().Source.Length > 0, Payload.GetLdrInfo().Source);

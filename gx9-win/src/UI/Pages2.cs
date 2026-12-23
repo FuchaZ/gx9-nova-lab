@@ -1446,7 +1446,11 @@ namespace NovaGx9
             {
                 if (syncModel) return;
                 S.JapanModel = modelBox.SelectedIndex == 1;
-                if (!done) FindFirmware(false);
+                if (!done)
+                {
+                    FindFirmware(false);
+                    RenameCopiedForModel();
+                }
                 UpdateNav();
             };
             modelRow.Controls.Add(modelBox);
@@ -1544,6 +1548,34 @@ namespace NovaGx9
             else
             {
                 FindFirmware(false);
+            }
+            UpdateNav();
+        }
+
+        void RenameCopiedForModel()
+        {
+            if (!copied || done || S.Card == null) return;
+            string oldTarget = string.IsNullOrEmpty(S.FirmwareTargetName) ? Consts.BootNameFor(!S.JapanModel) : S.FirmwareTargetName;
+            string newTarget = Consts.BootNameFor(S.JapanModel);
+            if (string.Equals(oldTarget, newTarget, StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                string txDir = CardOps.RenameBootFile(S.CardRoot, oldTarget, newTarget);
+                S.FirmwareTargetName = newTarget;
+                S.FirmwareCopied = true;
+                copied = true;
+                firmwareState.ForeColor = T.Success;
+                firmwareState.Height = T.U(56);
+                firmwareState.Text = "✓ 已按相机机型自动改名：" + oldTarget + " → " + newTarget +
+                    "\r\n（已读回校验；自动备份：" + txDir + "）";
+            }
+            catch (Exception ex)
+            {
+                copied = false;
+                S.FirmwareCopied = false;
+                firmwareState.ForeColor = T.Danger;
+                firmwareState.Height = T.U(56);
+                firmwareState.Text = "按机型自动改名失败：" + ex.Message;
             }
             UpdateNav();
         }

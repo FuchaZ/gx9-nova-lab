@@ -50,6 +50,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
   - 在线更新：工具箱「自动更新」检查/下载本项目 GitHub 最新 Release；启动时自动更新也会检查。
   - 不再需要为每次固件更新重新发布助手（除非工具本身有特殊更新）。
 - 支持首次安装（EEPROM 备份/解锁、引导固件下载/探测/刷写）、升级写入、恢复原厂、LUT 直接写入（`.cube`）、写前备份与写后读回校验。
+- 首次安装/恢复原厂页按相机机型自动写入正确引导固件文件名（DC-GX9 → `GX9__V15.bin`；日版 DC-GX7MK3 → `GX7M3V15.bin`）；写入后再切换机型，助手自动重命名卡根引导固件并自动备份。
 - 「关于」页包含本项目与上游 GitHub 地址，并特别感谢 **@JQK** 的工具源码贡献。
 
 详细使用说明：[`gx9-win/res/usage.txt`](gx9-win/res/usage.txt) · 工具开发说明：[`gx9-win/README.md`](gx9-win/README.md)。
@@ -64,6 +65,7 @@ PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 TARGET_ARC
 ```
 
 - 与 Windows 版相同的单一固件、是否写入内置胶卷库选项、本地目录自动识别与在线 Release 更新、直接 `.cube` LUT（未启用内置库 96 / 启用后 56 内置 + 40 自定义）、引导固件下载、恢复原厂、更新日志与「关于」（含两个 GitHub 地址与 @JQK 致谢）。
+- 首次安装/恢复原厂页选择日版 DC-GX7MK3 后自动以 `GX7M3V15.bin` 写入；写入后再切换机型也会自动改名并备份。
 - 原生 macOS SD 卡探测（`/Volumes` + `diskutil info -plist` 只读查询）；无 Apple 公证，首次打开见 [`gx9-mac/MACOS-使用说明.txt`](gx9-mac/MACOS-使用说明.txt)。
 - 离线验证（任意平台）：`python gx9-mac/gx9_mac.py --selftest out/mac-selftest`、`python gx9-mac/gx9_mac.py --uitest out/mac-uitest`（当前已通过）；`.app` 与 zip 由 macOS 或 [`.github/workflows/build-mac.yml`](.github/workflows/build-mac.yml) 构建。
 - 详细说明：[`gx9-mac/README.md`](gx9-mac/README.md)。

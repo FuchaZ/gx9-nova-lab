@@ -51,7 +51,7 @@
 
 ## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.6.0）
 
-- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（1,579,520 B / `b573a52ed3e12f01…`；源码工程 `gx9-win/`）。
+- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（1,581,568 B / `f278f4c4e50d2121e211ca3bc8529f766f0f32b3fe761d3f40ddaa62ea0b796f`；源码工程 `gx9-win/`）。
 - 单一固件 NOVA GX9 v15.4 移植版：
   - 必选 `GX9LDR.BIN` / `NOVAUI.BIN`；可选内置胶卷库 `NOVALUTS.BIN`（56 款，已内置于两平台助手）。
   - 开始页只有一个安装选项：「同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）」。
@@ -60,7 +60,7 @@
 - 动态更新：
   - 本地目录自动识别（exe 目录向下 2 层、上级目录 1 层、当前目录 1 层；结构校验 + 可选 `SHA256SUMS.txt` / `version.txt`；可选 NOVALUTS.BIN 同目录识别）；名称带 `max`/`xwx`/`upstream` 的旧上游路线目录被忽略；
   - 在线查询本项目（`FuchaZ/gx9-nova-lab`）最新 GitHub Release，动态读取 tag 与 SHA-256 校验后缓存；不替换 exe，不下载引导固件。
-- 引导固件仍固定识别修改版哈希 `e74d9bc9…`。
+- 引导固件仍固定识别修改版哈希 `e74d9bc9…`；首次安装/恢复原厂页按机型自动写入并支持写入后切换机型自动改名（`RenameBootFile` / `rename_boot_file`，保留内容、读回校验、自动备份）。
 - 使用说明：`gx9-win/res/usage.txt` / `gx9-mac/res/usage.txt`（单页）；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
 - 验证：Windows `build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）；macOS `--selftest`（ALL CHECKS PASSED）、`--uitest`（UI TEST OK）。
 

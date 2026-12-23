@@ -17,6 +17,7 @@
   - 不勾选：写入 `GX9LDR.BIN` + `NOVAUI.BIN`（2 个文件），不写入 `NOVALUTS.BIN` 并清理卡根旧文件；自定义 LUT 最多 96 个（槽位 1–96）。
   - 勾选：写入 `GX9LDR.BIN` + `NOVAUI.BIN` + `NOVALUTS.BIN`（3 个文件）；56 款内置 + 最多 40 个自定义 LUT（自定义槽位 57–96）。
   - `NOVALUTS.BIN` 已内置于 exe（`res\NOVALUTS.BIN`，721,120 B / `bd14acf9…`），与运行文件一起校验，无需另外下载。
+- **按机型自动写入/改名引导固件**：首次安装页与恢复原厂页选择机型后，DC-GX9 写 `GX9__V15.bin`，日版 DC-GX7MK3 写 `GX7M3V15.bin`；写入后再切换机型，`CardOps.RenameBootFile` 会通过 `CardTx` 把卡根引导固件自动改为目标文件名（保留内容、读回校验、自动备份）。
 - **自动识别本地新版本**：`PayloadResolver` 在程序所在目录（向下 2 层）、上级目录（向下 1 层）、当前目录（向下 1 层）查找含 `GX9LDR.BIN` + `NOVAUI.BIN` 的文件夹（同目录有 `NOVALUTS.BIN` 时一并采用，否则回退内置），按结构校验（GXLD/NVUI/NLUT 头与大小）+ 可选 `SHA256SUMS.txt` 校验，自动选择版本号最高的有效载荷；文件夹可放可选 `version.txt`（`version=` / `tag=` / `lut_limit=`）。名称带 `max`/`xwx`/`upstream` 的旧上游路线目录会被忽略。
 - **在线更新**：工具箱「自动更新」查询本项目（`FuchaZ/gx9-nova-lab`）GitHub 最新 Release，动态读取 tag 与资产 SHA-256（asset digest 或 `SHA256SUMS.txt`），下载校验后缓存到 `更新\payload\`（`active.txt` 记录校验值）；Release 若附带 `NOVALUTS.BIN` 也会校验更新。启动时勾选自动更新会检查。不替换 exe，也不下载引导固件。
 - **自定义 LUT**：统一槽位写入 `LUTS\N.cube` + TITLE 改名（25 UTF-8 字节截断、重名自动 -2/-3）；不写入内置库时槽位 1–96，写入内置库时自定义槽位 57–96（最多 40 个）。旧的 `.S5L` 仍可读取。

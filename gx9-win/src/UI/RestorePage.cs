@@ -33,6 +33,7 @@ namespace NovaGx9
         bool officialOk;
         bool officialOnCard;
         bool officialDone;
+        string officialTarget = "";
 
         public RestorePage(MainForm m) : base(m)
         {
@@ -97,6 +98,7 @@ namespace NovaGx9
             {
                 if (syncModel) return;
                 S.JapanModel = modelBox.SelectedIndex == 1;
+                if (officialOnCard && !officialDone && S.Card != null) RenameOfficialForModel();
                 UpdateNav();
             };
             modelRow.Controls.Add(modelBox);
@@ -146,6 +148,7 @@ namespace NovaGx9
                 threeRemoved = false;
                 officialOnCard = false;
                 officialDone = false;
+                officialTarget = "";
                 writeBtn.Enabled = true;
                 writeState.ForeColor = T.Text2;
                 writeState.Text = "预览模式：点第 2 步按钮可模拟写入（不会访问真实 SD 卡）。";
@@ -175,6 +178,7 @@ namespace NovaGx9
             officialOk = true;
             officialOnCard = false;
             officialDone = false;
+            officialTarget = "";
             officialState.ForeColor = T.Success;
             officialState.Text = "✓ 官方原厂 v1.5 固件校验通过（预览模式：模拟）。";
             SyncButtons();
@@ -502,6 +506,28 @@ namespace NovaGx9
             SyncButtons();
         }
 
+        void RenameOfficialForModel()
+        {
+            if (!officialOnCard || officialDone || S.Card == null) return;
+            string oldTarget = string.IsNullOrEmpty(officialTarget) ? Consts.BootNameFor(!S.JapanModel) : officialTarget;
+            string newTarget = Consts.BootNameFor(S.JapanModel);
+            if (string.Equals(oldTarget, newTarget, StringComparison.OrdinalIgnoreCase)) return;
+            try
+            {
+                string txDir = CardOps.RenameBootFile(S.CardRoot, oldTarget, newTarget);
+                officialTarget = newTarget;
+                officialState.ForeColor = T.Success;
+                officialState.Text = "✓ 官方固件已按相机机型自动改名：" + oldTarget + " → " + newTarget +
+                    "（已核对；自动备份：" + txDir + "）";
+            }
+            catch (Exception ex)
+            {
+                officialState.ForeColor = T.Danger;
+                officialState.Text = "按机型自动改名失败：" + ex.Message;
+            }
+            SyncButtons();
+        }
+
         void CopyOfficial()
         {
             if (S.Preview)
@@ -555,6 +581,7 @@ namespace NovaGx9
                 tx.Commit();
                 S.LastTxDir = tx.Dir;
                 officialOnCard = true;
+                officialTarget = target;
                 officialState.ForeColor = T.Success;
                 officialState.Text = "✓ 官方固件已写入卡根：" + target + "（已核对；自动备份：" + tx.Dir + "）";
                 MessageBox.Show(this,
@@ -589,6 +616,7 @@ namespace NovaGx9
         void RemoveOfficial()
         {
             if (!officialOnCard || S.Card == null) return;
+            string removeTarget = string.IsNullOrEmpty(officialTarget) ? Consts.BootNameFor(S.JapanModel) : officialTarget;
             if (S.Preview)
             {
                 officialDone = true;
@@ -601,7 +629,7 @@ namespace NovaGx9
                 SyncButtons();
                 return;
             }
-            string target = Consts.BootNameFor(S.JapanModel);
+            string target = removeTarget;
             if (MessageBox.Show(this,
                 "请确认相机已完成刷写并自动重启（「版本显示」应为 Ver. 1.5），并已关机取卡。\r\n\r\n" +
                 "现在删除卡根 " + target + "，避免下次开机重复触发更新。继续吗？",

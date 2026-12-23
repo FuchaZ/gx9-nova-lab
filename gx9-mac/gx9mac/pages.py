@@ -1365,6 +1365,28 @@ class FirmwarePage(PageBase):
         self.S.japan_model = (self.model_box.current() == 1)
         if not self.done:
             self.find_firmware(False)
+            self._rename_copied_firmware()
+        self.update_nav()
+
+    def _rename_copied_firmware(self):
+        if self.S.preview or not self.copied or self.done or self.S.card is None:
+            return
+        old = self.S.firmware_target_name or consts.boot_name(not self.S.japan_model)
+        new = consts.boot_name(self.S.japan_model)
+        if not old or old.lower() == new.lower():
+            return
+        try:
+            tx_dir = cardops.rename_boot_file(self.S.card_root, old, new)
+            self.S.firmware_target_name = new
+            self.S.firmware_copied = True
+            self.copied = True
+            self.firmware_state.configure(
+                text="✓ 已按相机机型自动改名：%s → %s\n（已读回校验；自动备份：%s）" % (old, new, tx_dir),
+                fg=SUCCESS)
+        except Exception as ex:  # noqa: BLE001
+            self.copied = False
+            self.S.firmware_copied = False
+            self.firmware_state.configure(text="按机型自动改名失败：" + str(ex), fg=DANGER)
         self.update_nav()
 
     def find_firmware(self, show_message: bool):
@@ -2276,6 +2298,7 @@ class RestorePage(PageBase):
         self.official_ok = False
         self.official_on_card = False
         self.official_done = False
+        self.official_target = ""
 
         self.callout("warn",
                      "恢复原厂会修改相机并刷写官方固件，和首次安装一样有断电/变砖风险。请满电、按顺序操作；只能使用你自己相机导出的备份。")
@@ -2353,7 +2376,26 @@ class RestorePage(PageBase):
 
     def _on_model_change(self, _e=None):
         self.S.japan_model = (self.model_box.current() == 1)
+        if self.official_on_card and not self.official_done:
+            self._rename_official_for_model()
         self.update_nav()
+
+    def _rename_official_for_model(self):
+        if self.S.preview or not self.official_on_card or self.official_done or self.S.card is None:
+            return
+        old = self.official_target or consts.boot_name(not self.S.japan_model)
+        new = consts.boot_name(self.S.japan_model)
+        if not old or old.lower() == new.lower():
+            return
+        try:
+            tx_dir = cardops.rename_boot_file(self.S.card_root, old, new)
+            self.official_target = new
+            self.official_state.configure(
+                text="✓ 官方固件已按相机机型自动改名：%s → %s（已核对；自动备份：%s）" % (old, new, tx_dir),
+                fg=SUCCESS)
+        except Exception as ex:  # noqa: BLE001
+            self.official_state.configure(text="按机型自动改名失败：" + str(ex), fg=DANGER)
+        self.sync_buttons()
 
     def on_enter(self):
         self.model_box.current(1 if self.S.japan_model else 0)
@@ -2364,6 +2406,7 @@ class RestorePage(PageBase):
             self.three_removed = False
             self.official_on_card = False
             self.official_done = False
+            self.official_target = ""
             self.write_btn.configure(state="normal")
             self.write_state.configure(text="预览模式：点第 2 步按钮可模拟写入（不会访问真实 SD 卡）。", fg=TEXT2)
             self.finish_state.configure(text="", fg=TEXT2)
@@ -2387,6 +2430,7 @@ class RestorePage(PageBase):
         self.official_ok = True
         self.official_on_card = False
         self.official_done = False
+        self.official_target = ""
         self.official_state.configure(text="✓ 官方原厂 v1.5 固件校验通过（预览模式：模拟）。", fg=SUCCESS)
 
     def sync_buttons(self):
@@ -2620,6 +2664,7 @@ class RestorePage(PageBase):
     def copy_official(self):
         if self.S.preview:
             self.official_on_card = True
+            self.official_target = consts.boot_name(self.S.japan_model)
             self.official_state.configure(
                 text="✓ 官方固件已写入卡根：%s（预览模式：模拟，未写卡）" % consts.boot_name(self.S.japan_model),
                 fg=SUCCESS)
@@ -2664,6 +2709,7 @@ class RestorePage(PageBase):
             tx.commit()
             self.S.last_tx_dir = tx.dir
             self.official_on_card = True
+            self.official_target = target
             self.official_state.configure(
                 text="✓ 官方固件已写入卡根：%s（已核对；自动备份：%s）" % (target, tx.dir), fg=SUCCESS)
             messagebox.showinfo(
@@ -2688,7 +2734,7 @@ class RestorePage(PageBase):
     def remove_official(self):
         if not self.official_on_card or self.S.card is None:
             return
-        target = consts.boot_name(self.S.japan_model)
+        target = self.official_target or consts.boot_name(self.S.japan_model)
         if self.S.preview:
             self.official_done = True
             self.official_state.configure(text="✓ 已删除卡根 %s（预览模式：模拟）" % target, fg=SUCCESS)

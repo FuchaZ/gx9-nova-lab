@@ -23,6 +23,7 @@
   - 版本号从 manifest / tag / 目录名 / 二进制文本解析（忽略机身固件 v1.5）；选最高有效版本，同样版本按「非内置 > 哈希已校验 > 名称提示 > 修改时间」排序；
   - 名称带 `max`/`xwx`/`upstream` 的旧上游路线目录被忽略，避免未移植版本覆盖本项目固件。
 - **在线更新**（`gx9mac/update.py`）：查询本项目 `FuchaZ/gx9-nova-lab` 最新 Release，动态读取 tag 与资产 SHA-256（asset digest 或 `SHA256SUMS.txt`），下载校验后缓存到 `更新/payload/` + `更新/active.txt`；Release 若附带 `NOVALUTS.BIN` 也会校验更新；不替换 App，不下载引导固件。启动时自动更新（可选）也会检查。
+- **按机型自动写入/改名引导固件**：首次安装页与恢复原厂页选择机型后，DC-GX9 写 `GX9__V15.bin`，日版 DC-GX7MK3 写 `GX7M3V15.bin`；写入后再切换机型，`cardops.rename_boot_file` 通过 `CardTx` 自动改名（保留内容、读回校验、自动备份）。
 - **引导固件**（`gx9mac/bootdownload.py`）：从 `hoangphi01/novax9` v0.1.0 下载 `GX9__V15.bin`（102,538,240 B）到 `.app` 旁「素材/引导固件-修改版/」，大小 + SHA-256 校验，支持断点重试；也支持手动选择与自动查找。
 - **macOS 原生 SD 卡探测**（`gx9mac/volumes.py`）：`/Volumes` + `diskutil info -plist` 只读查询可移动 FAT32/exFAT 卡；拒绝内置盘、系统盘、只读挂载和其他文件系统；写前检查不向卡写探测文件。
 - **写卡安全事务**（`gx9mac/safety.py`）：写入/删除前自动备份到「文稿/NOVA-GX9 备份/自动备份」，逐项读回 SHA-256 校验，失败自动回滚；路径白名单支持任意合法 `.cube`/`.CUB`（≤55 字节、非隐藏）与旧 `.S5L`（1–64）备份恢复。

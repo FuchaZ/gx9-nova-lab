@@ -182,6 +182,34 @@ def write_runtime(root: str | Path, include_luts: bool = False) -> list[dict]:
     return result
 
 
+def rename_boot_file(root: str | Path, old_name: str, new_name: str) -> str:
+    """按相机机型把卡根已写入的引导固件改名（GX9__V15.bin ↔ GX7M3V15.bin），保留内容并自动备份。"""
+    if not root:
+        raise ToolError("还没有选择 SD 卡。")
+    if not old_name or not new_name:
+        raise ToolError("引导固件文件名无效。")
+    if old_name.lower() == new_name.lower():
+        return ""
+    old_path = resolve_loose(root, old_name)
+    if not old_path.is_file():
+        raise ToolError("卡根找不到待改名的引导固件：" + old_name)
+    data = old_path.read_bytes()
+    from .safety import CardTx
+    tx = None
+    try:
+        tx = CardTx.begin(root, "按机型重命名引导固件")
+        tx.write_bytes(new_name, data)
+        tx.delete(old_name)
+        tx.commit()
+        return tx.dir
+    except Exception as ex:
+        rb = ""
+        if tx is not None:
+            errs = tx.rollback()
+            rb = "（已自动回滚）" if not errs else "（回滚问题：" + "；".join(errs) + "）"
+        raise ToolError("改名失败：%s%s" % (ex, rb))
+
+
 def find_eeprom_files(root: str | Path) -> list[Path]:
     found: list[Path] = []
     for name in (consts.EEPROM_F_FILE, consts.EEPROM_A_FILE, consts.EEPROM_U_FILE):
