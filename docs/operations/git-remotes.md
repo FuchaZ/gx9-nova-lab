@@ -14,7 +14,7 @@
 
 | 分支 | 内容 |
 |---|---|
-| `main`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win/gx9-mac 1.6.0 单固件 + 可选内置胶卷库 NOVALUTS.BIN、动态更新 + 工作区整理（已推送 `origin/main`） |
+| `main`（当前） | v15.4 移植 + 96 自定义 LUT + NOVALUTS 热移除修复 + gx9-win/gx9-mac 1.6.1 单固件 + 可选内置胶卷库 NOVALUTS.BIN、动态更新 + 按 v15.4 实际功能修正教程/描述（按键绑定、机内 LUT 转换） + 工作区整理（已推送 `origin/main`） |
 | `feat/v15.3-port` | 上一版 v15.3 + 96 槽扩展 |
 | `backup/local-v15.3-port` | 本地旧版备份 |
 | `main` | 旧文档/工具基线（保留历史） |

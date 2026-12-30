@@ -270,6 +270,8 @@ namespace NovaGx9
         public Color FillColor = Color.White;
         public int Radius = 10;
         public Color Stripe = Color.Empty;
+        public float BorderWidth = 1f;
+        public bool Shadow = true;
 
         public CardPanel()
         {
@@ -287,7 +289,18 @@ namespace NovaGx9
             {
                 g.FillRectangle(bg, ClientRectangle);
             }
-            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            int sh = (Shadow && Height > 24) ? T.Px(3) : 0;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Math.Max(4, Height - 1 - sh));
+            if (sh > 0)
+            {
+                // 底部 3px 的柔和投影，让卡片从背景上轻微浮起。
+                Rectangle sr = new Rectangle(T.Px(2), T.Px(2), Math.Max(2, Width - 1 - T.Px(4)), Math.Max(4, Height - 3));
+                using (GraphicsPath sp = T.Round(sr, Radius))
+                using (SolidBrush sb = new SolidBrush(Color.FromArgb(18, 15, 23, 42)))
+                {
+                    g.FillPath(sb, sp);
+                }
+            }
             using (GraphicsPath path = T.Round(r, Radius))
             {
                 using (SolidBrush b = new SolidBrush(FillColor)) g.FillPath(b, path);
@@ -295,13 +308,13 @@ namespace NovaGx9
                 {
                     GraphicsPath clip = (GraphicsPath)path.Clone();
                     g.SetClip(clip);
-                    using (SolidBrush sb = new SolidBrush(Stripe)) g.FillRectangle(sb, 0, 0, T.Px(4), Height);
+                    using (SolidBrush sb = new SolidBrush(Stripe)) g.FillRectangle(sb, 0, 0, T.Px(4), r.Height);
                     g.ResetClip();
                     clip.Dispose();
                 }
                 if (BorderColor != Color.Empty)
                 {
-                    using (Pen p = new Pen(BorderColor, Math.Max(1f, T.DpiScale)))
+                    using (Pen p = new Pen(BorderColor, Math.Max(1f, BorderWidth * T.DpiScale)))
                     {
                         g.DrawPath(p, path);
                     }
@@ -401,6 +414,13 @@ namespace NovaGx9
             TextRenderer.DrawText(g, "安装流程", T.FSmallBold,
                 new Rectangle(left, top, Width - left * 2, (int)Math.Round(20 * s)),
                 Color.FromArgb(130, 148, 162), TextFormatFlags.NoPrefix);
+            if (Items.Length > 0)
+            {
+                string cnt = (Math.Min(Current + 1, Items.Length)) + " / " + Items.Length;
+                TextRenderer.DrawText(g, cnt, T.FSmallBold,
+                    new Rectangle(left, top, Width - left * 2, (int)Math.Round(20 * s)),
+                    T.Accent, TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+            }
             top += (int)Math.Round(30 * s);
 
             int cx = left + (int)Math.Round(15 * s);
@@ -410,6 +430,19 @@ namespace NovaGx9
                 int y = top + i * itemHeight;
                 bool done = i < Current;
                 bool current = i == Current;
+
+                if (current)
+                {
+                    int hx = left - (int)Math.Round(8 * s);
+                    Rectangle hr = new Rectangle(hx, y - (int)Math.Round(5 * s),
+                        Math.Max(8, Width - hx - (int)Math.Round(10 * s)),
+                        itemHeight - (int)Math.Round(4 * s));
+                    using (GraphicsPath hp = T.Round(hr, (int)Math.Round(10 * s)))
+                    using (SolidBrush hb = new SolidBrush(Color.FromArgb(233, 247, 245)))
+                    {
+                        g.FillPath(hb, hp);
+                    }
+                }
 
                 if (i < Items.Length - 1)
                 {
@@ -509,6 +542,7 @@ namespace NovaGx9
         Label titleLabel;
         Label descLabel;
         int radioX = 18;
+        bool hovered;
 
         public OptionCard(string title, string desc, int height)
         {
@@ -545,6 +579,11 @@ namespace NovaGx9
             descLabel.Click += delegate { Choose(); };
             Cursor = Cursors.Hand;
             foreach (Control c in Controls) c.Cursor = Cursors.Hand;
+            EventHandler enter = delegate { hovered = true; Sync(); };
+            EventHandler leave = delegate { hovered = false; Sync(); };
+            MouseEnter += enter; MouseLeave += leave;
+            titleLabel.MouseEnter += enter; titleLabel.MouseLeave += leave;
+            descLabel.MouseEnter += enter; descLabel.MouseLeave += leave;
         }
 
         public void Choose()
@@ -565,8 +604,10 @@ namespace NovaGx9
 
         public void Sync()
         {
-            BorderColor = Selected ? T.Accent : T.CardBorder;
-            FillColor = Selected ? Color.FromArgb(247, 253, 252) : Color.White;
+            BorderColor = Selected ? T.Accent : (hovered ? Color.FromArgb(170, 202, 200) : T.CardBorder);
+            BorderWidth = Selected ? 2f : 1f;
+            FillColor = Selected ? Color.FromArgb(243, 252, 250) : (hovered ? Color.FromArgb(249, 251, 253) : Color.White);
+            Stripe = Selected ? T.Accent : Color.Empty;
             Invalidate();
         }
 
@@ -609,6 +650,9 @@ namespace NovaGx9
         public string Subtitle = "相机固件刷入助手 · 一步一步完成安装";
         public LinkButton ToolsButton;
         public LinkButton HelpButton;
+        public event EventHandler LogoFiveClicks;
+        int logoClicks;
+        DateTime logoLastClick = DateTime.MinValue;
         bool layoutLocked;
 
         public HeaderBar()
@@ -650,6 +694,29 @@ namespace NovaGx9
             base.OnResize(e);
             if (layoutLocked) return;
             PositionButtons();
+        }
+
+        /// <summary>左上角 NOVA GX9 logo 区域连续点 5 下（每次间隔 ≤1.5 秒）触发隐藏入口（预览模式）。</summary>
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            float s = Height / 66f;
+            if (e.X < 0 || e.X > P(286, s) || e.Y < 0 || e.Y > Height)
+            {
+                logoClicks = 0;
+                return;
+            }
+            DateTime now = DateTime.Now;
+            if (logoClicks > 0 && (now - logoLastClick).TotalMilliseconds <= 1500.0) logoClicks++;
+            else logoClicks = 1;
+            logoLastClick = now;
+            if (logoClicks >= 5)
+            {
+                logoClicks = 0;
+                EventHandler h = LogoFiveClicks;
+                if (h != null) h(this, EventArgs.Empty);
+            }
         }
 
         public void LockLayout(bool value)
@@ -695,9 +762,35 @@ namespace NovaGx9
                 g.DrawLine(pen, P(37, s), P(22, s), P(40, s), P(22, s));
             }
 
-            TextRenderer.DrawText(g, "NOVA GX9", T.F(15f, FontStyle.Bold),
-                new Rectangle(P(72, s), P(12, s), P(400, s), P(26, s)), Color.White,
-                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+            using (Font titleFont = T.F(15f, FontStyle.Bold))
+            {
+                Rectangle tr = new Rectangle(P(72, s), P(12, s), P(400, s), P(26, s));
+                TextRenderer.DrawText(g, "NOVA GX9", titleFont, tr, Color.White,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                if (!string.IsNullOrEmpty(Version))
+                {
+                    Size tv = TextRenderer.MeasureText("NOVA GX9", titleFont, new Size(int.MaxValue, int.MaxValue),
+                        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                    int vx = tr.X + tv.Width + P(14, s);
+                    int maxW = (Width - P(232, s)) - vx;
+                    if (maxW > P(70, s))
+                    {
+                        Size vs = TextRenderer.MeasureText(Version, T.FSmall, new Size(int.MaxValue, int.MaxValue),
+                            TextFormatFlags.NoPrefix);
+                        int pw = Math.Min(maxW, vs.Width + P(20, s));
+                        Rectangle pr = new Rectangle(vx, P(17, s), pw, P(22, s));
+                        using (GraphicsPath vp = T.Round(pr, P(11, s)))
+                        using (SolidBrush vb = new SolidBrush(Color.FromArgb(44, 255, 255, 255)))
+                        {
+                            g.FillPath(vb, vp);
+                        }
+                        TextRenderer.DrawText(g, Version, T.FSmall,
+                            new Rectangle(pr.X + P(10, s), pr.Y, pr.Width - P(20, s), pr.Height),
+                            Color.FromArgb(212, 240, 238),
+                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                    }
+                }
+            }
             TextRenderer.DrawText(g, string.IsNullOrEmpty(Subtitle) ? "相机固件刷入助手 · 一步一步完成安装" : Subtitle, T.FSmall,
                 new Rectangle(P(72, s), P(37, s), P(640, s), P(20, s)),
                 Color.FromArgb(168, 203, 208), TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);

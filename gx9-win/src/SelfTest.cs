@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Globalization;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
@@ -164,6 +165,47 @@ namespace NovaGx9
                     !CubeFile.IsValidCardName("a/b.cube") &&
                     !CubeFile.IsValidCardName(new string('a', 52) + ".cube"),
                     "");
+
+                // ---- tool-side .cube resampler: byte-identical to firmware gx9_cube_resample_file() ----
+                {
+                    StringBuilder rsb = new StringBuilder();
+                    rsb.Append("TITLE \"Resample 20\"\nLUT_3D_SIZE 20\n");
+                    for (int rb = 0; rb < 20; rb++)
+                        for (int rg = 0; rg < 20; rg++)
+                            for (int rr = 0; rr < 20; rr++)
+                            {
+                                int k1 = (rr * 3 + rg * 5 + rb * 7) % 80;
+                                int k2 = (rr * 5 + rg * 3 + rb * 11) % 80;
+                                int k3 = (rr * 7 + rg * 11 + rb * 3) % 80;
+                                rsb.Append((k1 / 64.0).ToString("F6", CultureInfo.InvariantCulture)).Append(' ');
+                                rsb.Append((k2 / 64.0).ToString("F6", CultureInfo.InvariantCulture)).Append(' ');
+                                rsb.Append((k3 / 64.0).ToString("F6", CultureInfo.InvariantCulture)).Append('\n');
+                            }
+                    byte[] rsIn = Encoding.ASCII.GetBytes(rsb.ToString());
+                    int rsOrig;
+                    byte[] rs17 = CubeResample.Resample(rsIn, 17, out rsOrig);
+                    byte[] rs9 = CubeResample.Resample(rsIn, 9, out rsOrig);
+                    Check("cube resample 20->17 matches firmware",
+                        rs17 != null && rsOrig == 20 && rs17.Length == 132686 &&
+                        Fs.EqualsHash(Fs.Sha256Bytes(rs17), "d254140aa8a1b3651eb2713ec5464f55a241ff2ec88d1bf53df2acedb61eec34"),
+                        rs17 == null ? "null" : Fs.ShortHash(Fs.Sha256Bytes(rs17)));
+                    Check("cube resample 20->9 matches firmware",
+                        rs9 != null && rsOrig == 20 && rs9.Length == 19717 &&
+                        Fs.EqualsHash(Fs.Sha256Bytes(rs9), "2b3e46d34aee265eede420a72c404fea5caaefefafb546ee8c6324555817f8cc"),
+                        rs9 == null ? "null" : Fs.ShortHash(Fs.Sha256Bytes(rs9)));
+                    if (rs17 != null)
+                    {
+                        string rsPath = Path.Combine(outDir, "resample_17.cube");
+                        File.WriteAllBytes(rsPath, rs17);
+                        CubeInfo rsInfo = CubeFile.Read(rsPath);
+                        Check("cube resample readable + skip on <= target",
+                            rsInfo.Size == 17 && rsInfo.Rows == 4913 && rsInfo.Title == "Resample 20" &&
+                            CubeResample.Resample(rs17, 17, out rsOrig) == null && rsOrig == 17,
+                            rsInfo.Title + " size " + rsInfo.Size);
+                    }
+                    Check("cube resample limits match firmware",
+                        CubeResample.MaxInputPoints(17) == 45 && CubeResample.MaxInputPoints(9) == 64, "");
+                }
 
                 // ---- card operations on a fake card root ----
                 string card = Path.Combine(outDir, "fake-sd");

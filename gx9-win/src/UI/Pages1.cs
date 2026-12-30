@@ -15,7 +15,7 @@ namespace NovaGx9
         OptionCard probe;
         OptionCard restore;
         CheckBox agree;
-        RButton previewBtn;
+        Label packState;
 
         public StartPage(MainForm m) : base(m)
         {
@@ -32,25 +32,6 @@ namespace NovaGx9
             includeLuts.CheckedChanged += delegate { M.SetIncludeLuts(includeLuts.Checked); UpdateNav(); };
             Muted("勾选：卡根写入 GX9LDR.BIN、NOVAUI.BIN、NOVALUTS.BIN（56 款内置 + 最多 40 个自定义 LUT，自定义槽位 57–96）。\r\n" +
                   "不勾选：只写入 GX9LDR.BIN、NOVAUI.BIN，不写入 NOVALUTS.BIN，最多 96 个自定义 LUT。");
-
-            previewBtn = Secondary("预览全部界面（演示模式 · 不写卡）", 340);
-            previewBtn.Click += delegate
-            {
-                if (S.Preview)
-                {
-                    MessageBox.Show(this,
-                        "当前已经是预览模式：\r\n\r\n" +
-                        "· 点「下一步」按顺序看完整流程\r\n" +
-                        "· 也可以直接点左侧任意步骤\r\n" +
-                        "· 在开始页可以切换 4 种安装流程\r\n\r\n" +
-                        "本模式不会读写 SD 卡或刷写相机。关闭并重新打开程序可回到正常模式。",
-                        "预览模式", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    return;
-                }
-                M.EnterPreview();
-            };
-            AddRaw(previewBtn, 44, 6);
-            Muted("预览模式只模拟界面：不会访问 SD 卡、不会下载固件、不会刷写相机。");
 
             H2("你的相机之前安装过 NOVA 吗？");
             first = new OptionCard("从来没有装过（首次安装）",
@@ -97,6 +78,26 @@ namespace NovaGx9
             });
 
             Info("如果相机固件低于 1.5：先用官方 v1.5 升级后再使用本工具。");
+            packState = Muted("分享包自检：…");
+        }
+
+        void UpdatePackState()
+        {
+            if (packState == null) return;
+            if (S.Preview)
+            {
+                packState.Text = "分享包自检：预览模式，不检查真实文件。";
+                return;
+            }
+            string note = "";
+            string boot = Locator.FindBootFirmware(out note);
+            string luts = Locator.FindLutFolder();
+            string bootText;
+            if (boot != "") bootText = "已找到修改版引导固件（首次安装可直接用）";
+            else if (note.IndexOf("官方原厂") >= 0) bootText = "只找到官方原厂固件；首次安装所需的修改版引导固件请在「检查安装文件」页下载或手动选择";
+            else bootText = "未找到修改版引导固件（仅首次安装需要；可在「检查安装文件」页一键下载或手动选择）";
+            string lutText = luts != "" ? "已找到自定义 LUT 文件夹" : "未找到自定义 LUT 文件夹（可选，不影响安装）";
+            packState.Text = "分享包自检：" + bootText + "；" + lutText + "。";
         }
 
         void Pick(InstallMode mode)
@@ -118,10 +119,7 @@ namespace NovaGx9
             probe.SetSelectedNoEvent(S.Mode == InstallMode.Probe);
             restore.SetSelectedNoEvent(S.Mode == InstallMode.Restore);
             agree.Checked = S.Disclaimer;
-            if (previewBtn != null)
-            {
-                previewBtn.Text = S.Preview ? "当前已是预览模式（自由查看全部步骤）" : "预览全部界面（演示模式 · 不写卡）";
-            }
+            UpdatePackState();
             UpdateNav();
         }
 
@@ -1202,7 +1200,7 @@ namespace NovaGx9
                 rootLabel.Text = "即将写入 SD 卡根目录（尚未选择 SD 卡）：";
                 backupState.Text = "还没有选择 SD 卡，请回到第 2 步选择。";
                 backupState.ForeColor = T.Danger;
-                backupRow.Visible = false;
+                backupRow.Visible = true;
                 UpdateNav();
                 return;
             }
@@ -1216,7 +1214,7 @@ namespace NovaGx9
             {
                 backupState.Text = "卡根没有旧版运行文件，会直接写入。";
                 backupState.ForeColor = T.Text2;
-                backupRow.Visible = false;
+                backupRow.Visible = true;
                 S.BackupDone = true;
             }
             else if (S.BackupDone)

@@ -15,6 +15,7 @@ namespace NovaGx9
         Panel bottom;
         RButton closeButton;
         RButton changelogButton;
+        RButton guideButton;
         RichTextBox box;
 
         public HelpDialog()
@@ -42,7 +43,7 @@ namespace NovaGx9
             topLabel.UseMnemonic = false;
             topLabel.BackColor = Color.White;
             topLabel.SetBounds(T.Px(24), T.Px(12), Math.Max(100, ClientSize.Width - T.Px(48)), T.Px(42));
-            topLabel.Text = RouteSpec.Label + " · " + RouteSpec.Current.Version + "\r\n单一固件：GX9LDR.BIN + NOVAUI.BIN；可选内置胶卷库 NOVALUTS.BIN（56 款）。";
+            topLabel.Text = VersionLine() + "\r\n单一固件：GX9LDR.BIN + NOVAUI.BIN；可选内置胶卷库 NOVALUTS.BIN（56 款）。";
             top.Controls.Add(topLabel);
             top.Resize += delegate
             {
@@ -78,6 +79,18 @@ namespace NovaGx9
             };
             bottom.Controls.Add(changelogButton);
 
+            guideButton = new RButton();
+            guideButton.Text = "打开图文部署教程";
+            guideButton.Font = T.FBodyBold;
+            guideButton.Normal = Color.White;
+            guideButton.Hover = Color.FromArgb(241, 245, 249);
+            guideButton.Down = Color.FromArgb(226, 232, 240);
+            guideButton.Border = Color.FromArgb(203, 213, 225);
+            guideButton.ForeColor = Color.FromArgb(51, 65, 85);
+            guideButton.Size = new Size(T.Px(150), T.Px(38));
+            guideButton.Click += delegate { OpenGuide(); };
+            bottom.Controls.Add(guideButton);
+
             closeButton = new RButton();
             closeButton.Text = "关闭";
             closeButton.Size = new Size(T.Px(120), T.Px(38));
@@ -85,7 +98,7 @@ namespace NovaGx9
             bottom.Controls.Add(closeButton);
 
             tip = new Label();
-            tip.Text = "Ctrl+C 可复制整段说明；底部「查看更新日志…」可查看各版本更新说明。";
+            tip.Text = "F1 打开本说明 · Ctrl+C 复制全文 · 可开图文教程与更新日志";
             tip.Font = T.FSmall;
             tip.ForeColor = T.Muted;
             tip.AutoSize = false;
@@ -99,7 +112,8 @@ namespace NovaGx9
                 int y = T.Px(10);
                 closeButton.Location = new Point(Math.Max(margin, bottom.ClientSize.Width - margin - closeButton.Width), y);
                 changelogButton.Location = new Point(margin, y);
-                int tipLeft = changelogButton.Right + T.Px(12);
+                guideButton.Location = new Point(changelogButton.Right + T.Px(10), y);
+                int tipLeft = guideButton.Right + T.Px(12);
                 tip.SetBounds(tipLeft, T.Px(18),
                     Math.Max(0, closeButton.Left - T.Px(10) - tipLeft), T.Px(22));
             };
@@ -110,6 +124,35 @@ namespace NovaGx9
             Controls.Add(top);
             Controls.Add(bottom);
             layoutBottom(this, EventArgs.Empty);
+        }
+
+        static string VersionLine()
+        {
+            string v = RouteSpec.Current.Version ?? "";
+            return v.StartsWith(RouteSpec.Label, StringComparison.Ordinal) ? v : RouteSpec.Label + " · " + v;
+        }
+
+        void OpenGuide()
+        {
+            string path = Locator.FindGuide();
+            if (path == "")
+            {
+                MessageBox.Show(this,
+                    "没有在程序目录或上一级文件夹找到「图文部署教程.html / .md」。\r\n\r\n" +
+                    "分享包里的图文教程与程序位于同一级文件夹时会自动找到（例如「01-安装工具」的上一级）。\r\n" +
+                    "完整文字说明可直接使用本窗口；或点主界面底部/工具箱里的项目主页查看在线文档。",
+                    "图文部署教程", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            try
+            {
+                System.Diagnostics.Process.Start(path);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "无法打开教程：" + ex.Message + "\r\n\r\n路径：" + path,
+                    "图文部署教程", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         Panel BuildHelpPage(string title, string text)

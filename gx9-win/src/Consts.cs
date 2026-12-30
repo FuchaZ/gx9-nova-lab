@@ -7,9 +7,9 @@ namespace NovaGx9
     static class Consts
     {
         public const string AppName = "NOVA GX9 固件刷入助手";
-        public const string AppVersion = "1.6.0";
+        public const string AppVersion = "1.6.1";
         public const string EmbeddedReleaseTag = "gx9-nova-v15.4";
-        public const string NovaVersion = "NOVA GX9 v15.4 移植版（GX7MK3 兼容） + LUT 浮窗 v2";
+        public const string NovaVersion = "NOVA GX9 v15.4 移植版（GX7MK3 兼容） + 胶卷预览/控制中心 + 按键绑定 + 机内 LUT 转换";
         public const string ProjectUrl = "https://github.com/FuchaZ/gx9-nova-lab";
 
         public const string LdrName = "GX9LDR.BIN";

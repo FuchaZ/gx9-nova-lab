@@ -236,8 +236,14 @@ namespace NovaGx9
         protected Label H2(string text)
         {
             if (CurY > 2) Space(4);
+            Panel bar = new Panel();
+            bar.BackColor = T.Accent;
+            bar.SetBounds(0, CurY + 4, 4, 18);
+            Body.Controls.Add(bar);
             Label l = Label(text, T.FH2, T.Text);
-            Add(l, 26);
+            l.SetBounds(14, CurY, W - 14, 26);
+            Body.Controls.Add(l);
+            CurY += 26 + 12;
             return l;
         }
 
@@ -432,6 +438,18 @@ namespace NovaGx9
             b.SetBounds(half + gap, 0, half, height);
             row.Controls.Add(a);
             row.Controls.Add(b);
+            AddRaw(row, height, 8);
+        }
+
+        /// <summary>单张示意图（居中半宽）：用于只展示某一个确定位置，避免另一张图的画面误导当前步骤。</summary>
+        protected void DemoSingle(string resName, int height)
+        {
+            Panel row = new Panel();
+            row.BackColor = Color.Transparent;
+            int half = (W - T.Q(10)) / 2;
+            PictureBox a = DemoPicture(resName);
+            a.SetBounds((W - half) / 2, 0, half, height);
+            row.Controls.Add(a);
             AddRaw(row, height, 8);
         }
 

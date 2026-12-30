@@ -71,12 +71,21 @@ namespace NovaGx9
             Controls.Add(footer);
             Controls.Add(header);
 
-            header.HelpButton.Click += delegate
+            header.HelpButton.Click += delegate { ShowHelp(); };
+            header.LogoFiveClicks += delegate
             {
-                using (HelpDialog d = new HelpDialog())
+                if (S.Preview)
                 {
-                    d.ShowDialog(this);
+                    MessageBox.Show(this,
+                        "当前已经是预览模式：\r\n\r\n" +
+                        "· 点「下一步」按顺序看完整流程\r\n" +
+                        "· 也可以直接点左侧任意步骤\r\n" +
+                        "· 在开始页可以切换 4 种安装流程\r\n\r\n" +
+                        "本模式不会读写 SD 卡或刷写相机。关闭并重新打开程序可回到正常模式。",
+                        "预览模式", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
                 }
+                EnterPreview();
             };
             header.ToolsButton.Click += delegate { using (ToolsDialog d = new ToolsDialog(this)) d.ShowDialog(this); };
 
@@ -121,6 +130,24 @@ namespace NovaGx9
             BuildFlow();
             UpdateHeaderVersion();
             Go(0);
+        }
+
+        void ShowHelp()
+        {
+            using (HelpDialog d = new HelpDialog())
+            {
+                d.ShowDialog(this);
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.F1)
+            {
+                ShowHelp();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         public void UpdateHeaderVersion()

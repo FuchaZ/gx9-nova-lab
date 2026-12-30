@@ -31,7 +31,7 @@ namespace NovaGx9
 
         public string Version = Consts.NovaVersion;
         public string EffectiveTag = Tag;
-        public string Summary = "NOVA GX9 v15.4 移植版：96 槽自定义 LUT、LUT 浮窗 v2、直接读取 .cube；可选内置 56 款胶卷库。";
+        public string Summary = "NOVA GX9 v15.4 移植版：96 槽自定义 LUT、胶卷预览 + 控制中心、按键绑定、机内 17/9 位 LUT 一键转换、直接读取 .cube；可选内置 56 款胶卷库。";
 
         public static readonly RouteFileSpec LdrFile = new RouteFileSpec
         {

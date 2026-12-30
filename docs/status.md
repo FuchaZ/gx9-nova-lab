@@ -1,7 +1,7 @@
 # 当前状态
 
 > 状态：**现行**（2026-12-23 更新）。当前分支 `main`（已合并 v15.4 移植并推送）；固件基于上游 `nova-gx9-v15.4`，
-> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 与 macOS 安装助手 `gx9-mac/` 均为 v1.6.0（单一固件 + 可选内置胶卷库 NOVALUTS.BIN，动态更新）。
+> 叠加本项目 96 个自定义 LUT 容量与内置包热移除修复；Windows 安装助手 `gx9-win/` 与 macOS 安装助手 `gx9-mac/` 均为 v1.6.1（单一固件 + 可选内置胶卷库 NOVALUTS.BIN，动态更新；1.6.1 按 v15.4 实际功能修正教程与描述）。
 > 未解问题见 [`open-issues.md`](open-issues.md)，下一步见 [`roadmap.md`](roadmap.md)，变更经过见 [`../CHANGELOG.md`](../CHANGELOG.md)。
 
 ## 0. 当前版本
@@ -49,9 +49,9 @@
 
 待做：在真机上冷启动验证 v15.4 菜单、LUT 转换/应用与 33 个 LUT 显示。
 
-## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.6.0）
+## 2. 安装工具（`gx9-win/` 与 `gx9-mac/` v1.6.1）
 
-- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（1,581,568 B / `f278f4c4e50d2121e211ca3bc8529f766f0f32b3fe761d3f40ddaa62ea0b796f`；源码工程 `gx9-win/`）。
+- 产物：`gx9-win/out/NOVA GX9 固件刷入助手.exe`（1,597,440 B / `d9e7bb7f01bb1f30f02023f460e381b9b8a86d0b71c7ea5d17456ca2f6bafc2d`；源码工程 `gx9-win/`）。
 - 单一固件 NOVA GX9 v15.4 移植版：
   - 必选 `GX9LDR.BIN` / `NOVAUI.BIN`；可选内置胶卷库 `NOVALUTS.BIN`（56 款，已内置于两平台助手）。
   - 开始页只有一个安装选项：「同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）」。
@@ -62,23 +62,24 @@
   - 在线查询本项目（`FuchaZ/gx9-nova-lab`）最新 GitHub Release，动态读取 tag 与 SHA-256 校验后缓存；不替换 exe，不下载引导固件。
 - 引导固件仍固定识别修改版哈希 `e74d9bc9…`；首次安装/恢复原厂页按机型自动写入并支持写入后切换机型自动改名（`RenameBootFile` / `rename_boot_file`，保留内容、读回校验、自动备份）。
 - 使用说明：`gx9-win/res/usage.txt` / `gx9-mac/res/usage.txt`（单页）；「关于」页含两个 GitHub 地址并特别感谢 **@JQK** 的工具源码贡献。
+- 1.6.1 文案修正与指引优化（2026-12-31）：验收页与使用说明改为 v15.4 实际行为——长按 MENU/SET ≥ 0.5 秒进菜单；长按 DISP ≥ 0.5 秒默认同时打开「胶卷预览 + 控制中心」；「系统 → 按键绑定」可把 长按 DISP / Fn1 / AF/AE LOCK 分别设为 关闭 / 控制中心 / 胶卷预览 / 同时打开；「系统 → 显示 → 极简取景 HUD」。自定义 LUT 页/完成页改为说明机内「系统 → LUT 管理」DISP 一键转 17/9 位（不再写「推荐 9³ / 不需要转换」）。Windows 加 `F1` 使用说明、说明窗口「打开图文部署教程」按钮、开始页「分享包自检」行；首次安装 1/3 示意图改为只显示 ROM BACKUP 位置单图（原两张图的第二张高亮 SDALL→DSC(FORCE) 写回，只保留在写回页，避免备份时误导）。预览入口改为隐藏：移除开始页「预览全部界面」卡片，改为左上角 `NOVA GX9` logo 连续点 5 下进入（`/preview` 仍可用）。布局修正：验收页按键卡片按文字测高换行且三张统一高度、写入页隐藏备份行不再留白、完成页/说明页版本行不重复。视觉优化：顶栏版本胶囊、侧边栏当前步骤高亮与「x / n」步数、H2 色条、选项卡悬停/选中强调、卡片轻投影。自定义 LUT 页新增「写入时转换」：原样写入 / 工具转 17 位 / 工具转 9 位（`Core/CubeResample.cs` 逐位移植固件 `gx9_cube_resample_file`，与 C 基准 30 项用例逐字节一致；`/selftest` 含 20³→17/9 golden 哈希与 45/64 点上限断言）。
 - 验证：Windows `build.ps1`、`/selftest`（ALL CHECKS PASSED）、`/uitest`（exit 0）；macOS `--selftest`（ALL CHECKS PASSED）、`--uitest`（UI TEST OK）。
 
-### macOS 安装助手 `gx9-mac/` v1.6.0
+### macOS 安装助手 `gx9-mac/` v1.6.1
 
-- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；单固件 v15.4（含内置 NOVALUTS.BIN），支持是否写入内置胶卷库选项、载荷解析/更新/`.cube`/恢复原厂/预览/更新日志/关于与 `gx9-win` 1.6.0 对齐。
+- 由原归档 v1.3.1 重做并取回顶层：Python/Tkinter，PyInstaller 打包 `.app`；单固件 v15.4（含内置 NOVALUTS.BIN），支持是否写入内置胶卷库选项、载荷解析/更新/`.cube`/恢复原厂/预览/更新日志/关于与 `gx9-win` 1.6.1 对齐。
 - 关键模块：`route.py`（单固件规格）、`payload.py`（必选 LDR/UI + 可选 LUTS；忽略旧 max/xwx/upstream 目录）、`update.py`（本项目最新 Release）、`lut.py`（直接 `.cube`）、`pages.py` / `dialogs.py` / `helpdialogs.py` / `ui.py`。
-- 验证：`--selftest` ALL CHECKS PASSED；`--uitest` UI TEST OK（Windows Python 3.13 + Tk 8.6 离线验证，含写入/不写入内置库与预览截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）重建产物：`NOVA-GX9-Assistant-macOS-universal2.zip` 19,880,492 B / `097ac63b364671884e55677541bcf98c519f4084d30f21602f0cfc6b242896ce`；真实 Mac/真卡实测待做。
+- 验证：`--selftest` ALL CHECKS PASSED；`--uitest` UI TEST OK（Windows Python 3.13 + Tk 8.6 离线验证，含写入/不写入内置库与预览截图）；GitHub Actions（`macos-15-intel` + `TARGET_ARCH=universal2`）构建产物：1.6.0 的 `NOVA-GX9-Assistant-macOS-universal2.zip` 19,880,492 B / `097ac63b364671884e55677541bcf98c519f4084d30f21602f0cfc6b242896ce`；1.6.1 的 `.app`/zip 待 CI 重新构建；真实 Mac/真卡实测待做。
 
 ## 3. 已验证与待验证
 
 - 已通过：`build.sh` + `verify_gxld.py`；`test_host`、`test_catalog`、`sim_ui`、`test_rc`、`test_model`、`test_color`、`test_edge`、`test_card`、`test_thumb`；配置兼容、波轮路由、快捷键绑定、槽位迁移单元测试；`NOVAUI.BIN` 519 字形 0 缺字。
 - 真机：上一版 v15.3 卡载荷已在相机验证；v15.4 卡已写入待相机冷启动复测。
-- 待补：Windows/macOS 助手真机端到端走查（写卡/恢复原厂/首次安装）；macOS universal2 `.app` 已可分发，但真实 Mac 上的 `/Volumes`+`diskutil` 卷探测与真卡写入仍需实测。
+- 待补：Windows/macOS 助手真机端到端走查（写卡/恢复原厂/首次安装）；macOS universal2 `.app`（1.6.0）已可分发，但真实 Mac 上的 `/Volumes`+`diskutil` 卷探测与真卡写入仍需实测，1.6.1 待 CI 重建。
 
 ## 4. 工作区整理（2026-12-23）
 
-- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.6.0 并取回顶层。
+- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.6.1 并取回顶层。
 - 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`。
 - `usb/` 已整合到 `tools/usb/`。
 - 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../gx9-mac/README.md`](../gx9-mac/README.md)、[`../archive/README.md`](../archive/README.md)。

@@ -19,7 +19,7 @@
 | `NOVALUTS.BIN`（可选） | [`../gx9-studio/dist/NOVALUTS.BIN`](../../gx9-studio/dist/NOVALUTS.BIN) | 721,120 B / `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8` |
 | `GX9__V15.bin`（首次安装） | [`hoangphi01/novax9` v0.1.0](https://github.com/hoangphi01/novax9/releases/tag/v0.1.0)（日版改名 `GX7M3V15.bin`） | 102,538,240 B / `e74d9bc9…` |
 | `gx9_setpolicy.py`（首次安装） | 同上 | 15,743 B / `0b182759…` |
-| `LUTS/*.cube`（可选） | 直接放卡根 `LUTS/`（任意文件名，推荐 9³；`.vlt`/`LUT_1D_SIZE` 不支持） | 原始 cube 大小 |
+| `LUTS/*.cube`（可选） | 直接放卡根 `LUTS/`（任意文件名，纯 3D `.cube` 2–65 均可；大尺寸可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位；`.vlt`/`LUT_1D_SIZE` 不支持） | 原始 cube 大小 |
 
 ## 3. 卡根布局
 
@@ -28,7 +28,7 @@
 ├─ GX9LDR.BIN      # v15.4 主程序（149,492 B / ce195dbf…）
 ├─ NOVAUI.BIN      # v15.4 UI 资源/字库（219,808 B / c6ecfb51…）
 ├─ NOVALUTS.BIN    # 可选：56 款内置胶卷库；删除后自定义 LUT 可用 96 槽
-├─ LUTS/           # 自定义 .cube（任意文件名，最多 96 个）
+├─ LUTS/           # 自定义 .cube（任意文件名，最多 96 个；大尺寸可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位）
 └─ GX9CFG.BIN      # 相机首次运行自动生成；升级保留
 ```
 
@@ -45,9 +45,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 - 单一固件 NOVA GX9 v15.4 移植版；开始页可选是否同时写入内置胶卷库 NOVALUTS.BIN（56 款）：不勾选写 2 个运行文件（自定义 LUT 最多 96），勾选写 3 个文件（56 内置 + 最多 40 自定义，槽位 57–96）。
 - 动态更新：本地目录自动识别最高有效版本（忽略旧 max/xwx/upstream 目录）；工具箱「自动更新」检查/下载本项目最新 Release；启动自动更新也会检查。
 - 首次安装/升级/恢复原厂向导、引导固件一键下载/探测/手动选择、写前备份、写后读回校验、失败回滚。
+- v15.4 固件日常操作：长按 MENU/SET ≥ 0.5 秒进 NOVA 菜单；长按 DISP ≥ 0.5 秒默认同时打开「胶卷预览 + 控制中心」；「系统 → 按键绑定」可把 长按 DISP / Fn1 / AF/AE LOCK 分别设为 关闭 / 控制中心 / 胶卷预览 / 同时打开；「系统 → LUT 管理」按 DISP 把 `LUTS/` 里的 `.cube` 原地一键转 17 位或 9 位（无需电脑转换）。
 - 使用说明与「关于」（含两个 GitHub 地址与 @JQK 致谢）见 [`gx9-win/README.md`](../../gx9-win/README.md)。
 
-macOS 版（与 Windows 1.6.0 对齐，单固件/可选内置胶卷库/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
+macOS 版（与 Windows 1.6.1 对齐，单固件/可选内置胶卷库/动态更新/直接 `.cube`/恢复原厂/预览）见 [`../../gx9-mac/README.md`](../../gx9-mac/README.md) 与 [`../../gx9-mac/MACOS-使用说明.txt`](../../gx9-mac/MACOS-使用说明.txt)：
 
 ```bash
 python gx9-mac/gx9_mac.py --selftest out/mac-selftest

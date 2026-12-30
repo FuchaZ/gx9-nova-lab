@@ -4,6 +4,18 @@
 > 完整原文见 [`archive/progress/PROGRESS-2026-12-14-full.md`](archive/progress/PROGRESS-2026-12-14-full.md)。
 > 当前状态见 [`docs/status.md`](docs/status.md)，未解问题见 [`docs/open-issues.md`](docs/open-issues.md)。
 
+## 2026-12-31
+
+### 安装工具 1.6.1：按 v15.4 实际功能修正教程与功能描述
+
+- **验收/长按键**：使用说明、验收页与 `MACOS-使用说明.txt` 由旧的「长按 AF/AE ≥ 0.6 秒唤出 LUT 浮窗」改为 v15.4 实际行为：长按 MENU/SET ≥ 0.5 秒进菜单；长按 DISP ≥ 0.5 秒默认同时打开「胶卷预览 + 控制中心」；「系统 → 按键绑定」可把长按 DISP / Fn1 / AF/AE LOCK 分别设为 关闭 / 控制中心 / 胶卷预览 / 同时打开（默认 DISP 同时打开，Fn1 与 AF/AE LOCK 关闭；后拨轮选键、前拨轮切换，绑定后短按补发原厂操作）。
+- **机内 LUT 转换**：自定义 LUT 页与完成页不再写「推荐 9³ / 不需要转换」——任意纯 3D `.cube`（`LUT_3D_SIZE` 2–65）可直接写入；相机「系统 → LUT 管理」按 DISP 一键转 17 位（高精无损·快 8x）或 9 位（极快切换·快 50x），←→ 切目标、Fn1 扫描 LUTS、AE 锁 全部启停、SET 单项启用/关闭；使用说明补充该页教程与 FAQ。
+- **同步范围**：`gx9-win/res/usage.txt`（= `assets/使用说明.txt`）、`gx9-win/src/UI/Pages2.cs`、`gx9-win/src/Consts.cs` / `Core/Route.cs`、`gx9-win/res/changelog.txt`（v15.4 段补 LUT 管理条目）、`gx9-mac/gx9mac/pages.py`、`consts.py` / `__init__.py` / `route.py`、`gx9-mac/res/usage.txt` / `res/changelog.txt`、`MACOS-使用说明.txt` 与两份工具 README；根 README、`docs/status.md`、`docs/open-issues.md`（N7/N9）、`docs/roadmap.md`、`docs/project-map.md`、`docs/README.md`、`docs/operations/install.md`、`docs/operations/build.md`、`docs/operations/git-remotes.md` 同步（去掉「推荐 9³」「Lite/Max」旧称与 `/payloadinfo [lite|max]` 旧诊断参数）。
+- **版本/指引优化**：两平台 1.6.0 → 1.6.1；Windows 助手新增 `F1` 打开使用说明、说明窗口「打开图文部署教程」按钮（自动在程序目录/上一级目录找 `图文部署教程.html` / `.md`）、开始页「分享包自检」行（是否已找到修改版引导固件与自定义 LUT 文件夹，预览模式不检查）；首次安装 1/3 的示意图改为只展示「ROM BACKUP 位置」单图——原两张图右图高亮的是 `SDALL→DSC(FORCE)`（写回），只保留在解锁写回页与恢复原厂写回页，不再放在 EEPROM 备份页以免误导。Windows exe 1,597,440 B / `d9e7bb7f01bb1f30f02023f460e381b9b8a86d0b71c7ea5d17456ca2f6bafc2d`，`/selftest` ALL CHECKS PASSED、`/uitest` exit 0；macOS `--selftest` ALL CHECKS PASSED、`--uitest` UI TEST OK。
+- **预览入口与界面优化**：移除开始页「预览全部界面（演示模式 · 不写卡）」卡片，改为在左上角 `NOVA GX9` logo 上连续点 5 下进入预览模式（每次间隔 ≤1.5 秒；仍支持 `/preview` 启动参数；预览模式内再次 5 连点给出提示）。布局修复：验收页三张按键卡片按说明文字测高并换行、三张统一高度（不再单行截断）；写入页「卡根没有旧版运行文件 / 尚未选择 SD 卡」时不再隐藏备份提示行（去掉中间空白）；完成页与使用说明窗口的版本行不再重复「NOVA GX9 · NOVA GX9」。视觉优化：顶栏版本胶囊（工具版本 + 固件标签）、侧边栏当前步骤浅色高亮与「x / n」步数、H2 小节色条、选项卡卡片悬停态与选中强调条/加粗边框、卡片轻投影、说明窗口底部按钮与提示重排（提示缩短不再省略）。
+- **工具内 LUT 转换**：自定义 LUT 页新增「写入时转换」下拉框：原样写入（之后可在相机「系统 → LUT 管理」DISP 一键转）/ 工具转 17 位（高精无损·快 8x）/ 工具转 9 位（极快切换·快 50x）。`Core/CubeResample.cs` 逐位移植固件 `gx9_cube.c` 的 `gx9_cube_resample_file()`（同一 Q14 定点解析、Q16 三线性插值与输出文本格式），经 C 基准 30 项用例逐字节比对一致；写入状态显示 `N→17/9 位`，≤ 目标位深保持原样（同机内 SKIP）；`/selftest` 增加 20³→17/9 golden 哈希断言与 45/64 点上限断言。
+- **分享包同步**：`gx9nova所需文件分享` Win 版 exe 更新为最终 1.6.1 构建；两平台使用说明/图文部署教程/AI 提示词/更新文档/LUT 说明同步为 v15.4 实际操作（长按 DISP 默认双面板、按键绑定、机内 LUT 管理转换、修正旧「AF/AE LOCK + MENU/SET + 左方向键」工程菜单口径），并补充预览模式隐藏入口与界面优化说明；新增全包 `BUNDLE_SHA256.txt` 校验清单；`Win版.zip` 重建。
+
 ## 2026-12-23
 
 ### 安装工具 1.6.0：取消 NOVA Lite / NOVA Max 路线，改为可选内置胶卷库

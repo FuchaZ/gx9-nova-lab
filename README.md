@@ -5,8 +5,9 @@ Panasonic Lumix DC-GX9 / DC-GX7MK3（`MC282`，官方固件 v1.5 / `0x0151`）�
 当前固件基于 [`xwx-maker/nova`](https://github.com/xwx-maker/nova) 的 `nova-gx9-v15.4` 移植，并在其之上加入本项目改动：
 
 - **96 个自定义 LUT 槽位**（上游默认 24；`NOVALUTS.BIN` 存在时 56 内置 + 40 自定义，删除 `NOVALUTS.BIN` 后最多 96 个自定义 `.cube`，并修复热唤醒后内置槽位残留问题）。
+- **v15.4 固件功能**：新增「系统 → 按键绑定」（长按 DISP / Fn1 / AF/AE LOCK 可分别设为 关闭、控制中心、胶卷预览、同时打开；默认长按 DISP 同时打开，Fn1 与 AF/AE LOCK 关闭）；「系统 → LUT 管理」按 `DISP` 可把 `LUTS/` 里的 `.cube` 原地一键转为 17 位或 9 位（无需电脑转换）；另有胶卷预览 + 控制中心双面板、三边手势、极简取景 HUD、构图线与质感/HDF 等。
 - **Windows 安装助手 `gx9-win/`**：单一固件 NOVA GX9 v15.4；开始页只提供一个选项——是否同时写入内置胶卷库 `NOVALUTS.BIN`（56 款）。支持从本地目录或本项目 GitHub 最新 Release 动态识别/下载更新，不写死固件版本。
-- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.6.0 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、单固件动态更新、可选内置胶卷库、直接 `.cube` LUT、恢复原厂与预览模式。
+- **macOS 安装助手 `gx9-mac/`**：与 Windows 1.6.1 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、单固件动态更新、可选内置胶卷库、直接 `.cube` LUT、恢复原厂与预览模式。
 - 工作区已整理：旧版工具与旧 SD 卡包归档到 `archive/`，当前有效内容集中在 `gx9-studio/`、`gx9-win/`、`docs/`、`tools/`。
 
 > 仅限 DC-GX9 / 日版 DC-GX7MK3（`MC282`）官方固件 v1.5。首次安装需要修改 EEPROM policy 并刷写一次修改版引导固件，有变砖/保修失效风险；详见 [`docs/operations/install.md`](docs/operations/install.md) 与 [`gx9-win/res/usage.txt`](gx9-win/res/usage.txt)。
@@ -27,7 +28,7 @@ SD 卡根目录布局：
 ├─ GX9LDR.BIN      # 主程序（固定链接 0x04758000）
 ├─ NOVAUI.BIN      # UI 资源/字库
 ├─ NOVALUTS.BIN    # 可选：内置 56 款胶卷库；删除后释放槽位给自定义 LUT（最多 96 个）
-├─ LUTS/           # 自定义 .cube / .CUB（推荐 9³；最多 96 个自定义）
+├─ LUTS/           # 自定义 .cube / .CUB（最多 96 个；大尺寸可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位）
 └─ GX9CFG.BIN      # 运行时自动生成，升级时保留
 ```
 
@@ -57,7 +58,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File gx9-win\build.ps1
 
 ## macOS 安装助手（`gx9-mac/`）
 
-macOS 版已升级到 **1.6.0**，与 Windows 版功能对齐；在 macOS 上打包：
+macOS 版已升级到 **1.6.1**，与 Windows 版功能对齐；在 macOS 上打包：
 
 ```bash
 PYTHON=/Library/Frameworks/Python.framework/Versions/3.12/bin/python3 TARGET_ARCH=universal2 bash gx9-mac/build-mac.sh
@@ -100,7 +101,7 @@ MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 |---|---|
 | `gx9-studio/` | **现行固件源码**（v15.4 移植 + 96 槽容量 + 内置包状态修复）、`build.sh`、测试工具与当前 `dist/` |
 | `gx9-win/` | **现行 Windows 安装助手**（C# WinForms，单固件 + 可选内置胶卷库，本地/在线动态更新） |
-| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.6.0 对齐） |
+| `gx9-mac/` | **现行 macOS 安装助手**（Python/Tkinter + PyInstaller 打包，功能与 `gx9-win` 1.6.1 对齐） |
 | `docs/` | 现行文档索引、状态、路线图、操作手册与专题分析（入口 [`docs/README.md`](docs/README.md)） |
 | `tools/` | 离线开发工具与 `tools/usb/` service-mode 工具（慎用） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |

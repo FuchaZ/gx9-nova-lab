@@ -33,6 +33,9 @@ namespace NovaGx9
         RButton bakeButton;
         bool autoLutTried;
         Panel slotRow;
+        Panel convertRow;
+        ComboBox convertBox;
+        Label convertTip;
         Panel editRow;
         Label mutedLine;
         bool? lastInclude;
@@ -57,6 +60,7 @@ namespace NovaGx9
             Hint = "这一步可以跳过；已写入的 LUT 不会被覆盖。";
             ApplyTexts();
             slotRow.Visible = true;
+            convertRow.Visible = true;
             editRow.Visible = true;
             LimitSync();
             if (mutedLine != null)
@@ -109,6 +113,26 @@ namespace NovaGx9
             slotRow.Controls.Add(tip);
             AddRaw(slotRow, 40, 6);
 
+            convertRow = new Panel();
+            convertRow.BackColor = Color.Transparent;
+            Label lConv = Label("写入时转换", T.FSmall, T.Text2);
+            lConv.SetBounds(0, 9, 96, 20);
+            convertRow.Controls.Add(lConv);
+            convertBox = new ComboBox();
+            convertBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            convertBox.Font = T.FSmall;
+            convertBox.Items.Add("原样写入（不转换，可在相机内转）");
+            convertBox.Items.Add("工具转 17 位（高精无损 · 快 8x）");
+            convertBox.Items.Add("工具转 9 位（极快切换 · 快 50x）");
+            convertBox.SelectedIndex = 0;
+            convertBox.SetBounds(100, 5, 300, 24);
+            convertBox.SelectedIndexChanged += delegate { UpdateConvertHint(); RefreshGrid(); };
+            convertRow.Controls.Add(convertBox);
+            convertTip = Label("", T.FSmall, T.Muted);
+            convertTip.SetBounds(410, 9, W - 410, 20);
+            convertRow.Controls.Add(convertTip);
+            AddRaw(convertRow, 34, 6);
+
             editRow = new Panel();
             editRow.BackColor = Color.Transparent;
             Label lTitle = Label("选中项机内名称", T.FSmall, T.Text2);
@@ -155,9 +179,31 @@ namespace NovaGx9
             status = Label("", T.FSmall, T.Text2);
             AddRaw(status, 38, 6);
 
-            Info("支持 3D .cube（推荐 9³，速度最快）；不支持 .vlt 或带 LUT_1D_SIZE 的文件，请先导出为纯 3D .cube。");
+            Info("支持纯 3D .cube（LUT_3D_SIZE 2–65）；不支持 .vlt 或带 LUT_1D_SIZE 的文件。写入时可选：保持原样（之后在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位），或用工具转为 17 位（高精无损·快 8x）/ 9 位（极快切换·快 50x）——与机内转换结果一致。");
             mutedLine = Muted("机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。");
+            UpdateConvertHint();
             EnableDrop(this);
+        }
+
+        /// <summary>0 = 原样写入（不转换，可机内转）；17 / 9 = 写入前由工具重采样到该位深（与机内转换一致）。</summary>
+        int SelectedConvertTarget()
+        {
+            if (convertBox == null) return 0;
+            if (convertBox.SelectedIndex == 1) return 17;
+            if (convertBox.SelectedIndex == 2) return 9;
+            return 0;
+        }
+
+        void UpdateConvertHint()
+        {
+            int tgt = SelectedConvertTarget();
+            if (bakeButton != null)
+                bakeButton.Text = tgt == 0 ? "写入 SD 卡（直接复制 .cube）" : "写入 SD 卡（工具转为 " + tgt + " 位 .cube）";
+            if (convertTip != null)
+            {
+                if (tgt == 0) convertTip.Text = "原样写入；可在机内「LUT 管理」转";
+                else convertTip.Text = "写入时转 " + tgt + " 位（与机内转换一致，≤" + CubeResample.MaxInputPoints(tgt) + " 点）";
+            }
         }
 
         void EnableDrop(Control c)
@@ -206,6 +252,7 @@ namespace NovaGx9
                 status.Text = "";
             }
             ApplyIncludeUi();
+            UpdateConvertHint();
             LayoutGridColumns();
             if (S.Preview)
             {
@@ -541,11 +588,13 @@ namespace NovaGx9
             if (S.Preview)
             {
                 int previewOk = 0;
+                int previewTgt = SelectedConvertTarget();
                 foreach (LutEntry e in entries)
                 {
                     if (e.Slot <= 0) { e.Status = "失败：无空位（预览）"; continue; }
                     e.Done = true;
-                    e.Status = "✓ 已写入 " + e.Slot + ".cube（预览）";
+                    e.Status = "✓ 已写入 " + e.Slot + ".cube（预览" +
+                        (previewTgt > 0 && e.CubeSize > previewTgt ? "，转 " + previewTgt + " 位" : "") + "）";
                     e.OutputSize = 4096;
                     e.Sha = "preview";
                     previewOk++;
@@ -610,9 +659,17 @@ namespace NovaGx9
                     try
                     {
                         byte[] srcData = File.ReadAllBytes(e.Source);
-                        status.Text = "正在写入 " + e.FileName + " → " + e.Slot + ".cube …";
+                        int targetN = SelectedConvertTarget();
+                        status.Text = "正在" + (targetN > 0 ? "转换并" : "") + "写入 " + e.FileName + " → " + e.Slot + ".cube …";
                         Application.DoEvents();
-                        byte[] data = CubeFile.WithTitle(srcData, e.Title);
+                        int fromN = 0, toN = 0;
+                        byte[] cubeBytes = srcData;
+                        if (targetN > 0)
+                        {
+                            byte[] converted = CubeResample.Resample(srcData, targetN, out fromN);
+                            if (converted != null) { cubeBytes = converted; toN = targetN; }
+                        }
+                        byte[] data = CubeFile.WithTitle(cubeBytes, e.Title);
                         string fn = e.Slot + ".cube";
                         tx.WriteBytes("LUTS/" + fn, data);
                         string cardPath = Path.Combine(Path.Combine(S.CardRoot, "LUTS"), fn);
@@ -621,7 +678,8 @@ namespace NovaGx9
                         if (!string.Equals(info.Title, wantTitle, StringComparison.Ordinal))
                             throw new ToolException("写入后读回的名称不一致：\"" + info.Title + "\"（应为 \"" + wantTitle + "\"）");
                         e.Done = true;
-                        e.Status = "✓ 已写入 " + fn;
+                        e.Status = toN > 0 ? "✓ 已写入 " + fn + "（" + fromN + "→" + toN + " 位）" : "✓ 已写入 " + fn;
+                        if (toN > 0) e.CubeSize = toN;
                         e.OutputSize = data.Length;
                         e.Sha = Fs.Sha256Bytes(data);
                         LutRecord lr = new LutRecord();
@@ -683,6 +741,13 @@ namespace NovaGx9
 
     class VerifyPage : WizardPage
     {
+        const string K1_TITLE = "长按 MENU/SET 0.5 秒以上";
+        const string K1_DESC = "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。";
+        const string K2_TITLE = "长按 DISP 0.5 秒以上";
+        const string K2_DESC = "默认应同时打开「胶卷预览 + 控制中心」。可在「系统 → 按键绑定」把长按 DISP / Fn1 / AF/AE LOCK 设为关闭、控制中心、胶卷预览或同时打开。";
+        const string K3_TITLE = "打开「系统 → 显示 → 极简取景 HUD」";
+        const string K3_DESC = "极简 HUD 可以正常开关。";
+
         CheckBox menuCheck;
         CheckBox lutCheck;
         CheckBox hudCheck;
@@ -693,7 +758,7 @@ namespace NovaGx9
         {
             PageTitle = "在相机上验收";
             PageSubtitle = "写卡完成后，按下面的顺序在相机上确认。";
-            Hint = "长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。";
+            Hint = "长按 MENU/SET 约 0.5 秒进菜单；长按 DISP 约 0.5 秒唤出胶卷预览 + 控制中心（可在「系统 → 按键绑定」自定义）。";
             Build();
         }
 
@@ -703,13 +768,18 @@ namespace NovaGx9
             P("2. 拔掉电池约 30 秒再装回开机。");
             P("3. 画面出现约 1 秒后，做下面三个测试：");
 
-            AddKeyCard("", "", out k1t, out k1d);
-            AddKeyCard("", "", out k2t, out k2d);
-            AddKeyCard("", "", out k3t, out k3d);
+            // 三张按键卡片统一高度：按最长的说明文字测高并换行，避免长句被单行截断。
+            int descW = W - 40;
+            int keyDescH = Math.Max(20, Math.Max(
+                T.MeasureHeight(K1_DESC, T.FSmall, descW),
+                Math.Max(T.MeasureHeight(K2_DESC, T.FSmall, descW), T.MeasureHeight(K3_DESC, T.FSmall, descW))));
+            AddKeyCard(K1_TITLE, K1_DESC, keyDescH, out k1t, out k1d);
+            AddKeyCard(K2_TITLE, K2_DESC, keyDescH, out k2t, out k2d);
+            AddKeyCard(K3_TITLE, K3_DESC, keyDescH, out k3t, out k3d);
 
             H2("核对结果");
             menuCheck = Check("我能进入 NOVA GX9 菜单", S.VerifyMenu);
-            lutCheck = Check("我能唤出 LUT 浮窗", S.VerifyLut);
+            lutCheck = Check("长按 DISP 能唤出胶卷预览/控制中心", S.VerifyLut);
             hudCheck = Check("极简 HUD 开关正常", S.VerifyHud);
             menuCheck.CheckedChanged += delegate { S.VerifyMenu = menuCheck.Checked; UpdateNav(); };
             lutCheck.CheckedChanged += delegate { S.VerifyLut = lutCheck.Checked; UpdateNav(); };
@@ -753,15 +823,15 @@ namespace NovaGx9
 
         void ApplyRouteUi()
         {
-            Hint = "长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。";
-            k1t.Text = "长按 MENU/SET 0.5 秒以上";
-            k1d.Text = "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。";
-            k2t.Text = "长按 AF/AE 0.6 秒以上";
-            k2d.Text = "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。";
-            k3t.Text = "打开「显示 → 极简取景 HUD」";
-            k3d.Text = "极简 HUD 可以正常开关。";
+            Hint = "长按 MENU/SET 约 0.5 秒进菜单；长按 DISP 约 0.5 秒唤出胶卷预览 + 控制中心（可在「系统 → 按键绑定」自定义）。";
+            k1t.Text = K1_TITLE;
+            k1d.Text = K1_DESC;
+            k2t.Text = K2_TITLE;
+            k2d.Text = K2_DESC;
+            k3t.Text = K3_TITLE;
+            k3d.Text = K3_DESC;
             menuCheck.Text = "我能进入 NOVA GX9 菜单";
-            lutCheck.Text = "我能唤出 LUT 浮窗";
+            lutCheck.Text = "长按 DISP 能唤出胶卷预览/控制中心";
             hudCheck.Text = "极简 HUD 开关正常";
         }
 
@@ -775,7 +845,7 @@ namespace NovaGx9
             UpdateNav();
         }
 
-        void AddKeyCard(string title, string desc, out Label titleLabel, out Label descLabel)
+        void AddKeyCard(string title, string desc, int descHeight, out Label titleLabel, out Label descLabel)
         {
             CardPanel card = new CardPanel();
             card.FillColor = Color.White;
@@ -784,10 +854,10 @@ namespace NovaGx9
             Label t = Label(title, T.FBodyBold, T.Text);
             t.SetBounds(16, 10, W - 40, 20);
             Label d = Label(desc, T.FSmall, T.Text2);
-            d.SetBounds(16, 32, W - 40, 20);
+            d.SetBounds(16, 32, W - 40, descHeight);
             card.Controls.Add(t);
             card.Controls.Add(d);
-            AddRaw(card, 58, 6);
+            AddRaw(card, 32 + descHeight + 8, 6);
             titleLabel = t;
             descLabel = d;
         }
@@ -858,8 +928,8 @@ namespace NovaGx9
             if (tipLabel != null)
             {
                 tipLabel.Text = S.IncludeLuts
-                    ? "已启用内置胶卷库 56 款：后续自定义 LUT 写入 LUTS\\（最多 40 个，槽位 57–96），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。"
-                    : "后续添加 LUT：把新的 .cube 放进卡根 LUTS\\ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。";
+                    ? "已启用内置胶卷库 56 款：后续自定义 LUT 写入 LUTS\\（最多 40 个，槽位 57–96），或用本工具「自定义 LUT」页写入；无需电脑转换，大尺寸 .cube 可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位。换 LUT 不需要重新刷机。"
+                    : "后续添加 LUT：把新的 .cube 放进卡根 LUTS\\ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；无需电脑转换，大尺寸 .cube 可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位。换 LUT 不需要重新刷机。";
                 tipLabel.Height = T.U(T.MeasureHeight(tipLabel.Text, T.FBody, W - 40) + 2);
                 tipCard.Height = tipLabel.Height + T.U(20);
             }
@@ -876,12 +946,19 @@ namespace NovaGx9
             tipCard.Top = actionRow.Top + T.U(54);
         }
 
+        /// <summary>固件版本文案：Version 已带 "NOVA GX9" 前缀时不再重复拼接。</summary>
+        static string VersionLine(RouteSpec spec)
+        {
+            string v = spec.Version ?? "";
+            return v.StartsWith(RouteSpec.Label, StringComparison.Ordinal) ? v : RouteSpec.Label + " · " + v;
+        }
+
         string SummaryText()
         {
             List<string> lines = new List<string>();
             RouteSpec spec = RouteSpec.Current;
             lines.Add("安装方式：" + (S.Mode == InstallMode.FirstInstall ? "首次安装（原厂未解锁机身）" : (S.Mode == InstallMode.Probe ? "安全探测（按已解锁处理）" : "已解锁机身升级")));
-            lines.Add("固件版本：" + RouteSpec.Label + " · " + spec.Version);
+            lines.Add("固件版本：" + VersionLine(spec));
             lines.Add("内置胶卷库：" + (S.IncludeLuts ? "已写入 NOVALUTS.BIN（56 款，自定义最多 40 个）" : "未写入（自定义最多 96 个）"));
             lines.Add("SD 卡：" + (S.Card == null ? "未选择" : S.Card.Root + "  " + S.Card.Label));
             if (S.Written.Count > 0)
@@ -905,7 +982,7 @@ namespace NovaGx9
             }
             string verifyText = "";
             if (S.VerifyMenu) verifyText += "NOVA 菜单正常  ";
-            if (S.VerifyLut) verifyText += "LUT 浮窗正常  ";
+            if (S.VerifyLut) verifyText += "胶卷预览/控制中心正常  ";
             if (S.VerifyHud) verifyText += "HUD 正常";
             lines.Add("相机验收：" + (verifyText.Trim() == "" ? "未标记（可回到验收页勾选）" : verifyText.Trim()));
             lines.Add("备份位置：" + (S.BackupDir == "" ? "无（卡上没有旧文件）" : S.BackupDir));
@@ -935,7 +1012,7 @@ namespace NovaGx9
                 RouteSpec spec = RouteSpec.Current;
                 string text = "NOVA GX9 固件刷入助手 · 完成报告\r\n" +
                     "时间：" + DateTime.Now + "\r\n工具版本：" + Consts.AppVersion + "\r\n" +
-                    "固件：" + RouteSpec.Label + " · " + spec.Version + "  " + RouteSpec.ProjectUrl + "\r\n\r\n" +
+                    "固件：" + VersionLine(spec) + "  " + RouteSpec.ProjectUrl + "\r\n\r\n" +
                     SummaryText() + "\r\n\r\n" + RollbackText();
                 File.WriteAllText(path, text, new System.Text.UTF8Encoding(true));
                 S.ReportPath = path;
@@ -992,8 +1069,8 @@ namespace NovaGx9
             AddStepCard("1", "关机，插卡，模式转盘拨到 P。");
             AddStepCard("2", "按住 右方向键（WB）+ 回放键（▶）+ AF/AE LOCK 不放开机进入 service mode（黑屏正常）；松开后按 MENU/SET 打开服务菜单（第一屏不是菜单），翻到扳手（设置）页最后一页（4/4），选 ROM BACKUP → DSC→SD，等写入完成。");
             AddStepCard("3", "关机取出 SD 卡，插回电脑，点下面的按钮。");
-            Muted("样图（相机屏幕）：左＝扳手页最后一页的 ROM BACKUP；右＝打开后的菜单（备份选 DSC→SD）。");
-            DemoPair(Assets.ResDemoMenu, Assets.ResDemoSubmenu, 230);
+            Muted("样图（相机屏幕）：扳手（设置）页最后一页（4/4）的 ROM BACKUP 位置。本步备份只选第一项 DSC→SD，不要选 SDALL→DSC(FORCE)（那是第 2 步写回用的）。");
+            DemoSingle(Assets.ResDemoMenu, 230);
 
             detect = Primary("检测并复制备份到电脑", 280);
             detect.Click += delegate { Detect(); };

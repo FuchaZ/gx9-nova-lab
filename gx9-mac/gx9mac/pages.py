@@ -1652,7 +1652,7 @@ class LutPage(PageBase):
         self.status.pack(fill="x", pady=(0, 6))
         self.bind_wrap(self.status, 740)
         self.callout("info",
-                     "支持 3D .cube（推荐 9³，速度最快）；不支持 .vlt 或带 LUT_1D_SIZE 的文件，请先导出为纯 3D .cube。")
+                     "支持纯 3D .cube（LUT_3D_SIZE 2–65）；不支持 .vlt 或带 LUT_1D_SIZE 的文件。写入后可在相机「系统 → LUT 管理」按 DISP 一键转为 17 位（高精无损·快 8x）或 9 位（极快切换·快 50x），无需电脑转换。")
         self.muted_line = self.muted("机内名称最多 8 个汉字（约 25 字节），重名会自动加 -2/-3。旧的 .S5L 文件仍可读取。")
 
     @property
@@ -2068,15 +2068,15 @@ class LutPage(PageBase):
 class VerifyPage(PageBase):
     PAGE_TITLE = "在相机上验收"
     PAGE_SUBTITLE = "写卡完成后，按下面的顺序在相机上确认。"
-    HINT = "长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。"
+    HINT = "长按 MENU/SET 约 0.5 秒进菜单；长按 DISP 约 0.5 秒唤出胶卷预览 + 控制中心（可在「系统 → 按键绑定」自定义）。"
 
     def build(self):
         self.text("1. 在访达里推出 SD 卡（或点菜单栏推出按钮），插回相机。")
         self.text("2. 拔掉电池约 30 秒，再装回电池开机（冷启动，GX9 的电源开关是软关机）。")
         self.text("3. 取景画面出现约 1 秒后，做下面三个测试：")
         self.k1 = self.key_card("长按 MENU/SET 0.5 秒以上", "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。")
-        self.k2 = self.key_card("长按 AF/AE 0.6 秒以上", "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。")
-        self.k3 = self.key_card("打开「显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。")
+        self.k2 = self.key_card("长按 DISP 0.5 秒以上", "默认应同时打开「胶卷预览 + 控制中心」。可在「系统 → 按键绑定」把长按 DISP / Fn1 / AF/AE LOCK 设为关闭、控制中心、胶卷预览或同时打开。")
+        self.k3 = self.key_card("打开「系统 → 显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。")
         self.k1_labels = self._key_labels(self.k1)
         self.k2_labels = self._key_labels(self.k2)
         self.k3_labels = self._key_labels(self.k3)
@@ -2088,7 +2088,7 @@ class VerifyPage(PageBase):
         self.menu_cb = self.check(self.body, "我能进入 NOVA GX9 菜单", self.menu_var,
                                   on_change=lambda: setattr(self.S, "verify_menu", bool(self.menu_var.get())))
         self.menu_cb.pack(fill="x", pady=(0, 2))
-        self.lut_cb = self.check(self.body, "我能唤出 LUT 浮窗", self.lut_var,
+        self.lut_cb = self.check(self.body, "长按 DISP 能唤出胶卷预览/控制中心", self.lut_var,
                                  on_change=lambda: setattr(self.S, "verify_lut", bool(self.lut_var.get())))
         self.lut_cb.pack(fill="x", pady=(0, 2))
         self.hud_cb = self.check(self.body, "极简 HUD 开关正常", self.hud_var,
@@ -2130,11 +2130,11 @@ class VerifyPage(PageBase):
             "5. 换一张卡，或在相机里格式化卡（先备份照片）后只放这套运行文件。")
 
     def apply_include_ui(self):
-        self.set_texts(hint="长按 MENU/SET 约 0.5 秒进菜单；长按 AF/AE 约 0.6 秒唤出 LUT 浮窗。")
+        self.set_texts(hint="长按 MENU/SET 约 0.5 秒进菜单；长按 DISP 约 0.5 秒唤出胶卷预览 + 控制中心（可在「系统 → 按键绑定」自定义）。")
         t1, d1 = "长按 MENU/SET 0.5 秒以上", "屏幕应出现 NOVA GX9 菜单（不是原厂菜单）。"
-        t2, d2 = "长按 AF/AE 0.6 秒以上", "应唤出 LUT 浮窗：上下/拨盘选 LUT，左右调强度，SET 应用并收起。"
-        t3, d3 = "打开「显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。"
-        texts = ("我能进入 NOVA GX9 菜单", "我能唤出 LUT 浮窗", "极简 HUD 开关正常")
+        t2, d2 = "长按 DISP 0.5 秒以上", "默认应同时打开「胶卷预览 + 控制中心」。可在「系统 → 按键绑定」把长按 DISP / Fn1 / AF/AE LOCK 设为关闭、控制中心、胶卷预览或同时打开。"
+        t3, d3 = "打开「系统 → 显示 → 极简取景 HUD」", "极简 HUD 可以正常开关。"
+        texts = ("我能进入 NOVA GX9 菜单", "长按 DISP 能唤出胶卷预览/控制中心", "极简 HUD 开关正常")
         for labels, t, d in ((self.k1_labels, t1, d1), (self.k2_labels, t2, d2), (self.k3_labels, t3, d3)):
             if len(labels) >= 2:
                 labels[0].configure(text=t)
@@ -2177,13 +2177,13 @@ class DonePage(PageBase):
         self.btn(row, "回滚方法", self._show_rollback, kind="secondary").pack(side="left")
         self.warn = self.callout(
             "neutral",
-            "后续添加 LUT：把新的 .cube 放进卡根 LUTS/ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。")
+            "后续添加 LUT：把新的 .cube 放进卡根 LUTS/ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；无需电脑转换，大尺寸 .cube 可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位。换 LUT 不需要重新刷机。")
 
     def apply_include_ui(self):
         if self.S.include_luts:
-            self.warn.set("已启用内置胶卷库 56 款：后续自定义 LUT 写入 LUTS/ 最多 40 个（槽位 57–96），或用本工具「自定义 LUT」页；不需要转换。换 LUT 不需要重新刷机。", "neutral")
+            self.warn.set("已启用内置胶卷库 56 款：后续自定义 LUT 写入 LUTS/ 最多 40 个（槽位 57–96），或用本工具「自定义 LUT」页；无需电脑转换，大尺寸 .cube 可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位。换 LUT 不需要重新刷机。", "neutral")
         else:
-            self.warn.set("后续添加 LUT：把新的 .cube 放进卡根 LUTS/ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；不需要转换。换 LUT 不需要重新刷机。", "neutral")
+            self.warn.set("后续添加 LUT：把新的 .cube 放进卡根 LUTS/ 目录（任意文件名，最多 96 个），或用本工具「自定义 LUT」页写入；无需电脑转换，大尺寸 .cube 可在相机「系统 → LUT 管理」按 DISP 一键转 17/9 位。换 LUT 不需要重新刷机。", "neutral")
 
     def on_enter(self):
         self.apply_include_ui()
@@ -2219,7 +2219,7 @@ class DonePage(PageBase):
         if self.S.verify_menu:
             verify.append("NOVA 菜单正常")
         if self.S.verify_lut:
-            verify.append("LUT 浮窗正常")
+            verify.append("胶卷预览/控制中心正常")
         if self.S.verify_hud:
             verify.append("HUD 正常")
         lines.append("相机验收：" + ("  ".join(verify) if verify else "未标记（可回到验收页勾选）"))

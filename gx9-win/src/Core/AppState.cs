@@ -292,6 +292,35 @@ namespace NovaGx9
             catch { }
         }
 
+        /// <summary>查找分享包里的图文部署教程（程序目录、上级目录、当前目录）。</summary>
+        public static string FindGuide()
+        {
+            string[] names = new string[] { "图文部署教程.html", "图文部署教程.md" };
+            List<string> roots = new List<string>();
+            roots.Add(Fs.ExeDir);
+            try
+            {
+                string parent = Path.GetDirectoryName(Fs.ExeDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (!string.IsNullOrEmpty(parent) && parent.Length > 3) roots.Add(parent);
+            }
+            catch { }
+            roots.Add(Environment.CurrentDirectory);
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
+                foreach (string name in names)
+                {
+                    try
+                    {
+                        string p = Path.Combine(root, name);
+                        if (File.Exists(p)) return p;
+                    }
+                    catch { }
+                }
+            }
+            return "";
+        }
+
         public static string FindOfficialFirmware(out string path)
         {
             path = "";

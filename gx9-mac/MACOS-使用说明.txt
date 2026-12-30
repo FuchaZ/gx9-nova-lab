@@ -1,11 +1,11 @@
-NOVA GX9 固件刷入助手 · macOS 版 v1.6.0 使用说明
+NOVA GX9 固件刷入助手 · macOS 版 v1.6.1 使用说明
 ================================================
 
 适用：Panasonic Lumix DC-GX9 / 日版 DC-GX7MK3（GX7 Mark III，MC282），官方固件必须为 Ver. 1.5。
 系统：macOS 12 及以上。产物：NOVA GX9 固件刷入助手.app（PyInstaller universal2，Intel + Apple Silicon 通用）。
 
 一、功能概览
-- 单一固件 NOVA GX9 v15.4 移植版（96 槽自定义 LUT、LUT 浮窗 v2、直接读取 .cube）；不再分 NOVA Lite / NOVA Max 路线。
+- 单一固件 NOVA GX9 v15.4 移植版（96 槽自定义 LUT、胶卷预览 + 控制中心、按键绑定、机内 17/9 位 LUT 一键转换、直接读取 .cube）；不再分 NOVA Lite / NOVA Max 路线。
 - 开始页只有一个安装选项：「同时写入内置胶卷库 NOVALUTS.BIN（56 款内置 LUT）」。
   · 不勾选（默认）：写 GX9LDR.BIN + NOVAUI.BIN，不写入 NOVALUTS.BIN（卡根旧文件会先备份再清理），自定义 LUT 最多 96 个（槽位 1–96）。
   · 勾选：写 GX9LDR.BIN + NOVAUI.BIN + NOVALUTS.BIN，56 款内置 + 最多 40 个自定义 LUT（槽位 57–96）。
@@ -28,13 +28,13 @@ NOVA GX9 固件刷入助手 · macOS 版 v1.6.0 使用说明
 3. 检查文件（运行文件已内置/自动识别，哈希校验）。
 4. 备份旧文件；写入并校验（不勾选写 2 个文件并清理旧 NOVALUTS.BIN；勾选写 3 个文件）。
 5. 可选添加自定义 LUT；访达推出 SD 卡 → 插回相机 → 拔电池约 30 秒冷启动。
-6. 取景约 1 秒后长按 MENU/SET ≥ 0.5 秒进菜单；长按 AF/AE ≥ 0.6 秒唤出 LUT 浮窗。
+6. 取景约 1 秒后长按 MENU/SET ≥ 0.5 秒进菜单；长按 DISP ≥ 0.5 秒默认同时打开「胶卷预览 + 控制中心」；可在「系统 → 按键绑定」中自定义长按 DISP / Fn1 / AF/AE LOCK。
 
 四、首次安装（原厂未解锁机身）
 按向导依次完成：备份 EEPROM（相机屏幕样图与按键步骤）→ 解锁安全策略（① 写入解锁版三件套、相机写回、② 删除卡根三件套）→ 刷写修改版引导固件（DC-GX9 / 日版 DC-GX7MK3 文件名自动按机型选择；写入后再切换机型也会自动改名并备份）→ 写入运行卡。全程满电，按页面提示操作。
 
-五、自定义 LUT（直接 .cube）
-- 纯 3D .cube（LUT_3D_SIZE 2–65，推荐 9³；拒绝 LUT_1D_SIZE 与 .vlt），直接写入卡根 LUTS/。
+五、自定义 LUT（直接 .cube，机内一键转换）
+- 纯 3D .cube（LUT_3D_SIZE 2–65；拒绝 LUT_1D_SIZE 与 .vlt），直接写入卡根 LUTS/；大尺寸 .cube 可在相机「系统 → LUT 管理」按 DISP 一键转 17 位 / 9 位，无需电脑转换。
 - 未勾选内置库最多 96 个；勾选内置库时 56 内置 + 最多 40 个自定义（槽位 57–96）；可改机内名称（最多 8 个汉字 / 约 25 字节，重名自动 -2/-3）。
 - 旧 .S5L 文件仍可读取，但不再需要烘焙。
 

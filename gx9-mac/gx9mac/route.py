@@ -46,7 +46,7 @@ class RouteSpec:
     tag: str = TAG
     project_url: str = PROJECT_URL
     upstream_url: str = UPSTREAM_URL
-    summary: str = "NOVA GX9 v15.4 移植版：96 槽自定义 LUT、LUT 浮窗 v2、直接读取 .cube；可选内置 56 款胶卷库。"
+    summary: str = "NOVA GX9 v15.4 移植版：96 槽自定义 LUT、胶卷预览 + 控制中心、按键绑定、机内 17/9 位 LUT 一键转换、直接读取 .cube；可选内置 56 款胶卷库。"
     files: list[RouteFileSpec] = field(default_factory=list)
     luts: RouteFileSpec | None = None
     lut_limit: int = LUT_LIMIT
