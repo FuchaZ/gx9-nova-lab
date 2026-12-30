@@ -2,7 +2,7 @@
 
 > 状态：**现行**。本文合并了现行救砖决策、刷机安全规则与回滚入口；
 > 旧 navv 路线的逐项操作/事故复盘已归档到
-> [`archive/docs/operations/`](../../archive/docs/operations/)（`flash-legacy.md`、`rescue-legacy.md`、
+> [`archive/docs/operations/`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive/archive/docs/operations)（`flash-legacy.md`、`rescue-legacy.md`、
 > `service-mode-flash.md`、`restore-dev-env.md`、`postmortem-2026-12-11.md`）。
 
 ## 1. 当前机身的回滚层级
@@ -42,11 +42,11 @@
 > **按键口径（现行）**：进入 service mode 用「右方向键（WB）+ 回放键（▶）+ AF/AE LOCK」开机，随后按 `MENU/SET` 打开服务菜单（第一屏是信息页，不是菜单；`ROM BACKUP` 在扳手（设置）页最后一页 4/4，备份选 `DSC→SD`，写回选 `SDALL→DSC(FORCE)`）；进入刷机 / 固件更新只按住回放键（▶）开机。旧记录中的 `AF/AE LOCK + MENU/SET + 左方向键` 是循环切页（诊断）组合，不是进入服务菜单的必需步骤。
 
 详细只读核对值、字段与逐项步骤见归档文档：
-[`firmware-identity.md`](../../archive/docs/operations/firmware-identity.md) ·
-[`flash-legacy.md`](../../archive/docs/operations/flash-legacy.md) ·
-[`service-mode-flash.md`](../../archive/docs/operations/service-mode-flash.md) ·
-[`restore-dev-env.md`](../../archive/docs/operations/restore-dev-env.md) ·
-[`postmortem-2026-12-11.md`](../../archive/docs/operations/postmortem-2026-12-11.md)。
+[`firmware-identity.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/docs/operations/firmware-identity.md) ·
+[`flash-legacy.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/docs/operations/flash-legacy.md) ·
+[`service-mode-flash.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/docs/operations/service-mode-flash.md) ·
+[`restore-dev-env.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/docs/operations/restore-dev-env.md) ·
+[`postmortem-2026-12-11.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/docs/operations/postmortem-2026-12-11.md)。
 
 ## 3. 刷机规则（修改版引导固件）
 
@@ -86,5 +86,5 @@
 
 **硬规则**：先分类再操作；只按结果态（只读核对）判定成功；救回后先核对再决定下一步；
 不要在未知状态下反复刷写。更完整的旧路线事故分析见
-[`archive/docs/operations/postmortem-2026-12-11.md`](../../archive/docs/operations/postmortem-2026-12-11.md)
-与 [`archive/v6-black-screen-2026-12-06/`](../../archive/v6-black-screen-2026-12-06/)。
+[`archive/docs/operations/postmortem-2026-12-11.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/docs/operations/postmortem-2026-12-11.md)
+与 [`archive/v6-black-screen-2026-12-06/`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive/archive/v6-black-screen-2026-12-06)。

@@ -12,7 +12,7 @@
 | Windows 助手 `gx9-win/` v1.6.1 | 单一固件 + 是否写入内置胶卷库 NOVALUTS.BIN（56 款）；本地目录自动识别 + 本项目最新 Release 动态更新；单页说明/更新日志/About 与 @JQK 致谢；按机型自动写入/改名引导固件；1.6.1 按 v15.4 实际功能修正教程（按键绑定、机内 LUT 转换）；`/selftest`、`/uitest` 通过 |
 | macOS 助手 `gx9-mac/` v1.6.1 | 与 Windows 功能对齐（单固件 + 可选内置胶卷库/动态更新/直接 `.cube`/恢复原厂/预览/单页说明/更新日志/关于），原生 `/Volumes`+`diskutil` 探测；`--selftest`、`--uitest` 离线通过；universal2 `.app` 由 GitHub Actions 构建（1.6.0 产物 `097ac63b36467188…`，1.6.1 待 CI 重建） |
 | 卡写入模拟 | 卡根已写入 v15.4（149,492 B / `ce195dbf…` + 219,808 B / `c6ecfb51…`），保留 `GX9CFG.BIN`/`GX9LMGR.BIN`/33 个 LUT；备份 `out/card-backup-20261223-before-v154-tool-sim/` |
-| 工作区整理 | 旧工具 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip` → `archive/legacy-tools/`；旧 SD 包 → `archive/gx9-studio-dist/`；`usb/` → `tools/usb/`；`gx9-mac/` 重做取回顶层；根 README/docs 同步 |
+| 工作区整理 | 旧工具 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip` → `archive/legacy-tools/`；旧 SD 包 → `archive/gx9-studio-dist/`；`usb/` → `tools/usb/`；`gx9-mac/` 重做取回顶层；根 README/docs 同步；2026-12-31 起 `archive/` 与 `docs/analysis/` 迁入 `docs-archive` 分支 |
 
 ## 2. 下一步
 

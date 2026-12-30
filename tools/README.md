@@ -19,8 +19,8 @@
 | `check_usb*.ps1` | Windows 侧 USB 枚举检查（只读） |
 | `check_docs_links.py` | Markdown 相对链接检查（`python tools/check_docs_links.py`） |
 
-> 旧 navv 路线的源码/补丁/探针和早期研究脚本已迁到 [`../archive/legacy/`](../archive/legacy/README.md)；
-> 本目录中引用旧源码的脚本（`gx9_cbuild.py`、`gx9_cube_test.py`、`gx9_minbuild.py`、`gx9_swapprobe_build.py`、`gx9_gate_trace_build.py`）已把路径更新为 `archive/legacy/port/`。
+> 旧 navv 路线的源码/补丁/探针和早期研究脚本（原 `archive/legacy/`）已在 [`docs-archive`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive) 分支（`main` 不含 `archive/`）；
+> 本目录中引用旧源码的脚本（`gx9_cbuild.py`、`gx9_cube_test.py`、`gx9_minbuild.py`、`gx9_swapprobe_build.py`、`gx9_gate_trace_build.py`）的路径仍指向 `archive/legacy/port/`，需先检出 `docs-archive` 分支的文件再运行。
 > 现行构建见 [`../docs/operations/build.md`](../docs/operations/build.md)。
 
 约定：**固件镜像、密钥、dump 一律不放在仓库里**（`.gitignore` 已排除 `fw/`、`secrets/`、`out/`）。

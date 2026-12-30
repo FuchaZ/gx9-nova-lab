@@ -8,7 +8,7 @@ Panasonic Lumix DC-GX9 / DC-GX7MK3（`MC282`，官方固件 v1.5 / `0x0151`）�
 - **v15.4 固件功能**：新增「系统 → 按键绑定」（长按 DISP / Fn1 / AF/AE LOCK 可分别设为 关闭、控制中心、胶卷预览、同时打开；默认长按 DISP 同时打开，Fn1 与 AF/AE LOCK 关闭）；「系统 → LUT 管理」按 `DISP` 可把 `LUTS/` 里的 `.cube` 原地一键转为 17 位或 9 位（无需电脑转换）；另有胶卷预览 + 控制中心双面板、三边手势、极简取景 HUD、构图线与质感/HDF 等。
 - **Windows 安装助手 `gx9-win/`**：单一固件 NOVA GX9 v15.4；开始页只提供一个选项——是否同时写入内置胶卷库 `NOVALUTS.BIN`（56 款）。支持从本地目录或本项目 GitHub 最新 Release 动态识别/下载更新，不写死固件版本。
 - **macOS 安装助手 `gx9-mac/`**：与 Windows 1.6.1 功能对齐（PyInstaller `.app`、Tkinter），含原生 `/Volumes` + `diskutil` SD 卡探测、单固件动态更新、可选内置胶卷库、直接 `.cube` LUT、恢复原厂与预览模式。
-- 工作区已整理：旧版工具与旧 SD 卡包归档到 `archive/`，当前有效内容集中在 `gx9-studio/`、`gx9-win/`、`docs/`、`tools/`。
+- 工作区已整理：转换路线之前的分析文档与整个历史归档（`docs/analysis/`、`archive/`）已迁到 [`docs-archive`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive) 分支；`main` 只保留需要分发、构建的内容与工具（`gx9-studio/`、`gx9-win/`、`gx9-mac/`、`docs/`、`tools/`）。
 
 > 仅限 DC-GX9 / 日版 DC-GX7MK3（`MC282`）官方固件 v1.5。首次安装需要修改 EEPROM policy 并刷写一次修改版引导固件，有变砖/保修失效风险；详见 [`docs/operations/install.md`](docs/operations/install.md) 与 [`gx9-win/res/usage.txt`](gx9-win/res/usage.txt)。
 
@@ -105,11 +105,10 @@ MSYS_NO_PATHCONV=1 "./out/NOVA GX9 固件刷入助手.exe" /uitest
 | `docs/` | 现行文档索引、状态、路线图、操作手册与专题分析（入口 [`docs/README.md`](docs/README.md)） |
 | `tools/` | 离线开发工具与 `tools/usb/` service-mode 工具（慎用） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |
-| `archive/` | 历史归档；入口 [`archive/README.md`](archive/README.md) |
-| `archive/legacy-tools/` | 已归档旧工具：`gx9-tool/`（旧 Python 工具）、`lut-tool/`（旧 LUT 转换工具）与旧 `gx9-mac.zip`（旧 macOS v1.3.1 打包） |
-| `archive/gx9-studio-dist/` | 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 |
-| `archive/legacy/` | 旧 navv 路线源码与研究脚本 |
 | `out/` | 本地实验产物、备份与日志（大文件不入库） |
+
+> 转换路线之前的大量分析文档与整个历史归档（`docs/analysis/`、`archive/`：旧工具 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip`、旧 SD 卡升级包 v12.0–v15.3、旧 navv 源码、历史分析/进度/协作记录）已迁到
+> [`docs-archive`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive) 分支（入口 [`docs-archive/README.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/README.md)），不在 `main` 上。
 
 ## 文档入口
 

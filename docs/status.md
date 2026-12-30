@@ -79,7 +79,8 @@
 
 ## 4. 工作区整理（2026-12-23）
 
-- 旧版工具已归档到 `archive/legacy-tools/`：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.6.1 并取回顶层。
-- 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`。
+- 旧版工具已归档到 `archive/legacy-tools/`（2026-12-31 起位于 [`docs-archive`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive) 分支，不在 `main`）：`gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1 打包）；`gx9-mac/` 已重做为 v1.6.1 并取回顶层。
+- 旧版 SD 卡升级包 v12.0 / v14.1 / v15.0 / v15.2 / v15.3 已归档到 `archive/gx9-studio-dist/`（同位于 `docs-archive` 分支）。
 - `usb/` 已整合到 `tools/usb/`。
-- 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../gx9-mac/README.md`](../gx9-mac/README.md)、[`../archive/README.md`](../archive/README.md)。
+- 2026-12-31：转换路线前的专题分析 `docs/analysis/` 与整个 `archive/` 迁入 orphan 分支 [`docs-archive`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive)，`main` 只保留分发/工具与现行文档。
+- 当前入口：根 [`../README.md`](../README.md)、[`README.md`](README.md)、[`../gx9-win/README.md`](../gx9-win/README.md)、[`../gx9-mac/README.md`](../gx9-mac/README.md)、[`docs-archive` 的 archive README](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/README.md)。

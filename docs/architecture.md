@@ -1,7 +1,7 @@
 # 架构：固件、加载链与卡载荷
 
 > 状态：**现行**（2026-12-23 更新：NOVA GX9 v15.4 移植 + 96 自定义 LUT + 内置包热移除修复）。
-> 当前数值见 [`status.md`](status.md)，地址证据见 [`analysis/addresses.md`](analysis/addresses.md)。
+> 当前数值见 [`status.md`](status.md)，地址证据见 [`analysis/addresses.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/docs/analysis/addresses.md)。
 
 ## 1. 三层结构
 
@@ -57,9 +57,10 @@
 | `gx9-win/` | 现行 Windows 安装助手（单固件 + 可选内置胶卷库、本地/在线动态更新） |
 | `gx9-mac/` | 现行 macOS 安装助手（Python/Tkinter，单固件 + 可选内置胶卷库、本地/在线动态更新，功能与 `gx9-win` 对齐） |
 | `tools/` | 离线开发工具；`tools/usb/` 为 service-mode 工具（慎用） |
-| `archive/` | 历史归档：`legacy-tools/`（旧 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip`）、`gx9-studio-dist/`（旧 SD 包）、`legacy/`（旧 navv 源码） |
 | `developer/`、`site/`、`app/`、`webcam/`、`installer/` | 上游/周边开发资源 |
 | `out/` | 本地实验产物、备份与日志（大文件不入库） |
+
+> 历史归档（`archive/`：`legacy-tools/` 旧 `gx9-tool`/`lut-tool`/旧 `gx9-mac.zip`、`gx9-studio-dist/` 旧 SD 包、`legacy/` 旧 navv 源码）与转换路线之前的专题分析（`docs/analysis/`）在 [`docs-archive`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive) 分支，不在 `main`。
 
 ## 5. 数据流（卡根）
 
@@ -81,4 +82,4 @@ GX9LDR.BIN（主程序）+ NOVAUI.BIN（资源）
 
 - 状态：[`status.md`](status.md) · 问题：[`open-issues.md`](open-issues.md) · 路线：[`roadmap.md`](roadmap.md)
 - 安装/构建/恢复：[`operations/install.md`](operations/install.md) · [`operations/build.md`](operations/build.md) · [`operations/recovery.md`](operations/recovery.md)
-- 变更：[`../CHANGELOG.md`](../CHANGELOG.md) · 归档：[`../archive/README.md`](../archive/README.md)
+- 变更：[`../CHANGELOG.md`](../CHANGELOG.md) · 归档：[`../archive/README.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/README.md)

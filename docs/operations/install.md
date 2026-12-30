@@ -56,7 +56,7 @@ python gx9-mac/gx9_mac.py --uitest   out/mac-uitest
 PYTHON=/path/to/python3 bash gx9-mac/build-mac.sh   # 需在 macOS 上打包 .app
 ```
 
-旧版 `gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1）已归档到 [`archive/legacy-tools/`](../../archive/legacy-tools/README.md)，不再作为安装入口。
+旧版 `gx9-tool/`、`lut-tool/` 与旧 `gx9-mac.zip`（v1.3.1）已归档到 [`archive/legacy-tools/`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/legacy-tools/README.md)，不再作为安装入口。
 
 ## 5. 按键区分
 

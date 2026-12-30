@@ -1,8 +1,8 @@
 # out · 实验产物与真机日志
 
 > 状态：**现行**（2026-12-14）。本目录只放**产物和日志**，不维护分析文档。
-> 分析在 [`../docs/analysis/`](../docs/analysis/)，历史分析归档在
-> [`../archive/out/`](../archive/out/README.md)。
+> 分析在 [`../docs/analysis/`](https://github.com/FuchaZ/gx9-nova-lab/tree/docs-archive/docs/analysis/)，历史分析归档在
+> [`../archive/out/`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/out/README.md)。
 
 ## 1. 目录
 
@@ -31,7 +31,7 @@
 | `hwlogs/20261214-navv28b-flight/` | navv28b 首趟：冷启动唤起 ✅、LUT 关、Wi-Fi 复位 | O18 与 entry/常驻钩子无关 |
 | `hwlogs/20261214-navv28b-badseal/` | 冷启动首读丢 trailer（`when=badseal v=1`） | navv29 修复的依据 |
 | `hwlogs/20261214-wifi-reset/` | navv25/26/27 三趟 Wi-Fi 复位 | 排除 entry 重入、LUT apply |
-| `hwlogs/20261214-navv26/`、`pre-navv26/` | 同 boot entry 闸门与改前对照 | 已归档到 `archive/docs/analysis/` 的 navv26 记录 |
+| `hwlogs/20261214-navv26/`、`pre-navv26/` | 同 boot entry 闸门与改前对照 | 已归档到 `docs-archive` 分支 `archive/docs/analysis/` 的 navv26 记录 |
 | `hwlogs/20261209/`、`20261210/` | 早期 LUT / 菜单 / 闸门飞行 | 历史证据 |
 
 ## 3. 每次飞行的记录规则

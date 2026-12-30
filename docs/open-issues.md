@@ -20,4 +20,4 @@
 ## 历史（已归档）
 
 旧 navv 路线条目与历史安装工具问题随工作区整理归档，见
-[`../archive/README.md`](../archive/README.md) 与 [`../CHANGELOG.md`](../CHANGELOG.md)。
+[`../archive/README.md`](https://github.com/FuchaZ/gx9-nova-lab/blob/docs-archive/archive/README.md) 与 [`../CHANGELOG.md`](../CHANGELOG.md)。
