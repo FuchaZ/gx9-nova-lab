@@ -1,0 +1,2 @@
+   text	   data	    bss	    dec	    hex	filename
+ 176352	    968	 141573	 318893	  4ddad	out/novahold.elf

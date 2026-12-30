@@ -1,0 +1,106 @@
+From: Reasonix <reasonix@local>
+Subject: [PATCH] navv4 P-1: let slot_is_our_stub() recognise the touch trampoline
+
+The loader-slot padding STUB_SLOT (0x03E9F098, 104 B) already hosts two tenants
+written by different install() paths:
+
+    +0x00 .. +0x2F  (48 B)  NOVAHOLD swap trampoline      (navanav install)
+    +0x30 .. +0x4B  (28 B)  OSDOFF visibility trampoline  (osd_off install)
+    +0x4C .. +0x63  (28 B)  0xFF in the image (measured)
+
+P-1 puts the 16-byte TOUCH trampoline at +0x4C (0x03E9F0E4), leaving +0x5C..+0x63
+as 0xFF.
+
+slot_is_our_stub() looks for the swap blob, then optionally ONE 28-byte osd_off
+trampoline, and then REQUIRES every remaining byte to be 0xFF:
+
+    if (p_peek8(STUB_SLOT + off) != STUB_SLOT_FILL) {
+        if (!osd_off_slot_matches()) return 0;
+        off += 28u;
+    }
+    for (; off < STUB_SLOT_LEN; off++) if (p_peek8(STUB_SLOT + off) != STUB_SLOT_FILL) return 0;
+
+So a third tenant makes the function return 0.  The consequence is not cosmetic:
+install() then hits
+
+    for (i = 0; i < STUB_SLOT_LEN; i++) if (p_peek8(STUB_SLOT + i) != STUB_SLOT_FILL) return WHY_SLOT;
+
+and REFUSES the whole flight on the NEXT run after a TOUCH=1 flight left its
+trampoline behind.  That is the failure mode reports/hw-flight-2.md records for
+DISPHOLD.
+
+This patch teaches slot_is_our_stub() the third tenant.  It changes nothing about
+the swap path when TOUCH is off: with +0x4C still 0xFF the new branch is not taken
+and the function behaves exactly as before.
+
+Not included here (deliberately, one concern per patch):
+  * the touch trampoline blob itself   -> port/gx9/navv4/stubt.S
+  * the payload-side touch_after port  -> port/gx9/navv4/touch_own.c
+  * the install() that writes +0x4C and patches 0x03F79462
+
+--- a/port/gx9/navv4/sites.h
++++ b/port/gx9/navv4/sites.h
+@@ -77,6 +77,14 @@
+  * Distance site -> slot: 0x0480A442 - 0x03E9F098 = 0x9693AA (9.87 MB) < 16 MiB [D]. */
+ #define STUB_SLOT        0x03E9F098u
+ #define STUB_SLOT_LEN    104u           /* 0x03E9F098..0x03E9F0FF                    */
++/* P-1: the third tenant of the same padding.  NOVAHOLD's 48 B swap stub owns +0x00,
++ * OSDOFF's 28 B visibility trampoline owns +0x30, and the 16 B touch trampoline owns
++ * +0x4C (0x03E9F0E4..0x03E9F0F3); +0x5C..+0x63 stay 0xFF.  Measured: the image reads
++ * 0xFF across 0x03E9F098..0x03E9F0FF, and the assembled stubt.S is exactly 16 B. */
++#define STUB_TOUCH_OFF   0x4Cu          /* 0x03E9F0E4, = STUB_SLOT + 76              */
++#define STUB_TOUCH_LEN   16u            /* push/bl/ldr/blx/pop + 4 B literal         */
++#define TOUCH_SITE       0x03F79462u    /* "bl 0x041F8DB4", original 0xFCA7F27F      */
++#define TOUCH_SCAN       0x041F8DB4u    /* the firmware touch_scan we go through     */
+ #define STUB_SLOT_END    0x03E9F100u    /* loader_status starts here                  */
+ #define STUB_SLOT_FILL   0xFFu          /* free padding reads as 0xFF [O]             */
+ #define LOADER_SLOT      0x03E9F000u    /* first 8 bytes of out/loader_gx9.bin        */
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -800,6 +800,27 @@
+  * install instead, and only when the padding is verifiably our own blob -- the same fix that
+  * reports/hw-flight-2.md records for DISPHOLD, where the camera's power-off was measured to leave
+  * this RAM in place and the following flight was refused with WHY_SLOT. */
++/* P-1: does the padding still hold OUR touch trampoline at +0x4C?
++ * Recognise it by its own bytes, with the one run-time literal excluded (the payload fills the
++ * last 4 bytes with ksw_touch_after|1, exactly as osd_off does with its hook word).  Everything
++ * from +0x5C to the end of the slot must still read 0xFF. */
++static int touch_slot_matches(void)
++{
++    static const u8 SHAPE[12] = {                    /* everything but the literal  */
++        0x00, 0xB5,                                  /* push {lr}                   */
++        0x59, 0xF3, 0x65, 0xFE,                      /* bl 0x041F8DB4 (B.W)         */
++        0x01, 0x4B,                                  /* ldr r3,[pc,#4]              */
++        0x98, 0x47,                                  /* blx r3                      */
++        0x00, 0xBD                                   /* pop {pc}                    */
++    };
++    u32 i;
++    for (i = 0; i < 12u; i++)
++        if (p_peek8(STUB_SLOT + STUB_TOUCH_OFF + i) != SHAPE[i]) return 0;
++    for (i = (u32)STUB_TOUCH_OFF + STUB_TOUCH_LEN; i < STUB_SLOT_LEN; i++)
++        if (p_peek8(STUB_SLOT + i) != STUB_SLOT_FILL) return 0;
++    return 1;
++}
++
+ static int slot_is_our_stub(void)
+ {
+     const u8 *blob = stub_h_blob;
+@@ -817,6 +838,18 @@
+         if (!osd_off_slot_matches()) return 0;
+         off += 28u;
+     }
++    /* navv4 P-1: a TOUCH=1 flight may ALSO have left the 16-byte touch trampoline at +0x4C
++     * (0x03E9F0E4).  Recognise it the same way (its run-time literal excluded).  Without this
++     * branch the byte at +0x4C is not 0xFF and the loop below refuses the whole next flight
++     * with WHY_SLOT -- the same failure reports/hw-flight-2.md records for DISPHOLD. */
++    if (off <= (u32)STUB_TOUCH_OFF && p_peek8(STUB_SLOT + STUB_TOUCH_OFF) != STUB_SLOT_FILL) {
++        if (!touch_slot_matches()) return 0;
++        /* the gap between the previous tenant and +0x4C must be untouched padding: reachable
++         * when OSDOFF=0 left nothing at +0x30 but a TOUCH=1 flight did write +0x4C */
++        for (i = off; i < (u32)STUB_TOUCH_OFF; i++)
++            if (p_peek8(STUB_SLOT + i) != STUB_SLOT_FILL) return 0;
++        off = (u32)STUB_TOUCH_OFF + STUB_TOUCH_LEN;
++    }
+     for (; off < STUB_SLOT_LEN; off++) if (p_peek8(STUB_SLOT + off) != STUB_SLOT_FILL) return 0;
+     return 1;
+ }

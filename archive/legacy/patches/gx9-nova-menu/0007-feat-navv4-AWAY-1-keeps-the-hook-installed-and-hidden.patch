@@ -1,0 +1,541 @@
+From 6d18f5154c7ad4318f03f5ce55ebbca673e54873 Mon Sep 17 00:00:00 2001
+From: Reasonix <reasonix@local>
+Date: Wed, 9 Dec 2026 10:07:18 +0800
+Subject: [PATCH 3/3] feat(navv4): AWAY=1 keeps the hook installed and hidden
+ after HOLD expires
+
+HOLD's 60000 ms ceiling (MAX_HOLD_MS) was the reason the page vanished for good:
+the release path calls unhook(), and from that moment no NOVA code runs on the
+swap path, so nothing could watch for a key that would bring the page back.
+
+AWAY=1 changes ONLY the release path.  Instead of unhooking it goes hidden:
+no surface-record read, no *idxp write, no pixel work -- just one fail-closed
+deadline check (AWAYMAX), one sampled "is the funnel still ours" check every 64
+exchanges, and one key-word read.  A press matching AWAYKEY rebuilds the budget
+and the page returns (composed again, because the front buffer holds whatever
+the firmware drew meanwhile).
+
+AWAY=0 is the default and keeps the shipped behaviour: st.away stays 0, so the
+new guard in hook_swap is one compare that never branches, and log_final() is
+still reached on the release path exactly as before.
+
+New CFG keys (parsed longest-name-first: key_match is a pure prefix match, so
+"AWAY" would otherwise swallow "AWAYMAX="):
+  AWAY=0|1          (default 0)
+  AWAYMAX=<ms>      (default 600000, ceiling 3600000) -- fail closed to unhook
+  AWAYKEY=<mask>    (default 0x408 = AF/AE LOCK | KEY_BACK)
+
+New log tokens: awayreq= awayn= awake= awayf= awaydead=
+
+Gates: 392 + 406 + 38 + 482 + 161 checks, 0 failed.  Artefact 212312 B
+(620 B over the 210504 B base, all of it the AWAY path).
+v4-edits.patch regenerated for navanav.c (18 -> 22 hunks) and the pinned hunk
+count in check_navv4.py follows it.
+
+Not verified on hardware.  AWAY=0 is the regression baseline to fly first.
+---
+ port/gx9/navv4/check_navv4.py |   2 +-
+ port/gx9/navv4/navanav.c      | 112 ++++++++++++++++++++++
+ port/gx9/navv4/v4-edits.patch | 172 +++++++++++++++++++++++++++++++---
+ 3 files changed, 270 insertions(+), 16 deletions(-)
+
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index f12e496..4f962c9 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -837,7 +837,7 @@ def main() -> int:
+              "port/gx9/navv4/nav_pages_v4.c", "port/gx9/navv4/nav_pages_v4.h"]
+     ck(sorted(v4files) == sorted(want4),
+        "v4-edits.patch touches exactly the five navv4 sources", ",".join(sorted(v4files)))
+-    for name, base, nh in (("navanav.c", V3 / "navanav.c", 18),
++    for name, base, nh in (("navanav.c", V3 / "navanav.c", 22),
+                            ("ui.c", V3 / "ui.c", 6),
+                            ("ui.h", V3 / "ui.h", 2),
+                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 5),
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index b6620d0..58a766a 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -178,6 +178,18 @@ static void (* const dc_clean_inv)(void *, u32) = (void (*)(void *, u32))FW_DCAC
+ #define DEF_RERENDER  0u                            /* 0 = paint once (see the header)     */
+ #define MAX_FRAMES    6000u
+ #define MAX_HOLD_MS   60000u
++/* navv4 AWAY (feat/away-linger): HOLD's 60000 ms ceiling is why the page disappears for good after a
++ * minute -- the release path calls unhook(), and from that moment no NOVA code runs on the swap path
++ * at all, so nothing can watch for a key that would bring the page back.  AWAY=1 changes ONLY the
++ * release path: instead of unhooking, the hook stays installed in a "hidden" state that draws
++ * nothing, never touches the surface record and reads exactly one key word per exchange.  A press
++ * matching AWAYKEY rebuilds the budget and the page returns.  AWAY=0 (the default) keeps the shipped
++ * behaviour byte for byte: st.away stays 0, so hook_swap's new guard is one compare that never
++ * branches.  AWAYMAX is the fail-closed ceiling -- when it expires the hook is removed even from
++ * AWAY, so a wedged key word can never leave the funnel patched forever. */
++#define DEF_AWAY_MS   600000u                       /* 10 min in AWAY, then unhook  */
++#define MAX_AWAY_MS   3600000u                      /* 1 h hard ceiling            */
++#define DEF_AWAY_KEY  0x00000408u                   /* AF/AE LOCK | KEY_BACK       */
+ #define MAX_RERENDER  6000u
+ #define PROBE_N       60u
+ 
+@@ -309,6 +321,12 @@ typedef struct {
+      * quiet firmware before restoring (keyswallow.h, "RELEASE ORDER"). */
+     u32 kswreq, kswinst, kswst;
+     u32 t0, done, logged_entry, logged_final;
++    /* navv4 AWAY: away=1 while the hook is installed but hidden (see MAX_HOLD_MS's note).
++     * t_away = when AWAY began (the AWAYMAX clock), awayf = exchanges spent in AWAY,
++     * away_n = how many times we entered AWAY, awake = how many times a key brought us back,
++     * dead = the funnel no longer holds our patch (give up, never touch it again),
++     * repaint = the page must be composed again on the next visible exchange. */
++    u32 away, t_away, awayf, away_n, awake, dead, repaint;
+     u32 patched, orig, stub_len;
+     u32 rec, surf, idx, stride, w, h, front, back;
+     u32 h_exp, composed, h_band;
+@@ -331,6 +349,10 @@ typedef struct {
+      * the touch event constructor, 3 = both.  keyswallow.h names the two sites and the
+      * evidence, and lists exactly what this does NOT touch (the key mask, the record). */
+     u32 kswallow;
++    /* navv4 AWAY: 0 (default) = the release path unhooks exactly as shipped; 1 = it stays installed
++     * in a hidden state and waits for AWAYKEY.  away_ms = the fail-closed ceiling, away_key = the
++     * wake mask (0 means "use DEF_AWAY_KEY"). */
++    u32 away, away_ms, away_key;
+ } cfg_t;
+ 
+ static hstate st;
+@@ -851,6 +873,59 @@ static void unhook(void)
+     st.done = 1u;
+ }
+ 
++/* ===========================================================================
++ * navv4 AWAY: the hook stays installed but hidden (feat/away-linger)
++ *
++ * Entered from the release path when AWAY=1 (see MAX_HOLD_MS's note).  AWAY does the least possible
++ * work per exchange: one fail-closed deadline check, one periodic "is the funnel still ours" check,
++ * and one key-word read.  It never touches the surface record and never writes *idxp, so the
++ * firmware swaps exactly as if we were not there -- the camera stays fully usable.
++ *
++ * Leaving AWAY has two paths: the wake mask matches (rebuild the budget, compose again) or AWAYMAX
++ * expires (remove the hook for good).  Both are reachable without a power cycle, which is the whole
++ * point: the shipped release path unhooks and then nothing is left to watch a key.
++ * ========================================================================= */
++static void away_leave(void)
++{
++    keyswallow_release();          /* un-mute first, same order as the release path */
++    osd_off_disarm(1);
++    nav_persist();
++    st.away = 0u;
++    unhook();
++    log_final();
++}
++
++static u32 away_tick(void)
++{
++    u32 kw, mask, press;
++    st.awayf++;
++    /* fail closed: AWAY must not outlive AWAYMAX, so a wedged key word cannot leave the funnel
++     * patched forever.  away_ms == 0 is "no ceiling" only in the sense that the card asked for it. */
++    if (!cfg.away_ms || (p_ticks() - st.t_away) >= cfg.away_ms) { away_leave(); return 0u; }
++    /* The funnel must still hold OUR patch.  A firmware write over it would make the page
++     * unreachable; continuing to "suppress" nothing is worse than giving up cleanly.  Sampled, not
++     * every exchange: one load per 64 frames is invisible, 60 per second is not worth it. */
++    if (!st.dead && (st.awayf & 63u) == 0u && p_peek32(FUNNEL) != st.patched) {
++        st.dead = 1u;
++        away_leave();
++        return 0u;
++    }
++    if (!cfg.keyaddr) return 0u;
++    kw = p_peek32(cfg.keyaddr);
++    if (kw == st.keyword) return 0u;
++    press = kw & ~st.keyword;      /* only a 0->1 edge acts: a held key does not repeat */
++    st.keyword = kw;
++    mask = cfg.away_key ? cfg.away_key : DEF_AWAY_KEY;
++    if (press & mask) {
++        st.away = 0u;
++        st.frames = 0u;            /* rebuild the budget from scratch */
++        st.t0 = p_ticks();
++        st.awake++;
++        st.repaint = 1u;           /* the page must be composed again on the next visible exchange */
++    }
++    return 0u;                     /* AWAY: never touch the surface record */
++}
++
+ /* returns 1 = suppress the exchange, 0 = let the funnel run.
+  * Bounded work: record reads + *idxp write + one eglWaitClient + optional fingerprint sample.
+  * No file I/O except the single final log, no sleeping, no allocation, and (unless the operator
+@@ -859,6 +934,10 @@ u32 hook_swap(u32 surface, u32 *idxp)
+ {
+     rec_t r;
+     u32 why;
++    /* navv4 AWAY: while hidden the hook must behave as if it were not installed -- no record read,
++     * no *idxp write, no pixel work.  AWAY=0 leaves st.away at 0 forever, so this is one compare on
++     * the shipped path. */
++    if (st.away) return away_tick();
+     st.frames++;
+     why = rec_find(surface, &r);
+     if (why || !idxp) {
+@@ -869,6 +948,13 @@ u32 hook_swap(u32 surface, u32 *idxp)
+     if (st.frames == 1u) {                                  /* first call: latch identity */
+         st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+     }
++    /* navv4 AWAY: coming back from the hidden state, the front buffer holds whatever the firmware
++     * drew while we were away, so the page has to be composed again before the freeze resumes. */
++    if (st.repaint) {
++        st.repaint = 0u;
++        st.h_exp = compose(r.front, r.stride);
++        st.composed = 1u;
++    }
+     /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+      * but *idxp is written back with the same value.  Count any deviation instead of silently
+      * overwriting it -- that makes "did the freeze hold?" a number in the card log rather than an
+@@ -883,6 +969,15 @@ u32 hook_swap(u32 surface, u32 *idxp)
+         keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+         osd_off_disarm(1);
+         nav_persist();
++        /* navv4 AWAY: instead of removing the hook -- after which nothing is left on the swap path
++         * to watch for a key -- go hidden and keep watching.  AWAY=0 keeps the shipped path, and
++         * the log stays byte-identical because log_final() is not reached here in that case. */
++        if (cfg.away) {
++            st.away = 1u;
++            st.t_away = p_ticks();
++            st.away_n++;
++            return 0u;                 /* this exchange runs for real, like the release path */
++        }
+         unhook();
+         log_final();
+         return 0u;
+@@ -1191,6 +1286,13 @@ static void log_emit(u32 final)
+     sb_s(&s, " kswreq="); sb_d(&s, cfg.kswallow);
+     sb_s(&s, " kswinst="); sb_d(&s, st.kswinst);
+     sb_s(&s, " kswst="); sb_d(&s, st.kswst);
++    /* navv4 AWAY: awayreq= what the card asked for, awayn= times we went hidden,
++     * awake= times a key brought the page back, awayf= exchanges spent hidden, dead= funnel lost. */
++    sb_s(&s, " awayreq="); sb_d(&s, cfg.away);
++    sb_s(&s, " awayn="); sb_d(&s, st.away_n);
++    sb_s(&s, " awake="); sb_d(&s, st.awake);
++    sb_s(&s, " awayf="); sb_d(&s, st.awayf);
++    sb_s(&s, " awaydead="); sb_d(&s, st.dead);
+     sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+     sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
+     sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
+@@ -1313,6 +1415,8 @@ static void cfg_default(void)
+     /* navv4: muting the camera's own key/touch consumers is opt-in.  SWALLOW=0 patches not one
+      * byte of the firmware, so v4 with an untouched card is v4, bit for bit. */
+     cfg.kswallow = 0u;
++    /* navv4 AWAY: OFF by default, so a card without AWAY= behaves exactly as the released build. */
++    cfg.away = 0u; cfg.away_ms = DEF_AWAY_MS; cfg.away_key = DEF_AWAY_KEY;
+ }
+ 
+ static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+@@ -1390,6 +1494,14 @@ static int cfg_parse(int n)
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.osdoff)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "SWALLOW")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.kswallow)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "AWAYMAX")) != 0) {
++            /* navv4 AWAY: longer names first -- key_match is a pure prefix match, so "AWAY" would
++             * swallow "AWAYMAX=" and the whole line would be dropped by cfg_num's '=' test. */
++            if (cfg_num(cfgbuf, i, k, 0u, MAX_AWAY_MS, &cfg.away_ms)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "AWAYKEY")) != 0) {
++            if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.away_key)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "AWAY")) != 0) {
++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.away)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index bb793f4..3a9b1e5 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -60,7 +60,26 @@
+  
+  /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
+   * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+-@@ -185,7 +207,7 @@
++@@ -156,6 +178,18 @@
++ #define DEF_RERENDER  0u                            /* 0 = paint once (see the header)     */
++ #define MAX_FRAMES    6000u
++ #define MAX_HOLD_MS   60000u
+++/* navv4 AWAY (feat/away-linger): HOLD's 60000 ms ceiling is why the page disappears for good after a
+++ * minute -- the release path calls unhook(), and from that moment no NOVA code runs on the swap path
+++ * at all, so nothing can watch for a key that would bring the page back.  AWAY=1 changes ONLY the
+++ * release path: instead of unhooking, the hook stays installed in a "hidden" state that draws
+++ * nothing, never touches the surface record and reads exactly one key word per exchange.  A press
+++ * matching AWAYKEY rebuilds the budget and the page returns.  AWAY=0 (the default) keeps the shipped
+++ * behaviour byte for byte: st.away stays 0, so hook_swap's new guard is one compare that never
+++ * branches.  AWAYMAX is the fail-closed ceiling -- when it expires the hook is removed even from
+++ * AWAY, so a wedged key word can never leave the funnel patched forever. */
+++#define DEF_AWAY_MS   600000u                       /* 10 min in AWAY, then unhook  */
+++#define MAX_AWAY_MS   3600000u                      /* 1 h hard ceiling            */
+++#define DEF_AWAY_KEY  0x00000408u                   /* AF/AE LOCK | KEY_BACK       */
++ #define MAX_RERENDER  6000u
++ #define PROBE_N       60u
++ 
++@@ -185,7 +219,7 @@
+  int nav_fullval;                             /* value index of the last FULL page composition      */
+  static int nav_edit_orig;                    /* the value at SET, restored by BACK (cancel)          */
+  static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+@@ -69,7 +88,7 @@
+  
+  /* ---- the measured key word (2026-12-07, eight hardware dumps) ----
+   * 0x062191A8 is the first word of the firmware's key-scan structure.  It read 0 in five idle dumps;
+-@@ -271,6 +293,21 @@
++@@ -271,7 +305,28 @@
+      u32 pagesw;                  /* page flips (KEY_PREV / KEY_NEXT)                              */
+      u32 scrolls;                 /* selection moves that scrolled the visible window              */
+      u32 fullpage;                /* page of the last FULL page composition (log: fullpage=)       */
+@@ -89,9 +108,16 @@
+ +     * quiet firmware before restoring (keyswallow.h, "RELEASE ORDER"). */
+ +    u32 kswreq, kswinst, kswst;
+      u32 t0, done, logged_entry, logged_final;
+++    /* navv4 AWAY: away=1 while the hook is installed but hidden (see MAX_HOLD_MS's note).
+++     * t_away = when AWAY began (the AWAYMAX clock), awayf = exchanges spent in AWAY,
+++     * away_n = how many times we entered AWAY, awake = how many times a key brought us back,
+++     * dead = the funnel no longer holds our patch (give up, never touch it again),
+++     * repaint = the page must be composed again on the next visible exchange. */
+++    u32 away, t_away, awayf, away_n, awake, dead, repaint;
+      u32 patched, orig, stub_len;
+      u32 rec, surf, idx, stride, w, h, front, back;
+-@@ -287,6 +324,13 @@
++     u32 h_exp, composed, h_band;
++@@ -287,6 +342,17 @@
+      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
+       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
+      u32 key_prev, key_next, page0;
+@@ -102,10 +128,14 @@
+ +     * the touch event constructor, 3 = both.  keyswallow.h names the two sites and the
+ +     * evidence, and lists exactly what this does NOT touch (the key mask, the record). */
+ +    u32 kswallow;
+++    /* navv4 AWAY: 0 (default) = the release path unhooks exactly as shipped; 1 = it stays installed
+++     * in a hidden state and waits for AWAYKEY.  away_ms = the fail-closed ceiling, away_key = the
+++     * wake mask (0 means "use DEF_AWAY_KEY"). */
+++    u32 away, away_ms, away_key;
+  } cfg_t;
+  
+  static hstate st;
+-@@ -591,13 +635,19 @@
++@@ -591,13 +657,19 @@
+      }
+  }
+  
+@@ -130,7 +160,7 @@
+      if (!changed) return;
+      st.pagesw++;
+      if (st.composed) st.h_exp = compose(st.front, st.stride);
+-@@ -660,20 +710,24 @@
++@@ -660,20 +732,24 @@
+  }
+  
+  /* v2: write the four settings back to a:\NOVAUI.CFG before the hold ends.  One call, no retry:
+@@ -161,7 +191,7 @@
+      nav_mode = MODE_NAV;
+      nav_edit_row = -1;
+  }
+-@@ -701,8 +755,10 @@
++@@ -701,8 +777,10 @@
+   * event, so a card can switch one key off without touching the others.  Order is novanav's: BACK
+   * first (the only release), then the page keys, then UP/DOWN, then SET, then AF/AE (counted,
+   * unused).  BACK in EDIT is a cancel, not a release: the operator asked to undo, not to leave the
+@@ -174,7 +204,7 @@
+  static u32 nav_key(u32 press)
+  {
+      if (cfg.key_back && (press & cfg.key_back)) {
+-@@ -757,12 +813,20 @@
++@@ -757,12 +835,20 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -197,7 +227,92 @@
+      return 1;
+  }
+  
+-@@ -813,8 +877,11 @@
++@@ -787,6 +873,59 @@
++     st.done = 1u;
++ }
++ 
+++/* ===========================================================================
+++ * navv4 AWAY: the hook stays installed but hidden (feat/away-linger)
+++ *
+++ * Entered from the release path when AWAY=1 (see MAX_HOLD_MS's note).  AWAY does the least possible
+++ * work per exchange: one fail-closed deadline check, one periodic "is the funnel still ours" check,
+++ * and one key-word read.  It never touches the surface record and never writes *idxp, so the
+++ * firmware swaps exactly as if we were not there -- the camera stays fully usable.
+++ *
+++ * Leaving AWAY has two paths: the wake mask matches (rebuild the budget, compose again) or AWAYMAX
+++ * expires (remove the hook for good).  Both are reachable without a power cycle, which is the whole
+++ * point: the shipped release path unhooks and then nothing is left to watch a key.
+++ * ========================================================================= */
+++static void away_leave(void)
+++{
+++    keyswallow_release();          /* un-mute first, same order as the release path */
+++    osd_off_disarm(1);
+++    nav_persist();
+++    st.away = 0u;
+++    unhook();
+++    log_final();
+++}
+++
+++static u32 away_tick(void)
+++{
+++    u32 kw, mask, press;
+++    st.awayf++;
+++    /* fail closed: AWAY must not outlive AWAYMAX, so a wedged key word cannot leave the funnel
+++     * patched forever.  away_ms == 0 is "no ceiling" only in the sense that the card asked for it. */
+++    if (!cfg.away_ms || (p_ticks() - st.t_away) >= cfg.away_ms) { away_leave(); return 0u; }
+++    /* The funnel must still hold OUR patch.  A firmware write over it would make the page
+++     * unreachable; continuing to "suppress" nothing is worse than giving up cleanly.  Sampled, not
+++     * every exchange: one load per 64 frames is invisible, 60 per second is not worth it. */
+++    if (!st.dead && (st.awayf & 63u) == 0u && p_peek32(FUNNEL) != st.patched) {
+++        st.dead = 1u;
+++        away_leave();
+++        return 0u;
+++    }
+++    if (!cfg.keyaddr) return 0u;
+++    kw = p_peek32(cfg.keyaddr);
+++    if (kw == st.keyword) return 0u;
+++    press = kw & ~st.keyword;      /* only a 0->1 edge acts: a held key does not repeat */
+++    st.keyword = kw;
+++    mask = cfg.away_key ? cfg.away_key : DEF_AWAY_KEY;
+++    if (press & mask) {
+++        st.away = 0u;
+++        st.frames = 0u;            /* rebuild the budget from scratch */
+++        st.t0 = p_ticks();
+++        st.awake++;
+++        st.repaint = 1u;           /* the page must be composed again on the next visible exchange */
+++    }
+++    return 0u;                     /* AWAY: never touch the surface record */
+++}
+++
++ /* returns 1 = suppress the exchange, 0 = let the funnel run.
++  * Bounded work: record reads + *idxp write + one eglWaitClient + optional fingerprint sample.
++  * No file I/O except the single final log, no sleeping, no allocation, and (unless the operator
++@@ -795,6 +934,10 @@
++ {
++     rec_t r;
++     u32 why;
+++    /* navv4 AWAY: while hidden the hook must behave as if it were not installed -- no record read,
+++     * no *idxp write, no pixel work.  AWAY=0 leaves st.away at 0 forever, so this is one compare on
+++     * the shipped path. */
+++    if (st.away) return away_tick();
++     st.frames++;
++     why = rec_find(surface, &r);
++     if (why || !idxp) {
++@@ -804,6 +947,13 @@
++     }
++     if (st.frames == 1u) {                                  /* first call: latch identity */
++         st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+++    }
+++    /* navv4 AWAY: coming back from the hidden state, the front buffer holds whatever the firmware
+++     * drew while we were away, so the page has to be composed again before the freeze resumes. */
+++    if (st.repaint) {
+++        st.repaint = 0u;
+++        st.h_exp = compose(r.front, r.stride);
+++        st.composed = 1u;
++     }
++     /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
++      * but *idxp is written back with the same value.  Count any deviation instead of silently
++@@ -813,9 +963,21 @@
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+  
+@@ -208,9 +323,19 @@
+ +        keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+ +        osd_off_disarm(1);
+          nav_persist();
+++        /* navv4 AWAY: instead of removing the hook -- after which nothing is left on the swap path
+++         * to watch for a key -- go hidden and keep watching.  AWAY=0 keeps the shipped path, and
+++         * the log stays byte-identical because log_final() is not reached here in that case. */
+++        if (cfg.away) {
+++            st.away = 1u;
+++            st.t_away = p_ticks();
+++            st.away_n++;
+++            return 0u;                 /* this exchange runs for real, like the release path */
+++        }
+          unhook();
+          log_final();
+-@@ -833,6 +900,8 @@
++         return 0u;
++@@ -833,6 +995,8 @@
+              st.keyword = kw;
+              if (press) {
+                  if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
+@@ -219,7 +344,7 @@
+                      nav_persist();
+                      unhook();
+                      log_final();
+-@@ -1100,7 +1169,40 @@
++@@ -1100,7 +1264,47 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -245,6 +370,13 @@
+ +    sb_s(&s, " kswreq="); sb_d(&s, cfg.kswallow);
+ +    sb_s(&s, " kswinst="); sb_d(&s, st.kswinst);
+ +    sb_s(&s, " kswst="); sb_d(&s, st.kswst);
+++    /* navv4 AWAY: awayreq= what the card asked for, awayn= times we went hidden,
+++     * awake= times a key brought the page back, awayf= exchanges spent hidden, dead= funnel lost. */
+++    sb_s(&s, " awayreq="); sb_d(&s, cfg.away);
+++    sb_s(&s, " awayn="); sb_d(&s, st.away_n);
+++    sb_s(&s, " awake="); sb_d(&s, st.awake);
+++    sb_s(&s, " awayf="); sb_d(&s, st.awayf);
+++    sb_s(&s, " awaydead="); sb_d(&s, st.dead);
+ +    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+ +    sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
+ +    sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
+@@ -260,7 +392,7 @@
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1204,6 +1306,13 @@
++@@ -1204,6 +1408,15 @@
+       * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+       * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+      cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+@@ -271,10 +403,12 @@
+ +    /* navv4: muting the camera's own key/touch consumers is opt-in.  SWALLOW=0 patches not one
+ +     * byte of the firmware, so v4 with an untouched card is v4, bit for bit. */
+ +    cfg.kswallow = 0u;
+++    /* navv4 AWAY: OFF by default, so a card without AWAY= behaves exactly as the released build. */
+++    cfg.away = 0u; cfg.away_ms = DEF_AWAY_MS; cfg.away_key = DEF_AWAY_KEY;
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +1386,10 @@
++@@ -1277,6 +1490,18 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -282,10 +416,18 @@
+ +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.osdoff)) { cfg.keys++; got = 1; }
+ +        } else if ((k = key_match(cfgbuf, i, "SWALLOW")) != 0) {
+ +            if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.kswallow)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "AWAYMAX")) != 0) {
+++            /* navv4 AWAY: longer names first -- key_match is a pure prefix match, so "AWAY" would
+++             * swallow "AWAYMAX=" and the whole line would be dropped by cfg_num's '=' test. */
+++            if (cfg_num(cfgbuf, i, k, 0u, MAX_AWAY_MS, &cfg.away_ms)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "AWAYKEY")) != 0) {
+++            if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.away_key)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "AWAY")) != 0) {
+++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.away)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1342,16 +1455,21 @@
++@@ -1342,16 +1567,21 @@
+      if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+      if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+      if (cfg.val3 < (u32)ui_value_count(3)) ui_value_set(3, (int)cfg.val3);
+@@ -311,7 +453,7 @@
+      }
+      /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+       * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-@@ -1403,11 +1521,35 @@
++@@ -1403,11 +1633,35 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -347,7 +489,7 @@
+              unhook();                                         /* fail closed: give the site back */
+              wipe_stub();
+              st.why = why;
+-@@ -1422,6 +1564,8 @@
++@@ -1422,6 +1676,8 @@
+          if (cfg.draw) {
+              pix = front_looks_like_pixels(r.front, r.stride);
+              if (pix) {

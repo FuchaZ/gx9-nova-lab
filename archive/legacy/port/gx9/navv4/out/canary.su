@@ -1,0 +1,11 @@
+canary.c:111:canary_patch	16	static
+canary.c:52:cn_bl_encode	0	static
+canary.c:118:canary_arm	32	static
+canary.c:70:cn_bl_decode	0	static
+canary.c:27:cn_peek32	16	static
+canary.c:99:cn_slot_ok	24	static
+canary.c:89:cn_blob_word	0	static
+canary.c:33:cn_poke32	32	static
+canary.c:168:canary_release	16	static
+canary.c:175:canary_armed	16	static
+canary.c:182:canary_prev	32	static

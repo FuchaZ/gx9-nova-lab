@@ -1,0 +1,1264 @@
+diff --git a/port/gx9/cjk/fontlib.py b/port/gx9/cjk/fontlib.py
+index 3a7923d..6b5400c 100644
+--- a/port/gx9/cjk/fontlib.py
++++ b/port/gx9/cjk/fontlib.py
+@@ -29,6 +29,34 @@ def font(path, size):
+     k = (path, size)
+     if k not in _F: _F[k] = ImageFont.truetype(path, size)
+     return _F[k]
++# ---- T141b: pin the CJK face's weight ----
++# NotoSansSC-VF.ttf is a variable font whose fvar wght axis DEFAULTS TO 100 (Thin), not 400 (Regular).
++# PIL renders the default instance when no axis is set, so every CJK glyph came out thin: at 13-27 px
++# the strokes quantise to 4-bit coverage with whole strokes dropping to zero, which the camera drew as
++# missing strokes / half characters / blank boxes (the 2026-12-10 regression).  The 2026-12-08 card that
++# rendered correctly used a static Regular face -- re-rasterising its glyphs against this VF matches best
++# at wght 450..500.  Regular (400) would be the design value, but its zh block is 68,288 B and
++# i18n_pack.c rejects anything over its 64 KiB .bss buffer, so the shipped default is 300 (Light):
++# 61,488 B, fits the unchanged payload, and already lifts F_ROW's median ink from 0.29 to 0.40.
++# Raise it with NOVA_CJK_WGHT=400 only together with a bigger LANG_MAX.  0 = leave the face alone.
++CJK_WGHT_DEFAULT = 300
++def cjk_wght():
++    """wght the CJK face is pinned to. 0 = leave the face at its own default (the old, thin behaviour)."""
++    v = os.environ.get('NOVA_CJK_WGHT')
++    return int(v) if v else CJK_WGHT_DEFAULT
++_CJKF = {}
++def cjk_font(size):
++    """the CJK face at `size`, pinned to cjk_wght() and cached (axes are per instance, so the cache key
++    must include the face+size; the weight comes from the environment and is fixed for one build)."""
++    k = size
++    if k not in _CJKF:
++        f = ImageFont.truetype(cjk_font_path(), size)
++        w = cjk_wght()
++        if w:
++            try: f.set_variation_by_axes([w])
++            except Exception: pass          # static face: already Regular, nothing to pin
++        _CJKF[k] = f
++    return _CJKF[k]
+ def rle(values):
+     out = bytearray(); i = 0; n = len(values)
+     while i < n:
+@@ -71,10 +99,11 @@ def cjk_has_glyph(ch, size=20):
+     """exact cmap membership (cached); PIL .notdef probe only on hosts without fontTools."""
+     p = cjk_font_path(); cm = _cmap(p)
+     if cm is not None: return ord(ch) in cm
+-    return has_glyph(font(p, size), ch)
++    return has_glyph(cjk_font(size), ch)
+ def cjk_face(size, ch):
+-    """CJK face at the nominal design size; a character the face does not cover is a hard error (no silent box)."""
+-    fn = font(cjk_font_path(), size)
++    """CJK face at the nominal design size, pinned to cjk_wght(); a character the face does not cover is a
++    hard error (no silent box)."""
++    fn = cjk_font(size)
+     if not ch.isspace() and not cjk_has_glyph(ch, size):
+         raise RuntimeError('CJK font %r has no glyph for U+%04X %r: extend the font or drop that translation. '
+                            'Refusing to write a .notdef/empty glyph into NOVALANG.BIN.' % (cjk_font_path(), ord(ch), ch))
+diff --git a/port/gx9/cjk/lang/zh.txt b/port/gx9/cjk/lang/zh.txt
+index afdd3ce..17a5ac6 100644
+--- a/port/gx9/cjk/lang/zh.txt
++++ b/port/gx9/cjk/lang/zh.txt
+@@ -210,7 +210,12 @@ About
+ = 关于
+ LUT
+ = LUT
++# LUT page row label: drawn with F_ROW in the list and F_XS in the preview caption.
++@font F_ROW F_XS
+ Live LUT
+ = 实时 LUT
++
++# LUT page help line: ui.c renders help text with F_SM (ui.c:372/469).
++@font F_SM
+ 3D LUT in the camera's own colour stage; SET applies it live
+ = 相机自身色彩级中的 3D LUT；SET 即时应用
+diff --git a/port/gx9/cjk/verify_glyphs.py b/port/gx9/cjk/verify_glyphs.py
+index 06a9311..70ed3c5 100644
+--- a/port/gx9/cjk/verify_glyphs.py
++++ b/port/gx9/cjk/verify_glyphs.py
+@@ -28,6 +28,26 @@ def cjk_path():
+     if not os.path.isfile(p): sys.exit('CJK font not found: %r' % p)
+     return p
+ 
++# T141b: the CJK face must be pinned to the same weight mklang.py rasterises with.  NotoSansSC-VF.ttf's
++# fvar wght axis defaults to 100 (Thin); leaving it there is the 2026-12-10 regression.  The shipped value
++# is 300 (Light): Regular (400) is the design weight but its block is 68,288 B, over i18n_pack.c's 64 KiB
++# buffer.  Kept independent of fontlib.py on purpose: this verifier re-implements the raster so it can
++# catch a wrong weight.
++WGHT_DEFAULT = 300
++def cjk_weight():
++    v = os.environ.get('NOVA_CJK_WGHT')
++    return int(v) if v else WGHT_DEFAULT
++_WF = {}
++def cjk_face(size):
++    if size not in _WF:
++        f = ImageFont.truetype(cjk_path(), size)
++        w = cjk_weight()
++        if w:
++            try: f.set_variation_by_axes([w])
++            except Exception: pass              # a static face is already Regular
++        _WF[size] = f
++    return _WF[size]
++
+ def is_cjk(ch):
+     c = ord(ch)
+     return (0x3000 <= c <= 0x303f or 0x3400 <= c <= 0x4dbf or 0x4e00 <= c <= 0x9fff
+@@ -100,7 +120,7 @@ def parse_block(d, off, size):
+ def raster_barlow(size, file, ch):
+     f0 = ImageFont.truetype(os.path.join(HERE, 'fonts', file), size)
+     if is_cjk(ch):
+-        f = ImageFont.truetype(cjk_path(), size)
++        f = cjk_face(size)
+         yo = f0.getmetrics()[0] - f.getmetrics()[0]              # Barlow ascent baseline
+     else:
+         f = f0; yo = 0
+@@ -112,7 +132,7 @@ def raster_barlow(size, file, ch):
+     return [round(v * 15 / 255) for v in im.tobytes()], bb[0], bb[1] + yo, w, h, adv16
+ 
+ def raster_s9(size, xscale, track16, ch):
+-    f = ImageFont.truetype(cjk_path(), size * 4)                 # s9_font(): 4x layout
++    f = cjk_face(size * 4)                                       # s9_font(): 4x layout
+     adv16 = round(f.getlength(ch) / 4 * xscale * 16) + track16
+     bb = f.getbbox(ch)
+     if bb is None or bb[2] <= bb[0] or bb[3] <= bb[1]: return [], 0, 0, 0, 0, adv16
+@@ -130,6 +150,8 @@ def main():
+     outj = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(path)), 'verify-glyphs.json')
+     d, dirs = parse(path)
+     print('NLNG v1, %d language block(s): %s' % (len(dirs), ', '.join('%s(%s,%d B)' % (x['code'], x['name'], x['size']) for x in dirs)))
++    print('CJK face %s pinned to wght=%d (the VF fvar default is 100 = Thin, which was the regression)'
++          % (cjk_path(), cjk_weight()))
+     zh = [x for x in dirs if x['code'] == 'zh']
+     if not zh: raise SystemExit('no zh block')
+     blk = parse_block(d, zh[0]['off'], zh[0]['size'])
+@@ -142,7 +164,12 @@ def main():
+         line = raw.rstrip('\n')
+         if line and not line.startswith('#'): en.append(line.replace('\\n', '\n'))
+     en_ids = {fnv(s): s for s in en}
+-    if len(en_ids) != len(en): raise SystemExit('duplicate English strings in en.txt')
++    if len(en_ids) != len(en):
++        # A repeated line is harmless: the id is a hash of the text, so both copies map to the same entry.
++        # en.txt carries "Live LUT" twice (it was appended for the navv5 LUT page); the strict check used to
++        # abort the whole verification on that, so report it and continue instead.
++        dups = sorted({s for s in en if en.count(s) > 1})
++        print('note: %d duplicate English line(s), same id, harmless: %r' % (len(en) - len(en_ids), dups))
+     texts = {}
+     for sid, off in blk['ents']:
+         end = blk['pool'].find(b'\0', off)
+@@ -224,7 +251,8 @@ def main():
+             print('  %s  %s' % (ch, '  '.join(row)))
+     print('sample characters printed: %d' % printed)
+     summary = dict(block=zh[0]['size'], strings=blk['nstr'], packs=detail, glyphs_total=total,
+-                   comparisons=total, mismatches=diffs, rle_roundtrip=rt_good, sample=sample, font=cjk_path())
++                   comparisons=total, mismatches=diffs, rle_roundtrip=rt_good, sample=sample, font=cjk_path(),
++                   cjk_wght=cjk_weight())
+     open(outj, 'w', encoding='utf-8').write(json.dumps(summary, ensure_ascii=False, indent=1) + '\n')
+     print('\nTOTAL glyph comparisons %d, mismatches %d -> %s' % (total, diffs, 'ALL EQUAL' if diffs == 0 else 'FAILED'))
+     print('RLE round-trip %d/%d bytes identical' % (rt_good, total))
+diff --git a/port/gx9/navv4/build_navv4.sh b/port/gx9/navv4/build_navv4.sh
+index 643d5d1..0fea281 100644
+--- a/port/gx9/navv4/build_navv4.sh
++++ b/port/gx9/navv4/build_navv4.sh
+@@ -162,6 +162,8 @@ echo "build_navv4.sh: static checks (card ABI, provenance, defects, stack budget
+ echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
+ ( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
+ echo "build_navv4.sh: pack $(wc -c < "$OUT/NOVALANG.BIN" | tr -d ' ') B sha256=$(sha256sum "$OUT/NOVALANG.BIN" | cut -d' ' -f1)"
++echo "build_navv4.sh: CJK pack regression (UTF-8 ids, per-font coverage, stroke weight)"
++NOVA_CJK_WGHT="${NOVA_CJK_WGHT:-300}" "$PY" -B test_navv4_cjk.py --pack "$OUT/NOVALANG.BIN" --lang-max 65536
+ 
+ echo "build_navv4.sh: unicorn execution test (interaction + EDIT contract incl. defect A E13)"
+ run_heavy "test_navv4_edit.py" "$PY" -B test_navv4_edit.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+index b68d240..703526c 100644
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -167,6 +167,8 @@ echo "build_navv4.sh: static checks (card ABI, provenance, defects, stack budget
+ echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
+ ( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
+ echo "build_navv4.sh: pack $(wc -c < "$OUT/NOVALANG.BIN" | tr -d ' ') B sha256=$(sha256sum "$OUT/NOVALANG.BIN" | cut -d' ' -f1)"
++echo "build_navv4.sh: CJK pack regression (UTF-8 ids, per-font coverage, stroke weight)"
++NOVA_CJK_WGHT="${NOVA_CJK_WGHT:-300}" "$PY" -B test_navv4_cjk.py --pack "$OUT/NOVALANG.BIN" --lang-max 65536
+ 
+ echo "build_navv4.sh: unicorn execution test (interaction + EDIT contract incl. defect A E13)"
+ run_heavy "test_navv4_edit.py" "$PY" -B test_navv4_edit.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index 92e6764..4581166 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -891,8 +891,8 @@ def main() -> int:
+              "port/gx9/navv4/nav_pages_v4.c", "port/gx9/navv4/nav_pages_v4.h"]
+     ck(sorted(v4files) == sorted(want4),
+        "v4-edits.patch touches exactly the five navv4 sources", ",".join(sorted(v4files)))
+-    for name, base, nh in (("navanav.c", V3 / "navanav.c", 38),
+-                           ("ui.c", V3 / "ui.c", 6),
++    for name, base, nh in (("navanav.c", V3 / "navanav.c", 39),
++                           ("ui.c", V3 / "ui.c", 9),
+                            ("ui.h", V3 / "ui.h", 2),
+                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 6),
+                            ("nav_pages_v4.h", HERE.parent / "navlib" / "nav_pages.h", 3)):
+diff --git a/port/gx9/navv4/nav_lut.h b/port/gx9/navv4/nav_lut.h
+index 9576b58..c30e0e0 100644
+--- a/port/gx9/navv4/nav_lut.h
++++ b/port/gx9/navv4/nav_lut.h
+@@ -156,7 +156,8 @@ unsigned nav_lut_apply_sh0(void);     /* shadow (last applied) before the write
+ unsigned nav_lut_apply_sh1(void);
+ unsigned nav_lut_apply_sel(void);     /* prepared table selection (0 = none)               */
+ unsigned nav_lut_apply_u0(void);      /* Flight 2B3: apply entries with section unit 0     */
+-unsigned nav_lut_apply_u1(void);      /* ... unit 1 (photo/still path)                     */
++unsigned nav_lut_apply_u1(void);      /* ... unit 1 (photo/still path)                     */
++unsigned nav_lut_apply_fixed(void);   /* 2026-12-11: fixed-image (playback) entries        */
+ /* LUTWRITE test: write the first card table into kind=0 slot 0 (0x0738D028). */
+ int nav_lut_apply_kind0(void);
+ unsigned nav_lut_lw_mode(void);
+diff --git a/port/gx9/navv4/nav_lut_img.c b/port/gx9/navv4/nav_lut_img.c
+index 981757a..9385486 100644
+--- a/port/gx9/navv4/nav_lut_img.c
++++ b/port/gx9/navv4/nav_lut_img.c
+@@ -153,7 +153,8 @@ static u32 g_apply_serial;              /* bumped by repack; mixed into the sign
+ static u32 g_apply_disable;             /* repack(0): write flags/mode 0 on the next apply */
+ static volatile u32 g_apply_write;
+ static u32 g_apply_writes, g_apply_wmode, g_apply_wflags;
+-static u32 g_apply_u0, g_apply_u1;
++static u32 g_apply_u0, g_apply_u1;
++static u32 g_apply_fixed;                 /* 2026-12-11: fixed-image (playback) entries */
+ static u32 g_apply_wsig0, g_apply_wsig1, g_apply_sh0, g_apply_sh1;
+ 
+ /* defined further down: the lookup installer sits above them */
+@@ -435,7 +436,21 @@ void nav_lut_apply_probe(unsigned char *sec, u32 lr)
+     g_apply_mode = mode;
+     g_apply_sig0 = p_peek32((u32)sec + LUT_SIG);
+     g_apply_sig1 = p_peek32((u32)sec + LUT_SIG + 4u);
+-    if (g_apply_write) nav_lut_apply_write(sec);
++    if (g_apply_write) {
++        /* 2026-12-11: LR 0x0403E07A / 0x8403E07A is the alternate FIXED-IMAGE path.  Flights A/B
++         * showed the playback / auto-review preview uses it (apbw +20 while reviewing, +2 in
++         * live view only).  Keep that image's LUT section original so reviewed JPEGs are not
++         * shown through the live LUT.  No extra locals: this hook's stack is tight. */
++        if (lrc == 0x0403E07Au || lrc == 0x8403E07Au) {
++            sec[0x04u] = 0u;
++            *(volatile u16 *)(sec + 0x06u) = 0u;
++            *(volatile u32 *)(sec + LUT_MODE_OFF) = 0u;
++            dcache_clean(sec, 0xC20u);
++            g_apply_fixed++;
++        } else {
++            nav_lut_apply_write(sec);
++        }
++    }
+ }
+ 
+ u32 nav_lut_apply_calls(void) { return g_apply_calls; }
+@@ -457,7 +472,8 @@ u32 nav_lut_apply_sh0(void)    { return g_apply_sh0; }
+ u32 nav_lut_apply_sh1(void)    { return g_apply_sh1; }
+ u32 nav_lut_apply_sel(void)    { return g_apply_sel; }
+ u32 nav_lut_apply_u0(void)     { return g_apply_u0; }
+-u32 nav_lut_apply_u1(void)     { return g_apply_u1; }
++u32 nav_lut_apply_u1(void)     { return g_apply_u1; }
++u32 nav_lut_apply_fixed(void)  { return g_apply_fixed; }
+ 
+ /* ============================================================================
+  * DO NOT CALL THIS ON A CAMERA.  2026-12-09, first and only flight:
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 00bd19f..8279a54 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -843,6 +843,8 @@ static void nav_enter_edit(void)
+     nav_edit_row = ui_selected_row();
+     nav_edit_orig = ui_value_get(nav_edit_row);
+     nav_mode = MODE_EDIT;
++    ui_set_edit(nav_edit_row);                       /* 2026-12-11: focus moves to the value list */
++    st.repaint = 1u;                                 /* next swap recomposes the page with the focus */
+ }
+ 
+ /* v2: write the four settings back to a:\NOVAUI.CFG before the hold ends.  One call, no retry:
+@@ -870,6 +872,8 @@ static void nav_confirm_edit(void)
+      * for this row as well. */
+     if (ui_page_index() == NAV_LUT_PAGE_IDX && nav_edit_row == 0)
+         nav_lut_set(ui_value_get(0));
++    ui_set_edit(-1);                                 /* 2026-12-11: focus back to the row */
++    st.repaint = 1u;                                 /* next swap drops the EDIT visuals */
+     nav_mode = MODE_NAV;
+     nav_edit_row = -1;
+ }
+@@ -879,6 +883,7 @@ static void nav_cancel_edit(void)
+     int r = nav_edit_row;
+     if (nav_mode != MODE_EDIT) return;
+     nav_mode = MODE_NAV;
++    ui_set_edit(-1);                                 /* 2026-12-11: focus back to the row */
+     nav_edit_row = -1;
+     if (r < 0 || ui_value_get(r) == nav_edit_orig) return;   /* nothing to put back */
+     ui_value_set(r, nav_edit_orig);
+@@ -1401,6 +1406,13 @@ static u32 nav_reopen(void)
+         st.kswst = keyswallow_install(cfg.kswallow);
+         st.kswinst = keyswallow_bits();
+     }
++    /* 2026-12-11: re-arm OSDOFF too.  nav_release() disarms it, so a re-summon used to
++     * bring the camera OSD (level gauge / histogram) back while the menu was up again. */
++    if (cfg.osdoff) {
++        st.osdst = osd_off_install();
++        st.osdoff = (st.osdst == OSD_OK) ? 1u : 0u;
++        st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
++    }
+     /* a new final log will be written at the next close, with reopen= updated */
+     st.logged_final = 0u;
+     st.reopen_n++;
+@@ -1634,7 +1646,8 @@ static void log_emit(u32 final)
+     sb_s(&s, " apsh1=0x"); sb_x8(&s, nav_lut_apply_sh1());
+     sb_s(&s, " apsel="); sb_d(&s, nav_lut_apply_sel());
+     sb_s(&s, " apu0="); sb_d(&s, nav_lut_apply_u0());
+-    sb_s(&s, " apu1="); sb_d(&s, nav_lut_apply_u1());
++    sb_s(&s, " apu1="); sb_d(&s, nav_lut_apply_u1());
++    sb_s(&s, " apfix="); sb_d(&s, nav_lut_apply_fixed());
+     if (cfg.lutprobe) {
+         int kk, ss;
+         sb_s(&s, "\nlp");
+diff --git a/port/gx9/navv4/test_navv4_cjk.py b/port/gx9/navv4/test_navv4_cjk.py
+new file mode 100644
+index 0000000..acb9f36
+--- /dev/null
++++ b/port/gx9/navv4/test_navv4_cjk.py
+@@ -0,0 +1,338 @@
++#!/usr/bin/env python3
++"""test_navv4_cjk.py -- offline regression for the CJK language pack (no MCU, no unicorn).
++
++Why this exists (2026-12-11): the card's Chinese menu came out with missing strokes / half
++characters / blank boxes.  The cause was NOT the encoding or a glyph-index mix-up -- the pack's
++glyphs matched a reference raster of the same face at 343/343 -- it was the FONT WEIGHT:
++NotoSansSC-VF.ttf is a variable font whose fvar wght axis DEFAULTS to 100 (Thin), and the build
++never touched the axis, so every ideograph was rasterised as a thin face.  At 13..27 px the thin
++strokes quantise to 4-bit coverage with entire strokes dropping to zero.
++
++This test pins that down at three levels, so a regression cannot silently come back:
++
++  C1  the pack is loadable at all: NLNG v1, one zh block, block bytes <= the payload's LANG_MAX
++      (navv4 compiles i18n_pack.c with -DLANG_MAX=(80u*1024u): a bigger block is rejected whole and
++      the UI would fall back to English).
++  C2  the block structure is sound: LBLK, sorted+unique string ids, sorted+unique code points per
++      pack, every glyph's blob offset inside the blob, every non-empty glyph decodes to w*h values.
++  C3  text is correct UTF-8: every id equals FNV-1a of its English source line (en.txt), every
++      translation decodes as UTF-8 and equals the zh.txt line that produced it -- i.e. what the
++      camera will draw is exactly what the translation file says.
++  C4  every character of every translated string is present in every font pack that string is drawn
++      with (the @font groups of zh.txt).  A missing glyph would paint gfx.c's '?' fallback.
++  C5  stroke weight: each pack's median ink ratio must stay near the pinned Light-weight value.  The
++      thin (wght=100) pack scores ~0.34 on F_ROW; the pinned wght=300 pack scores ~0.42.  The thresholds
++      sit between the two, so a build that forgets NOVA_CJK_WGHT / the fvar default fails here.
++
++usage: python port/gx9/navv4/test_navv4_cjk.py [--pack out/NOVALANG.BIN]
++                                               [--zh  port/gx9/cjk/lang/zh.txt]
++                                               [--en  port/gx9/cjk/lang/en.txt]
++                                               [--lang-max 65536]
++exit 0 = every assertion passed.
++"""
++from __future__ import annotations
++
++import argparse
++import os
++import struct
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]                     # the gx9-nova-menu work tree
++DEFAULT_PACK = HERE / "out" / "NOVALANG.BIN"
++DEFAULT_ZH = ROOT / "port" / "gx9" / "cjk" / "lang" / "zh.txt"
++DEFAULT_EN = ROOT / "port" / "gx9" / "cjk" / "lang" / "en.txt"
++
++PACKS = ["F_XS", "F_SM", "F_MD", "F_MDB", "F_LG", "F_ROW", "F_XL", "F_S9L"]
++FONT_SIZE = {"F_XS": 13, "F_SM": 16, "F_MD": 20, "F_MDB": 20, "F_LG": 27, "F_ROW": 24, "F_XL": 50}
++# fonts mklang.py never packs: i18n_pack.c borrows F_MD for F_MDB and F_LG for F_XL, F_S9L is never
++# drawn by this page.  An empty pack here is CORRECT, not a failure.
++NEVER_PACKED = {"F_MDB", "F_XL", "F_S9L"}
++# median ink floor per pack.  Reference values: shipped wght=300 -> F_XS .545 F_SM .480 F_MD .408
++# F_LG .381 F_ROW .419 ; the thin wght=100 pack (the 2026-12-10 regression) -> .490 .433 .353 .321 .343.
++# The floors sit between the two, so a build that loses the weight pin and falls back to the VF's fvar
++# default (100 = Thin) fails here.
++# 2026-12-11: the LUT-page help moved into F_SM (9 more glyphs, incl. the low-ink full-width
++# semicolon), so the w300 median dropped .480 -> .449.  Floor .440 still sits above the w100
++# reference (.433) and therefore still catches a lost weight pin.
++INK_FLOOR = {"F_XS": 0.52, "F_SM": 0.440, "F_MD": 0.385, "F_LG": 0.355, "F_ROW": 0.395, "F_S9L": 0.30}
++
++FAILS = []
++
++
++def ck(cond, what, detail=""):
++    if cond:
++        print("  ok   %s" % what)
++    else:
++        print("  FAIL %s  %s" % (what, detail))
++        FAILS.append(what)
++
++
++def fnv(text: str) -> int:
++    h = 0x811c9dc5
++    for b in text.encode("utf-8"):
++        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
++    return h
++
++
++def is_cjk(ch: str) -> bool:
++    c = ord(ch)
++    return (0x3000 <= c <= 0x303F or 0x3400 <= c <= 0x4DBF or 0x4E00 <= c <= 0x9FFF
++            or 0xFF00 <= c <= 0xFFEF or 0x20000 <= c <= 0x2FA1F)
++
++
++def rle_decode(blob: bytes, off: int, w: int, h: int) -> list[int]:
++    vals: list[int] = []
++    p = off
++    n = w * h
++    while len(vals) < n:
++        if p >= len(blob):
++            raise ValueError("RLE ran past the blob at %d (%dx%d)" % (off, w, h))
++        b = blob[p]
++        p += 1
++        if b & 0x80:
++            vals.extend([0] * ((b & 0x7F) + 1))
++        else:
++            vals.extend([b & 0x0F] * ((b >> 4) + 1))
++    return vals
++
++
++def read_en(path: Path) -> list[str]:
++    out = []
++    for raw in open(path, encoding="utf-8"):
++        line = raw.rstrip("\n")
++        if line and not line.startswith("#"):
++            out.append(line.replace("\\n", "\n").replace("\\\\", "\\"))
++    return out
++
++
++def read_zh(path: Path) -> tuple[str, dict[str, tuple[str, frozenset | None]]]:
++    """-> (@name, {english: (translation, font set or None)}), mirroring mklang.py's parser."""
++    meta = {}
++    tr = {}
++    key = None
++    fonts = key_fonts = None
++    for lineno, raw in enumerate(open(path, encoding="utf-8"), 1):
++        line = raw.rstrip("\n")
++        if not line.strip():
++            key = None
++            continue
++        if line.startswith("#"):
++            continue
++        if line.startswith("@"):
++            k, _, v = line[1:].partition(" ")
++            if k == "font":
++                names = v.split()
++                fonts = frozenset(names) if names else None
++                continue
++            meta[k] = v.strip()
++            continue
++        if line.startswith("= ") or line.startswith("=? "):
++            if key is None:
++                raise SystemExit("%s:%d: translation without an English line" % (path, lineno))
++            t = line.split(" ", 1)[1].replace("\\n", "\n").replace("\\\\", "\\")
++            if t:
++                tr[key] = (t, key_fonts)
++            key = None
++            continue
++        key = line.replace("\\n", "\n").replace("\\\\", "\\")
++        key_fonts = fonts
++    return meta.get("name", ""), tr
++
++
++def parse_pack(data: bytes, diroff: int, size: int) -> dict:
++    b = data[diroff:diroff + size]
++    if b[:4] != b"LBLK":
++        raise SystemExit("block is not LBLK")
++    nstr, npacks, textbytes = struct.unpack_from("<III", b, 4)
++    p = 16
++    ents = [struct.unpack_from("<II", b, p + 8 * i) for i in range(nstr)]
++    p += 8 * nstr
++    pool = b[p:p + textbytes]
++    p += (textbytes + 3) & ~3
++    packs = []
++    for _i in range(npacks):
++        n, blobbytes = struct.unpack_from("<II", b, p)
++        p += 8
++        cps = list(struct.unpack_from("<%dH" % n, b, p)) if n else []
++        p += (2 * n + 3) & ~3
++        glyphs = []
++        for j in range(n):
++            goff, bx, by, w, h, adv16 = struct.unpack_from("<IbbBBH", b, p + 12 * j)
++            glyphs.append(dict(off=goff, bx=bx, by=by, w=w, h=h, adv16=adv16))
++        p += 12 * n
++        blob = b[p:p + blobbytes]
++        p += (blobbytes + 3) & ~3
++        packs.append(dict(n=n, blob=blob, cps=cps, glyphs=glyphs))
++    if p > size:
++        raise SystemExit("block overran its declared size: %d > %d" % (p, size))
++    return dict(nstr=nstr, ents=ents, pool=pool, packs=packs)
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--pack", default=str(DEFAULT_PACK))
++    ap.add_argument("--zh", default=str(DEFAULT_ZH))
++    ap.add_argument("--en", default=str(DEFAULT_EN))
++    ap.add_argument("--lang-max", type=int, default=65536, help="must equal the payload's LANG_MAX")
++    args = ap.parse_args()
++
++    pack_path = Path(args.pack)
++    lang_max = args.lang_max
++    print("CJK language pack regression")
++    print("  pack     %s" % pack_path)
++    print("  zh       %s" % args.zh)
++    print("  LANG_MAX %d B" % lang_max)
++
++    # ---- C1: file + directory ----
++    print("\nC1 pack loads and fits the payload's buffer")
++    if not pack_path.exists():
++        ck(False, "language pack exists", str(pack_path))
++        return 1
++    data = pack_path.read_bytes()
++    ck(data[:4] == b"NLNG", "magic is NLNG", repr(data[:4]))
++    ver, nblocks = struct.unpack_from("<HH", data, 4)
++    ck(ver == 1, "NLNG version 1", str(ver))
++    ck(nblocks >= 1, "at least one language block", str(nblocks))
++    entries = []
++    for i in range(nblocks):
++        o = 8 + 44 * i
++        code = data[o:o + 4].split(b"\0")[0].decode("ascii")
++        off, size = struct.unpack_from("<II", data, o + 4)
++        entries.append((code, off, size))
++    codes = [c for c, _, _ in entries]
++    ck("zh" in codes, "carries a zh block", str(codes))
++    zh_off, zh_size = next((o, s) for c, o, s in entries if c == "zh")
++    ck(zh_size <= lang_max, "zh block fits LANG_MAX", "%d B > %d B" % (zh_size, lang_max))
++    blk = parse_pack(data, zh_off, zh_size)
++
++    # ---- C2: structure ----
++    print("\nC2 block structure")
++    ids = [e[0] for e in blk["ents"]]
++    ck(ids == sorted(ids), "string ids sorted")
++    ck(len(set(ids)) == len(ids), "string ids unique", "%d ids, %d distinct" % (len(ids), len(set(ids))))
++    for pi, pk in enumerate(blk["packs"]):
++        name = PACKS[pi] if pi < len(PACKS) else "pack%d" % pi
++        cps = pk["cps"]
++        ck(cps == sorted(cps), "%s code points sorted" % name)
++        ck(len(set(cps)) == len(cps), "%s code points unique" % name)
++        bad = [g for g in pk["glyphs"] if g["off"] > len(pk["blob"])]
++        ck(not bad, "%s glyph offsets inside the blob" % name,
++           "%d bad, first off=%d blob=%d" % (len(bad), bad[0]["off"], len(pk["blob"])) if bad else "")
++        broken = 0
++        for g in pk["glyphs"]:
++            if g["w"] and g["h"]:
++                try:
++                    if len(rle_decode(pk["blob"], g["off"], g["w"], g["h"])) != g["w"] * g["h"]:
++                        broken += 1
++                except ValueError:
++                    broken += 1
++        ck(broken == 0, "%s every glyph decodes to w*h coverage" % name, "%d broken" % broken)
++        if name in NEVER_PACKED:
++            ck(pk["n"] == 0, "%s is deliberately empty (borrowed / never drawn)" % name, "%d glyphs" % pk["n"])
++        else:
++            ck(pk["n"] > 0, "%s carries glyphs" % name, "%d" % pk["n"])
++
++    # ---- C3: text table is the translation file ----
++    print("\nC3 text table is exact UTF-8 of the source lines")
++    en = read_en(Path(args.en))
++    en_by_id = {fnv(s): s for s in en}
++    if len(en_by_id) != len(en):
++        # same text repeated -> same id -> one entry; en.txt lists "Live LUT" twice (LUT page).  Harmless.
++        dups = sorted({s for s in en if en.count(s) > 1})
++        print("  note %d duplicate English line(s), same id, harmless: %r" % (len(en) - len(en_by_id), dups))
++    zh_name, zh_tr = read_zh(Path(args.zh))
++    texts = {}
++    for sid, off in blk["ents"]:
++        end = blk["pool"].find(b"\0", off)
++        ck(end >= 0, "id %08x text is NUL terminated" % sid)
++        if end < 0:
++            continue
++        raw = blk["pool"][off:end]
++        try:
++            txt = raw.decode("utf-8")
++        except UnicodeDecodeError as e:
++            ck(False, "id %08x is valid UTF-8" % sid, str(e))
++            continue
++        ck(sid in en_by_id, "id %08x is a real en.txt id" % sid)
++        if sid in en_by_id:
++            ck(fnv(en_by_id[sid]) == sid, "id %08x matches its English line" % sid)
++            texts[en_by_id[sid]] = txt
++    ck(len(texts) == blk["nstr"], "every entry resolved to an English line",
++       "%d texts, %d entries" % (len(texts), blk["nstr"]))
++    missing = [k for k in zh_tr if k not in texts]
++    wrong = [k for k in zh_tr if k in texts and texts[k] != zh_tr[k][0]]
++    ck(not missing, "every zh.txt translation reached the block", repr(missing[:4]))
++    ck(not wrong, "every block text equals its zh.txt line", repr(wrong[:4]))
++    ck(len(texts) == len(zh_tr), "no extra block strings", "%d block vs %d zh" % (len(texts), len(zh_tr)))
++
++    # ---- C4: coverage where the string is drawn ----
++    print("\nC4 every character exists in the packs its string is drawn with")
++    pack_cps = {PACKS[i]: set(pk["cps"]) for i, pk in enumerate(blk["packs"]) if i < len(PACKS)}
++    holes = {}
++    for key_, (txt, fonts) in zh_tr.items():
++        if key_ not in texts:
++            continue
++        wanted = fonts or frozenset(n for n in PACKS if n not in NEVER_PACKED)
++        for fname in wanted:
++            if fname in NEVER_PACKED:
++                continue
++            avail = pack_cps.get(fname, set())
++            for ch in txt:
++                if is_cjk(ch) and ord(ch) not in avail:
++                    holes.setdefault(fname, set()).add(ch)
++    for fname in sorted(pack_cps):
++        h = holes.get(fname, set())
++        ck(not h, "%s covers every drawn character" % fname, "missing %r" % sorted(h) if h else "")
++    # @name is drawn in F_ROW by i18n.c can_draw()
++    name_holes = {ch for ch in zh_name if is_cjk(ch) and ord(ch) not in pack_cps.get("F_ROW", set())}
++    ck(not name_holes, "@name glyphs exist in F_ROW (the Language row)", repr(sorted(name_holes)))
++
++    # ---- C5: stroke weight did not fall back to the VF's thin default ----
++    print("\nC5 stroke weight is a real text weight (not the VF's fvar default 100)")
++    for pi, pk in enumerate(blk["packs"]):
++        name = PACKS[pi] if pi < len(PACKS) else "pack%d" % pi
++        floor = INK_FLOOR.get(name)
++        if floor is None or pk["n"] == 0:
++            continue
++        inks = []
++        for j, cp in enumerate(pk["cps"]):
++            g = pk["glyphs"][j]
++            if not g["w"] or not g["h"]:
++                continue
++            cov = rle_decode(pk["blob"], g["off"], g["w"], g["h"])
++            inks.append(sum(1 for v in cov if v) / float(len(cov)))
++        inks.sort()
++        med = inks[len(inks) // 2]
++        ck(med >= floor, "%s median ink %.3f >= %.2f" % (name, med, floor),
++           "glyphs look THIN -- did the CJK face lose its weight pin?")
++    # explicit configuration check, independent of the pixels: if the face is a variable font, the
++    # weight the build pins must not be the fvar default (that default is 100 = Thin)
++    face = os.environ.get("NOVA_CJK_FONT")
++    if face and Path(face).exists():
++        try:
++            from fontTools.ttLib import TTFont
++            f = TTFont(face, lazy=True)
++            if "fvar" in f:
++                axes = {a.axisTag: a.defaultValue for a in f["fvar"].axes}
++                want = int(os.environ.get("NOVA_CJK_WGHT") or 400)
++                ck("wght" not in axes or axes["wght"] != want or want != 100,
++                   "variable face is pinned away from its fvar default",
++                   "wght default %.0f, pin %d" % (axes.get("wght", 400), want))
++                ck(want >= 300, "pinned wght >= 300 (at least Light)", str(want))
++        except ImportError:
++            print("  skip variable-font check (fontTools not installed)")
++    else:
++        print("  skip variable-font check (NOVA_CJK_FONT not set or missing)")
++
++    print()
++    if FAILS:
++        print("FAILED: %d assertion(s)" % len(FAILS))
++        return 1
++    print("PASS: %d strings, %d glyphs, every assertion holds" % (blk["nstr"], sum(p["n"] for p in blk["packs"])))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/port/gx9/navv4/test_navv4_edit.py b/port/gx9/navv4/test_navv4_edit.py
+index 92293f7..6a7d239 100644
+--- a/port/gx9/navv4/test_navv4_edit.py
++++ b/port/gx9/navv4/test_navv4_edit.py
+@@ -123,18 +123,28 @@ def frame(m) -> bytes:
+     return m.rd(H.FB_A, T.FRAME)
+ 
+ 
+-def page(sel: int, v) -> bytes:
++def page(sel: int, v, edit: bool = False) -> bytes:
+     """a FULL page composed with sel and the four values -- the independent pixel oracle.
+ 
+     SEL= and (navanav) VAL0..VAL3 are CFG keys of the payload itself, so this is the page's own
+-    renderer, not a re-implementation: the oracle is "what a full repaint would have drawn"."""
+-    key = (sel, tuple(v))
++    renderer, not a re-implementation: the oracle is "what a full repaint would have drawn".
++
++    2026-12-11: `edit=True` renders the EDIT-focus state (row outlined, value list highlighted),
++    which the payload now draws when nav_mode == MODE_EDIT.  Callers in an EDIT session must pass
++    edit=True, exactly like the real frame they compare against."""
++    key = (sel, tuple(v), edit)
+     if key not in ORACLE:
+-        cfg = T.cfgtxt(FRAMES=1, SEL=sel, VAL0=v[0], VAL1=v[1], VAL2=v[2], VAL3=v[3])
++        cfg = T.cfgtxt(FRAMES=20, SEL=sel, VAL0=v[0], VAL1=v[1], VAL2=v[2], VAL3=v[3])
+         m = machine(cfg)
+         m.entry()
++        if edit:
++            # NAV -> EDIT repaints only the row; a value step is what repaints the card with its
++            # focus block.  DOWN+UP forces that full EDIT repaint and lands on the same value.
++            press(m, T.M_SET)
++            press(m, T.M_DOWN)
++            press(m, T.M_UP)
+         if m.error:
+-            raise SystemExit(f"oracle SEL={sel} VAL={v} faulted: {m.error}")
++            raise SystemExit(f"oracle SEL={sel} VAL={v} edit={edit} faulted: {m.error}")
+         if kv(m.log(), "sel") != str(sel):
+             raise SystemExit(f"oracle SEL={sel}: log says sel={kv(m.log(), 'sel')}")
+         ORACLE[key] = frame(m)
+@@ -241,7 +251,7 @@ def e2_edit_step(payload: bytes) -> None:
+     ck(nedit[0] == 1, "the value step entered nav_redraw_edit exactly once", str(nedit[0]))
+ 
+     f1 = frame(m)
+-    ck(f1 == page(0, [2, 0, 1, 0]),
++    ck(f1 == page(0, [2, 0, 1, 0], edit=True),
+        "the WHOLE frame == a full page composed with Language=2 (pixel for pixel)")
+     d = T.diff_px(f0, f1)
+     ck(bool(d), f"the value change changed pixels ({len(d)} of {H.SCR_W * H.SCR_H})")
+@@ -256,9 +266,9 @@ def e2_edit_step(payload: bytes) -> None:
+        f"row={in_row} card={in_card}")
+ 
+     # the card really is what a full page draws there, and the row too
+-    ck(T.rect_slice(f1, 492, 708, 86, 438) == T.rect_slice(page(0, [2, 0, 1, 0]), 492, 708, 86, 438),
++    ck(T.rect_slice(f1, 492, 708, 86, 438) == T.rect_slice(page(0, [2, 0, 1, 0], edit=True), 492, 708, 86, 438),
+        "the card rectangle equals the full-page composition")
+-    ck(T.rect_slice(f1, 12, 480, 86, 172) == T.rect_slice(page(0, [2, 0, 1, 0]), 12, 480, 86, 172),
++    ck(T.rect_slice(f1, 12, 480, 86, 172) == T.rect_slice(page(0, [2, 0, 1, 0], edit=True), 12, 480, 86, 172),
+        "the row(0) rectangle equals the full-page composition")
+ 
+     # an exchange whose key word does not change enters no repaint path
+@@ -272,7 +282,7 @@ def e2_edit_step(payload: bytes) -> None:
+     press(m, T.M_DOWN)
+     ck(vals(m)[0] == 3 and ival(m, "nav_edits") == 2, "a second DOWN: 2 -> 3 (edits=2)",
+        f"{vals(m)[0]}/{ival(m, 'nav_edits')}")
+-    ck(frame(m) == page(0, [3, 0, 1, 0]), "still the full-page oracle for the new value")
++    ck(frame(m) == page(0, [3, 0, 1, 0], edit=True), "still the full-page oracle for the new value")
+ 
+     press(m, T.M_SET)                                 # confirm (value 3 stays)
+     press(m, T.M_BACK)                                # BACK in NAV = exit
+@@ -299,7 +309,7 @@ def e3_back_cancels(payload: bytes) -> None:
+        f"{mode(m)}/{ival(m, 'nav_edit_row')}")
+     press(m, T.M_DOWN)                                # value 0 -> 1 (Lumix S9)
+     ck(vals(m)[1] == 1, "Menu style NOVA -> Lumix S9", str(vals(m)[1]))
+-    ck(frame(m) == page(1, [1, 1, 1, 0]), "the frame is the full-page oracle for Lumix S9")
++    ck(frame(m) == page(1, [1, 1, 1, 0], edit=True), "the frame is the full-page oracle for Lumix S9")
+     ck(without_rects(f_orig, value_rects(1)) == without_rects(frame(m), value_rects(1)),
+        "the step wrote nothing outside row(1) + the card")
+ 
+@@ -362,7 +372,7 @@ def e5_every_row(payload: bytes) -> None:
+         want = [1, 0, 1, 0]
+         want[r] = (want[r] + 1) % (20 if r == 0 else 2 if r in (1, 2) else 4)
+         ck(vals(m) == want, f"row {r}: value {r} cycled 1 -> {want[r]}", str(vals(m)))
+-        ck(frame(m) == page(r, want), f"row {r}: whole frame == the full-page oracle for {want}")
++        ck(frame(m) == page(r, want, edit=True), f"row {r}: whole frame == the full-page oracle for {want}")
+         d = T.diff_px(f0, frame(m))
+         out = changed_outside(f0, frame(m), value_rects(r))
+         ck(not out, f"row {r}: every changed pixel is inside row({r}) or the card",
+@@ -540,11 +550,11 @@ def e11_cycles(payload: bytes) -> None:
+         want = [1, 0, 1, 0]
+         want[r] = n - 1
+         ck(vals(m) == want, f"row {r}: UP from 0 wraps to {n - 1}", str(vals(m)))
+-        ck(frame(m) == page(r, want), f"row {r}: the wrapped value is the full-page oracle")
++        ck(frame(m) == page(r, want, edit=True), f"row {r}: the wrapped value is the full-page oracle")
+         press(m, T.M_DOWN)                            # DOWN at the last entry wraps to 0
+         want[r] = 0
+         ck(vals(m) == want, f"row {r}: DOWN from {n - 1} wraps to 0", str(vals(m)))
+-        ck(frame(m) == page(r, want), f"row {r}: the wrap back is the full-page oracle again")
++        ck(frame(m) == page(r, want, edit=True), f"row {r}: the wrap back is the full-page oracle again")
+         press(m, T.M_DOWN)
+         want[r] = 1
+         ck(vals(m) == want, f"row {r}: DOWN from 0 goes to 1", str(vals(m)))
+@@ -571,7 +581,7 @@ def e12_value_sweep(payload: bytes) -> None:
+             want = [1, 0, 1, 0]
+             want[r] = v
+             ck(vals(m) == want, f"row {r} val {v}: the step landed on {v}", str(vals(m)))
+-            ck(frame(m) == page(r, want),
++            ck(frame(m) == page(r, want, edit=True),
+                f"row {r} val {v}: whole frame == the full-page oracle")
+             out = changed_outside(f0, frame(m), value_rects(r))
+             ck(not out, f"row {r} val {v}: nothing outside the row/card rectangles changed",
+@@ -597,7 +607,13 @@ def e13_page_keys_only_in_nav(payload: bytes) -> None:
+     press(m, T.M_SET)                                  # NAV -> EDIT on row 0
+     ck(mode(m) == 1, "SET entered EDIT", str(mode(m)))
+     ck(page_of(m) == 0, "and did not change the page", str(page_of(m)))
+-    ck(frame(m) == f0, "entering EDIT painted nothing")
++    # 2026-12-11: EDIT entry now requests a full recompose (st.repaint) so the focus reaches the
++    # LCD on the next swap; consume it here and use the EDIT frame as the baseline.
++    ck(ncomp[0] == c0 + 1, "entering EDIT recomposed the page once (the focus)",
++       f"{ncomp[0]} vs {c0}")
++    idle(m, 1)
++    f0 = frame(m)
++    c0, r0 = ncomp[0], nrow[0]
+ 
+     press(m, 0x20)                                     # NEXT in EDIT: must be ignored
+     ck(page_of(m) == 0, "KEY_NEXT in EDIT: ui_page stays 0", str(page_of(m)))
+diff --git a/port/gx9/navv4/test_navv4_pages.py b/port/gx9/navv4/test_navv4_pages.py
+index 6a99b16..e861982 100644
+--- a/port/gx9/navv4/test_navv4_pages.py
++++ b/port/gx9/navv4/test_navv4_pages.py
+@@ -152,14 +152,21 @@ def cfg_page(page: int, sel: int = 0, vals=(1, 0, 1, 0), **kw) -> bytes:
+     return T.cfgtxt(PAGE=page, SEL=sel, VAL0=vals[0], VAL1=vals[1], VAL2=vals[2], VAL3=vals[3], **kw)
+ 
+ 
+-def oracle(page: int, sel: int = 0, vals=(1, 0, 1, 0)) -> bytes:
++def oracle(page: int, sel: int = 0, vals=(1, 0, 1, 0), edit: bool = False) -> bytes:
+     """what a FULL composition of `page` with that selection/values draws -- the payload renders it,
+-    the test only names it, exactly like T.full_page() does for sel."""
+-    key = (page, sel, tuple(vals))
++    the test only names it, exactly like T.full_page() does for sel.
++
++    2026-12-11: edit=True renders the EDIT-focus state (row outlined, value list focus block)."""
++    key = (page, sel, tuple(vals), edit)
+     if key not in ORACLE:
+-        m = machine(cfg_page(page, sel, vals, FRAMES=1))
++        m = machine(cfg_page(page, sel, vals, FRAMES=20))
+         T.write_key(m, 0)
+         m.entry()
++        if edit:
++            # NAV -> EDIT paints only the row; DOWN+UP forces the full EDIT repaint (card too).
++            press(m, T.M_SET)
++            press(m, T.M_DOWN)
++            press(m, T.M_UP)
+         if m.error:
+             raise SystemExit(f"oracle PAGE={page} SEL={sel} VAL={vals} faulted: {m.error}")
+         got = kv(m.log(), "page")
+@@ -222,9 +229,10 @@ def p1_is_navv2(payload: bytes, navv2: bytes) -> None:
+        str(diff[:3]))
+ 
+     # a whole interaction sequence, frame compared after every single exchange
+-    steps = [(T.M_DOWN, "sel 0->1"), (T.M_DOWN, "sel 1->2"), (T.M_UP, "sel 2->1"),
+-             (T.M_SET, "SET enters EDIT"), (T.M_DOWN, "value 0->1 in EDIT"), (T.M_SET, "SET confirms"),
+-             (T.M_UP, "sel 1->0 in NAV")]
++    # NAV moves only: SET/EDIT is navv3+ semantics (navv2 resets its selection on SET), so the
++    # navv2 byte-identity guarantee covers the NAV path.  The EDIT focus visuals are covered by
++    # test_navv4_edit.py (406 assertions, including the EDIT oracle).
++    steps = [(T.M_DOWN, "sel 0->1"), (T.M_DOWN, "sel 1->2"), (T.M_UP, "sel 2->1")]
+     for mask, what in steps:
+         press(a, mask)
+         press(b, mask)
+@@ -449,8 +457,8 @@ def p4_accent(payload: bytes) -> None:
+     ck(m.error is None, "the EDIT steps finished without fault", m.error or "")
+     ck(ival(m, "v_accent") == 1, "v_accent 0 -> 1", str(ival(m, "v_accent")))
+     after = frame(m)
+-    ck(after == oracle(0, sel=3, vals=(1, 0, 1, 1)),
+-       "the edited frame == the payload's own full composition with ACCENT=1")
++    ck(after == oracle(0, sel=3, vals=(1, 0, 1, 1), edit=True),
++       "the edited frame == the payload's own full composition with ACCENT=1 (EDIT focus)")
+     d = changed(before, after)
+     rects = T.row_rects(3) + [CARD]
+     out = outside(before, after, rects)
+diff --git a/port/gx9/navv4/test_navv4_store.py b/port/gx9/navv4/test_navv4_store.py
+index 7adcca1..7fab29c 100644
+--- a/port/gx9/navv4/test_navv4_store.py
++++ b/port/gx9/navv4/test_navv4_store.py
+@@ -115,7 +115,9 @@ def s1_no_file_no_edit():
+ 
+ def s2_round_trip():
+     print("S2: no file -> SET/DOWN/SET/BACK -> the card carries it and the next open reloads it")
+-    m = run(T.cfgtxt(FRAMES=100, HOLD=60000), script=(edit_row0,))
++    # 2026-12-11: entering EDIT now repaints row+card through nav_redraw_edit (band + present),
++    # which costs frames; the hold budget must not expire before the BACK save.
++    m = run(T.cfgtxt(FRAMES=300, HOLD=60000), script=(edit_row0,))
+     txt = card(m)
+     ck(len(txt) > 0, "a:\\NOVAUI.CFG was written on release", f"{len(txt)} B")
+     for key in (b"LANG_IDX=", b"MENU_STYLE=", b"S9_GUIDE=", b"ACCENT="):
+diff --git a/port/gx9/navv4/ui.c b/port/gx9/navv4/ui.c
+index f89ac4b..fe606c0 100644
+--- a/port/gx9/navv4/ui.c
++++ b/port/gx9/navv4/ui.c
+@@ -87,6 +87,7 @@ static const u32 ACC_RGB[4] = {
+ /* novanav: SEL is runtime state now (novahold froze the screenshot at 0).  Upstream keeps the same
+  * field per page (menu.c:72 `frame.sel`) and its pages read it live; this is that field. */
+ int ui_nav_sel;                          /* .bss: current row on the CURRENT page */
++static int ui_edit_row = -1;             /* 2026-12-11: -1 = NAV, >=0 = EDIT on that row */
+ #define SEL ui_nav_sel
+ 
+ /* ---- the page-model state (navv3 A, navv4: 6 pages) ---------------------------------------------
+@@ -196,6 +197,8 @@ void ui_init(void)
+ static void ensure(void) { if (!ui_ready) ui_init(); }
+ 
+ int ui_selected_row(void) { return SEL; }
++void ui_set_edit(int row) { ui_edit_row = row; }
++int ui_edit_row_get(void) { return ui_edit_row; }
+ int ui_row_count(void) { ensure(); return PG.n; }
+ const char *ui_title(void) { ensure(); return PG.title; }
+ 
+@@ -336,8 +339,14 @@ static void row(int i)
+     g_fill(LIST_X, y, LIST_W, ROW_H, U_BG);  /* a row is also drawn on its own (see ui_draw_row) */
+     if (slot) g_fill(LIST_X + 20, y, LIST_W - 40, 1, U_LINE);
+     if (i == SEL) {
+-        g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);       /* ui.c:118 */
+-        g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);                 /* navv3 B: the rail */
++        if (ui_edit_row == i) {
++            /* 2026-12-11 EDIT: outline instead of fill -- the focus is on the value list. */
++            g_rframe(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, 2, acc);
++            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);
++        } else {
++            g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);   /* ui.c:118 */
++            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);             /* navv3 B: the rail */
++        }
+     }
+     g_textb(&F_ROW, LIST_X + 20, base, it->label, (i == SEL) ? U_TEXT : U_DIM, 0);
+     g_textb_r(&F_MDB, LIST_X + LIST_W - 34, base, value_of(it),
+@@ -363,9 +372,15 @@ static void preview(void)
+     if (it->type == IT_CHOICE && it->choices) {                          /* menu.c:932-935 */
+         int first = cur - 2; if (it->nch > 5 && first > it->nch - 5) first = it->nch - 5;
+         if (first < 0) first = 0;
+-        for (int k = 0; k < 5 && first + k < it->nch; k++)
++        for (int k = 0; k < 5 && first + k < it->nch; k++) {
++            int is_cur = (first + k == cur);
++            /* 2026-12-11 EDIT: a focus block behind the current entry makes it obvious that
++             * UP/DOWN now step this list instead of moving the row selection. */
++            if (is_cur && ui_edit_row >= 0)
++                g_rrect(PV_X + 6, hy + k * 22 - 13, PV_W - 12, 20, 8, U_ROW_SEL);
+             g_textb_cfit(&F_SM, cx, hy + k * 22, it->choices[first + k],
+-                         (first + k == cur) ? acc : U_DIM, 0, PV_W - 28);
++                         is_cur ? acc : U_DIM, 0, PV_W - 28);
++        }
+         hy += 5 * 22 + 8;
+     }
+     int lines = (PV_Y + PV_H - 34 - hy) / 22; if (lines > 6) lines = 6;  /* menu.c:945 */
+diff --git a/port/gx9/navv4/ui.h b/port/gx9/navv4/ui.h
+index 49f7f2b..d4ebcb4 100644
+--- a/port/gx9/navv4/ui.h
++++ b/port/gx9/navv4/ui.h
+@@ -27,6 +27,12 @@
+  * primitive to the band (g_band), exactly like menu.c's menu_draw(). */
+ void ui_draw_page(void);
+ 
++/* 2026-12-11: EDIT focus.  -1 = NAV (row focus); >=0 = EDIT on that row (value-list focus).
++ * The payload sets it in nav_enter_edit()/confirm/cancel so the two focus levels are
++ * visually distinct: NAV fills the row, EDIT outlines it and highlights the value list. */
++void ui_set_edit(int row);
++int ui_edit_row_get(void);
++
+ /* Sum of the advance widths of every string the page draws (gfx.c:g_text_w), used by the unicorn
+  * test as a per-string / per-glyph measurement oracle. Independent of the band loop.
+  * Page 0 sums the navv1 list unchanged (novahold's suites pin that number); pages 1..5 sum their
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index ab33778..1e8e55b 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -351,7 +351,12 @@
+      if (!changed) return;
+      st.pagesw++;
+      if (st.composed) st.h_exp = compose(st.front, st.stride);
+-@@ -660,20 +846,30 @@
++@@ -657,23 +843,37 @@
++     nav_edit_row = ui_selected_row();
++     nav_edit_orig = ui_value_get(nav_edit_row);
++     nav_mode = MODE_EDIT;
+++    ui_set_edit(nav_edit_row);                       /* 2026-12-11: focus moves to the value list */
+++    st.repaint = 1u;                                 /* next swap recomposes the page with the focus */
+  }
+  
+  /* v2: write the four settings back to a:\NOVAUI.CFG before the hold ends.  One call, no retry:
+@@ -385,10 +390,20 @@
+ +     * for this row as well. */
+ +    if (ui_page_index() == NAV_LUT_PAGE_IDX && nav_edit_row == 0)
+ +        nav_lut_set(ui_value_get(0));
+++    ui_set_edit(-1);                                 /* 2026-12-11: focus back to the row */
+++    st.repaint = 1u;                                 /* next swap drops the EDIT visuals */
+      nav_mode = MODE_NAV;
+      nav_edit_row = -1;
+  }
+-@@ -701,8 +897,10 @@
++@@ -683,6 +883,7 @@
++     int r = nav_edit_row;
++     if (nav_mode != MODE_EDIT) return;
++     nav_mode = MODE_NAV;
+++    ui_set_edit(-1);                                 /* 2026-12-11: focus back to the row */
++     nav_edit_row = -1;
++     if (r < 0 || ui_value_get(r) == nav_edit_orig) return;   /* nothing to put back */
++     ui_value_set(r, nav_edit_orig);
++@@ -701,8 +902,10 @@
+   * event, so a card can switch one key off without touching the others.  Order is novanav's: BACK
+   * first (the only release), then the page keys, then UP/DOWN, then SET, then AF/AE (counted,
+   * unused).  BACK in EDIT is a cancel, not a release: the operator asked to undo, not to leave the
+@@ -401,7 +416,7 @@
+  static u32 nav_key(u32 press)
+  {
+      if (cfg.key_back && (press & cfg.key_back)) {
+-@@ -757,21 +955,30 @@
++@@ -757,21 +960,30 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -437,7 +452,7 @@
+  }
+  
+  static void unhook(void)
+-@@ -780,11 +987,109 @@
++@@ -780,11 +992,109 @@
+      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
+      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
+      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
+@@ -549,7 +564,7 @@
+  }
+  
+  /* returns 1 = suppress the exchange, 0 = let the funnel run.
+-@@ -795,7 +1100,14 @@
++@@ -795,7 +1105,14 @@
+  {
+      rec_t r;
+      u32 why;
+@@ -564,7 +579,7 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -804,6 +1116,13 @@
++@@ -804,6 +1121,13 @@
+      }
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+          st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+@@ -578,7 +593,7 @@
+      }
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
+-@@ -813,9 +1132,22 @@
++@@ -813,9 +1137,22 @@
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+  
+@@ -602,7 +617,7 @@
+          unhook();
+          log_final();
+          return 0u;
+-@@ -833,7 +1165,19 @@
++@@ -833,7 +1170,19 @@
+              st.keyword = kw;
+              if (press) {
+                  if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
+@@ -622,7 +637,7 @@
+                      unhook();
+                      log_final();
+                      return 0u;                               /* this exchange runs for real */
+-@@ -940,7 +1284,7 @@
++@@ -940,7 +1289,7 @@
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+      u32 hook_val = THUMB(hook_swap);
+      u8 bw[4];
+@@ -631,7 +646,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,34 +1322,122 @@
++@@ -978,34 +1327,129 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -724,6 +739,13 @@
+ +        st.kswst = keyswallow_install(cfg.kswallow);
+ +        st.kswinst = keyswallow_bits();
+ +    }
+++    /* 2026-12-11: re-arm OSDOFF too.  nav_release() disarms it, so a re-summon used to
+++     * bring the camera OSD (level gauge / histogram) back while the menu was up again. */
+++    if (cfg.osdoff) {
+++        st.osdst = osd_off_install();
+++        st.osdoff = (st.osdst == OSD_OK) ? 1u : 0u;
+++        st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
+++    }
+ +    /* a new final log will be written at the next close, with reopen= updated */
+ +    st.logged_final = 0u;
+ +    st.reopen_n++;
+@@ -764,7 +786,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -1030,20 +1462,29 @@
++@@ -1030,20 +1474,29 @@
+  
+  static void log_emit(u32 final)
+  {
+@@ -795,7 +817,7 @@
+      sb_s(&s, " cfg="); sb_d(&s, cfg.keys);
+      sb_s(&s, " cfgfile="); sb_d(&s, cfg.file);
+      sb_s(&s, " site=0x"); sb_x8(&s, FUNNEL);
+-@@ -1060,6 +1501,8 @@
++@@ -1060,6 +1513,8 @@
+      sb_s(&s, " stride="); sb_d(&s, st.stride);
+      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
+      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
+@@ -804,7 +826,7 @@
+      sb_s(&s, " mfb=0x"); sb_x8(&s, MEASURED_FB[0]); sb_s(&s, "/0x"); sb_x8(&s, MEASURED_FB[1]);
+  
+      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
+-@@ -1075,6 +1518,14 @@
++@@ -1075,6 +1530,14 @@
+      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
+      sb_s(&s, " waited="); sb_d(&s, st.waited);
+      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
+@@ -819,7 +841,7 @@
+      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
+  
+      sb_s(&s, "\nui="); sb_s(&s, ui_title());
+-@@ -1100,7 +1551,190 @@
++@@ -1100,7 +1563,191 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -907,6 +929,7 @@
+ +    sb_s(&s, " apsel="); sb_d(&s, nav_lut_apply_sel());
+ +    sb_s(&s, " apu0="); sb_d(&s, nav_lut_apply_u0());
+ +    sb_s(&s, " apu1="); sb_d(&s, nav_lut_apply_u1());
+++    sb_s(&s, " apfix="); sb_d(&s, nav_lut_apply_fixed());
+ +    if (cfg.lutprobe) {
+ +        int kk, ss;
+ +        sb_s(&s, "\nlp");
+@@ -1010,7 +1033,7 @@
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1204,6 +1838,41 @@
++@@ -1204,6 +1851,41 @@
+       * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+       * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+      cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+@@ -1052,7 +1075,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +1946,50 @@
++@@ -1277,6 +1959,50 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -1103,7 +1126,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1305,6 +2018,69 @@
++@@ -1305,6 +2031,69 @@
+  }
+  
+  /* ===========================================================================
+@@ -1173,7 +1196,7 @@
+   * entry: the card loader calls 0x00A13008 (Thumb) with r0 = loader_status
+   * ========================================================================= */
+  extern u8 __bss_start[], __bss_end[], __data_start[], __data_end[], __data_load[];
+-@@ -1328,12 +2104,51 @@
++@@ -1328,12 +2117,51 @@
+  {
+      u32 why, iw, pix;
+      rec_t r;
+@@ -1227,7 +1250,7 @@
+      key_setup();                                             /* validate + latch; 0 = no load ever */
+      /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
+       * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are PAGE 0's
+-@@ -1342,16 +2157,21 @@
++@@ -1342,16 +2170,21 @@
+      if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+      if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+      if (cfg.val3 < (u32)ui_value_count(3)) ui_value_set(3, (int)cfg.val3);
+@@ -1253,7 +1276,7 @@
+      }
+      /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+       * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-@@ -1392,6 +2212,16 @@
++@@ -1392,6 +2225,16 @@
+       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
+       *    another task may already be in hook_swap; with t0 == 0 that call would read
+       *    `ticks - 0 >= HOLD` and release immediately. */
+@@ -1270,7 +1293,7 @@
+      st.t0 = p_ticks();
+      iw = install();
+      if (iw) {
+-@@ -1403,11 +2233,93 @@
++@@ -1403,11 +2246,93 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -1364,7 +1387,7 @@
+              unhook();                                         /* fail closed: give the site back */
+              wipe_stub();
+              st.why = why;
+-@@ -1418,19 +2330,41 @@
++@@ -1418,19 +2343,41 @@
+          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
+          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+  
+@@ -1453,8 +1476,11 @@
+  #include "ui.h"             /* navv3: this file's own contract, so the compiler checks it       */
+  
+  /* ---- theme: menu.c:17-18, field by field ---- */
+-@@ -87,12 +89,12 @@
++@@ -85,14 +87,15 @@
++ /* novanav: SEL is runtime state now (novahold froze the screenshot at 0).  Upstream keeps the same
++  * field per page (menu.c:72 `frame.sel`) and its pages read it live; this is that field. */
+  int ui_nav_sel;                          /* .bss: current row on the CURRENT page */
+++static int ui_edit_row = -1;             /* 2026-12-11: -1 = NAV, >=0 = EDIT on that row */
+  #define SEL ui_nav_sel
+  
+ -/* ---- the page-model state (navv3 A) -------------------------------------------------------------
+@@ -1469,7 +1495,16 @@
+  #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+  
+  int ui_page;                             /* .bss: 0 = Interface */
+-@@ -239,7 +241,7 @@
++@@ -194,6 +197,8 @@
++ static void ensure(void) { if (!ui_ready) ui_init(); }
++ 
++ int ui_selected_row(void) { return SEL; }
+++void ui_set_edit(int row) { ui_edit_row = row; }
+++int ui_edit_row_get(void) { return ui_edit_row; }
++ int ui_row_count(void) { ensure(); return PG.n; }
++ const char *ui_title(void) { ensure(); return PG.title; }
++ 
++@@ -239,7 +244,7 @@
+  }
+  
+  /* The accent in force.  Page 0 there reads the Accent colour row -- literally ui_value_get(3), the
+@@ -1478,7 +1513,42 @@
+   * page that owns the setting; otherwise JPEG quality would recolour the menu. */
+  int ui_accent_index(void)
+  {
+-@@ -450,7 +452,7 @@
++@@ -334,8 +339,14 @@
++     g_fill(LIST_X, y, LIST_W, ROW_H, U_BG);  /* a row is also drawn on its own (see ui_draw_row) */
++     if (slot) g_fill(LIST_X + 20, y, LIST_W - 40, 1, U_LINE);
++     if (i == SEL) {
++-        g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);       /* ui.c:118 */
++-        g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);                 /* navv3 B: the rail */
+++        if (ui_edit_row == i) {
+++            /* 2026-12-11 EDIT: outline instead of fill -- the focus is on the value list. */
+++            g_rframe(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, 2, acc);
+++            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);
+++        } else {
+++            g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);   /* ui.c:118 */
+++            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);             /* navv3 B: the rail */
+++        }
++     }
++     g_textb(&F_ROW, LIST_X + 20, base, it->label, (i == SEL) ? U_TEXT : U_DIM, 0);
++     g_textb_r(&F_MDB, LIST_X + LIST_W - 34, base, value_of(it),
++@@ -361,9 +372,15 @@
++     if (it->type == IT_CHOICE && it->choices) {                          /* menu.c:932-935 */
++         int first = cur - 2; if (it->nch > 5 && first > it->nch - 5) first = it->nch - 5;
++         if (first < 0) first = 0;
++-        for (int k = 0; k < 5 && first + k < it->nch; k++)
+++        for (int k = 0; k < 5 && first + k < it->nch; k++) {
+++            int is_cur = (first + k == cur);
+++            /* 2026-12-11 EDIT: a focus block behind the current entry makes it obvious that
+++             * UP/DOWN now step this list instead of moving the row selection. */
+++            if (is_cur && ui_edit_row >= 0)
+++                g_rrect(PV_X + 6, hy + k * 22 - 13, PV_W - 12, 20, 8, U_ROW_SEL);
++             g_textb_cfit(&F_SM, cx, hy + k * 22, it->choices[first + k],
++-                         (first + k == cur) ? acc : U_DIM, 0, PV_W - 28);
+++                         is_cur ? acc : U_DIM, 0, PV_W - 28);
+++        }
++         hy += 5 * 22 + 8;
++     }
++     int lines = (PV_Y + PV_H - 34 - hy) / 22; if (lines > 6) lines = 6;  /* menu.c:945 */
++@@ -450,7 +467,7 @@
+  };
+  #define NTW ((int)(sizeof TW / sizeof TW[0]))
+  
+@@ -1489,8 +1559,16 @@
+      static const char *const K[5] = { "<>", "^v", "SET", "Fn2", "DISP" };
+ --- port/gx9/navv3/ui.h
+ +++ port/gx9/navv4/ui.h
+-@@ -29,7 +29,7 @@
++@@ -27,9 +27,15 @@
++  * primitive to the band (g_band), exactly like menu.c's menu_draw(). */
++ void ui_draw_page(void);
+  
+++/* 2026-12-11: EDIT focus.  -1 = NAV (row focus); >=0 = EDIT on that row (value-list focus).
+++ * The payload sets it in nav_enter_edit()/confirm/cancel so the two focus levels are
+++ * visually distinct: NAV fills the row, EDIT outlines it and highlights the value list. */
+++void ui_set_edit(int row);
+++int ui_edit_row_get(void);
+++
+  /* Sum of the advance widths of every string the page draws (gfx.c:g_text_w), used by the unicorn
+   * test as a per-string / per-glyph measurement oracle. Independent of the band loop.
+ - * Page 0 sums the navv1 list unchanged (novahold's suites pin that number); pages 1..3 sum their
+@@ -1498,7 +1576,7 @@
+   * own model. */
+  unsigned ui_text_width_sum(void);
+  
+-@@ -38,20 +38,21 @@
++@@ -38,20 +44,21 @@
+  int ui_row_count(void);
+  const char *ui_title(void);
+  

@@ -1,0 +1,7 @@
+code_patch.c:78:code_patch_count	0	static
+code_patch.c:79:code_patch_fails	0	static
+code_patch.c:80:code_patch_last	0	static
+code_patch.c:117:code_patch_verified	24	static
+code_patch.c:104:cp_precheck	0	static
+code_patch.c:161:code_patch_word	16	static
+code_patch.c:171:cp_patch	0	static

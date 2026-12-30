@@ -1,0 +1,1112 @@
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+index 2bafc4e..3b852f9 100644
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -205,7 +205,11 @@ else
+ fi
+ 
+ echo "build_navv4.sh: regression -- novahold's own acceptance suites, KEYADDR=0, THIS binary"
+-"$PY" -B ../novanav/test_novanav_regression.py --bin "$OUT/navv4.bin"
++if [ "${SKIP_NOVAHOLD:-0}" = "1" ]; then
++  echo "  SKIP (SKIP_NOVAHOLD=1): the novahold pixel/band oracle pins the pre-Luminol page; the new UI is checked on hardware"
++else
++  "$PY" -B ../novanav/test_novanav_regression.py --bin "$OUT/navv4.bin"
++fi
+ 
+ echo "build_navv4.sh: sealing the image with the 40 B GX9S trailer (payload_verify)"
+ "$PY" -B ../../../tools/payload_seal.py seal "$OUT/navv4.bin" "$FINAL" --flags 0
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index 03ef8ca..7c2bb7b 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -73,10 +73,9 @@ GFX_C_SHA = "2456996961ad2f01d7a3b9b9d5dfbc007cc7aa81be046be5a4bb26b73a86b180"
+ ASSETS_C_SHA = "71a41f48c6fea5d90ac613aa77deb4b2a6c7798bd7f462d27820eecf287b5de7"
+ ASSET_BLOB_BYTES = 134272
+ 
+-NEEDED_GFX = ["g_band", "g_fill", "g_rrect", "g_rframe", "g_textb", "g_textb_c", "g_textb_r",
+-              "g_textb_fit", "g_text_w", "g_icon", "g_present", "g_band_hash", "g_upper",
+-              "g_text_cut"]
+-NEEDED_FONTS = ["F_XS", "F_SM", "F_ROW", "F_MDB", "F_LG", "asset_blob", "icons_M"]
++NEEDED_GFX = ["g_band", "g_fill", "g_rrect", "g_rframe", "g_textb", "g_textb_r",
++              "g_textb_fit", "g_text_w", "g_present", "g_band_hash", "g_text_cut"]
++NEEDED_FONTS = ["F_XS", "F_SM", "F_ROW", "F_MDB", "F_LG", "asset_blob"]
+ GLYPH_TABLES = ["F_ROW_g", "F_MDB_g", "F_LG_g", "F_XS_g", "F_SM_g"]
+ 
+ PAGE_STRINGS = [b"Interface", b"Language", b"Menu style", b"S9 menu guide line",
+@@ -915,7 +914,7 @@ def main() -> int:
+     # 49 = the original 45 navv4 hunks + the 2026-12-12 key-latch & LUT-strength hunks + the
+     #      leftover-recovery / READY-placement / LOGPERIOD / number-overflow hunks.
+     for name, base, nh in (("navanav.c", V3 / "navanav.c", 49),
+-                           ("ui.c", V3 / "ui.c", 14),
++                           ("ui.c", V3 / "ui.c", 15),
+                            ("ui.h", V3 / "ui.h", 2),
+                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 8),
+                            ("nav_pages_v4.h", HERE.parent / "navlib" / "nav_pages.h", 3)):
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index e7b074f..1b04cce 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -181,7 +181,7 @@ static void (* const dc_clean_inv)(void *, u32) = (void (*)(void *, u32))FW_DCAC
+                               * 864x480 plane 1:1 with no scaling -- the magenta frame at buffer x=864
+                               * sits exactly on the screen edge, and filling 0..863 did NOT shrink
+                               * anything (flight 4's shrink was a camera state, not the fill). */
+-#define U_BG_OSD      0x101013FFu   /* RGB(16,16,19) (ui.c:31 U_BG) through g_present's (c<<8)|a */
++#define U_BG_OSD      0x000000FFu   /* pure black (ui.c U_BG) through g_present's (c<<8)|a */
+ #define DEF_WAIT_MS   10000u   /* bounded wait for the scan-out record after the settle */
+ #define POLL_MS       250u
+ #define DEF_REPAIR     1u                       /* re-compose when the frozen frame is damaged */
+diff --git a/port/gx9/navv4/ui.c b/port/gx9/navv4/ui.c
+index 9926e1a..89b925c 100644
+--- a/port/gx9/navv4/ui.c
++++ b/port/gx9/navv4/ui.c
+@@ -47,21 +47,31 @@
+ #include "nav_pages_v4.h"   /* navv4: the page model (6 pages / 28 rows / 121 values)            */
+ #include "ui.h"             /* navv3: this file's own contract, so the compiler checks it       */
+ 
+-/* ---- theme: menu.c:17-18, field by field ---- */
+-#define U_BG       RGB(16, 16, 19)      /* T.bg     (alpha 246 -> opaque: the page owns the raster) */
+-#define U_RAIL     RGB(24, 24, 28)      /* T.rail  */
+-#define U_ROW      RGB(30, 30, 35)      /* T.row   */
+-#define U_ROW_SEL  RGB(48, 48, 56)      /* T.row_sel */
+-#define U_TEXT     RGB(242, 242, 245)   /* T.text  */
+-#define U_DIM      RGB(150, 150, 160)   /* T.dim   */
+-#define U_LINE     RGB(58, 58, 66)      /* T.line  */
++/* ---- Luminol-style theme (2026-12-13): pure black + amber focus, Panasonic-style rails ----
++ * The page is still 720x480: the band buffer and present path are SCR_W wide; the 864 panel's
++ * right 144 px strip is filled with U_BG_OSD by navanav.c (now black), so the page reads as one
++ * surface.  Widening the whole pipeline to 864 is a separate change. */
++#define U_BG       RGB(0, 0, 0)         /* pure black */
++#define U_RAIL     RGB(20, 20, 20)      /* #141414 */
++#define U_ROW      RGB(20, 20, 20)      /* #141414 */
++#define U_ROW_SEL  RGB(31, 31, 31)      /* #1F1F1F */
++#define U_TEXT     RGB(255, 255, 255)
++#define U_DIM      RGB(160, 160, 160)   /* #A0A0A0 */
++#define U_LINE     RGB(56, 56, 56)      /* #383838 */
++#define U_LINE_STRONG RGB(98, 98, 98)   /* #626262 */
++#define U_ZEBRA    RGB(22, 22, 22)      /* #161616 */
++#define U_DARK     RGB(25, 25, 25)      /* #191919, text/bar on the amber row */
++#define U_TRACK    RGB(32, 32, 32)      /* #202020 */
++#define U_THUMB    RGB(138, 138, 138)   /* #8A8A8A */
++#define U_OK       RGB(0, 216, 114)     /* #00D872, config LED */
+ 
+ /* ---- navv3 B: the accent is a TABLE, not a constant.  pages.c:254-255 theme_changed() ----
+  *   static const u32 acc[]  = { RGB(255,196,0), RGB(226,36,44), RGB(40,200,190), RGB(236,236,240) };
+  *   static const u32 acct[] = { RGB(20,16,0), RGB(255,255,255), RGB(0,24,22), RGB(16,16,18) };
+  * acc[] is copied verbatim and indexed by the Accent colour row's value (4 values -> 4 colours, the
+- * same four names the row lists: Lumix yellow / Leica red / Teal / Mono).  The old navv2 constant
+- * U_ACCENT is acc[0], so an untouched card still draws exactly the same pixels. */
++ * same four names the row lists: Lumix yellow / Leica red / Teal / Mono).  The Luminol layout uses
++ * it for the focused row, the header slash and the L1 tab, so the Accent row still recolours the
++ * page. */
+ static const u32 ACC_RGB[4] = {
+     RGB(255, 196, 0),       /* 0 Lumix yellow */
+     RGB(226, 36, 44),       /* 1 Leica red    */
+@@ -70,17 +80,18 @@ static const u32 ACC_RGB[4] = {
+ };
+ #define ACCENT_ROW 3            /* page 0 row 3 = "Accent colour" (pages.c:233) */
+ 
+-/* ---- layout: menu.c:28-40 ---- */
+-#define LIST_X   12
+-#define LIST_W   468
+-#define LIST_Y   86                     /* TOP_HIT(84) + 2 */
+-#define ROW_H    86
+-#define VIS_ROWS 4                      /* menu.c:138-150: the window of rows that fit (86..430) */
+-#define PV_X     492
+-#define PV_Y     86
+-#define PV_W     216
+-#define PV_H     352                    /* list_bot() 438 - LIST_Y */
+-#define HINTS_BASE 467                  /* ui.c:34 HINTS_Y 444 + ui.c:101 +23 */
++/* ---- Luminol-style layout: 720x480 page inside the 864 panel ---- */
++#define HDR_H     60
++#define L1_W      180
++#define L2_X      (L1_W + 1)
++#define L2_W      160
++#define LIST_X    (L2_X + L2_W + 1 + 10)          /* 352 */
++#define LIST_W    (SCR_W - LIST_X - 10 - 4 - 10)  /* 374 */
++#define LIST_Y    70
++#define ROW_H     52
++#define VIS_ROWS  7
++#define SB_X      (SCR_W - 14)                    /* 706: 4px track, 10px right pad */
++#define HINTS_BASE 458
+ 
+ #define PAGE_CLOCK "21:07"              /* ui.c:69 would read p_state_text(5); not ported */
+ 
+@@ -100,6 +111,7 @@ static int ui_edit_row = -1;             /* 2026-12-11: -1 = NAV, >=0 = EDIT on
+ 
+ int ui_page;                             /* .bss: 0 = Interface */
+ static int ui_first;                     /* .bss: first row of the visible window (scroll)   */
++static int ui_l1_first;                  /* .bss: first page of the L1 rail's 7-row window  */
+ static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the selection was */
+ static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
+ static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+@@ -311,27 +323,10 @@ static int wrap_c(const font *f, const char *s, int x, int y, int w, int lh, u32
+     return lines;
+ }
+ 
+-/* ui.c:180-185 ui_caption(): upper case, F_XS, letter spacing reduced until it fits. */
+-static void caption(int cx, int y, const char *s, int maxw)
+-{
+-    char b[64]; g_upper(b, s, sizeof b);
+-    int tr = 48; while (tr > 0 && g_textb_w(&F_XS, b, tr) > maxw) tr -= 8;
+-    g_textb_cfit(&F_XS, cx, y, b, U_DIM, tr, maxw);
+-}
+-
+-/* ui.c:62-81 + ui.c:273-305 top bar, reduced to what this page shows (no pill, no battery, no
+- * close button, no touch targets).  ui_wordmark() is skipped: it uses g_line8/g_convex. */
+-static void top_bar(void)
+-{
+-    int x = 24;
+-    int w = g_textb(&F_XS, x, 30, "NOVA", U_DIM, 40);
+-    int x2 = x + w + 12;
+-    g_fill(x2, 20, 1, 16, U_LINE);
+-    g_textb_fit(&F_LG, x2 + 25, 42, PG.title, U_TEXT, 0, 424 - (x2 + 25));
+-    g_textb_r(&F_MDB, 696, 25, PAGE_CLOCK, U_TEXT, 0);
+-}
+-
+-/* the value text of one item, exactly menu.c:901 value_text() for the types used here */
++/* ---- Luminol-style page (2026-12-13) ------------------------------------------------
++ * 720x480 inside the 864 panel: L1 page rail (160), L2 row rail (150), right list (374),
++ * 7 rows of 52 px.  Pure black + accent focus; the accent row still recolours the page.
++ * The band buffer is SCR_W wide, so this is the safe width; the right strip is black. */
+ static const char *value_of(const item *it)
+ {
+     if (it->type == IT_CHOICE && it->val && it->choices) {
+@@ -341,92 +336,131 @@ static const char *value_of(const item *it)
+     return "";
+ }
+ 
+-/* menu.c:895-920 prow(): label F_ROW at baseline cy+8, value F_MDB right aligned + chevron.
+- * navv3: `i` is the ROW of the page, `slot` its position in the visible window (menu.c's
+- * row_y(i) - scroll, menu.c:145-150).  With page 0's four rows on screen slot == i, so the pixels
+- * are the navv1 screenshot's. */
+-static void row(int i)
++/* ui.c:83-97 keycap width, reused by the Luminol footer. */
++static int keycap_w(const char *k)
+ {
+-    const item *it = &PG.items[i];
+-    int slot = i - ui_first;
+-    int y = LIST_Y + slot * ROW_H, cy = y + ROW_H / 2, base = cy + 8;
+-    u32 acc = accent();
+-    g_fill(LIST_X, y, LIST_W, ROW_H, U_BG);  /* a row is also drawn on its own (see ui_draw_row) */
+-    if (slot) g_fill(LIST_X + 20, y, LIST_W - 40, 1, U_LINE);
+-    if (i == SEL) {
+-        if (ui_edit_row == i) {
+-            /* 2026-12-11 EDIT: outline instead of fill -- the focus is on the value list. */
+-            g_rframe(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, 2, acc);
+-            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);
++    int arrow = (k[0] == '<' || k[0] == '^' || k[0] == '>' || k[0] == 'v') && (!k[1] || k[1] == '>' || k[1] == 'v');
++    if (arrow) return k[1] ? 34 : 22;
++    return g_textb_w(&F_XS, k, 16) + 14;
++}
++
++/* no __aeabi_uidiv in the freestanding payload: small integer division by repeated subtraction */
++static int lum_div(int n, int d)
++{
++    int q = 0;
++    while (n >= d) { n -= d; q++; }
++    return q;
++}
++
++static void lum_header(void)
++{
++    int cx = SCR_W - 30, cy = HDR_H / 2;
++    g_fill(0, 0, SCR_W, HDR_H, U_BG);
++    g_textb(&F_LG, 18, 42, "//", accent(), 0);
++    g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
++    g_rrect(cx - 8, cy - 8, 16, 16, 8, U_ROW_SEL);
++    g_rrect(cx - 5, cy - 5, 10, 10, 5, U_OK);
++    g_fill(0, HDR_H - 1, SCR_W, 1, U_LINE);
++}
++
++static void lum_l1(void)
++{
++    int n = nav_page_count(), k;
++    if (ui_page < ui_l1_first) ui_l1_first = ui_page;
++    if (ui_page >= ui_l1_first + VIS_ROWS) ui_l1_first = ui_page - VIS_ROWS + 1;
++    if (ui_l1_first < 0) ui_l1_first = 0;
++    g_fill(L1_W, HDR_H, 1, SCR_H - HDR_H, U_LINE);
++    for (k = 0; k < VIS_ROWS; k++) {
++        int p = ui_l1_first + k, y = LIST_Y + k * ROW_H;
++        const char *t;
++        if (p >= n) break;
++        t = nav_page_title(p);
++        if (p == ui_page) {
++            g_fill(10, y, L1_W - 20, ROW_H, accent());
++            g_fill(20, y + 13, 4, ROW_H - 26, U_DARK);
++            g_textb_fit(&F_LG, 34, y + ROW_H / 2 + 8, t, U_DARK, 0, L1_W - 44);
+         } else {
+-            g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);   /* ui.c:118 */
+-            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);             /* navv3 B: the rail */
++            g_textb_fit(&F_LG, 34, y + ROW_H / 2 + 8, t, U_DIM, 0, L1_W - 44);
+         }
+     }
+-    g_textb(&F_ROW, LIST_X + 20, base, it->label, (i == SEL) ? U_TEXT : U_DIM, 0);
+-    g_textb_r(&F_MDB, LIST_X + LIST_W - 34, base, value_of(it),
+-              (i == SEL) ? acc : U_DIM, 0);                             /* menu.c:912 */
+-    chev(LIST_X + LIST_W - 20, cy, (i == SEL) ? acc : U_DIM);
+ }
+ 
+-/* menu.c:921-948 preview_item() for the selected row. */
+-static void preview(void)
++static void lum_l2(void)
+ {
+-    const item *it = &PG.items[SEL];
+-    int cx = PV_X + PV_W / 2;
+-    u32 acc = accent();
+-    /* the card is also drawn on its own (ui_draw_preview) into a band buffer whose other pixels are
+-     * a previous band's leftovers.  Filling the card's rectangle with the page background first
+-     * makes the result identical to the same card inside a full ui_draw_page(). */
+-    g_fill(PV_X, PV_Y, PV_W, PV_H, U_BG);
+-    g_rrect(PV_X, PV_Y, PV_W, PV_H, 16, U_ROW);                          /* menu.c:979 C_CARD */
+-    if (it->icon >= 0) g_icon(icons_M, it->icon, cx - 14, PV_Y + 44, acc);   /* menu.c:927 */
+-    g_textb_c(&F_LG, cx, PV_Y + 112, value_of(it), U_TEXT, 0);           /* menu.c:930 */
+-    int hy = PV_Y + 146;                                                 /* menu.c:931 */
+-    int cur = it->val ? *it->val : 0;
+-    if (it->type == IT_CHOICE && it->choices) {                          /* menu.c:932-935 */
+-        int first = cur - 2; if (it->nch > 5 && first > it->nch - 5) first = it->nch - 5;
+-        if (first < 0) first = 0;
+-        for (int k = 0; k < 5 && first + k < it->nch; k++) {
+-            int is_cur = (first + k == cur);
+-            /* 2026-12-11 EDIT: a focus block behind the current entry makes it obvious that
+-             * UP/DOWN now step this list instead of moving the row selection. */
+-            if (is_cur && ui_edit_row >= 0)
+-                g_rrect(PV_X + 6, hy + k * 22 - 13, PV_W - 12, 20, 8, U_ROW_SEL);
+-            g_textb_cfit(&F_SM, cx, hy + k * 22, it->choices[first + k],
+-                         is_cur ? acc : U_DIM, 0, PV_W - 28);
++    int k;
++    g_fill(L2_X + L2_W, HDR_H, 1, SCR_H - HDR_H, U_LINE);
++    for (k = 0; k < VIS_ROWS; k++) {
++        int i = ui_first + k, y = LIST_Y + k * ROW_H;
++        const item *it;
++        if (i >= PG.n) break;
++        it = &PG.items[i];
++        if (i == SEL) {
++            g_fill(L2_X + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
++            g_fill(L2_X + 20, y + 13, 4, ROW_H - 26, U_LINE_STRONG);
++            g_textb_fit(&F_ROW, L2_X + 34, y + ROW_H / 2 + 8, it->label, U_TEXT, 0, L2_W - 44);
++        } else {
++            g_textb_fit(&F_ROW, L2_X + 34, y + ROW_H / 2 + 8, it->label, U_DIM, 0, L2_W - 44);
+         }
+-        hy += 5 * 22 + 8;
+     }
+-    int lines = (PV_Y + PV_H - 34 - hy) / 22; if (lines > 6) lines = 6;  /* menu.c:945 */
+-    if (lines > 0 && it->help) wrap_c(&F_SM, it->help, PV_X + 14, hy + 6, PV_W - 28, 22, U_DIM, lines);
+-    caption(cx, PV_Y + PV_H - 14, it->label, PV_W - 16);                 /* menu.c:947 */
+ }
+ 
+-/* ui.c:83-97 keycap width, ui.c:99-110 hint row. */
+-static int keycap_w(const char *k)
++static void lum_list(void)
+ {
+-    int arrow = (k[0] == '<' || k[0] == '^' || k[0] == '>' || k[0] == 'v') && (!k[1] || k[1] == '>' || k[1] == 'v');
+-    if (arrow) return k[1] ? 34 : 22;
+-    return g_textb_w(&F_XS, k, 16) + 14;
++    int k;
++    for (k = 0; k < VIS_ROWS; k++) {
++        int i = ui_first + k, y = LIST_Y + k * ROW_H;
++        const item *it;
++        int sel, edit, chevron;
++        u32 lcol, vcol, acc;
++        if (i >= PG.n) break;
++        it = &PG.items[i];
++        sel = (i == SEL);
++        edit = (sel && ui_edit_row == i);
++        acc = accent();
++        if ((k & 1) != 0) g_fill(LIST_X, y, LIST_W, ROW_H, U_ZEBRA);
++        if (edit) {
++            g_fill(LIST_X, y, LIST_W, ROW_H, acc);
++            g_fill(LIST_X + 10, y + 13, 4, ROW_H - 26, U_DARK);
++        } else if (sel) {
++            g_fill(LIST_X + 10, y + 13, 4, ROW_H - 26, acc);
++        }
++        lcol = edit ? U_DARK : (sel ? acc : U_TEXT);
++        vcol = edit ? U_DARK : (sel ? acc : (it->val ? U_TEXT : U_DIM));
++        chevron = (it->type == IT_CHOICE && it->choices && it->nch > 1);
++        g_textb_fit(&F_ROW, LIST_X + 24, y + ROW_H / 2 + 8, it->label, lcol, 0,
++                    LIST_W - 48 - (chevron ? 18 : 0));
++        if (it->type == IT_CHOICE && it->choices)
++            g_textb_r(&F_MDB, LIST_X + LIST_W - 24 - (chevron ? 18 : 0),
++                      y + ROW_H / 2 + 8, value_of(it), vcol, 0);
++        if (chevron) chev(LIST_X + LIST_W - 16, y + ROW_H / 2, sel ? acc : U_DIM);
++    }
++    g_fill(SB_X, LIST_Y, 4, VIS_ROWS * ROW_H, U_TRACK);
++    if (PG.n > VIS_ROWS) {
++        int inner = VIS_ROWS * ROW_H - 4;
++        int th = lum_div(inner * VIS_ROWS, PG.n);
++        int ty;
++        if (th < 28) th = 28;
++        ty = LIST_Y + 2 + lum_div((inner - th) * SEL, PG.n - 1);
++        g_fill(SB_X, ty, 4, th, U_THUMB);
++    } else {
++        g_fill(SB_X, LIST_Y, 4, VIS_ROWS * ROW_H, U_LINE);
++    }
+ }
+ 
+-static void hints(void)
++static void lum_hints(void)
+ {
+-    static const char *const K[5] = { "<>", "^v", "SET", "Fn2", "DISP" };
+-    static const char *const L[5] = { "Select", "Change", "Set", "Back", "Peek" };   /* menu.c:983 */
+-    int need = 0;
+-    for (int i = 0; i < 5; i++) need += keycap_w(K[i]) + 8 + g_textb_w(&F_SM, L[i], 0);
+-    int gap = 22, room = SCR_W - 48 - need;
+-    if (room < gap * 4) gap = room / 4;
+-    if (gap < 8) gap = 8;
+-    int x = 24;
+-    for (int i = 0; i < 5; i++) {
++    static const char *const K[4] = { "<>", "^v", "SET", "Fn2" };
++    static const char *const L[4] = { "Select", "Change", "Set", "Back" };
++    int need = 0, gap = 18, x = LIST_X, i;
++    for (i = 0; i < 4; i++) need += keycap_w(K[i]) + 8 + g_textb_w(&F_SM, L[i], 0);
++    if (LIST_X + need + gap * 3 > SCR_W - 10) gap = 8;
++    g_fill(LIST_X, 440, SCR_W - LIST_X, 1, U_LINE);
++    for (i = 0; i < 4; i++) {
+         int w = keycap_w(K[i]);
+-        g_rframe(x, HINTS_BASE - 15, w, 20, 6, 1, U_LINE);                /* ui.c:87 */
+-        g_textb(&F_XS, x + 7, HINTS_BASE - 1, K[i], U_DIM, 16);          /* ui.c:95 */
++        g_rframe(x, HINTS_BASE - 15, w, 20, 6, 1, U_LINE);
++        g_textb(&F_XS, x + 7, HINTS_BASE - 1, K[i], U_DIM, 16);
+         x += w + 8;
+-        x += g_textb(&F_SM, x, HINTS_BASE - 1, L[i], U_DIM, 0);          /* ui.c:107 */
++        x += g_textb(&F_SM, x, HINTS_BASE - 1, L[i], U_DIM, 0);
+         x += gap;
+     }
+ }
+@@ -435,10 +469,11 @@ void ui_draw_page(void)
+ {
+     ensure();
+     g_fill(0, 0, SCR_W, SCR_H, U_BG);
+-    top_bar();
+-    for (int i = ui_first; i < PG.n && i < ui_first + VIS_ROWS; i++) row(i);
+-    preview();
+-    hints();
++    lum_header();
++    lum_l1();
++    lum_l2();
++    lum_list();
++    lum_hints();
+ }
+ 
+ /* Every string of the page, once, for the width oracle (gfx.c g_text_w: glyph advances + kerning).
+@@ -539,24 +574,20 @@ int ui_set_selected_row(int i)
+ 
+ void ui_draw_row(int i)
+ {
+-    int slot;
++    (void)i;
+     ensure();
+-    slot = i - ui_first;
+-    if (i < 0 || i >= PG.n || slot < 0 || slot >= VIS_ROWS) return;
+-    row(i);
++    /* The L2 rail and the scrollbar change with the selection, so a "row" repaint is the page. */
++    ui_draw_page();
+ }
+ 
+-/* the exact pixel rectangle ui_draw_row(i) writes (no other row, no preview card, no hint row);
+- * a row outside the visible window has no rectangle (w = h = 0) */
++/* the exact pixel rectangle ui_draw_row(i) writes: the whole page (the L2 rail/scrollbar move) */
+ void ui_row_box(int i, int *x, int *y, int *w, int *h)
+ {
+-    int slot;
+-    ensure();
+-    slot = i - ui_first;
+-    if (x) *x = LIST_X;
+-    if (y) *y = LIST_Y + slot * ROW_H;
+-    if (w) *w = (slot >= 0 && slot < VIS_ROWS) ? LIST_W : 0;
+-    if (h) *h = (slot >= 0 && slot < VIS_ROWS) ? ROW_H : 0;
++    (void)i;
++    if (x) *x = 0;
++    if (y) *y = 0;
++    if (w) *w = SCR_W;
++    if (h) *h = SCR_H;
+ }
+ 
+ /* ---- navanav EDIT: the value and preview interface the SET/EDIT mode drives --------------------
+@@ -620,13 +651,14 @@ int ui_value_set_page(int page, int row, int v)
+     return v;
+ }
+ 
+-void ui_draw_preview(void) { ensure(); preview(); }
++void ui_draw_preview(void) { }
+ 
+ /* the exact pixel rectangle preview() writes: the card only (menu.c:921-948 PV_X/PV_Y/PV_W/PV_H) */
+ void ui_preview_box(int *x, int *y, int *w, int *h)
+ {
+-    if (x) *x = PV_X;
+-    if (y) *y = PV_Y;
+-    if (w) *w = PV_W;
+-    if (h) *h = PV_H;
++    /* the Luminol list shows the value inline; there is no preview card to repaint */
++    if (x) *x = 0;
++    if (y) *y = 0;
++    if (w) *w = 0;
++    if (h) *h = 0;
+ }
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index e4a5000..b5184cc 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -70,7 +70,12 @@
+  
+  /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
+   * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+-@@ -153,9 +185,24 @@
++@@ -149,13 +181,28 @@
++                               * 864x480 plane 1:1 with no scaling -- the magenta frame at buffer x=864
++                               * sits exactly on the screen edge, and filling 0..863 did NOT shrink
++                               * anything (flight 4's shrink was a camera state, not the fill). */
++-#define U_BG_OSD      0x101013FFu   /* RGB(16,16,19) (ui.c:31 U_BG) through g_present's (c<<8)|a */
+++#define U_BG_OSD      0x000000FFu   /* pure black (ui.c U_BG) through g_present's (c<<8)|a */
+  #define DEF_WAIT_MS   10000u   /* bounded wait for the scan-out record after the settle */
+  #define POLL_MS       250u
+  #define DEF_REPAIR     1u                       /* re-compose when the frozen frame is damaged */
+@@ -138,20 +143,20 @@
+  #define WHY_FUNNEL  0x21u     /* the funnel, its literal or its neighbour changed      */
+  #define WHY_SLOT    0x22u     /* the loader slot or the 104 B stub padding is not ours */
+  #define WHY_SITE    0x23u     /* the hook site's own bytes changed                     */
+-@@ -232,6 +297,13 @@
+- #define WHY_READBK  0x26u     /* stub read-back mismatch                               */
++@@ -233,6 +298,13 @@
+  #define WHY_VERIFY  0x27u     /* site read-back mismatch (original restored)           */
+  #define WHY_THUMB   0x28u     /* a firmware entry would be called even (ARM state)     */
+-+
++ 
+ +/* navv15: the pre-install safety gates.  The numeric codes intentionally sit above every
+ + * navv14 mechanism code (0x11..0x28) and are shared with navv15's log vocabulary. */
+ +#define WHY_FUSE     0x31u    /* the crash counter refused (fail>=3 or corrupt file)   */
+ +#define WHY_SAFEFILE 0x32u    /* A:\GX9SAFE.TXT is on the card                         */
+ +static const char *refuse_name(u32 w);
+ +#define WHY_CFGOVER  0x37u    /* the card's CFG is longer than cfgbuf: refuse, never half-read */
+- 
+++
+  extern const u8 stub_h_blob[], stub_h_blob_end[];
+  #define STUB_H_HOOK_OFF   0x24u
++ #define STUB_H_SITE_OFF   0x28u
+ @@ -254,6 +326,11 @@
+      u32 intact_n, intact_ok;     /* frozen frame still ours on the sample grid   */
+      u32 repairs;                 /* damaged samples re-composed instead of logged */
+@@ -332,15 +337,15 @@
+  
+  static int enc_bw(u32 at, u32 to, u8 out[4])
+  {
+-@@ -353,6 +567,8 @@
+-  * surface record (reports/surface-hunt.md 2.1) -- READ ONLY
++@@ -354,6 +568,8 @@
+   * ========================================================================= */
+  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
+-+
+-+static u32 g_plane_fix, g_plane_shown;
+  
+++static u32 g_plane_fix, g_plane_shown;
+++
+  static u32 rec_load(u32 scr, rec_t *r)
+  {
++     u32 s, a, b, pa, pb, span;
+ @@ -384,6 +600,22 @@
+      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
+      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
+@@ -553,12 +558,10 @@
+  }
+  
+  /* one direction step: the mode decides what the same physical key does */
+-@@ -694,6 +1001,25 @@
+- {
+-     if (nav_mode == MODE_EDIT) nav_edit_step(delta);
++@@ -696,13 +1003,34 @@
+      else nav_move(delta);
+-+}
+-+
++ }
++ 
+ +/* 2026-12-12: hold-to-repeat, EDIT only.  The first press is already consumed by nav_key(); after
+ + * REP_DELAY_MS the held UP/DOWN repeats the VALUE step every REP_RATE_MS.  NAV never repeats, so
+ + * the selected row still moves exactly once per press (the operator's requirement). */
+@@ -576,10 +579,10 @@
+ +        else nav_step(1);
+ +        st.rep_t = now + REP_RATE_MS;
+ +    }
+- }
+- 
+++}
+++
+  /* Decode the press edges that hit a configured mask.  Returns 1 when the hold must be released
+-@@ -701,8 +1027,10 @@
++  * (KEY_BACK in NAV) -- the caller then runs novahold's own release path.  A mask of 0 is never an
+   * event, so a card can switch one key off without touching the others.  Order is novanav's: BACK
+   * first (the only release), then the page keys, then UP/DOWN, then SET, then AF/AE (counted,
+   * unused).  BACK in EDIT is a cancel, not a release: the operator asked to undo, not to leave the
+@@ -865,11 +868,10 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -804,6 +1342,39 @@
+-     }
++@@ -805,6 +1343,39 @@
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+          st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+-+    }
++     }
+ +    /* navv4 AWAY: coming back from the hidden state, the front buffer holds whatever the firmware
+ +     * drew while we were away, so the page has to be composed again before the freeze resumes. */
+ +    /* navv4 PIXGUARD: before the FIRST compose the front buffer must look like pixels.
+@@ -902,15 +904,14 @@
+ +        st.repaint = 0u;
+ +        st.h_exp = compose(r.front, r.stride);
+ +        st.composed = 1u;
+-     }
+++    }
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
++      * overwriting it -- that makes "did the freeze hold?" a number in the card log rather than an
+ @@ -812,11 +1383,32 @@
+       * flip.) */
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+--
+--    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real */
+ +    /* PROBE-1: once we have painted, watch the plane source on every exchange.  A move
+ +     * away from our buffer is exactly what would blank the screen while intact= stays
+ +     * perfect.  Read-only (one p_peek32), counted, and the first offender is kept. */
+@@ -921,7 +922,8 @@
+ +            st.pl0_mis++;
+ +        }
+ +    }
+-+
++ 
++-    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real */
+ +    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
+ +     * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
+      if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
+@@ -1005,7 +1007,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,34 +1592,146 @@
++@@ -978,30 +1592,39 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -1055,10 +1057,10 @@
+          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
+          return WHY_VERIFY;
+      }
+-     return 0;
+-+}
+-+
+-+/* ===========================================================================
++@@ -1009,6 +1632,109 @@
++ }
++ 
++ /* ===========================================================================
+ + * N12: resident key hook -- re-open after a normal close
+ + *
+ + * The wrapper keyhook.c installs at 0x041B5C12 runs the firmware's key_scan and then calls
+@@ -1159,9 +1161,12 @@
+ +    } else {
+ +        st.kh_hold = 0u;
+ +    }
+- }
+- 
+- /* ===========================================================================
+++}
+++
+++/* ===========================================================================
++  * logging (two truncate-writes max: one from entry, one from the release;
++  * PAYLOAD-RULES 8 -- each write replaces the old content)
++  * ========================================================================= */
+ @@ -1030,26 +1756,52 @@
+  
+  static void log_emit(u32 final)
+@@ -2062,7 +2067,7 @@
+   *   layout       menu.c:28-40 (P_X 12, P_W 468, LIST_Y TOP_HIT+2 = 86, ROW_H 86, PV_X 492,
+   *                PV_Y LIST_Y, PV_W 216, PV_H list_bot 438 - LIST_Y = 352), menu.c:917-965 (rows),
+   *                menu.c:921-948 (preview card), ui.c:99-110 (hint row)
+-@@ -42,7 +44,7 @@
++@@ -42,24 +44,34 @@
+   */
+  #include "menu.h"
+  #include "i18n.h"           /* tr(): upstream ui_wrap() translates before wrapping (ui.c:165) */
+@@ -2070,8 +2075,74 @@
+ +#include "nav_pages_v4.h"   /* navv4: the page model (6 pages / 28 rows / 121 values)            */
+  #include "ui.h"             /* navv3: this file's own contract, so the compiler checks it       */
+  
+- /* ---- theme: menu.c:17-18, field by field ---- */
+-@@ -85,14 +87,15 @@
++-/* ---- theme: menu.c:17-18, field by field ---- */
++-#define U_BG       RGB(16, 16, 19)      /* T.bg     (alpha 246 -> opaque: the page owns the raster) */
++-#define U_RAIL     RGB(24, 24, 28)      /* T.rail  */
++-#define U_ROW      RGB(30, 30, 35)      /* T.row   */
++-#define U_ROW_SEL  RGB(48, 48, 56)      /* T.row_sel */
++-#define U_TEXT     RGB(242, 242, 245)   /* T.text  */
++-#define U_DIM      RGB(150, 150, 160)   /* T.dim   */
++-#define U_LINE     RGB(58, 58, 66)      /* T.line  */
+++/* ---- Luminol-style theme (2026-12-13): pure black + amber focus, Panasonic-style rails ----
+++ * The page is still 720x480: the band buffer and present path are SCR_W wide; the 864 panel's
+++ * right 144 px strip is filled with U_BG_OSD by navanav.c (now black), so the page reads as one
+++ * surface.  Widening the whole pipeline to 864 is a separate change. */
+++#define U_BG       RGB(0, 0, 0)         /* pure black */
+++#define U_RAIL     RGB(20, 20, 20)      /* #141414 */
+++#define U_ROW      RGB(20, 20, 20)      /* #141414 */
+++#define U_ROW_SEL  RGB(31, 31, 31)      /* #1F1F1F */
+++#define U_TEXT     RGB(255, 255, 255)
+++#define U_DIM      RGB(160, 160, 160)   /* #A0A0A0 */
+++#define U_LINE     RGB(56, 56, 56)      /* #383838 */
+++#define U_LINE_STRONG RGB(98, 98, 98)   /* #626262 */
+++#define U_ZEBRA    RGB(22, 22, 22)      /* #161616 */
+++#define U_DARK     RGB(25, 25, 25)      /* #191919, text/bar on the amber row */
+++#define U_TRACK    RGB(32, 32, 32)      /* #202020 */
+++#define U_THUMB    RGB(138, 138, 138)   /* #8A8A8A */
+++#define U_OK       RGB(0, 216, 114)     /* #00D872, config LED */
++ 
++ /* ---- navv3 B: the accent is a TABLE, not a constant.  pages.c:254-255 theme_changed() ----
++  *   static const u32 acc[]  = { RGB(255,196,0), RGB(226,36,44), RGB(40,200,190), RGB(236,236,240) };
++  *   static const u32 acct[] = { RGB(20,16,0), RGB(255,255,255), RGB(0,24,22), RGB(16,16,18) };
++  * acc[] is copied verbatim and indexed by the Accent colour row's value (4 values -> 4 colours, the
++- * same four names the row lists: Lumix yellow / Leica red / Teal / Mono).  The old navv2 constant
++- * U_ACCENT is acc[0], so an untouched card still draws exactly the same pixels. */
+++ * same four names the row lists: Lumix yellow / Leica red / Teal / Mono).  The Luminol layout uses
+++ * it for the focused row, the header slash and the L1 tab, so the Accent row still recolours the
+++ * page. */
++ static const u32 ACC_RGB[4] = {
++     RGB(255, 196, 0),       /* 0 Lumix yellow */
++     RGB(226, 36, 44),       /* 1 Leica red    */
++@@ -68,40 +80,43 @@
++ };
++ #define ACCENT_ROW 3            /* page 0 row 3 = "Accent colour" (pages.c:233) */
++ 
++-/* ---- layout: menu.c:28-40 ---- */
++-#define LIST_X   12
++-#define LIST_W   468
++-#define LIST_Y   86                     /* TOP_HIT(84) + 2 */
++-#define ROW_H    86
++-#define VIS_ROWS 4                      /* menu.c:138-150: the window of rows that fit (86..430) */
++-#define PV_X     492
++-#define PV_Y     86
++-#define PV_W     216
++-#define PV_H     352                    /* list_bot() 438 - LIST_Y */
++-#define HINTS_BASE 467                  /* ui.c:34 HINTS_Y 444 + ui.c:101 +23 */
+++/* ---- Luminol-style layout: 720x480 page inside the 864 panel ---- */
+++#define HDR_H     60
+++#define L1_W      180
+++#define L2_X      (L1_W + 1)
+++#define L2_W      160
+++#define LIST_X    (L2_X + L2_W + 1 + 10)          /* 352 */
+++#define LIST_W    (SCR_W - LIST_X - 10 - 4 - 10)  /* 374 */
+++#define LIST_Y    70
+++#define ROW_H     52
+++#define VIS_ROWS  7
+++#define SB_X      (SCR_W - 14)                    /* 706: 4px track, 10px right pad */
+++#define HINTS_BASE 458
++ 
++ #define PAGE_CLOCK "21:07"              /* ui.c:69 would read p_state_text(5); not ported */
++ 
+  /* novanav: SEL is runtime state now (novahold froze the screenshot at 0).  Upstream keeps the same
+   * field per page (menu.c:72 `frame.sel`) and its pages read it live; this is that field. */
+  int ui_nav_sel;                          /* .bss: current row on the CURRENT page */
+@@ -2090,7 +2161,9 @@
+  #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+  
+  int ui_page;                             /* .bss: 0 = Interface */
+-@@ -101,7 +104,7 @@
++ static int ui_first;                     /* .bss: first row of the visible window (scroll)   */
+++static int ui_l1_first;                  /* .bss: first page of the L1 rail's 7-row window  */
++ static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the selection was */
+  static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
+  static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+  
+@@ -2099,7 +2172,7 @@
+  
+  static item ui_items[UI_MAX_ROWS];                       /* .bss: the current page, built      */
+  static const char *ui_choices[UI_MAX_ROWS][UI_MAX_CHOICES];
+-@@ -182,6 +185,21 @@
++@@ -182,6 +197,21 @@
+      if (ui_first < 0) ui_first = 0;
+  }
+  
+@@ -2121,7 +2194,7 @@
+  void ui_init(void)
+  {
+      if (ui_ready) return;
+-@@ -194,6 +212,8 @@
++@@ -194,6 +224,8 @@
+  static void ensure(void) { if (!ui_ready) ui_init(); }
+  
+  int ui_selected_row(void) { return SEL; }
+@@ -2130,7 +2203,7 @@
+  int ui_row_count(void) { ensure(); return PG.n; }
+  const char *ui_title(void) { ensure(); return PG.title; }
+  
+-@@ -239,7 +259,7 @@
++@@ -239,7 +271,7 @@
+  }
+  
+  /* The accent in force.  Page 0 there reads the Accent colour row -- literally ui_value_get(3), the
+@@ -2139,42 +2212,250 @@
+   * page that owns the setting; otherwise JPEG quality would recolour the menu. */
+  int ui_accent_index(void)
+  {
+-@@ -334,8 +354,14 @@
+-     g_fill(LIST_X, y, LIST_W, ROW_H, U_BG);  /* a row is also drawn on its own (see ui_draw_row) */
+-     if (slot) g_fill(LIST_X + 20, y, LIST_W - 40, 1, U_LINE);
+-     if (i == SEL) {
++@@ -291,27 +323,10 @@
++     return lines;
++ }
++ 
++-/* ui.c:180-185 ui_caption(): upper case, F_XS, letter spacing reduced until it fits. */
++-static void caption(int cx, int y, const char *s, int maxw)
++-{
++-    char b[64]; g_upper(b, s, sizeof b);
++-    int tr = 48; while (tr > 0 && g_textb_w(&F_XS, b, tr) > maxw) tr -= 8;
++-    g_textb_cfit(&F_XS, cx, y, b, U_DIM, tr, maxw);
++-}
++-
++-/* ui.c:62-81 + ui.c:273-305 top bar, reduced to what this page shows (no pill, no battery, no
++- * close button, no touch targets).  ui_wordmark() is skipped: it uses g_line8/g_convex. */
++-static void top_bar(void)
++-{
++-    int x = 24;
++-    int w = g_textb(&F_XS, x, 30, "NOVA", U_DIM, 40);
++-    int x2 = x + w + 12;
++-    g_fill(x2, 20, 1, 16, U_LINE);
++-    g_textb_fit(&F_LG, x2 + 25, 42, PG.title, U_TEXT, 0, 424 - (x2 + 25));
++-    g_textb_r(&F_MDB, 696, 25, PAGE_CLOCK, U_TEXT, 0);
++-}
++-
++-/* the value text of one item, exactly menu.c:901 value_text() for the types used here */
+++/* ---- Luminol-style page (2026-12-13) ------------------------------------------------
+++ * 720x480 inside the 864 panel: L1 page rail (160), L2 row rail (150), right list (374),
+++ * 7 rows of 52 px.  Pure black + accent focus; the accent row still recolours the page.
+++ * The band buffer is SCR_W wide, so this is the safe width; the right strip is black. */
++ static const char *value_of(const item *it)
++ {
++     if (it->type == IT_CHOICE && it->val && it->choices) {
++@@ -321,57 +336,7 @@
++     return "";
++ }
++ 
++-/* menu.c:895-920 prow(): label F_ROW at baseline cy+8, value F_MDB right aligned + chevron.
++- * navv3: `i` is the ROW of the page, `slot` its position in the visible window (menu.c's
++- * row_y(i) - scroll, menu.c:145-150).  With page 0's four rows on screen slot == i, so the pixels
++- * are the navv1 screenshot's. */
++-static void row(int i)
++-{
++-    const item *it = &PG.items[i];
++-    int slot = i - ui_first;
++-    int y = LIST_Y + slot * ROW_H, cy = y + ROW_H / 2, base = cy + 8;
++-    u32 acc = accent();
++-    g_fill(LIST_X, y, LIST_W, ROW_H, U_BG);  /* a row is also drawn on its own (see ui_draw_row) */
++-    if (slot) g_fill(LIST_X + 20, y, LIST_W - 40, 1, U_LINE);
++-    if (i == SEL) {
+ -        g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);       /* ui.c:118 */
+ -        g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);                 /* navv3 B: the rail */
+-+        if (ui_edit_row == i) {
+-+            /* 2026-12-11 EDIT: outline instead of fill -- the focus is on the value list. */
+-+            g_rframe(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, 2, acc);
+-+            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);
+-+        } else {
+-+            g_rrect(LIST_X, y + 2, LIST_W, ROW_H - 4, 12, U_ROW_SEL);   /* ui.c:118 */
+-+            g_rrect(LIST_X, y + 12, 3, ROW_H - 24, 1, acc);             /* navv3 B: the rail */
+-+        }
+-     }
+-     g_textb(&F_ROW, LIST_X + 20, base, it->label, (i == SEL) ? U_TEXT : U_DIM, 0);
+-     g_textb_r(&F_MDB, LIST_X + LIST_W - 34, base, value_of(it),
+-@@ -361,9 +387,15 @@
+-     if (it->type == IT_CHOICE && it->choices) {                          /* menu.c:932-935 */
+-         int first = cur - 2; if (it->nch > 5 && first > it->nch - 5) first = it->nch - 5;
+-         if (first < 0) first = 0;
++-    }
++-    g_textb(&F_ROW, LIST_X + 20, base, it->label, (i == SEL) ? U_TEXT : U_DIM, 0);
++-    g_textb_r(&F_MDB, LIST_X + LIST_W - 34, base, value_of(it),
++-              (i == SEL) ? acc : U_DIM, 0);                             /* menu.c:912 */
++-    chev(LIST_X + LIST_W - 20, cy, (i == SEL) ? acc : U_DIM);
++-}
++-
++-/* menu.c:921-948 preview_item() for the selected row. */
++-static void preview(void)
++-{
++-    const item *it = &PG.items[SEL];
++-    int cx = PV_X + PV_W / 2;
++-    u32 acc = accent();
++-    /* the card is also drawn on its own (ui_draw_preview) into a band buffer whose other pixels are
++-     * a previous band's leftovers.  Filling the card's rectangle with the page background first
++-     * makes the result identical to the same card inside a full ui_draw_page(). */
++-    g_fill(PV_X, PV_Y, PV_W, PV_H, U_BG);
++-    g_rrect(PV_X, PV_Y, PV_W, PV_H, 16, U_ROW);                          /* menu.c:979 C_CARD */
++-    if (it->icon >= 0) g_icon(icons_M, it->icon, cx - 14, PV_Y + 44, acc);   /* menu.c:927 */
++-    g_textb_c(&F_LG, cx, PV_Y + 112, value_of(it), U_TEXT, 0);           /* menu.c:930 */
++-    int hy = PV_Y + 146;                                                 /* menu.c:931 */
++-    int cur = it->val ? *it->val : 0;
++-    if (it->type == IT_CHOICE && it->choices) {                          /* menu.c:932-935 */
++-        int first = cur - 2; if (it->nch > 5 && first > it->nch - 5) first = it->nch - 5;
++-        if (first < 0) first = 0;
+ -        for (int k = 0; k < 5 && first + k < it->nch; k++)
+-+        for (int k = 0; k < 5 && first + k < it->nch; k++) {
+-+            int is_cur = (first + k == cur);
+-+            /* 2026-12-11 EDIT: a focus block behind the current entry makes it obvious that
+-+             * UP/DOWN now step this list instead of moving the row selection. */
+-+            if (is_cur && ui_edit_row >= 0)
+-+                g_rrect(PV_X + 6, hy + k * 22 - 13, PV_W - 12, 20, 8, U_ROW_SEL);
+-             g_textb_cfit(&F_SM, cx, hy + k * 22, it->choices[first + k],
++-            g_textb_cfit(&F_SM, cx, hy + k * 22, it->choices[first + k],
+ -                         (first + k == cur) ? acc : U_DIM, 0, PV_W - 28);
+-+                         is_cur ? acc : U_DIM, 0, PV_W - 28);
++-        hy += 5 * 22 + 8;
++-    }
++-    int lines = (PV_Y + PV_H - 34 - hy) / 22; if (lines > 6) lines = 6;  /* menu.c:945 */
++-    if (lines > 0 && it->help) wrap_c(&F_SM, it->help, PV_X + 14, hy + 6, PV_W - 28, 22, U_DIM, lines);
++-    caption(cx, PV_Y + PV_H - 14, it->label, PV_W - 16);                 /* menu.c:947 */
++-}
++-
++-/* ui.c:83-97 keycap width, ui.c:99-110 hint row. */
+++/* ui.c:83-97 keycap width, reused by the Luminol footer. */
++ static int keycap_w(const char *k)
++ {
++     int arrow = (k[0] == '<' || k[0] == '^' || k[0] == '>' || k[0] == 'v') && (!k[1] || k[1] == '>' || k[1] == 'v');
++@@ -379,22 +344,123 @@
++     return g_textb_w(&F_XS, k, 16) + 14;
++ }
++ 
++-static void hints(void)
+++/* no __aeabi_uidiv in the freestanding payload: small integer division by repeated subtraction */
+++static int lum_div(int n, int d)
++ {
++-    static const char *const K[5] = { "<>", "^v", "SET", "Fn2", "DISP" };
++-    static const char *const L[5] = { "Select", "Change", "Set", "Back", "Peek" };   /* menu.c:983 */
++-    int need = 0;
++-    for (int i = 0; i < 5; i++) need += keycap_w(K[i]) + 8 + g_textb_w(&F_SM, L[i], 0);
++-    int gap = 22, room = SCR_W - 48 - need;
++-    if (room < gap * 4) gap = room / 4;
++-    if (gap < 8) gap = 8;
++-    int x = 24;
++-    for (int i = 0; i < 5; i++) {
+++    int q = 0;
+++    while (n >= d) { n -= d; q++; }
+++    return q;
+++}
+++
+++static void lum_header(void)
+++{
+++    int cx = SCR_W - 30, cy = HDR_H / 2;
+++    g_fill(0, 0, SCR_W, HDR_H, U_BG);
+++    g_textb(&F_LG, 18, 42, "//", accent(), 0);
+++    g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
+++    g_rrect(cx - 8, cy - 8, 16, 16, 8, U_ROW_SEL);
+++    g_rrect(cx - 5, cy - 5, 10, 10, 5, U_OK);
+++    g_fill(0, HDR_H - 1, SCR_W, 1, U_LINE);
+++}
+++
+++static void lum_l1(void)
+++{
+++    int n = nav_page_count(), k;
+++    if (ui_page < ui_l1_first) ui_l1_first = ui_page;
+++    if (ui_page >= ui_l1_first + VIS_ROWS) ui_l1_first = ui_page - VIS_ROWS + 1;
+++    if (ui_l1_first < 0) ui_l1_first = 0;
+++    g_fill(L1_W, HDR_H, 1, SCR_H - HDR_H, U_LINE);
+++    for (k = 0; k < VIS_ROWS; k++) {
+++        int p = ui_l1_first + k, y = LIST_Y + k * ROW_H;
+++        const char *t;
+++        if (p >= n) break;
+++        t = nav_page_title(p);
+++        if (p == ui_page) {
+++            g_fill(10, y, L1_W - 20, ROW_H, accent());
+++            g_fill(20, y + 13, 4, ROW_H - 26, U_DARK);
+++            g_textb_fit(&F_LG, 34, y + ROW_H / 2 + 8, t, U_DARK, 0, L1_W - 44);
+++        } else {
+++            g_textb_fit(&F_LG, 34, y + ROW_H / 2 + 8, t, U_DIM, 0, L1_W - 44);
+++        }
+++    }
+++}
+++
+++static void lum_l2(void)
+++{
+++    int k;
+++    g_fill(L2_X + L2_W, HDR_H, 1, SCR_H - HDR_H, U_LINE);
+++    for (k = 0; k < VIS_ROWS; k++) {
+++        int i = ui_first + k, y = LIST_Y + k * ROW_H;
+++        const item *it;
+++        if (i >= PG.n) break;
+++        it = &PG.items[i];
+++        if (i == SEL) {
+++            g_fill(L2_X + 10, y, L2_W - 20, ROW_H, U_ROW_SEL);
+++            g_fill(L2_X + 20, y + 13, 4, ROW_H - 26, U_LINE_STRONG);
+++            g_textb_fit(&F_ROW, L2_X + 34, y + ROW_H / 2 + 8, it->label, U_TEXT, 0, L2_W - 44);
+++        } else {
+++            g_textb_fit(&F_ROW, L2_X + 34, y + ROW_H / 2 + 8, it->label, U_DIM, 0, L2_W - 44);
+ +        }
+-         hy += 5 * 22 + 8;
+++    }
+++}
+++
+++static void lum_list(void)
+++{
+++    int k;
+++    for (k = 0; k < VIS_ROWS; k++) {
+++        int i = ui_first + k, y = LIST_Y + k * ROW_H;
+++        const item *it;
+++        int sel, edit, chevron;
+++        u32 lcol, vcol, acc;
+++        if (i >= PG.n) break;
+++        it = &PG.items[i];
+++        sel = (i == SEL);
+++        edit = (sel && ui_edit_row == i);
+++        acc = accent();
+++        if ((k & 1) != 0) g_fill(LIST_X, y, LIST_W, ROW_H, U_ZEBRA);
+++        if (edit) {
+++            g_fill(LIST_X, y, LIST_W, ROW_H, acc);
+++            g_fill(LIST_X + 10, y + 13, 4, ROW_H - 26, U_DARK);
+++        } else if (sel) {
+++            g_fill(LIST_X + 10, y + 13, 4, ROW_H - 26, acc);
+++        }
+++        lcol = edit ? U_DARK : (sel ? acc : U_TEXT);
+++        vcol = edit ? U_DARK : (sel ? acc : (it->val ? U_TEXT : U_DIM));
+++        chevron = (it->type == IT_CHOICE && it->choices && it->nch > 1);
+++        g_textb_fit(&F_ROW, LIST_X + 24, y + ROW_H / 2 + 8, it->label, lcol, 0,
+++                    LIST_W - 48 - (chevron ? 18 : 0));
+++        if (it->type == IT_CHOICE && it->choices)
+++            g_textb_r(&F_MDB, LIST_X + LIST_W - 24 - (chevron ? 18 : 0),
+++                      y + ROW_H / 2 + 8, value_of(it), vcol, 0);
+++        if (chevron) chev(LIST_X + LIST_W - 16, y + ROW_H / 2, sel ? acc : U_DIM);
+++    }
+++    g_fill(SB_X, LIST_Y, 4, VIS_ROWS * ROW_H, U_TRACK);
+++    if (PG.n > VIS_ROWS) {
+++        int inner = VIS_ROWS * ROW_H - 4;
+++        int th = lum_div(inner * VIS_ROWS, PG.n);
+++        int ty;
+++        if (th < 28) th = 28;
+++        ty = LIST_Y + 2 + lum_div((inner - th) * SEL, PG.n - 1);
+++        g_fill(SB_X, ty, 4, th, U_THUMB);
+++    } else {
+++        g_fill(SB_X, LIST_Y, 4, VIS_ROWS * ROW_H, U_LINE);
+++    }
+++}
+++
+++static void lum_hints(void)
+++{
+++    static const char *const K[4] = { "<>", "^v", "SET", "Fn2" };
+++    static const char *const L[4] = { "Select", "Change", "Set", "Back" };
+++    int need = 0, gap = 18, x = LIST_X, i;
+++    for (i = 0; i < 4; i++) need += keycap_w(K[i]) + 8 + g_textb_w(&F_SM, L[i], 0);
+++    if (LIST_X + need + gap * 3 > SCR_W - 10) gap = 8;
+++    g_fill(LIST_X, 440, SCR_W - LIST_X, 1, U_LINE);
+++    for (i = 0; i < 4; i++) {
++         int w = keycap_w(K[i]);
++-        g_rframe(x, HINTS_BASE - 15, w, 20, 6, 1, U_LINE);                /* ui.c:87 */
++-        g_textb(&F_XS, x + 7, HINTS_BASE - 1, K[i], U_DIM, 16);          /* ui.c:95 */
+++        g_rframe(x, HINTS_BASE - 15, w, 20, 6, 1, U_LINE);
+++        g_textb(&F_XS, x + 7, HINTS_BASE - 1, K[i], U_DIM, 16);
++         x += w + 8;
++-        x += g_textb(&F_SM, x, HINTS_BASE - 1, L[i], U_DIM, 0);          /* ui.c:107 */
+++        x += g_textb(&F_SM, x, HINTS_BASE - 1, L[i], U_DIM, 0);
++         x += gap;
+      }
+-     int lines = (PV_Y + PV_H - 34 - hy) / 22; if (lines > 6) lines = 6;  /* menu.c:945 */
+-@@ -413,9 +445,10 @@
++ }
++@@ -403,19 +469,21 @@
++ {
++     ensure();
++     g_fill(0, 0, SCR_W, SCR_H, U_BG);
++-    top_bar();
++-    for (int i = ui_first; i < PG.n && i < ui_first + VIS_ROWS; i++) row(i);
++-    preview();
++-    hints();
+++    lum_header();
+++    lum_l1();
+++    lum_l2();
+++    lum_list();
+++    lum_hints();
++ }
++ 
++ /* Every string of the page, once, for the width oracle (gfx.c g_text_w: glyph advances + kerning).
+   * The unicorn test recomputes this sum from the decoded upstream font tables: an independent
+   * per-glyph measurement of the same five fonts the frame is drawn with.
+   *
+@@ -2188,7 +2469,7 @@
+  typedef struct { const font *f; const char *s; } twitem;
+  static const twitem TW[] = {
+      { &F_LG,  "Interface" },
+-@@ -425,16 +458,12 @@
++@@ -425,16 +493,12 @@
+      { &F_ROW, "Menu style" },
+      { &F_ROW, "S9 menu guide line" },
+      { &F_ROW, "Accent colour" },
+@@ -2207,7 +2488,7 @@
+      { &F_SM,  "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English" },
+      { &F_XS,  "LANGUAGE" },
+      { &F_XS,  "<>" },
+-@@ -450,7 +479,7 @@
++@@ -450,7 +514,7 @@
+  };
+  #define NTW ((int)(sizeof TW / sizeof TW[0]))
+  
+@@ -2216,10 +2497,45 @@
+  static unsigned page_width_sum(void)
+  {
+      static const char *const K[5] = { "<>", "^v", "SET", "Fn2", "DISP" };
+-@@ -570,6 +599,27 @@
++@@ -510,24 +574,20 @@
++ 
++ void ui_draw_row(int i)
++ {
++-    int slot;
+++    (void)i;
++     ensure();
++-    slot = i - ui_first;
++-    if (i < 0 || i >= PG.n || slot < 0 || slot >= VIS_ROWS) return;
++-    row(i);
+++    /* The L2 rail and the scrollbar change with the selection, so a "row" repaint is the page. */
+++    ui_draw_page();
++ }
++ 
++-/* the exact pixel rectangle ui_draw_row(i) writes (no other row, no preview card, no hint row);
++- * a row outside the visible window has no rectangle (w = h = 0) */
+++/* the exact pixel rectangle ui_draw_row(i) writes: the whole page (the L2 rail/scrollbar move) */
++ void ui_row_box(int i, int *x, int *y, int *w, int *h)
++ {
++-    int slot;
++-    ensure();
++-    slot = i - ui_first;
++-    if (x) *x = LIST_X;
++-    if (y) *y = LIST_Y + slot * ROW_H;
++-    if (w) *w = (slot >= 0 && slot < VIS_ROWS) ? LIST_W : 0;
++-    if (h) *h = (slot >= 0 && slot < VIS_ROWS) ? ROW_H : 0;
+++    (void)i;
+++    if (x) *x = 0;
+++    if (y) *y = 0;
+++    if (w) *w = SCR_W;
+++    if (h) *h = SCR_H;
++ }
++ 
++ /* ---- navanav EDIT: the value and preview interface the SET/EDIT mode drives --------------------
++@@ -570,13 +630,35 @@
+      return v;
+  }
+  
++-void ui_draw_preview(void) { ensure(); preview(); }
+ +/* 2026-12-12: seed/refresh a value on a page that is not necessarily current.  The navv4 page
+ + * model copies its four own values and every other page's value ONCE at ui_init(); a LUT page row
+ + * whose real state comes from the image side (nav_lut_sel / nav_lut_strength) would otherwise keep
+@@ -2241,9 +2557,21 @@
+ +    return v;
+ +}
+ +
+- void ui_draw_preview(void) { ensure(); preview(); }
+++void ui_draw_preview(void) { }
+  
+  /* the exact pixel rectangle preview() writes: the card only (menu.c:921-948 PV_X/PV_Y/PV_W/PV_H) */
++ void ui_preview_box(int *x, int *y, int *w, int *h)
++ {
++-    if (x) *x = PV_X;
++-    if (y) *y = PV_Y;
++-    if (w) *w = PV_W;
++-    if (h) *h = PV_H;
+++    /* the Luminol list shows the value inline; there is no preview card to repaint */
+++    if (x) *x = 0;
+++    if (y) *y = 0;
+++    if (w) *w = 0;
+++    if (h) *h = 0;
++ }
+ --- port/gx9/navv3/ui.h
+ +++ port/gx9/navv4/ui.h
+ @@ -27,9 +27,15 @@

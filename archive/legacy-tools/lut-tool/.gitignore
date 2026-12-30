@@ -1,0 +1,7 @@
+# LUT 转换工具 本地忽略项（打包产物不入库）
+__pycache__/
+*.pyc
+*.pyo
+build/
+dist/
+*.spec

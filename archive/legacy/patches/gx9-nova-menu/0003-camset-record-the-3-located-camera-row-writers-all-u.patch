@@ -1,0 +1,135 @@
+From 3dc396954c0b53f22ed439a99bce9bd297d7fcaa Mon Sep 17 00:00:00 2001
+From: FuchaZ <fuchaz@qq.com>
+Date: Wed, 9 Dec 2026 02:19:20 +0800
+Subject: [PATCH 3/4] camset: record the 3 located camera-row writers (all
+ unverified)
+
+- block 0x03EAF000 / 0x664 B; GX9 has no central l2 handler
+- Metering Mode 0x04016008 (r1, strh, callable)
+- Focus Mode 0x040265CC / Picture Quality 0x04026C78 (r0, case bodies, need an entry)
+- every field stays verified=0: nav_cs_write() refuses to write
+---
+ port/gx9/navv4/nav_camset.c | 44 +++++++++++++++++++++++--------------
+ port/gx9/navv4/nav_camset.h | 25 +++++++++++++--------
+ 2 files changed, 44 insertions(+), 25 deletions(-)
+
+diff --git a/port/gx9/navv4/nav_camset.c b/port/gx9/navv4/nav_camset.c
+index 9982593..2d6533b 100644
+--- a/port/gx9/navv4/nav_camset.c
++++ b/port/gx9/navv4/nav_camset.c
+@@ -1,23 +1,33 @@
+-/* nav_camset.c -- see nav_camset.h.  Candidate offsets come from the GX9U vs
+- * GX9U.reset EEPROM diff (655 changed words; the densest user-setting-looking blocks
+- * are 0x0F000-0x0F5FF, 0x0FC00-0x10AFF, 0x11A00-0x125FF).  NONE is verified. */
++/* nav_camset.c -- see nav_camset.h.
++ *
++ * Candidate table from out-dispatch-camset.md (2026-12-09):
++ *   - block base/length: the 7 default immediates of 0x0401DB86 match GX9U 7/7
++ *   - 12 camera rows: 3 located writers, 3 guesses, 5 unlocated
++ *   - setters are not uniform: Metering takes the value in r1, Focus/Quality in r0;
++ *     case bodies have no push, so they cannot be bl'd without their entry.
++ * Nothing here is verified: nav_cs_write() refuses every row.
++ */
+ #include "nav_camset.h"
+ #include "plat_gx9.h"
+ 
+-#define EEP_OW_A 0x03EA0000u   /* live eep_ow_a mirror (reports/settings-block.md) */
+-
+ typedef struct {
+     unsigned char page, row;
+-    unsigned int  off;         /* relative to EEP_OW_A */
++    unsigned int  off;          /* relative to NAV_CS_BLOCK */
++    unsigned int  setter;       /* firmware writer (0 = none located) */
++    unsigned char value_reg;    /* 0 = r0, 1 = r1 */
++    unsigned char entry_body;   /* 1 = case body, not directly callable */
++    unsigned char width;        /* 1 = byte, 2 = halfword */
+     unsigned short min, max;
+-    unsigned char verified;    /* 0 = candidate only; never written */
++    unsigned char verified;
+ } nav_cs_field;
+ 
+ static const nav_cs_field FIELDS[] = {
+-    /* page 1 Image Quality -- candidates, all unverified */
+-    { 1, 0, 0x0F004u, 0, 3, 0 },   /* Aspect Ratio?    */
+-    { 1, 1, 0x0F006u, 0, 7, 0 },   /* Picture Quality? */
+-    /* page 2 Exposure / page 3 Focus / page 4 Video / page 5 Overlays: no candidate */
++    /* page 2 Exposure, row 1 Metering Mode: 0x04016008, value in r1, strh */
++    { 2, 1, 0x070u, 0x04016008u, 1, 0, 2, 0, 2, 0 },
++    /* page 3 Focus, row 0 Focus Mode: case body, value in r0 */
++    { 3, 0, 0x1D0u, 0x040265CCu, 0, 1, 1, 0, 3, 0 },
++    /* page 1 Image Quality, row 1 Picture Quality: case body, value in r0 */
++    { 1, 1, 0x067u, 0x04026C78u, 0, 1, 1, 0, 6, 0 },
+ };
+ 
+ #define NF ((int)(sizeof FIELDS / sizeof FIELDS[0]))
+@@ -37,7 +47,8 @@ int nav_cs_read(int page, int row, int *idx)
+ {
+     const nav_cs_field *f = find(page, row);
+     if (!f || !idx) return last = NAV_CS_ERR_UNSUP;
+-    *idx = p_peek16(EEP_OW_A + f->off);
++    *idx = (f->width == 2) ? (int)p_peek16(NAV_CS_BLOCK + f->off)
++                           : (int)p_peek8(NAV_CS_BLOCK + f->off);
+     return last = NAV_CS_OK;
+ }
+ 
+@@ -47,10 +58,11 @@ int nav_cs_write(int page, int row, int idx)
+     if (!f) return last = NAV_CS_ERR_UNSUP;
+     if (!f->verified) return last = NAV_CS_ERR_UNVER;
+     if (idx < f->min || idx > f->max) return last = NAV_CS_ERR_RANGE;
+-    if (p_peek16(EEP_OW_A + f->off) == (u16)idx) return last = NAV_CS_OK;
+-    p_poke16(EEP_OW_A + f->off, (u16)idx);
+-    plat_flush((void *)(EEP_OW_A + f->off), 2u);
+-    if (p_peek16(EEP_OW_A + f->off) != (u16)idx) return last = NAV_CS_ERR_IO;
++    if (nav_cs_read(page, row, &last) == NAV_CS_OK && last == idx) return NAV_CS_OK;
++    if (f->width == 2) p_poke16(NAV_CS_BLOCK + f->off, (u16)idx);
++    else p_poke8(NAV_CS_BLOCK + f->off, (u8)idx);
++    plat_flush((void *)(NAV_CS_BLOCK + f->off), (u32)f->width);
++    if (nav_cs_read(page, row, &last) != NAV_CS_OK || last != idx) return last = NAV_CS_ERR_IO;
+     return last = NAV_CS_OK;
+ }
+ 
+diff --git a/port/gx9/navv4/nav_camset.h b/port/gx9/navv4/nav_camset.h
+index eab7103..293cb90 100644
+--- a/port/gx9/navv4/nav_camset.h
++++ b/port/gx9/navv4/nav_camset.h
+@@ -1,13 +1,17 @@
+-/* nav_camset.h -- camera-setting write layer for the NOVA-GX9 menu (navv4).
++/* nav_camset.h -- camera-setting write layer for the NOVA-GX9 menu (navv4/navv5).
+  *
+- * STATUS: SKELETON, not wired into navanav.c.  No GX9 setting-block field address is
+- * verified yet: reports/settings-block.md has 43 settings_ram rows, only 2 at "high",
+- * and none maps the GX80 U-block fields.  nav_cs_write() therefore refuses every row
+- * that is not marked verified (currently all of them).
++ * STATUS: SKELETON, not wired into navanav.c.  GX9 has no GX80-style central level-2
++ * handler / G_BLOCK / page_table: the setting block is 0x03EAF000 (0x664 B) and the
++ * writers are scattered setters (25 call sites / 30 records), most in the 0x2xx
++ * image/record area.  Of navv4's 12 camera rows only 3 have a located writer:
++ *   Metering Mode   0x04016008  (callable function, new value in r1, halfword)
++ *   Focus Mode      0x040265CC  (case body, new value in r0, no push -> needs an entry)
++ *   Picture Quality 0x04026C78  (case body, new value in r0, same)
++ * Every field below is verified = 0: nav_cs_write() refuses to write until a real-hardware
++ * single-field diff confirms the offset and the raw encoding.
+  *
+- * Contract: read the current 16-bit word, range-check, write ONE word into the live
+- * eep_ow_a mirror, then read it back.  Never touches flash.  A real-hardware dump diff
+- * (change one camera setting -> export GX9U -> diff) is what promotes a row to verified.
++ * Contract: read the block word, range-check, (once verified) write it back and re-read.
++ * Never touches flash/EEPROM directly.
+  */
+ #ifndef NAV_CAMSET_H
+ #define NAV_CAMSET_H
+@@ -18,7 +22,10 @@
+ #define NAV_CS_ERR_RANGE -3
+ #define NAV_CS_ERR_IO    -4
+ 
+-/* page/row are the nav_pages_v4 indices.  min/max are the raw field range. */
++/* the live setting block (eep_ow_a + 0x0F000; see out-dispatch-camset.md sections 12-26) */
++#define NAV_CS_BLOCK     0x03EAF000u
++#define NAV_CS_BLOCK_LEN 0x664u
++
+ int nav_cs_supported(int page, int row);
+ int nav_cs_read(int page, int row, int *idx);
+ int nav_cs_write(int page, int row, int idx);
+-- 
+2.54.0.windows.1
+

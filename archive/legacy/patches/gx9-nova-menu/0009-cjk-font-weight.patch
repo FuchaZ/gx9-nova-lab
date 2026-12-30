@@ -1,0 +1,132 @@
+--- a/port/gx9/cjk/fontlib.py
++++ b/port/gx9/cjk/fontlib.py
+@@ -29,6 +29,34 @@
+     k = (path, size)
+     if k not in _F: _F[k] = ImageFont.truetype(path, size)
+     return _F[k]
++# ---- T141b: pin the CJK face's weight ----
++# NotoSansSC-VF.ttf is a variable font whose fvar wght axis DEFAULTS TO 100 (Thin), not 400 (Regular).
++# PIL renders the default instance when no axis is set, so every CJK glyph came out thin: at 13-27 px
++# the strokes quantise to 4-bit coverage with whole strokes dropping to zero, which the camera drew as
++# missing strokes / half characters / blank boxes (the 2026-12-10 regression).  The 2026-12-08 card that
++# rendered correctly used a static Regular face -- re-rasterising its glyphs against this VF matches best
++# at wght 450..500.  Regular (400) would be the design value, but its zh block is 68,288 B and
++# i18n_pack.c rejects anything over its 64 KiB .bss buffer, so the shipped default is 300 (Light):
++# 61,488 B, fits the unchanged payload, and already lifts F_ROW's median ink from 0.29 to 0.40.
++# Raise it with NOVA_CJK_WGHT=400 only together with a bigger LANG_MAX.  0 = leave the face alone.
++CJK_WGHT_DEFAULT = 300
++def cjk_wght():
++    """wght the CJK face is pinned to. 0 = leave the face at its own default (the old, thin behaviour)."""
++    v = os.environ.get('NOVA_CJK_WGHT')
++    return int(v) if v else CJK_WGHT_DEFAULT
++_CJKF = {}
++def cjk_font(size):
++    """the CJK face at `size`, pinned to cjk_wght() and cached (axes are per instance, so the cache key
++    must include the face+size; the weight comes from the environment and is fixed for one build)."""
++    k = size
++    if k not in _CJKF:
++        f = ImageFont.truetype(cjk_font_path(), size)
++        w = cjk_wght()
++        if w:
++            try: f.set_variation_by_axes([w])
++            except Exception: pass          # static face: already Regular, nothing to pin
++        _CJKF[k] = f
++    return _CJKF[k]
+ def rle(values):
+     out = bytearray(); i = 0; n = len(values)
+     while i < n:
+@@ -71,10 +99,11 @@
+     """exact cmap membership (cached); PIL .notdef probe only on hosts without fontTools."""
+     p = cjk_font_path(); cm = _cmap(p)
+     if cm is not None: return ord(ch) in cm
+-    return has_glyph(font(p, size), ch)
++    return has_glyph(cjk_font(size), ch)
+ def cjk_face(size, ch):
+-    """CJK face at the nominal design size; a character the face does not cover is a hard error (no silent box)."""
+-    fn = font(cjk_font_path(), size)
++    """CJK face at the nominal design size, pinned to cjk_wght(); a character the face does not cover is a
++    hard error (no silent box)."""
++    fn = cjk_font(size)
+     if not ch.isspace() and not cjk_has_glyph(ch, size):
+         raise RuntimeError('CJK font %r has no glyph for U+%04X %r: extend the font or drop that translation. '
+                            'Refusing to write a .notdef/empty glyph into NOVALANG.BIN.' % (cjk_font_path(), ord(ch), ch))
+--- a/port/gx9/cjk/verify_glyphs.py
++++ b/port/gx9/cjk/verify_glyphs.py
+@@ -28,6 +28,26 @@
+     if not os.path.isfile(p): sys.exit('CJK font not found: %r' % p)
+     return p
+ 
++# T141b: the CJK face must be pinned to the same weight mklang.py rasterises with.  NotoSansSC-VF.ttf's
++# fvar wght axis defaults to 100 (Thin); leaving it there is the 2026-12-10 regression.  The shipped value
++# is 300 (Light): Regular (400) is the design weight but its block is 68,288 B, over i18n_pack.c's 64 KiB
++# buffer.  Kept independent of fontlib.py on purpose: this verifier re-implements the raster so it can
++# catch a wrong weight.
++WGHT_DEFAULT = 300
++def cjk_weight():
++    v = os.environ.get('NOVA_CJK_WGHT')
++    return int(v) if v else WGHT_DEFAULT
++_WF = {}
++def cjk_face(size):
++    if size not in _WF:
++        f = ImageFont.truetype(cjk_path(), size)
++        w = cjk_weight()
++        if w:
++            try: f.set_variation_by_axes([w])
++            except Exception: pass              # a static face is already Regular
++        _WF[size] = f
++    return _WF[size]
++
+ def is_cjk(ch):
+     c = ord(ch)
+     return (0x3000 <= c <= 0x303f or 0x3400 <= c <= 0x4dbf or 0x4e00 <= c <= 0x9fff
+@@ -100,7 +120,7 @@
+ def raster_barlow(size, file, ch):
+     f0 = ImageFont.truetype(os.path.join(HERE, 'fonts', file), size)
+     if is_cjk(ch):
+-        f = ImageFont.truetype(cjk_path(), size)
++        f = cjk_face(size)
+         yo = f0.getmetrics()[0] - f.getmetrics()[0]              # Barlow ascent baseline
+     else:
+         f = f0; yo = 0
+@@ -112,7 +132,7 @@
+     return [round(v * 15 / 255) for v in im.tobytes()], bb[0], bb[1] + yo, w, h, adv16
+ 
+ def raster_s9(size, xscale, track16, ch):
+-    f = ImageFont.truetype(cjk_path(), size * 4)                 # s9_font(): 4x layout
++    f = cjk_face(size * 4)                                       # s9_font(): 4x layout
+     adv16 = round(f.getlength(ch) / 4 * xscale * 16) + track16
+     bb = f.getbbox(ch)
+     if bb is None or bb[2] <= bb[0] or bb[3] <= bb[1]: return [], 0, 0, 0, 0, adv16
+@@ -130,6 +150,8 @@
+     outj = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(path)), 'verify-glyphs.json')
+     d, dirs = parse(path)
+     print('NLNG v1, %d language block(s): %s' % (len(dirs), ', '.join('%s(%s,%d B)' % (x['code'], x['name'], x['size']) for x in dirs)))
++    print('CJK face %s pinned to wght=%d (the VF fvar default is 100 = Thin, which was the regression)'
++          % (cjk_path(), cjk_weight()))
+     zh = [x for x in dirs if x['code'] == 'zh']
+     if not zh: raise SystemExit('no zh block')
+     blk = parse_block(d, zh[0]['off'], zh[0]['size'])
+@@ -142,7 +164,12 @@
+         line = raw.rstrip('\n')
+         if line and not line.startswith('#'): en.append(line.replace('\\n', '\n'))
+     en_ids = {fnv(s): s for s in en}
+-    if len(en_ids) != len(en): raise SystemExit('duplicate English strings in en.txt')
++    if len(en_ids) != len(en):
++        # A repeated line is harmless: the id is a hash of the text, so both copies map to the same entry.
++        # en.txt carries "Live LUT" twice (it was appended for the navv5 LUT page); the strict check used to
++        # abort the whole verification on that, so report it and continue instead.
++        dups = sorted({s for s in en if en.count(s) > 1})
++        print('note: %d duplicate English line(s), same id, harmless: %r' % (len(en) - len(en_ids), dups))
+     texts = {}
+     for sid, off in blk['ents']:
+         end = blk['pool'].find(b'\0', off)
+@@ -224,7 +251,8 @@
+             print('  %s  %s' % (ch, '  '.join(row)))
+     print('sample characters printed: %d' % printed)
+     summary = dict(block=zh[0]['size'], strings=blk['nstr'], packs=detail, glyphs_total=total,
+-                   comparisons=total, mismatches=diffs, rle_roundtrip=rt_good, sample=sample, font=cjk_path())
++                   comparisons=total, mismatches=diffs, rle_roundtrip=rt_good, sample=sample, font=cjk_path(),
++                   cjk_wght=cjk_weight())
+     open(outj, 'w', encoding='utf-8').write(json.dumps(summary, ensure_ascii=False, indent=1) + '\n')
+     print('\nTOTAL glyph comparisons %d, mismatches %d -> %s' % (total, diffs, 'ALL EQUAL' if diffs == 0 else 'FAILED'))
+     print('RLE round-trip %d/%d bytes identical' % (rt_good, total))

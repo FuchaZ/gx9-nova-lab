@@ -1,0 +1,218 @@
+payload  out/navv4.bin (255,552 B)
+pack     out\NOVALANG.BIN
+ui_page=0x00AAD62C  ui_sub=0x00AAD630  key block 0x062191A8
+
+P1: the 12-page model behind the 7-entry rail -- titles, row counts, distinct pictures
+  [PASS] PAGE=0: entry finished without fault
+  [PASS] PAGE=0 opens data page 0 (LUT)  (0)
+  [PASS] PAGE=0: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=0: ui=LUT rows=2  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=0: rows=2  (2)
+  [PASS] PAGE=0: frame == its own PAGE=0 composition
+  [PASS] PAGE=1: entry finished without fault
+  [PASS] PAGE=1 opens data page 1 (Interface)  (1)
+  [PASS] PAGE=1: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=1: ui=Interface rows=4  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=1: rows=4  (4)
+  [PASS] PAGE=1: frame == its own PAGE=1 composition
+  [PASS] PAGE=2: entry finished without fault
+  [PASS] PAGE=2 opens data page 2 (Image Quality)  (2)
+  [PASS] PAGE=2: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=2: ui=Image Quality rows=1  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=2: rows=1  (1)
+  [PASS] PAGE=2: frame == its own PAGE=2 composition
+  [PASS] PAGE=3: entry finished without fault
+  [PASS] PAGE=3 opens data page 3 (Video)  (3)
+  [PASS] PAGE=3: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=3: ui=Video rows=8  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=3: rows=8  (8)
+  [PASS] PAGE=3: frame == its own PAGE=3 composition
+  [PASS] PAGE=4: entry finished without fault
+  [PASS] PAGE=4 opens data page 11 (Colour)  (11)
+  [PASS] PAGE=4: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=4: ui=Colour rows=2  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=4: rows=2  (2)
+  [PASS] PAGE=4: frame == its own PAGE=4 composition
+  [PASS] PAGE=5: entry finished without fault
+  [PASS] PAGE=5 opens data page 9 (Tools)  (9)
+  [PASS] PAGE=5: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=5: ui=Tools rows=2  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=5: rows=2  (2)
+  [PASS] PAGE=5: frame == its own PAGE=5 composition
+  [PASS] PAGE=6: entry finished without fault
+  [PASS] PAGE=6 opens data page 10 (About)  (10)
+  [PASS] PAGE=6: pages=7 (the L1 rail)  (7)
+  [PASS] PAGE=6: ui=About rows=1  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] PAGE=6: rows=1  (1)
+  [PASS] PAGE=6: frame == its own PAGE=6 composition
+  [PASS] all 7 rail entries draw different pictures
+
+P2: the L1 rail walks LUT -> ... -> About, every frame equal to an independent oracle
+  [PASS] rail run: entry finished without fault
+  [PASS] starts on LUT == the PAGE=0 oracle
+  [PASS] DOWN to rail 1: no fault
+  [PASS] DOWN 1: data page 1 (Interface)  (1)
+  [PASS] rail 1: frame == the independent PAGE=1 composition
+  [PASS] DOWN to rail 2: no fault
+  [PASS] DOWN 2: data page 2 (Image Quality)  (2)
+  [PASS] rail 2: frame == the independent PAGE=2 composition
+  [PASS] DOWN to rail 3: no fault
+  [PASS] DOWN 3: data page 3 (Video)  (3)
+  [PASS] rail 3: frame == the independent PAGE=3 composition
+  [PASS] DOWN to rail 4: no fault
+  [PASS] DOWN 4: data page 11 (Colour)  (11)
+  [PASS] rail 4: frame == the independent PAGE=4 composition
+  [PASS] DOWN to rail 5: no fault
+  [PASS] DOWN 5: data page 9 (Tools)  (9)
+  [PASS] rail 5: frame == the independent PAGE=5 composition
+  [PASS] DOWN to rail 6: no fault
+  [PASS] DOWN 6: data page 10 (About)  (10)
+  [PASS] rail 6: frame == the independent PAGE=6 composition
+  [PASS] six DOWNs land on About (data page 10)  (10)
+  [PASS] a seventh DOWN clamps: About stays, no repaint
+  [PASS] UP on LUT clamps (does NOT wrap to About)
+  [PASS] UP -> rail 5 (data page 9)  (9)
+  [PASS] rail 5: frame == the oracle
+  [PASS] UP -> rail 4 (data page 11)  (11)
+  [PASS] rail 4: frame == the oracle
+  [PASS] UP -> rail 3 (data page 3)  (3)
+  [PASS] rail 3: frame == the oracle
+  [PASS] UP -> rail 2 (data page 2)  (2)
+  [PASS] rail 2: frame == the oracle
+  [PASS] UP -> rail 1 (data page 1)  (1)
+  [PASS] rail 1: frame == the oracle
+  [PASS] UP -> rail 0 (data page 0)  (0)
+  [PASS] rail 0: frame == the oracle
+  [PASS] after six UPs the frame is byte-identical to the first LUT frame
+  [PASS] pagesw counts the six DOWNs and the six UPs (12 real rail moves)  (12)
+  [PASS] the release log names page=0 pages=7  (0/7)
+
+P3: ordinary pages' L2 row groups -- switch group without leaving the page, rows may skip
+  [PASS] Interface stays page 1 while its L2 group changes  (1)
+  [PASS] L2 DOWN moved the group to 1 (Display)  (1)
+  [PASS] the new group lands on its own first DATA row (2)  (2)
+  [PASS] DOWN in L2 clamps at the last group
+  [PASS] subsw counts the one group switch  (1)
+  [PASS] Interface keeps its four model rows (the group only selects a subset)  (4)
+  [PASS] Video group 0: page stays 3  (3)
+  [PASS] Video group 0 selected  (0)
+  [PASS] Video group 0: the page still reports its 8 rows  (8)
+  [PASS] Video group 1: page stays 3  (3)
+  [PASS] Video group 1 selected  (1)
+  [PASS] Video group 1: the page still reports its 8 rows  (8)
+  [PASS] Video group 2: page stays 3  (3)
+  [PASS] Video group 2 selected  (2)
+  [PASS] Video group 2: the page still reports its 8 rows  (8)
+  [PASS] Video group 3: page stays 3  (3)
+  [PASS] Video group 3 selected  (3)
+  [PASS] Video group 3: the page still reports its 8 rows  (8)
+  [PASS] Recording starts on data row 0  (0)
+  [PASS] DOWN inside Recording lands on data row 4, not 1  (4)
+  [PASS] the next DOWN lands on data row 7  (7)
+  [PASS] DOWN at the group's end clamps (no row 8)  (7)
+  [PASS] Effects' one row is data row 5  (5)
+  [PASS] a clamped move in a one-row group repaints nothing
+
+P4: the Colour group -- five sub-pages behind one L1 entry, own rows, own selections
+  [PASS] Colour entry finished without fault
+  [PASS] the Colour rail entry is data page 11  (11)
+  [PASS] it opens on sub-page 0 (Overlays)  (0)
+  [PASS] ui=Colour rows=2 (Overlays' two rows)  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=0 pixu=0 kf=0 kfg=0 kfmask=0x000014F8 kf)
+  [PASS] L2 DOWN selects sub-page 1 (Looks)  (1)
+  [PASS] page= stays 11 while the sub-page changes  (11)
+  [PASS] L2 DOWN selects sub-page 2 (Tone tuner)  (2)
+  [PASS] page= stays 11 while the sub-page changes  (11)
+  [PASS] L2 DOWN selects sub-page 3 (Colour mixer)  (3)
+  [PASS] page= stays 11 while the sub-page changes  (11)
+  [PASS] L2 DOWN selects sub-page 4 (Hue per colour)  (4)
+  [PASS] page= stays 11 while the sub-page changes  (11)
+  [PASS] all five sub-pages draw different pictures
+  [PASS] L2 DOWN clamps at Hue per colour (sub 4)  (4)
+  [PASS] four UPs return to Overlays (sub 0)  (0)
+  [PASS] Hue: sub 4, row 1  (4/1)
+  [PASS] UP in L2 selects Mix (sub 3)  (3)
+  [PASS] Mix has its OWN first row (0), not Hue's row 1  (0)
+  [PASS] leaving the group with L1 DOWN lands on Tools (page 9)  (9)
+  [PASS] returning to Colour remembers sub-page 3 (Mix)  (11/3)
+  [PASS] subsw counts the four DOWNs and the one UP  (5)
+
+P5: Interface row 3 recolours the page; the oracle is a card with ACCENT=v
+  [PASS] the four ACCENT values draw four different pages
+  [PASS] the default card starts at accent 0  (0)
+  [PASS] the unedited page == the ACCENT=0 oracle, byte for byte
+  [PASS] SET cycles the accent to 1  (1)
+  [PASS] accent 1: the frame == the ACCENT=1 oracle (the dirty LED aside)  (0 px outside the LED)
+  [PASS] SET cycles the accent to 2  (2)
+  [PASS] accent 2: the frame == the ACCENT=2 oracle (the dirty LED aside)  (0 px outside the LED)
+  [PASS] SET cycles the accent to 3  (3)
+  [PASS] accent 3: the frame == the ACCENT=3 oracle (the dirty LED aside)  (0 px outside the LED)
+  [PASS] SET cycles the accent to 0  (0)
+  [PASS] accent 0: the frame == the ACCENT=0 oracle (the dirty LED aside)  (0 px outside the LED)
+  [PASS] BACK released the hold  (egl=2)
+
+P6: the card language pack translates every title, label, group and sub-page title
+  [PASS] the pack carries glyphs  ({'F_XS': 129, 'F_SM': 66, 'F_MD': 8, 'F_LG': 34, 'F_ROW': 151})
+  [PASS] every model string has a translation and every glyph it is drawn with  ([])
+  [PASS] rail 0 (LUT): the pack changes the picture
+  [PASS] rail 0: the logged text-width sum changed  (1753 vs 2002)
+  [PASS] rail 0: title 'LUT' stays verbatim (its band is not repainted)
+  [PASS] rail 0 row slot 0 label band redrawn  (1050)
+  [PASS] rail 0 row slot 1 label band redrawn  (1049)
+  [PASS] rail 1 (Interface): the pack changes the picture
+  [PASS] rail 1: the logged text-width sum changed  (1375 vs 2356)
+  [PASS] rail 1: the title band is redrawn in Chinese
+  [PASS] rail 1 row slot 0 label band redrawn  (1788)
+  [PASS] rail 1 row slot 1 label band redrawn  (1393)
+  [PASS] rail 2 (Image Quality): the pack changes the picture
+  [PASS] rail 2: the logged text-width sum changed  (1804 vs 1914)
+  [PASS] rail 2: the title band is redrawn in Chinese
+  [PASS] rail 2 row slot 0 label band redrawn  (2614)
+  [PASS] rail 3 (Video): the pack changes the picture
+  [PASS] rail 3: the logged text-width sum changed  (3122 vs 3670)
+  [PASS] rail 3: the title band is redrawn in Chinese
+  [PASS] rail 3 row slot 0 label band redrawn  (2805)
+  [PASS] rail 3 row slot 1 label band redrawn  (472)
+  [PASS] rail 3 row slot 2 label band redrawn  (2639)
+  [PASS] rail 4 (Colour): the pack changes the picture
+  [PASS] rail 4: the logged text-width sum changed  (1001 vs 1138)
+  [PASS] rail 4: the title band is redrawn in Chinese
+  [PASS] rail 4 row slot 0 label band redrawn  (1823)
+  [PASS] rail 4 row slot 1 label band redrawn  (1253)
+  [PASS] rail 5 (Tools): the pack changes the picture
+  [PASS] rail 5: the logged text-width sum changed  (2400 vs 2710)
+  [PASS] rail 5: the title band is redrawn in Chinese
+  [PASS] rail 5 row slot 0 label band redrawn  (1469)
+  [PASS] rail 5 row slot 1 label band redrawn  (4032)
+  [PASS] rail 6 (About): the pack changes the picture
+  [PASS] rail 6: the logged text-width sum changed  (663 vs 781)
+  [PASS] rail 6: the title band is redrawn in Chinese
+  [PASS] rail 6 row slot 0 label band redrawn  (1012)
+  [PASS] sub 0 (Overlays): the pack changes the picture
+  [PASS] sub 0: the text-width sum changed  (1001 vs 1138)
+  [PASS] sub 1 (Looks): the pack changes the picture
+  [PASS] sub 1: the text-width sum changed  (4846 vs 5017)
+  [PASS] sub 2 (Tone tuner): the pack changes the picture
+  [PASS] sub 2: the text-width sum changed  (3220 vs 3515)
+  [PASS] sub 3 (Colour mixer): the pack changes the picture
+  [PASS] sub 3: the text-width sum changed  (3347 vs 3574)
+  [PASS] sub 4 (Hue per colour): the pack changes the picture
+  [PASS] sub 4: the text-width sum changed  (4628 vs 4855)
+
+P7: the LUT page is the two-row entry page; an 8-row child scrolls and clamps
+  [PASS] the menu opens on ui=LUT rows=2  (NOVA-GX9 NOVANAV-ACTIVATE v2 gxld=0x0003E640 seal=1 when=install verdict=HOOKED why=0x00000000 pix=0 pixz=0 pixo=0 pixa=)
+  [PASS] no NOVALUTS.BIN: lutn=0  (0)
+  [PASS] no pack: lutsel=0  (0)
+  [PASS] Colour mixer: sub 3, row 0  (3/0)
+  [PASS] DOWN reaches row 1  (1)
+  [PASS] DOWN reaches row 2  (2)
+  [PASS] DOWN reaches row 3  (3)
+  [PASS] DOWN reaches row 4  (4)
+  [PASS] DOWN reaches row 5  (5)
+  [PASS] DOWN reaches row 6  (6)
+  [PASS] DOWN reaches row 7  (7)
+  [PASS] DOWN on the last row clamps and repaints nothing
+  [PASS] the 7-row window scrolled exactly once  (1)
+  [PASS] the release log still names the group page and the child's 8 rows  (11/8)
+
+198 checks, 0 failed  (65.9s)
+EXIT=0

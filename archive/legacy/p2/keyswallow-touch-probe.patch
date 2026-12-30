@@ -1,0 +1,166 @@
+From: Reasonix <reasonix@local>
+Subject: [PATCH] keyswallow: read-only touch-site probe + a signature that survives a rebuild
+
+Two things, both confined to keyswallow.{c,h}:
+
+1. THE 0x43 BUG.  The touch signature decided to patch on
+       KSW_TOUCH_SIG3 = 0xF0064604
+   whose third halfword 0xF006 is the FIRST HALFWORD of `bl 0x041FF84A` at 0x041F8A94.
+   A Thumb-2 BL keeps imm10 in that halfword: off = 0x6DB2, imm10 = (off>>12)&0x3FF = 6.
+   off lives at 0x6DB2 inside the 0x6000 window, so the callee moving +590 bytes flips
+   imm10 to 7, the halfword to 0xF007, and the check fails -- although the constructor
+   itself is byte-identical.  The callee is an 8-byte global accessor
+   (ldr r0,[pc,#0xc] / ldr r0,[r0,#4] / bx lr), exactly what a rebuild relocates.
+   => the camera's 0x43 is this, not "a different firmware generation".
+
+   The decision now uses only parts a rebuild does not move:
+       entry     0x4FF7E92D  push.w {r0,r1,r2,r4-r8,sb,sl,fp,lr}
+       +4        0x46162500  movs r5,#0 ; mov r6,r2
+       identity  0x0102EBA9  sub.w r1,sb,r2 (bytes a9 eb 02 01), SEARCHED over the first
+                             0x40 bytes, because the analysed copy sits at +0x1A and a
+                             rebuild may shift it
+   KSW_TOUCH_SIG3 is still read, but only into the log (kswtsig bit2).  Fail-closed is
+   unchanged: if the entry bytes disagree we still patch nothing.
+
+2. THE PROBE.  On a signature failure install() now captures 32 bytes around
+   0x041F8A8A (8 words, 4-byte aligned base 0x041F8A7C) for the card log.  It is a
+   plain read of ordinary RAM: capture_tsig() has no store, is called only from the
+   failure branch, and the success path captures nothing.  The next flight then says
+   whether only the bl moved (w0/w1 good, kswtsig=4) or the function changed (bit0/1).
+   New accessors: keyswallow_tsig_why(), keyswallow_tsig(i), keyswallow_tsig_stable().
+
+NOT touched: the key site 0x041B4EE4 and its three-word signature (verified on the
+camera), poke_and_check(), release(), the mask/latch reads, and every other file.
+
+Offline evidence: test_keyswallow.py 29/29 PASS with this header; verify_touch_sig.py
+V1..V5 PASS (old signature fails / new one passes on a simulated callee move); the file
+builds clean for armv7a-none-eabi.
+
+--- a/port/gx9/navv4/keyswallow.h
++++ b/port/gx9/navv4/keyswallow.h
+@@ -183,4 +183,26 @@
+  * success arm ran: with the publisher muted this must read 0, never a stuck "event pending". */
+ unsigned keyswallow_latch(void);
+ 
++/* ---------------------------------------------------------------------------
++ * READ-ONLY probe of the touch site (added for the 0x43 diagnosis)
++ * ---------------------------------------------------------------------------
++ * When SWALLOW asks for the touch bit and the stable signature does not match, install() captures
++ * the 32 bytes around 0x041F8A8A so the card log can carry the REAL firmware bytes back
++ * (kswtsig=/kswt0..7).  This is a plain read of ordinary RAM: not one byte is written to the site,
++ * and the capture happens on the failure path only (a successful match captures nothing).
++ *
++ * Why it is worth the log space: KSW_TOUCH_SIG3 embeds the first halfword of a `bl`
++ * (0x041F8A94 -> 0x041FF84A).  A Thumb-2 BL keeps imm10 in that halfword, so the callee moving by
++ * more than ~590 bytes makes the signature stop matching even though the constructor itself is
++ * byte-identical -- which is exactly what a rebuilt firmware does.  The dump tells us, on the next
++ * flight, whether the entry bytes still agree (=> only the bl moved) or the function changed.
++ */
++#define KSW_TSIG_WORDS  8u              /* 8 words = 32 bytes, 4-byte aligned, around the site */
++unsigned keyswallow_tsig_why(void);     /* bit0 = entry word bad, bit1 = +4 bad, bit2 = +8 bad  */
++unsigned keyswallow_tsig(unsigned i);   /* i = 0..7 -> the captured words (0 when never captured) */
++/* 1: the touch decision uses the STABLE parts (entry + neighbour + an in-window identity scan)
++ * instead of the bl-bearing word.  0 is never returned by this build (kept so the log can show a
++ * future build that reverts to the fragile check). */
++unsigned keyswallow_tsig_stable(void);
++
+ #endif /* KEYSWALLOW_H */
+--- a/port/gx9/navv4/keyswallow.c
++++ b/port/gx9/navv4/keyswallow.c
+@@ -61,6 +61,63 @@
+     return 0u;
+ }
+ 
++/* ---- READ-ONLY touch-site probe and its STABLE signature --------------------
++ *
++ * Why the old check failed on the camera (status 0x43): KSW_TOUCH_SIG3 = 0xF0064604 is
++ *     [04 46]   mov r4, r0
++ *     [06 f0]   the FIRST HALFWORD of `bl 0x041FF84A`
++ * and a Thumb-2 BL keeps imm10 in that halfword.  In the analysed image the call site is
++ * 0x041F8A94 and off = 0x6DB2, so imm10 = (off >> 12) & 0x3FF = 6 and h1 = 0xF006: matching.
++ * off sits at 0x6DB2 inside the 0x6000 window, so moving the callee by only +590 bytes flips
++ * imm10 to 7, h1 to 0xF007 and the signature stops matching -- even though the constructor
++ * itself is byte-identical.  The callee is an 8-byte global accessor
++ * (0x041FF84A: ldr r0,[pc,#0xc] / ldr r0,[r0,#4] / bx lr), exactly what a rebuild relocates.
++ * So the bl-bearing word must NOT decide whether we patch.
++ *
++ * The decision now rests on three parts a rebuild does not move:
++ *   entry     0x4FF7E92D  push.w {r0,r1,r2,r4-r8,sb,sl,fp,lr}  (the register list)
++ *   +4        0x46162500  movs r5,#0 ; mov r6,r2
++ *   identity  0xA9EB0201  sub.w r1, sb, r2  -- searched over the first 0x40 bytes, because the
++ *                                           analysed copy sits at +0x1A and a rebuild may shift it
++ * All three are branch-free and contain no PC-relative load.  KSW_TOUCH_SIG3 is still READ, but
++ * only for the log (kswtsig bit2), never for the decision.
++ */
++#define KSW_TOUCH_ID_A 0x0102EBA9u      /* sub.w r1, sb, r2 (bytes a9 eb 02 01) */
++
++static u32 touch_site_ok(void)
++{
++    u32 a, w;
++    if (!in_window(KSW_TOUCH_SITE)) return 0u;
++    if (p_peek32(KSW_TOUCH_SITE) != KSW_TOUCH_ORIG) return 0u;
++    if (p_peek32(KSW_TOUCH_SITE + 4u) != KSW_TOUCH_SIG2) return 0u;
++    for (a = 0; a < 0x40u; a += 2u) {          /* halfword steps: a 32-bit insn may straddle */
++        w = (u32)p_peek16(KSW_TOUCH_SITE + a) | ((u32)p_peek16(KSW_TOUCH_SITE + a + 2u) << 16);
++        if (w == KSW_TOUCH_ID_A) return 1u;
++    }
++    return 0u;
++}
++
++static u32 t_sig[KSW_TSIG_WORDS];
++static u32 t_sig_why;
++
++/* Capture 32 bytes around the site for the card log.  READ ONLY: the site is never written here,
++ * and this runs on the signature-failure path only.  The base is rounded up to a word boundary
++ * because p_peek32 is a word load and an unaligned one would fault on this core. */
++static void capture_tsig(void)
++{
++    u32 i;
++    u32 base = (KSW_TOUCH_SITE - 16u + 3u) & ~3u;          /* 0x041F8A7C */
++    t_sig_why = 0u;
++    if (p_peek32(KSW_TOUCH_SITE) != KSW_TOUCH_ORIG) t_sig_why |= 1u;
++    if (p_peek32(KSW_TOUCH_SITE + 4u) != KSW_TOUCH_SIG2) t_sig_why |= 2u;
++    if (p_peek32(KSW_TOUCH_SITE + 8u) != KSW_TOUCH_SIG3) t_sig_why |= 4u;
++    if (!in_window(base)) {
++        for (i = 0; i < KSW_TSIG_WORDS; i++) t_sig[i] = 0xFFFFFFFFu;
++        return;
++    }
++    for (i = 0; i < KSW_TSIG_WORDS; i++) t_sig[i] = p_peek32(base + i * 4u);
++}
++
+ /* "the firmware has nothing left to publish" -- READ ONLY.
+  * This mirrors the decision 0x041B4F22 makes for the key task (any nonzero code word at +4/+8/+0xc
+  * of the record = something to publish) plus the mask itself.  It is a copy of the predicate, not a
+@@ -109,8 +166,9 @@
+     if (what & KSW_TOUCH) {
+         if (p_peek32(KSW_TOUCH_SITE) == KSW_TOUCH_PATCH) {
+             g.bits |= KSW_TOUCH;                 /* already ours */
+-        } else if (!site_ok(KSW_TOUCH_SITE, KSW_TOUCH_ORIG, KSW_TOUCH_SIG2)
+-            || p_peek32(KSW_TOUCH_SITE + 8u) != KSW_TOUCH_SIG3) {
++        } else if (!touch_site_ok()) {
++            /* stable signature failed: capture the real bytes for the card log, write nothing */
++            capture_tsig();
+             if (st == KSW_OK) st = KSW_WHY_TOUCH_SIG;
+         } else if (!poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_PATCH)) {
+             (void)poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_ORIG);
+@@ -192,3 +250,20 @@
+     if (!g.bits) return g.latch;            /* not armed: never touch the address */
+     return in_window(KSW_KEY_LATCH) ? p_peek32(KSW_KEY_LATCH) : g.latch;
+ }
++
++/* the probe's verdict: which of the three checked words disagreed (bit0/w0, bit1/+4, bit2/+8).
++ * Read-only and log-only; 0 also means "no capture happened". */
++unsigned keyswallow_tsig_why(void)
++{
++    return t_sig_why;
++}
++
++unsigned keyswallow_tsig(unsigned i)
++{
++    return (i < KSW_TSIG_WORDS) ? t_sig[i] : 0u;
++}
++
++unsigned keyswallow_tsig_stable(void)
++{
++    return 1u;                              /* this build decides on the stable parts only */
++}

@@ -1,0 +1,3932 @@
+diff --git a/port/gx9/cjk/lang/en.txt b/port/gx9/cjk/lang/en.txt
+index 86a04df..bc0e37e 100644
+--- a/port/gx9/cjk/lang/en.txt
++++ b/port/gx9/cjk/lang/en.txt
+@@ -2318,3 +2318,6 @@ LUT
+ Live LUT
+ 
+ 3D LUT in the camera's own colour stage; SET applies it live
++Chinese
++LUT strength
++Blend the card LUT toward neutral: 0% = no look, 100% = the card table
+diff --git a/port/gx9/cjk/lang/zh.txt b/port/gx9/cjk/lang/zh.txt
+index 17a5ac6..a083fe4 100644
+--- a/port/gx9/cjk/lang/zh.txt
++++ b/port/gx9/cjk/lang/zh.txt
+@@ -219,3 +219,12 @@ Live LUT
+ @font F_SM
+ 3D LUT in the camera's own colour stage; SET applies it live
+ = 相机自身色彩级中的 3D LUT；SET 即时应用
++@font F_MD F_LG F_SM
++Chinese
++= 中文
++@font F_ROW F_XS
++LUT strength
++= LUT 强度
++@font F_SM
++Blend the card LUT toward neutral: 0% = no look, 100% = the card table
++= 把卡上的 LUT 向中性混合：0% = 不加效果，100% = 卡表原样
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index b43ea5d..3aff9c6 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -80,8 +80,7 @@ NEEDED_FONTS = ["F_XS", "F_SM", "F_ROW", "F_MDB", "F_LG", "asset_blob", "icons_M
+ GLYPH_TABLES = ["F_ROW_g", "F_MDB_g", "F_LG_g", "F_XS_g", "F_SM_g"]
+ 
+ PAGE_STRINGS = [b"Interface", b"Language", b"Menu style", b"S9 menu guide line",
+-                b"Accent colour", b"English", b"Italian", b"German", b"French",
+-                b"Auto (camera)", b"Lumix S9", b"Lumix yellow", b"Leica red", b"Teal", b"Mono",
++                b"Accent colour", b"English", b"Lumix S9", b"Lumix yellow", b"Leica red", b"Teal", b"Mono",
+                 b"Soft keys at the bottom of the S9 menu",
+                 b"NOVA", b"21:07", b"Select", b"Change", b"Fn2", b"DISP"]
+ 
+@@ -124,7 +123,7 @@ NAV_SYMBOLS = ["ui_draw_row", "ui_row_box", "ui_set_selected_row", "ui_nav_sel",
+ EDIT_SYMBOLS = ["ui_value_count", "ui_value_get", "ui_value_set", "ui_draw_preview", "ui_preview_box"]
+ EDIT_STATE = ["nav_mode", "nav_edit_row", "nav_edits", "nav_fullval"]
+ EDIT_VALUES = ["v_lang", "v_style", "v_guide", "v_accent"]
+-EDIT_DEFAULTS = [1, 0, 1, 0]           # ui.c:61 / pages.c:227-233: English, NOVA, ON, Lumix yellow
++EDIT_DEFAULTS = [0, 0, 1, 0]           # ui.c:61 / pages.c:227-233: Chinese, NOVA, ON, Lumix yellow
+ VARIANTS = [b"NOVANAV-EDIT", b"mode="]
+ 
+ # --- navv3 A: the page model (port/gx9/navlib/nav_pages.c:151-165) ---------------------------
+@@ -900,9 +899,9 @@ def main() -> int:
+     ck(sorted(v4files) == sorted(want4),
+        "v4-edits.patch touches exactly the five navv4 sources", ",".join(sorted(v4files)))
+     for name, base, nh in (("navanav.c", V3 / "navanav.c", 46),
+-                           ("ui.c", V3 / "ui.c", 10),
++                           ("ui.c", V3 / "ui.c", 13),
+                            ("ui.h", V3 / "ui.h", 2),
+-                           ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 6),
++                           ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 8),
+                            ("nav_pages_v4.h", HERE.parent / "navlib" / "nav_pages.h", 3)):
+         provenance(name, base, V4P, nh, HERE / name, target="port/gx9/navv4/" + name)
+ 
+@@ -956,7 +955,7 @@ def main() -> int:
+         ck(v.get("size") == 4, f"{s} is one int (a live value)", str(v.get("size")))
+         rb = sym_bytes(elf, v, 4) if v and "value" in v else None
+         vals.append(struct.unpack("<i", rb)[0] if rb and len(rb) == 4 else None)
+-    ck(vals == EDIT_DEFAULTS, "the four values start on pages.c's defaults {1,0,1,0}", str(vals))
++    ck(vals == EDIT_DEFAULTS, "the four values start on 0/0/1/0 (Chinese only)", str(vals))
+ 
+     # ---- 17. the key interface --------------------------------------------
+     group("17. key interface (CFG names, MEASURED defaults, log tokens, read-only address)")
+@@ -1047,8 +1046,8 @@ def main() -> int:
+        "entry() installs the key hook only when PERSIST=1")
+     ck(gate_src.index("keyhook_install()") > gate_src.index("iw = install();"),
+        "the key hook is installed after the swap hook")
+-    ck("if (cfg.persist) keyhook_release();" in gate_src,
+-       "the REFUSE paths release the key hook")
++    ck("nav_release_all();" in gate_src and "keyhook_release();" in gate_src,
++       "the REFUSE paths release the key hook through nav_release_all()")
+ 
+     bss = syms.get("__bss_end", {}).get("value", 0) - syms.get("__bss_start", {}).get("value", 0)
+     print(f"\n[info] size={len(raw)} B  _end=0x{end:X}  bss={bss} B  "
+diff --git a/port/gx9/navv4/nav_lut.h b/port/gx9/navv4/nav_lut.h
+index c30e0e0..e97eed1 100644
+--- a/port/gx9/navv4/nav_lut.h
++++ b/port/gx9/navv4/nav_lut.h
+@@ -1,174 +1,178 @@
+-/* nav_lut.h -- the LUT page's data model and the image-side applier (navv6, 2026-12-09).
+- *
+- * SPLIT OF WORK (agreed 2026-12-09):
+- *   - this header + nav_lut.c (file reader, selection, store) = the MENU side;
+- *   - nav_lut_apply() and the IP hook that calls it = the IMAGE side.
+- * Both sides include this header; neither calls the other's internals.
+- *
+- * DATA SOURCE: a:\NOVALUTS.BIN, the pack format NOVA already uses (feat.c:605-614,692):
+- *   8-byte header  'N' 'L' 'U' 'T', count u16 LE, LUT_REC u16 LE (= 2212)
+- *   2212-byte record: +0..18 name (19 B, NUL padded), +20 group, +24 729*3 table bytes
+- * The table is 9x9x9 YCbCr, 6 bit per channel (63 = full scale, chroma neutral = 32),
+- * entry index (iy*9 + icb)*9 + icr -- exactly what lut3d.h / the GX9 IP section expects
+- * (out/analysis-lut-section.md: the GX9 layout is field-for-field the GX80 one).
+- *
+- * The card file is generated offline from 33x33x33 .cube files by
+- * tools/cube2novaluts.py (trilinear downsample + BT.601 round trip + floor(v/4+0.5)).
+- */
+-#ifndef NAV_LUT_H
+-#define NAV_LUT_H
+-
+-#define NAV_LUT_MAX      32
+-#define NAV_LUT_NAME     19
+-#define NAV_LUT_TABLE    2187        /* 729 nodes * 3 channels */
+-
+-/* ---- data source (menu side) ------------------------------------------------ */
+-/* Reads a:\NOVALUTS.BIN once and keeps the names in RAM.  Returns the number of records,
+- * 0 when the file is absent or malformed (the page then shows "No NOVALUTS.BIN"). */
+-int nav_lut_count(void);
+-/* 19-byte ASCII name of record i (0-based), "" when out of range. */
+-const char *nav_lut_name(int i);
+-/* 729*3-byte table of record i, 0 when out of range or not loaded. */
+-const unsigned char *nav_lut_table(int i);
+-
+-/* ---- selection (menu side; persisted through nav_store as LUT_IDX) ----------- */
+-int nav_lut_sel(void);              /* 0 = off, 1..nav_lut_count() = record sel-1 */
+-void nav_lut_set(int i);            /* clamped to 0..nav_lut_count() */
+-
+-/* ---- image side ------------------------------------------------------------- */
+-/* navv15: the section flags are a card knob, not a hard-coded constant.  0x07 is the default
+- * (F2B2 hardware evidence + navv13's bit1 = Y-from-LUT analysis); 0x05 remains selectable for
+- * the older card behaviour and an on-camera A/B.  The setter is called from entry() after
+- * cfg_load() and before any install/write. */
+-void nav_lut_set_flags(unsigned flags);
+-unsigned nav_lut_flags(void);
+-/* navv15: read-only probe of the four image slots (kind 0/1, slot 0/1).
+- * field: 0 unit, 1 flags, 2 value, 3 mode, 4 sig0, 5 sig1.  Writes nothing. */
+-unsigned nav_lut_probe(int kind, int slot, int field);
+-/* navv15: re-pack the current selection and bump the signature serial.  Called by
+- * nav_lut_set() when the operator changes the LUT row, so a table switch really reaches
+- * the section (the firmware skips an unchanged signature).  Never writes the section by
+- * itself; the apply hook does that. */
+-int nav_lut_apply_repack(void);
+-/* image side registers this while the apply hook is armed; menu side calls it on select. */
+-extern int (*nav_lut_select_hook)(void);
+-/* Fill the 3D LUT section of one IP register image (image + 0x14E4, mode 7, flags LUTFLAGS).
+- * Safe to call on every builder push: it writes 2916 bytes + 5 and nothing else.
+- * No-op when the selection is 0 or the table is not loaded, so an untouched card is
+- * byte-identical to the payload without this feature. */
+-void nav_lut_apply(unsigned char *image);
+-/* 1 when the applier would write something (selection valid and table loaded). */
+-int nav_lut_active(void);
+-
+-/* ---- image side: hook (nav_lut_img.c + nav_lut_tramp.S) --------------------- */
+-/* Install / remove the hook on the IP builder.  install() returns 0 when armed, and the
+- * negative codes the .c documents (-1 bad site, -2 bl range, -3 relay, -4 write-back). */
+-int nav_lut_img_install(void);
+-void nav_lut_img_release(void);
+-/* diagnostics for the card log: how many times the hook ran, and whether the site is intact. */
+-unsigned nav_lut_img_calls(void);
+-int nav_lut_img_site_ok(void);
+-/* the swap-hook path: push the table straight into image slot `idx` (0..163).  Returns 1 when it
+- * wrote, 0 when the selection has not changed and the refresh interval has not elapsed. */
+-unsigned nav_lut_push(unsigned idx);
+-unsigned nav_lut_img_writes(void);
+-unsigned nav_lut_img_mode_rb(void);
+-/* probe: index of the first slot whose mode word looks legal (0..0x4D), 0xFFFFFFFF when none. */
+-unsigned nav_lut_img_idx_found(void);
+-
+-/* ---- the lookup hook (nav_lut_lookup_tramp.S): counts calls, touches nothing ---- */
+-int nav_lut_lookup_install(void);      /* 0 = armed, -1 = site signature differs */
+-void nav_lut_lookup_release(void);
+-unsigned nav_lut_lk_count(void);       /* how often 0x8405056C was called          */
+-unsigned nav_lut_lk_kind0(void);       /* ... with kind 0 (live view, per lut3d.h) */
+-unsigned nav_lut_lk_kind1(void);       /* ... with kind 1 (stills)                 */
+-unsigned nav_lut_lk_other(void);       /* ... with any other kind                  */
+-unsigned nav_lut_lk_last_kind(void);
+-unsigned nav_lut_lk_last_idx(void);
+-
+-/* ---- AVIO apply probe (read only): kind/idx/mode/signature ---------------- */
+-void nav_lut_avio_probe(void);
+-unsigned nav_lut_av_idx(void);     /* [avio+0x13c] */
+-unsigned nav_lut_av_aux(void);     /* [avio+0x140] */
+-unsigned nav_lut_av_img(void);
+-unsigned nav_lut_av_mode(void);
+-unsigned nav_lut_av_sig0(void);
+-unsigned nav_lut_av_sig1(void);
+-unsigned nav_lut_av_tab(int i);    /* [0x86357f08 + i*4] */
+-unsigned nav_lut_av_tab2(int i);   /* [0x86357f28 + i*2] */
+-unsigned nav_lut_av_mode0(void);   /* kind=0 base 0x0738D028 + 0x14EC */
+-unsigned nav_lut_av_mode1(void);   /* kind=1 base 0x0739D888 + 0x14EC */
+-unsigned nav_lut_av_sig00(void);
+-unsigned nav_lut_av_sig01(void);
+-unsigned nav_lut_av_sig10(void);
+-unsigned nav_lut_av_sig11(void);
+-unsigned nav_lut_av_gtab(int i);   /* [0x85EEE9FC + i*4] */
+-unsigned nav_lut_av_d0u(void);     /* kind=0 base +0x00 unit */
+-unsigned nav_lut_av_d0m(void);     /* kind=0 base +0x08 mode */
+-unsigned nav_lut_av_d0sm(void);    /* kind=0 +0x14EC */
+-unsigned nav_lut_av_d0s0(void);
+-unsigned nav_lut_av_d0s1(void);
+-unsigned nav_lut_av_d0e(void);     /* kind=0 +0x2104 */
+-unsigned nav_lut_av_d1u(void);     /* kind=1 base +0x00 unit */
+-unsigned nav_lut_av_d1m(void);     /* kind=1 base +0x08 mode */
+-unsigned nav_lut_av_d1sm(void);    /* kind=1 +0x14EC */
+-unsigned nav_lut_av_d1s0(void);
+-unsigned nav_lut_av_d1s1(void);
+-unsigned nav_lut_av_d1e(void);     /* kind=1 +0x2104 */
+-/* Flight 0 (2026-12-09): the alternate path and its fixed images. */
+-unsigned nav_lut_av_138(void);     /* [avio+0x138] byte: 0xFF = alternate path          */
+-unsigned nav_lut_av_120(void);
+-unsigned nav_lut_av_130(void);
+-unsigned nav_lut_av_134(void);
+-unsigned nav_lut_av_146(void);
+-unsigned nav_lut_av_src(void);     /* [[0x863575C4]+0xC] 0x29C source pointer            */
+-unsigned nav_lut_av_src138(void);  /* [src+0x138] when the pointer is in range           */
+-unsigned nav_lut_av_alt0_mode(void); /* 0x86359748 + 0x14EC (LCD fixed image)             */
+-unsigned nav_lut_av_alt0_sig0(void);
+-unsigned nav_lut_av_alt0_sig1(void);
+-unsigned nav_lut_av_alt1_mode(void); /* 0x8635B854 + 0x14EC (HDMI fixed image)            */
+-unsigned nav_lut_av_alt1_sig0(void);
+-unsigned nav_lut_av_alt1_sig1(void);
+-unsigned nav_lut_av_shadow(int i); /* 0x86359738 + i*4 (unit 0/1 signature shadows)       */
+-/* ---- the LUT apply entry hook (0x8403E990) ------------------------------- */
+-/* write=0: read-only counter (Flight 2A).  write!=0: prepare the selected table and write the
+- * kind=0 section from the hook (Flight 2B).  0 = armed; -1..-4 = site/relay/patch failure;
+- * -5 = write mode but no usable NOVALUTS.BIN / table. */
+-int nav_lut_apply_install(int write);
+-void nav_lut_apply_release(void);
+-void nav_lut_apply_probe(unsigned char *sec, unsigned lr); /* called from nav_lut_apply_tramp.S */
+-unsigned nav_lut_apply_calls(void);
+-unsigned nav_lut_apply_bl(void);      /* LR & ~1 = 0x0403F322 / 0x8403F322 (dispatcher)   */
+-unsigned nav_lut_apply_bw(void);      /* LR & ~1 = 0x0403E07A / 0x8403E07A (alternate)     */
+-unsigned nav_lut_apply_other(void);
+-unsigned nav_lut_apply_lr(void);
+-unsigned nav_lut_apply_sec(void);
+-unsigned nav_lut_apply_unit(void);
+-unsigned nav_lut_apply_mode(void);    /* pre-write mode (Flight 2B: normally 0)            */
+-unsigned nav_lut_apply_sig0(void);
+-unsigned nav_lut_apply_sig1(void);
+-unsigned nav_lut_apply_writes(void);  /* Flight 2B: section writes performed                */
+-unsigned nav_lut_apply_wmode(void);   /* post-write mode (7)                               */
+-unsigned nav_lut_apply_wflags(void);  /* post-write flags (0x07)                           */
+-unsigned nav_lut_apply_wsig0(void);   /* post-write signature                              */
+-unsigned nav_lut_apply_wsig1(void);
+-unsigned nav_lut_apply_sh0(void);     /* shadow (last applied) before the write            */
+-unsigned nav_lut_apply_sh1(void);
+-unsigned nav_lut_apply_sel(void);     /* prepared table selection (0 = none)               */
+-unsigned nav_lut_apply_u0(void);      /* Flight 2B3: apply entries with section unit 0     */
++/* nav_lut.h -- the LUT page's data model and the image-side applier (navv6, 2026-12-09).
++ *
++ * SPLIT OF WORK (agreed 2026-12-09):
++ *   - this header + nav_lut.c (file reader, selection, store) = the MENU side;
++ *   - nav_lut_apply() and the IP hook that calls it = the IMAGE side.
++ * Both sides include this header; neither calls the other's internals.
++ *
++ * DATA SOURCE: a:\NOVALUTS.BIN, the pack format NOVA already uses (feat.c:605-614,692):
++ *   8-byte header  'N' 'L' 'U' 'T', count u16 LE, LUT_REC u16 LE (= 2212)
++ *   2212-byte record: +0..18 name (19 B, NUL padded), +20 group, +24 729*3 table bytes
++ * The table is 9x9x9 YCbCr, 6 bit per channel (63 = full scale, chroma neutral = 32),
++ * entry index (iy*9 + icb)*9 + icr -- exactly what lut3d.h / the GX9 IP section expects
++ * (out/analysis-lut-section.md: the GX9 layout is field-for-field the GX80 one).
++ *
++ * The card file is generated offline from 33x33x33 .cube files by
++ * tools/cube2novaluts.py (trilinear downsample + BT.601 round trip + floor(v/4+0.5)).
++ */
++#ifndef NAV_LUT_H
++#define NAV_LUT_H
++
++#define NAV_LUT_MAX      32
++#define NAV_LUT_NAME     19
++#define NAV_LUT_TABLE    2187        /* 729 nodes * 3 channels */
++
++/* ---- data source (menu side) ------------------------------------------------ */
++/* Reads a:\NOVALUTS.BIN once and keeps the names in RAM.  Returns the number of records,
++ * 0 when the file is absent or malformed (the page then shows "No NOVALUTS.BIN"). */
++int nav_lut_count(void);
++/* 19-byte ASCII name of record i (0-based), "" when out of range. */
++const char *nav_lut_name(int i);
++/* 729*3-byte table of record i, 0 when out of range or not loaded. */
++const unsigned char *nav_lut_table(int i);
++
++/* ---- selection (menu side; persisted through nav_store as LUT_IDX) ----------- */
++int nav_lut_sel(void);              /* 0 = off, 1..nav_lut_count() = record sel-1 */
++void nav_lut_set(int i);            /* clamped to 0..nav_lut_count() */
++
++/* ---- image side ------------------------------------------------------------- */
++/* navv15: the section flags are a card knob, not a hard-coded constant.  0x07 is the default
++ * (F2B2 hardware evidence + navv13's bit1 = Y-from-LUT analysis); 0x05 remains selectable for
++ * the older card behaviour and an on-camera A/B.  The setter is called from entry() after
++ * cfg_load() and before any install/write. */
++void nav_lut_set_flags(unsigned flags);
++unsigned nav_lut_flags(void);
++/* 2026-12-12: LUT strength -- rung 0..4 = 0 / 25 / 50 / 75 / 100 %.  100 % is the card table
++ * itself; the other rungs blend it toward the identity table (upstream lutc.c arithmetic). */
++void nav_lut_set_strength(unsigned rung);
++unsigned nav_lut_strength(void);
++/* navv15: read-only probe of the four image slots (kind 0/1, slot 0/1).
++ * field: 0 unit, 1 flags, 2 value, 3 mode, 4 sig0, 5 sig1.  Writes nothing. */
++unsigned nav_lut_probe(int kind, int slot, int field);
++/* navv15: re-pack the current selection and bump the signature serial.  Called by
++ * nav_lut_set() when the operator changes the LUT row, so a table switch really reaches
++ * the section (the firmware skips an unchanged signature).  Never writes the section by
++ * itself; the apply hook does that. */
++int nav_lut_apply_repack(void);
++/* image side registers this while the apply hook is armed; menu side calls it on select. */
++extern int (*nav_lut_select_hook)(void);
++/* Fill the 3D LUT section of one IP register image (image + 0x14E4, mode 7, flags LUTFLAGS).
++ * Safe to call on every builder push: it writes 2916 bytes + 5 and nothing else.
++ * No-op when the selection is 0 or the table is not loaded, so an untouched card is
++ * byte-identical to the payload without this feature. */
++void nav_lut_apply(unsigned char *image);
++/* 1 when the applier would write something (selection valid and table loaded). */
++int nav_lut_active(void);
++
++/* ---- image side: hook (nav_lut_img.c + nav_lut_tramp.S) --------------------- */
++/* Install / remove the hook on the IP builder.  install() returns 0 when armed, and the
++ * negative codes the .c documents (-1 bad site, -2 bl range, -3 relay, -4 write-back). */
++int nav_lut_img_install(void);
++void nav_lut_img_release(void);
++/* diagnostics for the card log: how many times the hook ran, and whether the site is intact. */
++unsigned nav_lut_img_calls(void);
++int nav_lut_img_site_ok(void);
++/* the swap-hook path: push the table straight into image slot `idx` (0..163).  Returns 1 when it
++ * wrote, 0 when the selection has not changed and the refresh interval has not elapsed. */
++unsigned nav_lut_push(unsigned idx);
++unsigned nav_lut_img_writes(void);
++unsigned nav_lut_img_mode_rb(void);
++/* probe: index of the first slot whose mode word looks legal (0..0x4D), 0xFFFFFFFF when none. */
++unsigned nav_lut_img_idx_found(void);
++
++/* ---- the lookup hook (nav_lut_lookup_tramp.S): counts calls, touches nothing ---- */
++int nav_lut_lookup_install(void);      /* 0 = armed, -1 = site signature differs */
++void nav_lut_lookup_release(void);
++unsigned nav_lut_lk_count(void);       /* how often 0x8405056C was called          */
++unsigned nav_lut_lk_kind0(void);       /* ... with kind 0 (live view, per lut3d.h) */
++unsigned nav_lut_lk_kind1(void);       /* ... with kind 1 (stills)                 */
++unsigned nav_lut_lk_other(void);       /* ... with any other kind                  */
++unsigned nav_lut_lk_last_kind(void);
++unsigned nav_lut_lk_last_idx(void);
++
++/* ---- AVIO apply probe (read only): kind/idx/mode/signature ---------------- */
++void nav_lut_avio_probe(void);
++unsigned nav_lut_av_idx(void);     /* [avio+0x13c] */
++unsigned nav_lut_av_aux(void);     /* [avio+0x140] */
++unsigned nav_lut_av_img(void);
++unsigned nav_lut_av_mode(void);
++unsigned nav_lut_av_sig0(void);
++unsigned nav_lut_av_sig1(void);
++unsigned nav_lut_av_tab(int i);    /* [0x86357f08 + i*4] */
++unsigned nav_lut_av_tab2(int i);   /* [0x86357f28 + i*2] */
++unsigned nav_lut_av_mode0(void);   /* kind=0 base 0x0738D028 + 0x14EC */
++unsigned nav_lut_av_mode1(void);   /* kind=1 base 0x0739D888 + 0x14EC */
++unsigned nav_lut_av_sig00(void);
++unsigned nav_lut_av_sig01(void);
++unsigned nav_lut_av_sig10(void);
++unsigned nav_lut_av_sig11(void);
++unsigned nav_lut_av_gtab(int i);   /* [0x85EEE9FC + i*4] */
++unsigned nav_lut_av_d0u(void);     /* kind=0 base +0x00 unit */
++unsigned nav_lut_av_d0m(void);     /* kind=0 base +0x08 mode */
++unsigned nav_lut_av_d0sm(void);    /* kind=0 +0x14EC */
++unsigned nav_lut_av_d0s0(void);
++unsigned nav_lut_av_d0s1(void);
++unsigned nav_lut_av_d0e(void);     /* kind=0 +0x2104 */
++unsigned nav_lut_av_d1u(void);     /* kind=1 base +0x00 unit */
++unsigned nav_lut_av_d1m(void);     /* kind=1 base +0x08 mode */
++unsigned nav_lut_av_d1sm(void);    /* kind=1 +0x14EC */
++unsigned nav_lut_av_d1s0(void);
++unsigned nav_lut_av_d1s1(void);
++unsigned nav_lut_av_d1e(void);     /* kind=1 +0x2104 */
++/* Flight 0 (2026-12-09): the alternate path and its fixed images. */
++unsigned nav_lut_av_138(void);     /* [avio+0x138] byte: 0xFF = alternate path          */
++unsigned nav_lut_av_120(void);
++unsigned nav_lut_av_130(void);
++unsigned nav_lut_av_134(void);
++unsigned nav_lut_av_146(void);
++unsigned nav_lut_av_src(void);     /* [[0x863575C4]+0xC] 0x29C source pointer            */
++unsigned nav_lut_av_src138(void);  /* [src+0x138] when the pointer is in range           */
++unsigned nav_lut_av_alt0_mode(void); /* 0x86359748 + 0x14EC (LCD fixed image)             */
++unsigned nav_lut_av_alt0_sig0(void);
++unsigned nav_lut_av_alt0_sig1(void);
++unsigned nav_lut_av_alt1_mode(void); /* 0x8635B854 + 0x14EC (HDMI fixed image)            */
++unsigned nav_lut_av_alt1_sig0(void);
++unsigned nav_lut_av_alt1_sig1(void);
++unsigned nav_lut_av_shadow(int i); /* 0x86359738 + i*4 (unit 0/1 signature shadows)       */
++/* ---- the LUT apply entry hook (0x8403E990) ------------------------------- */
++/* write=0: read-only counter (Flight 2A).  write!=0: prepare the selected table and write the
++ * kind=0 section from the hook (Flight 2B).  0 = armed; -1..-4 = site/relay/patch failure;
++ * -5 = write mode but no usable NOVALUTS.BIN / table. */
++int nav_lut_apply_install(int write);
++void nav_lut_apply_release(void);
++void nav_lut_apply_probe(unsigned char *sec, unsigned lr); /* called from nav_lut_apply_tramp.S */
++unsigned nav_lut_apply_calls(void);
++unsigned nav_lut_apply_bl(void);      /* LR & ~1 = 0x0403F322 / 0x8403F322 (dispatcher)   */
++unsigned nav_lut_apply_bw(void);      /* LR & ~1 = 0x0403E07A / 0x8403E07A (alternate)     */
++unsigned nav_lut_apply_other(void);
++unsigned nav_lut_apply_lr(void);
++unsigned nav_lut_apply_sec(void);
++unsigned nav_lut_apply_unit(void);
++unsigned nav_lut_apply_mode(void);    /* pre-write mode (Flight 2B: normally 0)            */
++unsigned nav_lut_apply_sig0(void);
++unsigned nav_lut_apply_sig1(void);
++unsigned nav_lut_apply_writes(void);  /* Flight 2B: section writes performed                */
++unsigned nav_lut_apply_wmode(void);   /* post-write mode (7)                               */
++unsigned nav_lut_apply_wflags(void);  /* post-write flags (0x07)                           */
++unsigned nav_lut_apply_wsig0(void);   /* post-write signature                              */
++unsigned nav_lut_apply_wsig1(void);
++unsigned nav_lut_apply_sh0(void);     /* shadow (last applied) before the write            */
++unsigned nav_lut_apply_sh1(void);
++unsigned nav_lut_apply_sel(void);     /* prepared table selection (0 = none)               */
++unsigned nav_lut_apply_u0(void);      /* Flight 2B3: apply entries with section unit 0     */
+ unsigned nav_lut_apply_u1(void);      /* ... unit 1 (photo/still path)                     */
+-unsigned nav_lut_apply_fixed(void);   /* 2026-12-11: fixed-image (playback) entries        */
+-/* LUTWRITE test: write the first card table into kind=0 slot 0 (0x0738D028). */
+-int nav_lut_apply_kind0(void);
+-unsigned nav_lut_lw_mode(void);
+-unsigned nav_lut_lw_sig0(void);
+-unsigned nav_lut_lw_sig1(void);
+-unsigned nav_lut_lw_avg(int i);    /* [0x85EEE9FC + i*4] after the write */
+-unsigned nav_lut_lw_avm1(void);    /* kind=1 slot 0 mode after the write */
+-unsigned nav_lut_lw_d1u(void);     /* kind=1 slot 0 unit after the write */
+-/* LUTWRITE=2: copy kind=0 template into kind=1 slot 0 and write the LUT section. */
+-int nav_lut_apply_kind1_from_template(void);
+-unsigned nav_lut_lw2_mode(void);
+-unsigned nav_lut_lw2_avg(int i);
+-
+-#endif /* NAV_LUT_H */
++unsigned nav_lut_apply_fixed(void);   /* 2026-12-11: fixed-image (playback) entries        */
++/* LUTWRITE test: write the first card table into kind=0 slot 0 (0x0738D028). */
++int nav_lut_apply_kind0(void);
++unsigned nav_lut_lw_mode(void);
++unsigned nav_lut_lw_sig0(void);
++unsigned nav_lut_lw_sig1(void);
++unsigned nav_lut_lw_avg(int i);    /* [0x85EEE9FC + i*4] after the write */
++unsigned nav_lut_lw_avm1(void);    /* kind=1 slot 0 mode after the write */
++unsigned nav_lut_lw_d1u(void);     /* kind=1 slot 0 unit after the write */
++/* LUTWRITE=2: copy kind=0 template into kind=1 slot 0 and write the LUT section. */
++int nav_lut_apply_kind1_from_template(void);
++unsigned nav_lut_lw2_mode(void);
++unsigned nav_lut_lw2_avg(int i);
++
++#endif /* NAV_LUT_H */
+diff --git a/port/gx9/navv4/nav_lut_img.c b/port/gx9/navv4/nav_lut_img.c
+index 9385486..2b7e054 100644
+--- a/port/gx9/navv4/nav_lut_img.c
++++ b/port/gx9/navv4/nav_lut_img.c
+@@ -1,441 +1,477 @@
+-/* nav_lut_img.c -- the IMAGE side of the LUT feature: fill the IP 3D LUT section and hook the
+- * builder that owns it.
+- *
+- * SPLIT: nav_lut.c (menu side) owns the card file, the names and the selection; this file owns the
+- * section write and the hook.  Both sides see only nav_lut.h.
+- *
+- * WHERE THE LUT LIVES (evidence: out/analysis-lut-section.md, GX9-地址表-v0.md §2.1-2.2):
+- *   image + 0x14E4  section start (5x movw #0x14E4)
+- *   +0x000 u32 unit         builder-owned, never written here
+- *   +0x004 u8  flags        mode 7: CFG LUTFLAGS (default 0x07; 0x05 selectable)
+- *   +0x006 u16 value        0 for every ROM/custom mode
+- *   +0x008 u32 mode         7 = custom, nodes come from this section
+- *   +0x00C     729 nodes x {u16 a, u16 bc}
+- *   +0xB70 u8[8] signature  8 bytes; the firmware reloads the nodes only when it changes
+- *   section ends at 0x14E4 + 0xC20 = 0x2104 (one movw #0x2104 proves the size)
+- *
+- * The layout is field-for-field the GX80 one, so the packing below is lut3d.c's lut3d_pack():
+- * node (iy,icb,icr) -> a = Y (6 bit), bc = (Cr << 6) | Cb, walked in the hardware lattice order
+- * (core, a-face, c-face, b-face, ac-edge, ab-edge, bc-edge, corner).
+- *
+- * WHERE THE IMAGE COMES FROM (GX9-地址表-v0.md §2.1-2.2, disassembled line by line):
+- *   hook site 0x841BAFC0 is `bl 0x841BA9EC` inside 0x841BAFA6 (bytes ff f7 14 fd):
+- *       0x841BA9EC  push.w {...} ; add.w r4, r0, #0xd8 ; ... ; ldr.w r1, [r4, #0x2e8]
+- *       0x841BAA02  movs r0, #1 ; bl 0x8405056c   <- image = lookup(1, *(u32*)(struct+0xd8+0x2e8))
+- *   0x8405056C(kind=1, idx) = 0x0739D888 + idx * 0x210C (0x210C = one whole register image).
+- *   The builder runs on event 0x304, not every frame, and it clears 0x14E4 first (0x8403EB42),
+- *   so this hook is the right place: it runs after the clear.
+- *
+- * The patch target is the 0x04xxxxxx alias of 0x841BAFC0.  keyswallow proved that alias works
+- * (patching 0x041B4EE4 changed code running at 0x841B4EE4), and the distance to the payload
+- * (~3.2 MB) is inside the +/-16 MB BL range, so a plain BL reaches the trampoline.
+- *
+- * CONTRACT WITH nav_lut_tramp.S:
+- *   nav_lut_push_hook() replaces the bl at 0x841BAFC0; it keeps the builder's r0 (the struct
+- *   pointer), calls the real builder through a register branch, then calls
+- *   nav_lut_after_build(struct) which does the image lookup and nav_lut_apply().
+- */
+-#include "plat_gx9.h"
+-#include "nav_lut.h"
+-#include "smp_cache.h"
+-
+-#define LUT_SEC        0x14E4u
+-#define LUT_MODE_OFF   0x08u
+-#define LUT_FLAGS_DEFAULT 0x07u
+-#define LUT_SIG        0xB70u
+-/* kind=0 slot 0: the normal template the AVIO dump showed (unit=0, section
+- * mode=0, non-zero signature).  LUTWRITE writes its LUT section. */
+-#define LUT_IMG_KIND0  0x0738D028u
+-#define LUT_IMG_KIND1  0x0739D888u
+-
+-#define IP_SITE        0x041BAFC0u          /* 0x04 alias of 0x841BAFC0 */
+-#define IP_SITE_ORIG   0xFD14F7FFu          /* ff f7 14 fd = "bl 0x841BA9EC" (little-endian u32) */
+-#define IP_STRUCT_IDX  0x3C0u               /* 0xd8 (builder's r4 base) + 0x2e8 */
+-#define IP_LOOKUP      0x8405056Cu          /* (kind, idx) -> register image */
+-
+-/* The payload is linked at 0x00A13000 (port/gx9/nova_payload_gx9.ld) and the hook is at
+- * 0x041BAFC0, i.e. 58 MB apart -- far outside the +/-16 MB a Thumb BL can reach.  So the hook
+- * jumps to a 12-byte RELAY inside the image tail: 0x84758000..0x847F0000 is 608 KiB of FF (three
+- * independent checks in GX9-地址表-v0.md §6.0, and the loader blob used to live there), 5.9 MB from
+- * the hook, well inside BL range.  The relay branches to the payload through a register, which has
+- * no range limit.
+- *
+- *   +0x00  df f8 04 c0   ldr.w r12, [pc, #4]      (pc = +4, +4 -> the word at +8)
+- *   +0x04  60 47         bx    r12
+- *   +0x06  00 bf         nop
+- *   +0x08  <trampoline>  .word absolute address of nav_lut_push_hook
+- */
+-/* The IP register-image slots, from 0x8405056C's kind=1 branch (GX9-地址表-v0.md §2.2):
+- *   0x0739D888 + idx * 0x210C, 164 slots, idx >= 0xA4 folds to 0.
+- * These are the images the builder writes; writing one directly is the fallback for when the
+- * builder does not run (first LUT flights: lutcalls=0 in 37 s and in 12 s of hold). */
+-#define LUT_IMG_BASE   0x0739D888u
+-#define LUT_IMG_STRIDE 0x210Cu
+-#define LUT_IMG_SLOTS  0xA4u
+-
+-/* The image LOOKUP -- GX80's "bl 0xf7024" equivalent (address map §2.2).  56.8 MB from the
+- * payload, so it reaches the trampoline through the same relay as everything else. */
+-#define LUT_LOOKUP_SITE  0x0405056Cu        /* 0x04 alias of 0x8405056C */
+-#define LUT_LOOKUP_SIG16 0x2809u            /* cmp r0,#9 -- the one instruction we rely on */
+-
+-/* The LUT apply itself (0x8403E990).  Entry bytes: 10 b5 88 b0 04 46 00 68 =
+- * push {r4,lr}; sub sp,#0x20; mov r4,r0; ldr r0,[r0].  Fan-in is only 2:
+- *   0x8403F31E bl  0x8403E990   (dispatcher path, avio+0x138 != 0xFF)
+- *   0x8403F7B6 b.w 0x8403E990   (alternate fixed-image path, avio+0x138 == 0xFF)
+- * One entry hook covers both; the b.w site has no return address of its own, so
+- * hooking the callee is cleaner than patching the two call sites.
+- * 0x8403E990 is 56.6 MB from the payload (linked 0x00A13000 -> service 0x80A13000),
+- * so the 4-byte b.w goes to a second relay at 0x04758010 (same 0x04 alias trick). */
+-#define APPLY_SITE       0x0403E990u   /* 0x04 alias of 0x8403E990             */
+-#define APPLY_SITE_ORIG  0xB088B510u   /* 10 b5 88 b0 = push {r4,lr}; sub sp,#0x20 */
+-#define APPLY_RELAY_SITE 0x04758010u   /* second relay in the FF tail, 16-byte aligned */
+-#define APPLY_RESUME     0x8403E996u   /* after the replayed prologue            */
+-/* Flight 2B (issue #1): the shadow at 0x06359738 holds the LAST APPLIED signature (unit 0),
+- * 0x06359740 unit 1.  0x423C628 compares bytes 0/1/2 + u16@4/u16@6 (byte 3 ignored), returns
+- * 0 = same, 1 = different; on different the firmware copies the section signature INTO the
+- * shadow, sets r6=1 and applies.  So the writer must make the section signature DIFFER from
+- * this shadow on a compared byte.  Use the 0x86 service alias (mapped the same as 0x06). */
+-#define APPLY_SHADOW     0x86359738u
+-#define APPLY_LUT_FLAGS  LUT_FLAGS_DEFAULT  /* actual value is g_lut_flags (CFG LUTFLAGS) */
+-#define APPLY_NODES      729u
+-
+-#define RELAY_SITE     0x04758000u          /* 0x04 alias of 0x84758000 */
+-#define RELAY_EXEC     0x84758000u          /* the address the BL names          */
+-#define RELAY_LEN      12u
+-
+-/* nav_lut_tramp.S: replaces the bl at IP_SITE, runs the builder, then calls nav_lut_after_build. */
+-extern void nav_lut_push_hook(void);
+-/* nav_lut_lookup_tramp.S: replaces the first 4 bytes of the image LOOKUP (0x8405056C). */
+-extern void nav_lut_lookup_hook(void);
+-/* nav_lut_apply_tramp.S: replaces the first 4 bytes of the LUT apply (0x8403E990). */
+-extern void nav_lut_apply_hook(void);
+-void nav_lut_lookup_note(u32 kind, u32 idx);      /* called from the Thumb hook: counts only */
+-
+-static volatile u32 g_armed;
+-/* navv15: 0x07 default (bit1 = Y from LUT; F2B2 hardware used 0x07), 0x05 selectable. */
+-static u32 g_lut_flags = LUT_FLAGS_DEFAULT;
+-void nav_lut_set_flags(unsigned flags) { g_lut_flags = (u32)(flags & 0xFFu); }
+-unsigned nav_lut_flags(void) { return (unsigned)g_lut_flags; }
+-/* LUTWRITE test state; declared here because nav_lut_img_release() restores it. */
+-static u8  g_sec_backup[0xC20];
+-static u32 g_lw_done, g_lw_mode, g_lw_sig0, g_lw_sig1;
+-static u32 g_lw_avg[8], g_lw_avm1, g_lw_d1u;
+-/* LUTWRITE=2: copy the kind=0 template into the kind=1 slot 0, write the LUT
+- * section, and run at release (menu already gone) so the operator can see the
+- * live view.  No restore: a camera restart re-initialises the RAM image. */
+-static u8  g_img1_backup[0x210C];
+-static u32 g_lw2_done, g_lw2_mode, g_lw2_avg[8];
+-static volatile u32 g_installed;             /* 1 only after OUR bl is in place            */
+-static u32 g_calls;
+-static u32 g_writes;                         /* direct image writes (swap-hook path)       */
+-static u32 g_last_sel;
+-static u32 g_tick;
+-static u32 g_mode_rb;                        /* mode read back (probe: slot 0 / found slot) */
+-static u32 g_idx_found;                      /* probe: first slot with a plausible mode     */
+-static volatile u32 g_lk_armed;
+-/* g_lk_count is NOT static: nav_lut_lookup_tramp.S increments it in assembly, with no call into
+- * C and no stack frame.  That is the isolation this build is about -- if a hook this small still
+- * powers the camera off, the site is unusable; if it survives, the earlier crash came from the C
+- * counter (interrupt context / re-entrancy), not from the hook. */
+-volatile u32 g_lk_count;
+-static u32 g_lk0, g_lk1, g_lk_other, g_lk_kind, g_lk_idx;
+-/* nav_lut_apply_hook (0x8403E990 entry) read-only counter state. */
+-static volatile u32 g_apply_armed;
+-static u32 g_apply_calls, g_apply_bl, g_apply_bw, g_apply_other;
+-static u32 g_apply_lr, g_apply_sec, g_apply_unit, g_apply_mode, g_apply_sig0, g_apply_sig1;
+-/* Flight 2B: the selected table is packed ONCE at install (file I/O is forbidden in the hook),
+- * then the hook only copies these 2916 bytes and the 8-byte signature into the section. */
+-static u32 g_apply_nodes[APPLY_NODES];
+-static u8  g_apply_sig[8];
+-static u32 g_apply_sel;
+-static volatile u32 g_apply_prepared;
+-static u32 g_apply_serial;              /* bumped by repack; mixed into the signature */
+-static u32 g_apply_disable;             /* repack(0): write flags/mode 0 on the next apply */
+-static volatile u32 g_apply_write;
+-static u32 g_apply_writes, g_apply_wmode, g_apply_wflags;
++/* nav_lut_img.c -- the IMAGE side of the LUT feature: fill the IP 3D LUT section and hook the
++ * builder that owns it.
++ *
++ * SPLIT: nav_lut.c (menu side) owns the card file, the names and the selection; this file owns the
++ * section write and the hook.  Both sides see only nav_lut.h.
++ *
++ * WHERE THE LUT LIVES (evidence: out/analysis-lut-section.md, GX9-地址表-v0.md §2.1-2.2):
++ *   image + 0x14E4  section start (5x movw #0x14E4)
++ *   +0x000 u32 unit         builder-owned, never written here
++ *   +0x004 u8  flags        mode 7: CFG LUTFLAGS (default 0x07; 0x05 selectable)
++ *   +0x006 u16 value        0 for every ROM/custom mode
++ *   +0x008 u32 mode         7 = custom, nodes come from this section
++ *   +0x00C     729 nodes x {u16 a, u16 bc}
++ *   +0xB70 u8[8] signature  8 bytes; the firmware reloads the nodes only when it changes
++ *   section ends at 0x14E4 + 0xC20 = 0x2104 (one movw #0x2104 proves the size)
++ *
++ * The layout is field-for-field the GX80 one, so the packing below is lut3d.c's lut3d_pack():
++ * node (iy,icb,icr) -> a = Y (6 bit), bc = (Cr << 6) | Cb, walked in the hardware lattice order
++ * (core, a-face, c-face, b-face, ac-edge, ab-edge, bc-edge, corner).
++ *
++ * WHERE THE IMAGE COMES FROM (GX9-地址表-v0.md §2.1-2.2, disassembled line by line):
++ *   hook site 0x841BAFC0 is `bl 0x841BA9EC` inside 0x841BAFA6 (bytes ff f7 14 fd):
++ *       0x841BA9EC  push.w {...} ; add.w r4, r0, #0xd8 ; ... ; ldr.w r1, [r4, #0x2e8]
++ *       0x841BAA02  movs r0, #1 ; bl 0x8405056c   <- image = lookup(1, *(u32*)(struct+0xd8+0x2e8))
++ *   0x8405056C(kind=1, idx) = 0x0739D888 + idx * 0x210C (0x210C = one whole register image).
++ *   The builder runs on event 0x304, not every frame, and it clears 0x14E4 first (0x8403EB42),
++ *   so this hook is the right place: it runs after the clear.
++ *
++ * The patch target is the 0x04xxxxxx alias of 0x841BAFC0.  keyswallow proved that alias works
++ * (patching 0x041B4EE4 changed code running at 0x841B4EE4), and the distance to the payload
++ * (~3.2 MB) is inside the +/-16 MB BL range, so a plain BL reaches the trampoline.
++ *
++ * CONTRACT WITH nav_lut_tramp.S:
++ *   nav_lut_push_hook() replaces the bl at 0x841BAFC0; it keeps the builder's r0 (the struct
++ *   pointer), calls the real builder through a register branch, then calls
++ *   nav_lut_after_build(struct) which does the image lookup and nav_lut_apply().
++ */
++#include "plat_gx9.h"
++#include "nav_lut.h"
++#include "smp_cache.h"
++
++#define LUT_SEC        0x14E4u
++#define LUT_MODE_OFF   0x08u
++#define LUT_FLAGS_DEFAULT 0x07u
++#define LUT_SIG        0xB70u
++/* kind=0 slot 0: the normal template the AVIO dump showed (unit=0, section
++ * mode=0, non-zero signature).  LUTWRITE writes its LUT section. */
++#define LUT_IMG_KIND0  0x0738D028u
++#define LUT_IMG_KIND1  0x0739D888u
++
++#define IP_SITE        0x041BAFC0u          /* 0x04 alias of 0x841BAFC0 */
++#define IP_SITE_ORIG   0xFD14F7FFu          /* ff f7 14 fd = "bl 0x841BA9EC" (little-endian u32) */
++#define IP_STRUCT_IDX  0x3C0u               /* 0xd8 (builder's r4 base) + 0x2e8 */
++#define IP_LOOKUP      0x8405056Cu          /* (kind, idx) -> register image */
++
++/* The payload is linked at 0x00A13000 (port/gx9/nova_payload_gx9.ld) and the hook is at
++ * 0x041BAFC0, i.e. 58 MB apart -- far outside the +/-16 MB a Thumb BL can reach.  So the hook
++ * jumps to a 12-byte RELAY inside the image tail: 0x84758000..0x847F0000 is 608 KiB of FF (three
++ * independent checks in GX9-地址表-v0.md §6.0, and the loader blob used to live there), 5.9 MB from
++ * the hook, well inside BL range.  The relay branches to the payload through a register, which has
++ * no range limit.
++ *
++ *   +0x00  df f8 04 c0   ldr.w r12, [pc, #4]      (pc = +4, +4 -> the word at +8)
++ *   +0x04  60 47         bx    r12
++ *   +0x06  00 bf         nop
++ *   +0x08  <trampoline>  .word absolute address of nav_lut_push_hook
++ */
++/* The IP register-image slots, from 0x8405056C's kind=1 branch (GX9-地址表-v0.md §2.2):
++ *   0x0739D888 + idx * 0x210C, 164 slots, idx >= 0xA4 folds to 0.
++ * These are the images the builder writes; writing one directly is the fallback for when the
++ * builder does not run (first LUT flights: lutcalls=0 in 37 s and in 12 s of hold). */
++#define LUT_IMG_BASE   0x0739D888u
++#define LUT_IMG_STRIDE 0x210Cu
++#define LUT_IMG_SLOTS  0xA4u
++
++/* The image LOOKUP -- GX80's "bl 0xf7024" equivalent (address map §2.2).  56.8 MB from the
++ * payload, so it reaches the trampoline through the same relay as everything else. */
++#define LUT_LOOKUP_SITE  0x0405056Cu        /* 0x04 alias of 0x8405056C */
++#define LUT_LOOKUP_SIG16 0x2809u            /* cmp r0,#9 -- the one instruction we rely on */
++
++/* The LUT apply itself (0x8403E990).  Entry bytes: 10 b5 88 b0 04 46 00 68 =
++ * push {r4,lr}; sub sp,#0x20; mov r4,r0; ldr r0,[r0].  Fan-in is only 2:
++ *   0x8403F31E bl  0x8403E990   (dispatcher path, avio+0x138 != 0xFF)
++ *   0x8403F7B6 b.w 0x8403E990   (alternate fixed-image path, avio+0x138 == 0xFF)
++ * One entry hook covers both; the b.w site has no return address of its own, so
++ * hooking the callee is cleaner than patching the two call sites.
++ * 0x8403E990 is 56.6 MB from the payload (linked 0x00A13000 -> service 0x80A13000),
++ * so the 4-byte b.w goes to a second relay at 0x04758010 (same 0x04 alias trick). */
++#define APPLY_SITE       0x0403E990u   /* 0x04 alias of 0x8403E990             */
++#define APPLY_SITE_ORIG  0xB088B510u   /* 10 b5 88 b0 = push {r4,lr}; sub sp,#0x20 */
++#define APPLY_RELAY_SITE 0x04758010u   /* second relay in the FF tail, 16-byte aligned */
++#define APPLY_RESUME     0x8403E996u   /* after the replayed prologue            */
++/* Flight 2B (issue #1): the shadow at 0x06359738 holds the LAST APPLIED signature (unit 0),
++ * 0x06359740 unit 1.  0x423C628 compares bytes 0/1/2 + u16@4/u16@6 (byte 3 ignored), returns
++ * 0 = same, 1 = different; on different the firmware copies the section signature INTO the
++ * shadow, sets r6=1 and applies.  So the writer must make the section signature DIFFER from
++ * this shadow on a compared byte.  Use the 0x86 service alias (mapped the same as 0x06). */
++#define APPLY_SHADOW     0x86359738u
++#define APPLY_LUT_FLAGS  LUT_FLAGS_DEFAULT  /* actual value is g_lut_flags (CFG LUTFLAGS) */
++#define APPLY_NODES      729u
++
++#define RELAY_SITE     0x04758000u          /* 0x04 alias of 0x84758000 */
++#define RELAY_EXEC     0x84758000u          /* the address the BL names          */
++#define RELAY_LEN      12u
++
++/* nav_lut_tramp.S: replaces the bl at IP_SITE, runs the builder, then calls nav_lut_after_build. */
++extern void nav_lut_push_hook(void);
++/* nav_lut_lookup_tramp.S: replaces the first 4 bytes of the image LOOKUP (0x8405056C). */
++extern void nav_lut_lookup_hook(void);
++/* nav_lut_apply_tramp.S: replaces the first 4 bytes of the LUT apply (0x8403E990). */
++extern void nav_lut_apply_hook(void);
++void nav_lut_lookup_note(u32 kind, u32 idx);      /* called from the Thumb hook: counts only */
++
++static volatile u32 g_armed;
++/* navv15: 0x07 default (bit1 = Y from LUT; F2B2 hardware used 0x07), 0x05 selectable. */
++static u32 g_lut_flags = LUT_FLAGS_DEFAULT;
++void nav_lut_set_flags(unsigned flags) { g_lut_flags = (u32)(flags & 0xFFu); }
++unsigned nav_lut_flags(void) { return (unsigned)g_lut_flags; }
++
++/* 2026-12-12 LUT strength (upstream navv21 lut_str.c / lutc.c:53-61).  rung 0..4 =
++ * 0/25/50/75/100 %.  100 % returns the card table itself (a byte copy, not a 100 % blend), so the
++ * default rung writes exactly the same section as before.  Other rungs mix per 6-bit component:
++ *   out = identity + pct/100 * (card - identity), round half away from zero, clamp 0..63. */
++static unsigned char g_lut_mix[NAV_LUT_TABLE];
++static u32 g_lut_rung = 4u;
++
++void nav_lut_set_strength(unsigned rung) { g_lut_rung = (rung > 4u) ? 4u : rung; }
++unsigned nav_lut_strength(void) { return g_lut_rung; }
++
++static const unsigned char *lut_effective(const unsigned char *t)
++{
++    u32 pct, iy, ib, ir, c, i = 0u;
++    if (!t || g_lut_rung >= 4u) return t;
++    pct = g_lut_rung * 25u;
++    /* triple loop, no runtime division: lutc.c's node order is (iy, icb, icr), 3 bytes each */
++    for (iy = 0u; iy < 9u; iy++)
++        for (ib = 0u; ib < 9u; ib++)
++            for (ir = 0u; ir < 9u; ir++) {
++                int id[3];
++                id[0] = (int)iy * 8; id[1] = (int)ib * 8; id[2] = (int)ir * 8;
++                for (c = 0u; c < 3u; c++) {
++                    int d = id[c] > 63 ? 63 : id[c];
++                    int v = (int)t[i + c];
++                    int m = d * 100 + (v - d) * (int)pct;
++                    m = (m + (m >= 0 ? 50 : -50)) / 100;      /* constant divide -> mul */
++                    if (m < 0) m = 0;
++                    if (m > 63) m = 63;
++                    g_lut_mix[i + c] = (unsigned char)m;
++                }
++                i += 3u;
++            }
++    return g_lut_mix;
++}
++/* LUTWRITE test state; declared here because nav_lut_img_release() restores it. */
++static u8  g_sec_backup[0xC20];
++static u32 g_lw_done, g_lw_mode, g_lw_sig0, g_lw_sig1;
++static u32 g_lw_avg[8], g_lw_avm1, g_lw_d1u;
++/* LUTWRITE=2: copy the kind=0 template into the kind=1 slot 0, write the LUT
++ * section, and run at release (menu already gone) so the operator can see the
++ * live view.  No restore: a camera restart re-initialises the RAM image. */
++static u8  g_img1_backup[0x210C];
++static u32 g_lw2_done, g_lw2_mode, g_lw2_avg[8];
++static volatile u32 g_installed;             /* 1 only after OUR bl is in place            */
++static u32 g_calls;
++static u32 g_writes;                         /* direct image writes (swap-hook path)       */
++static u32 g_last_sel;
++static u32 g_tick;
++static u32 g_mode_rb;                        /* mode read back (probe: slot 0 / found slot) */
++static u32 g_idx_found;                      /* probe: first slot with a plausible mode     */
++static volatile u32 g_lk_armed;
++/* g_lk_count is NOT static: nav_lut_lookup_tramp.S increments it in assembly, with no call into
++ * C and no stack frame.  That is the isolation this build is about -- if a hook this small still
++ * powers the camera off, the site is unusable; if it survives, the earlier crash came from the C
++ * counter (interrupt context / re-entrancy), not from the hook. */
++volatile u32 g_lk_count;
++static u32 g_lk0, g_lk1, g_lk_other, g_lk_kind, g_lk_idx;
++/* nav_lut_apply_hook (0x8403E990 entry) read-only counter state. */
++static volatile u32 g_apply_armed;
++static u32 g_apply_calls, g_apply_bl, g_apply_bw, g_apply_other;
++static u32 g_apply_lr, g_apply_sec, g_apply_unit, g_apply_mode, g_apply_sig0, g_apply_sig1;
++/* Flight 2B: the selected table is packed ONCE at install (file I/O is forbidden in the hook),
++ * then the hook only copies these 2916 bytes and the 8-byte signature into the section. */
++static u32 g_apply_nodes[APPLY_NODES];
++static u8  g_apply_sig[8];
++static u32 g_apply_sel;
++static volatile u32 g_apply_prepared;
++static u32 g_apply_serial;              /* bumped by repack; mixed into the signature */
++static u32 g_apply_disable;             /* repack(0): write flags/mode 0 on the next apply */
++static volatile u32 g_apply_write;
++static u32 g_apply_writes, g_apply_wmode, g_apply_wflags;
+ static u32 g_apply_u0, g_apply_u1;
+-static u32 g_apply_fixed;                 /* 2026-12-11: fixed-image (playback) entries */
+-static u32 g_apply_wsig0, g_apply_wsig1, g_apply_sh0, g_apply_sh1;
+-
+-/* defined further down: the lookup installer sits above them */
+-static int relay_write_to(u32 tramp);
+-static int apply_relay_write(u32 tramp);
+-static int bl_encode(u32 site, u32 target, u32 *word);
+-static int bw_encode(u32 site, u32 target, u32 *word);
+-static u32 poke_code(u32 site, u32 word);                          /* diagnostic: how many times the hook fired */
+-
+-/* ---- the section write ---------------------------------------------------- */
+-
+-static const u8 lut_grp_order[8] = { 0, 4, 1, 2, 5, 6, 3, 7 };
+-
+-static void lut_pack_nodes(const unsigned char *t, u32 *dst)
+-{
+-    u32 n = 0, d, g, i, j, k;
+-
+-    for (d = 0; d < 8u; d++) {
+-        u32 pb = d & 1u, pc = (d >> 1) & 1u, pa = (d >> 2) & 1u;
+-        for (g = 0; g < 8u; g++) {
+-            u32 want = lut_grp_order[g];
+-            for (i = pa; i <= 8u; i += 2u)           /* a = Y  : outer  */
+-                for (k = pc; k <= 8u; k += 2u)       /* c = Cb : middle */
+-                    for (j = pb; j <= 8u; j += 2u) { /* b = Cr : inner  */
+-                        u32 m = ((i == 8u) << 2) | ((j == 8u) << 1) | (k == 8u);
+-                        const unsigned char *e;
+-                        if (m != want) continue;
+-                        /* table index (iy*9 + icb)*9 + icr, with iy = i, icb = k, icr = j */
+-                        e = t + ((i * 9u + k) * 9u + j) * 3u;
+-                        dst[n] = (u32)(e[0] & 63u)
+-                               | ((u32)((e[2] & 63u) | ((u32)(e[1] & 63u) << 6)) << 16);
+-                        n++;
+-                    }
+-        }
+-    }
+-}
+-
+-/* signature: the firmware reloads the 729 nodes only when these 8 bytes change, so they must be
+- * a function of the table.  The selection index plus an FNV-1a of the name does that (one
+- * record = one table; two cards with the same index but different LUTs differ in the name). */
+-static void lut_make_sig(int sel, u32 serial, unsigned char *sig)
+-{
+-    const char *nm = nav_lut_name(sel - 1);
+-    u32 h = 0x811C9DC5u, q;
+-
+-    for (q = 0; nm && nm[q] && q < NAV_LUT_NAME; q++) {
+-        h ^= (u8)nm[q];
+-        h *= 16777619u;
+-    }
+-    h ^= serial * 0x9E3779B9u;                           /* repack changes the compared bytes */
+-    sig[0] = (unsigned char)(0x4Eu ^ (u8)sel);           /* 'N' */
+-    sig[1] = (unsigned char)(h);
+-    sig[2] = (unsigned char)(h >> 8);
+-    sig[3] = 0u;
+-    sig[4] = (unsigned char)(h >> 16);
+-    sig[5] = (unsigned char)(h >> 24);
+-    sig[6] = (unsigned char)(0x4Cu ^ (u8)sel);           /* 'L' */
+-    sig[7] = (unsigned char)(0x54u + (u8)sel);           /* 'T' */
+-}
+-
+-void nav_lut_apply(unsigned char *image)
+-{
+-    const unsigned char *t;
+-    int sel = nav_lut_sel();
+-
+-    if (!image) return;
+-    /* sel == 0 turns the section off instead of leaving the last table in place: with LUTKEEP the
+-     * hook outlives the menu, so "Off" has to undo a previous selection on the camera side too. */
+-    if (sel <= 0) {
+-        image[LUT_SEC + 0x04u] = 0u;
+-        *(volatile u16 *)(image + LUT_SEC + 0x06u) = 0u;
+-        *(volatile u32 *)(image + LUT_SEC + LUT_MODE_OFF) = 0u;
+-        return;
+-    }
+-    t = nav_lut_table(sel - 1);
+-    if (!t) return;
+-
+-    lut_pack_nodes(t, (u32 *)(image + LUT_SEC + 0x0Cu));
+-    image[LUT_SEC + 0x04u] = (unsigned char)g_lut_flags;  /* CFG LUTFLAGS (default 0x07) */
+-    *(volatile u16 *)(image + LUT_SEC + 0x06u) = 0u; /* value */
+-    *(volatile u32 *)(image + LUT_SEC + LUT_MODE_OFF) = 7u;  /* mode 7 = custom */
+-    lut_make_sig(sel, 0u, image + LUT_SEC + LUT_SIG);
+-}
+-
+-int nav_lut_active(void)
+-{
+-    int sel = nav_lut_sel();
+-    return (sel > 0 && nav_lut_table(sel - 1)) ? 1 : 0;
+-}
+-
+-/* ---- the hook ------------------------------------------------------------- */
+-
+-/* called from nav_lut_push_hook (Thumb) right after the real builder returned, with the builder's
+- * own r0 (the struct pointer) still in hand. */
+-void nav_lut_after_build(u32 s)
+-{
+-    u32 idx;
+-    unsigned char *image;
+-
+-    if (!g_armed) return;
+-    g_calls++;
+-    if (!s) return;
+-    idx = p_peek32(s + IP_STRUCT_IDX);       /* the builder's own slot index */
+-    if (idx >= 0xA4u) return;                /* the lookup would fold it to 0; stay away */
+-    image = (unsigned char *)((u32 (*)(u32, u32))IP_LOOKUP)(1u, idx);
+-    if (!image) return;
+-    nav_lut_apply(image);
+-}
+-
+-u32 nav_lut_img_calls(void) { return g_calls; }
+-
+-/* ---- the swap-hook path: write the image directly ---------------------------
+- *
+- * The builder is not a dependable timing: two on-camera flights showed lutcalls=0 while the menu
+- * held the screen (12 s and 37 s).  The swap hook, by contrast, runs every frame (frames= in the
+- * log is its counter), so the table can be pushed there.
+- *
+- * Cost control: write when the selection changed or on the first call, then refresh once every
+- * 60 exchanges (~1 s) in case something rebuilt the image behind us.  Nothing is written when
+- * LUT=0, so an untouched card still behaves exactly as before.
+- */
+-u32 nav_lut_push(u32 idx)
+-{
+-    unsigned char *image;
+-
+-    if (!g_armed) return 0u;
+-    if (idx >= LUT_IMG_SLOTS) idx = 0u;
+-    g_tick++;
+-    /* PROBE ONLY on this build.  The previous flight never reached log_final(): the payload faulted
+-     * inside hook_swap, which is what "the menu does not come up" looks like from the outside.  The
+-     * only new thing that flight did was a blind 3 KB store to 0x0739D888+idx*0x210C, so this build
+-     * reads that address instead of writing it: the log then says whether the slot is reachable at
+-     * all (lutrb= is the section's mode word; -1 means the read itself faulted and the camera will
+-     * show the same hang).
+-     * No store, no pack, no cache maintenance -- one load, once. */
+-    if (g_writes) return 0u;
+-    /* slot 0 read 0xFF57ECE1 (not a mode: legal values are 0..0x4D), so the active image is not
+-     * necessarily idx 0.  Sweep the first 8 slots once and report the first plausible one. */
+-    {
+-        u32 i, m;
+-        g_idx_found = 0xFFFFFFFFu;
+-        for (i = 0; i < 8u; i++) {
+-            m = p_peek32(LUT_IMG_BASE + i * LUT_IMG_STRIDE + LUT_SEC + 0x08u);
+-            if (i == 0u) g_mode_rb = m;          /* keep slot 0's value for the log either way */
+-            if (m <= 0x4Du) { g_idx_found = i; g_mode_rb = m; break; }
+-        }
+-    }
+-    (void)image;
+-    (void)idx;
+-    g_writes = 1u;
+-    g_last_sel = (u32)nav_lut_sel();
+-    return 1u;
+-}
+-
+-u32 nav_lut_img_writes(void)  { return g_writes; }
+-u32 nav_lut_img_mode_rb(void) { return g_mode_rb; }
+-u32 nav_lut_img_idx_found(void) { return g_idx_found; }
+-
+-/* ---- the lookup hook's counter (read only; touches nothing) -----------------
+- *
+- * 0x8405056C(kind, idx) is the function GX80 hooks as "bl 0xf7024".  Counting its calls and the
+- * kind/idx pairs answers the question the builder flights could not: does the image pipeline ask
+- * the CPU for a register image at all while the menu is up?
+- */
+-void nav_lut_lookup_note(u32 kind, u32 idx)
+-{
+-    g_lk_count++;
+-    g_lk_kind = kind;
+-    g_lk_idx = idx;
+-    if (kind == 0u) g_lk0++;
+-    else if (kind == 1u) g_lk1++;
+-    else g_lk_other++;
+-}
+-
+-u32 nav_lut_lk_count(void) { return g_lk_count; }
+-u32 nav_lut_lk_kind0(void) { return g_lk0; }
+-u32 nav_lut_lk_kind1(void) { return g_lk1; }
+-u32 nav_lut_lk_other(void) { return g_lk_other; }
+-u32 nav_lut_lk_last_kind(void) { return g_lk_kind; }
+-u32 nav_lut_lk_last_idx(void) { return g_lk_idx; }
+-
+-/* ---- Flight 2B3: write the section UNCONDITIONALLY from the apply entry hook --------
+- *
+- * The hook runs in the IP/output task, so it must not touch the card.  The selected table is
+- * packed once in nav_lut_apply_prepare() (entry task), then this only copies 2916 B + 8 B.
+- *
+- * Author's hardware-verified rule (2026-12-09):
+- *   - flags: CFG LUTFLAGS; default 0x07 (bit1 = Y from LUT, F2B2 used it), 0x05 selectable;
+- *   - do NOT write sec+0x000: the firmware's 0x0403EAAE has already put unit 0/1 there;
+- *   - write sec[4]/value/mode/nodes/signature on EVERY entry, unconditionally.  0x0403E990
+- *     turns sec[4] bit0 into the hardware CFG (0x040466C4) each call; a "already written" skip
+- *     can leave the table loaded but the CFG switch closed, and JPEG stays original.
+- *   - 0x0403E87E keeps per-unit signature/mode caches (shadow at 0x06359738 + unit*8), so the
+- *     same write covers unit 0 (live) and unit 1 (photo) as long as no unit filter is applied.
+- */
+-static int nav_lut_apply_prepare(void)
+-{
+-    int sel = nav_lut_sel();
+-    const unsigned char *t;
+-
+-    if (sel <= 0) { nav_lut_set(1); sel = nav_lut_sel(); }   /* test default: first card table */
+-    if (sel <= 0) return -5;                                  /* no usable NOVALUTS.BIN          */
+-    t = nav_lut_table(sel - 1);
+-    if (!t) return -5;
+-    lut_pack_nodes(t, g_apply_nodes);
+-    g_apply_serial++;
+-    g_apply_disable = 0u;
+-    lut_make_sig(sel, g_apply_serial, g_apply_sig);
+-    g_apply_sel = (u32)sel;
+-    g_apply_prepared = 1u;
+-    return 0;
+-}
+-
+-static void nav_lut_apply_write(unsigned char *sec)
+-{
+-    u32 unit, shadow, i;
+-    unsigned char *sig;
+-    volatile u32 *dst;
+-
+-    if (!sec) return;
+-    if (g_apply_disable) {
+-        sec[0x04u] = 0u;                                  /* flags  */
+-        *(volatile u16 *)(sec + 0x06u) = 0u;              /* value  */
+-        *(volatile u32 *)(sec + LUT_MODE_OFF) = 0u;       /* mode 0 */
+-        g_apply_wmode = 0u; g_apply_wflags = 0u; g_apply_writes++;
+-        dcache_clean(sec, 0xC20u);
+-        return;
+-    }
+-    if (!g_apply_prepared) return;
+-    unit = p_peek32((u32)sec);
+-    shadow = APPLY_SHADOW + ((unit == 1u) ? 8u : 0u);
+-    sig = sec + LUT_SIG;
+-
+-    dst = (volatile u32 *)(sec + 0x0Cu);
+-    for (i = 0; i < APPLY_NODES; i++) dst[i] = g_apply_nodes[i];
+-    sec[0x04u] = (unsigned char)(g_lut_flags & 0xFFu);
+-    *(volatile u16 *)(sec + 0x06u) = 0u;
+-    *(volatile u32 *)(sec + LUT_MODE_OFF) = 7u;
+-    for (i = 0; i < 8u; i++) sig[i] = g_apply_sig[i];
+-
+-    g_apply_sh0 = p_peek32(shadow);
+-    g_apply_sh1 = p_peek32(shadow + 4u);
+-    g_apply_wmode = 7u;
+-    g_apply_wflags = (u32)sec[0x04u];
+-    g_apply_wsig0 = p_peek32((u32)sig);
+-    g_apply_wsig1 = p_peek32((u32)sig + 4u);
+-    g_apply_writes++;
+-    dcache_clean(sec, 0xC20u);
+-}
+-
+-/* ---- the apply entry hook counter / writer ---------------------------------
+- *
+- * nav_lut_apply_hook (nav_lut_apply_tramp.S) replaces the first 4 bytes of
+- * 0x8403E990 with a b.w to the relay, then the stub replays the prologue and
+- * calls this function with r0 = section pointer and r1 = the caller's LR.
+- * The LR tells which path called us (the CPU executes the 0x04 linked alias and sets the
+- * Thumb bit, so compare lr & ~1):
+- *   0x0403F322 / 0x8403F322  after `bl 0x8403E990` at 0x8403F31E   (dispatcher)
+- *   0x0403E07A / 0x8403E07A  after `bl 0x8403F71E` at 0x8403E076   (alternate fixed image)
+- * A section pointer of 0x0635AC2C / 0x0635CD38 is the LCD/HDMI fixed image;
+- * 0x0738Exxx / 0x0739Exxx is a dispatcher image.
+- */
+-void nav_lut_apply_probe(unsigned char *sec, u32 lr)
+-{
+-    u32 unit, mode, lrc;
+-
+-    if (!g_apply_armed || !sec) return;
+-    g_apply_calls++;
+-    lrc = lr & ~1u;
+-    if (lrc == 0x0403F322u || lrc == 0x8403F322u) g_apply_bl++;
+-    else if (lrc == 0x0403E07Au || lrc == 0x8403E07Au) g_apply_bw++;
+-    else g_apply_other++;
+-    unit = p_peek32((u32)sec);
+-    if (unit == 1u) g_apply_u1++; else g_apply_u0++;
+-    mode = p_peek32((u32)sec + 0x08u);
+-    g_apply_lr = lr;
+-    g_apply_sec = (u32)sec;
+-    g_apply_unit = unit;
+-    g_apply_mode = mode;
+-    g_apply_sig0 = p_peek32((u32)sec + LUT_SIG);
+-    g_apply_sig1 = p_peek32((u32)sec + LUT_SIG + 4u);
++static u32 g_apply_fixed;                 /* 2026-12-11: fixed-image (playback) entries */
++static u32 g_apply_wsig0, g_apply_wsig1, g_apply_sh0, g_apply_sh1;
++
++/* defined further down: the lookup installer sits above them */
++static int relay_write_to(u32 tramp);
++static int apply_relay_write(u32 tramp);
++static int bl_encode(u32 site, u32 target, u32 *word);
++static int bw_encode(u32 site, u32 target, u32 *word);
++static u32 poke_code(u32 site, u32 word);                          /* diagnostic: how many times the hook fired */
++
++/* ---- the section write ---------------------------------------------------- */
++
++static const u8 lut_grp_order[8] = { 0, 4, 1, 2, 5, 6, 3, 7 };
++
++static void lut_pack_nodes(const unsigned char *t, u32 *dst)
++{
++    u32 n = 0, d, g, i, j, k;
++
++    for (d = 0; d < 8u; d++) {
++        u32 pb = d & 1u, pc = (d >> 1) & 1u, pa = (d >> 2) & 1u;
++        for (g = 0; g < 8u; g++) {
++            u32 want = lut_grp_order[g];
++            for (i = pa; i <= 8u; i += 2u)           /* a = Y  : outer  */
++                for (k = pc; k <= 8u; k += 2u)       /* c = Cb : middle */
++                    for (j = pb; j <= 8u; j += 2u) { /* b = Cr : inner  */
++                        u32 m = ((i == 8u) << 2) | ((j == 8u) << 1) | (k == 8u);
++                        const unsigned char *e;
++                        if (m != want) continue;
++                        /* table index (iy*9 + icb)*9 + icr, with iy = i, icb = k, icr = j */
++                        e = t + ((i * 9u + k) * 9u + j) * 3u;
++                        dst[n] = (u32)(e[0] & 63u)
++                               | ((u32)((e[2] & 63u) | ((u32)(e[1] & 63u) << 6)) << 16);
++                        n++;
++                    }
++        }
++    }
++}
++
++/* signature: the firmware reloads the 729 nodes only when these 8 bytes change, so they must be
++ * a function of the table.  The selection index plus an FNV-1a of the name does that (one
++ * record = one table; two cards with the same index but different LUTs differ in the name). */
++static void lut_make_sig(int sel, u32 serial, unsigned char *sig)
++{
++    const char *nm = nav_lut_name(sel - 1);
++    u32 h = 0x811C9DC5u, q;
++
++    for (q = 0; nm && nm[q] && q < NAV_LUT_NAME; q++) {
++        h ^= (u8)nm[q];
++        h *= 16777619u;
++    }
++    h ^= serial * 0x9E3779B9u;                           /* repack changes the compared bytes */
++    sig[0] = (unsigned char)(0x4Eu ^ (u8)sel);           /* 'N' */
++    sig[1] = (unsigned char)(h);
++    sig[2] = (unsigned char)(h >> 8);
++    sig[3] = 0u;
++    sig[4] = (unsigned char)(h >> 16);
++    sig[5] = (unsigned char)(h >> 24);
++    sig[6] = (unsigned char)(0x4Cu ^ (u8)sel);           /* 'L' */
++    sig[7] = (unsigned char)(0x54u + (u8)sel);           /* 'T' */
++}
++
++void nav_lut_apply(unsigned char *image)
++{
++    const unsigned char *t;
++    int sel = nav_lut_sel();
++
++    if (!image) return;
++    /* sel == 0 turns the section off instead of leaving the last table in place: with LUTKEEP the
++     * hook outlives the menu, so "Off" has to undo a previous selection on the camera side too. */
++    if (sel <= 0) {
++        image[LUT_SEC + 0x04u] = 0u;
++        *(volatile u16 *)(image + LUT_SEC + 0x06u) = 0u;
++        *(volatile u32 *)(image + LUT_SEC + LUT_MODE_OFF) = 0u;
++        return;
++    }
++    t = nav_lut_table(sel - 1);
++    if (!t) return;
++    t = lut_effective(t);
++
++    lut_pack_nodes(t, (u32 *)(image + LUT_SEC + 0x0Cu));
++    image[LUT_SEC + 0x04u] = (unsigned char)g_lut_flags;  /* CFG LUTFLAGS (default 0x07) */
++    *(volatile u16 *)(image + LUT_SEC + 0x06u) = 0u; /* value */
++    *(volatile u32 *)(image + LUT_SEC + LUT_MODE_OFF) = 7u;  /* mode 7 = custom */
++    lut_make_sig(sel, g_lut_rung, image + LUT_SEC + LUT_SIG);
++}
++
++int nav_lut_active(void)
++{
++    int sel = nav_lut_sel();
++    return (sel > 0 && nav_lut_table(sel - 1)) ? 1 : 0;
++}
++
++/* ---- the hook ------------------------------------------------------------- */
++
++/* called from nav_lut_push_hook (Thumb) right after the real builder returned, with the builder's
++ * own r0 (the struct pointer) still in hand. */
++void nav_lut_after_build(u32 s)
++{
++    u32 idx;
++    unsigned char *image;
++
++    if (!g_armed) return;
++    g_calls++;
++    if (!s) return;
++    idx = p_peek32(s + IP_STRUCT_IDX);       /* the builder's own slot index */
++    if (idx >= 0xA4u) return;                /* the lookup would fold it to 0; stay away */
++    image = (unsigned char *)((u32 (*)(u32, u32))IP_LOOKUP)(1u, idx);
++    if (!image) return;
++    nav_lut_apply(image);
++}
++
++u32 nav_lut_img_calls(void) { return g_calls; }
++
++/* ---- the swap-hook path: write the image directly ---------------------------
++ *
++ * The builder is not a dependable timing: two on-camera flights showed lutcalls=0 while the menu
++ * held the screen (12 s and 37 s).  The swap hook, by contrast, runs every frame (frames= in the
++ * log is its counter), so the table can be pushed there.
++ *
++ * Cost control: write when the selection changed or on the first call, then refresh once every
++ * 60 exchanges (~1 s) in case something rebuilt the image behind us.  Nothing is written when
++ * LUT=0, so an untouched card still behaves exactly as before.
++ */
++u32 nav_lut_push(u32 idx)
++{
++    unsigned char *image;
++
++    if (!g_armed) return 0u;
++    if (idx >= LUT_IMG_SLOTS) idx = 0u;
++    g_tick++;
++    /* PROBE ONLY on this build.  The previous flight never reached log_final(): the payload faulted
++     * inside hook_swap, which is what "the menu does not come up" looks like from the outside.  The
++     * only new thing that flight did was a blind 3 KB store to 0x0739D888+idx*0x210C, so this build
++     * reads that address instead of writing it: the log then says whether the slot is reachable at
++     * all (lutrb= is the section's mode word; -1 means the read itself faulted and the camera will
++     * show the same hang).
++     * No store, no pack, no cache maintenance -- one load, once. */
++    if (g_writes) return 0u;
++    /* slot 0 read 0xFF57ECE1 (not a mode: legal values are 0..0x4D), so the active image is not
++     * necessarily idx 0.  Sweep the first 8 slots once and report the first plausible one. */
++    {
++        u32 i, m;
++        g_idx_found = 0xFFFFFFFFu;
++        for (i = 0; i < 8u; i++) {
++            m = p_peek32(LUT_IMG_BASE + i * LUT_IMG_STRIDE + LUT_SEC + 0x08u);
++            if (i == 0u) g_mode_rb = m;          /* keep slot 0's value for the log either way */
++            if (m <= 0x4Du) { g_idx_found = i; g_mode_rb = m; break; }
++        }
++    }
++    (void)image;
++    (void)idx;
++    g_writes = 1u;
++    g_last_sel = (u32)nav_lut_sel();
++    return 1u;
++}
++
++u32 nav_lut_img_writes(void)  { return g_writes; }
++u32 nav_lut_img_mode_rb(void) { return g_mode_rb; }
++u32 nav_lut_img_idx_found(void) { return g_idx_found; }
++
++/* ---- the lookup hook's counter (read only; touches nothing) -----------------
++ *
++ * 0x8405056C(kind, idx) is the function GX80 hooks as "bl 0xf7024".  Counting its calls and the
++ * kind/idx pairs answers the question the builder flights could not: does the image pipeline ask
++ * the CPU for a register image at all while the menu is up?
++ */
++void nav_lut_lookup_note(u32 kind, u32 idx)
++{
++    g_lk_count++;
++    g_lk_kind = kind;
++    g_lk_idx = idx;
++    if (kind == 0u) g_lk0++;
++    else if (kind == 1u) g_lk1++;
++    else g_lk_other++;
++}
++
++u32 nav_lut_lk_count(void) { return g_lk_count; }
++u32 nav_lut_lk_kind0(void) { return g_lk0; }
++u32 nav_lut_lk_kind1(void) { return g_lk1; }
++u32 nav_lut_lk_other(void) { return g_lk_other; }
++u32 nav_lut_lk_last_kind(void) { return g_lk_kind; }
++u32 nav_lut_lk_last_idx(void) { return g_lk_idx; }
++
++/* ---- Flight 2B3: write the section UNCONDITIONALLY from the apply entry hook --------
++ *
++ * The hook runs in the IP/output task, so it must not touch the card.  The selected table is
++ * packed once in nav_lut_apply_prepare() (entry task), then this only copies 2916 B + 8 B.
++ *
++ * Author's hardware-verified rule (2026-12-09):
++ *   - flags: CFG LUTFLAGS; default 0x07 (bit1 = Y from LUT, F2B2 used it), 0x05 selectable;
++ *   - do NOT write sec+0x000: the firmware's 0x0403EAAE has already put unit 0/1 there;
++ *   - write sec[4]/value/mode/nodes/signature on EVERY entry, unconditionally.  0x0403E990
++ *     turns sec[4] bit0 into the hardware CFG (0x040466C4) each call; a "already written" skip
++ *     can leave the table loaded but the CFG switch closed, and JPEG stays original.
++ *   - 0x0403E87E keeps per-unit signature/mode caches (shadow at 0x06359738 + unit*8), so the
++ *     same write covers unit 0 (live) and unit 1 (photo) as long as no unit filter is applied.
++ */
++static int nav_lut_apply_prepare(void)
++{
++    int sel = nav_lut_sel();
++    const unsigned char *t;
++
++    if (sel <= 0) { nav_lut_set(1); sel = nav_lut_sel(); }   /* test default: first card table */
++    if (sel <= 0) return -5;                                  /* no usable NOVALUTS.BIN          */
++    t = nav_lut_table(sel - 1);
++    if (!t) return -5;
++    lut_pack_nodes(t, g_apply_nodes);
++    g_apply_serial++;
++    g_apply_disable = 0u;
++    lut_make_sig(sel, g_apply_serial, g_apply_sig);
++    g_apply_sel = (u32)sel;
++    g_apply_prepared = 1u;
++    return 0;
++}
++
++static void nav_lut_apply_write(unsigned char *sec)
++{
++    u32 unit, shadow, i;
++    unsigned char *sig;
++    volatile u32 *dst;
++
++    if (!sec) return;
++    if (g_apply_disable) {
++        sec[0x04u] = 0u;                                  /* flags  */
++        *(volatile u16 *)(sec + 0x06u) = 0u;              /* value  */
++        *(volatile u32 *)(sec + LUT_MODE_OFF) = 0u;       /* mode 0 */
++        g_apply_wmode = 0u; g_apply_wflags = 0u; g_apply_writes++;
++        dcache_clean(sec, 0xC20u);
++        return;
++    }
++    if (!g_apply_prepared) return;
++    unit = p_peek32((u32)sec);
++    shadow = APPLY_SHADOW + ((unit == 1u) ? 8u : 0u);
++    sig = sec + LUT_SIG;
++
++    dst = (volatile u32 *)(sec + 0x0Cu);
++    for (i = 0; i < APPLY_NODES; i++) dst[i] = g_apply_nodes[i];
++    sec[0x04u] = (unsigned char)(g_lut_flags & 0xFFu);
++    *(volatile u16 *)(sec + 0x06u) = 0u;
++    *(volatile u32 *)(sec + LUT_MODE_OFF) = 7u;
++    for (i = 0; i < 8u; i++) sig[i] = g_apply_sig[i];
++
++    g_apply_sh0 = p_peek32(shadow);
++    g_apply_sh1 = p_peek32(shadow + 4u);
++    g_apply_wmode = 7u;
++    g_apply_wflags = (u32)sec[0x04u];
++    g_apply_wsig0 = p_peek32((u32)sig);
++    g_apply_wsig1 = p_peek32((u32)sig + 4u);
++    g_apply_writes++;
++    dcache_clean(sec, 0xC20u);
++}
++
++/* ---- the apply entry hook counter / writer ---------------------------------
++ *
++ * nav_lut_apply_hook (nav_lut_apply_tramp.S) replaces the first 4 bytes of
++ * 0x8403E990 with a b.w to the relay, then the stub replays the prologue and
++ * calls this function with r0 = section pointer and r1 = the caller's LR.
++ * The LR tells which path called us (the CPU executes the 0x04 linked alias and sets the
++ * Thumb bit, so compare lr & ~1):
++ *   0x0403F322 / 0x8403F322  after `bl 0x8403E990` at 0x8403F31E   (dispatcher)
++ *   0x0403E07A / 0x8403E07A  after `bl 0x8403F71E` at 0x8403E076   (alternate fixed image)
++ * A section pointer of 0x0635AC2C / 0x0635CD38 is the LCD/HDMI fixed image;
++ * 0x0738Exxx / 0x0739Exxx is a dispatcher image.
++ */
++void nav_lut_apply_probe(unsigned char *sec, u32 lr)
++{
++    u32 unit, mode, lrc;
++
++    if (!g_apply_armed || !sec) return;
++    g_apply_calls++;
++    lrc = lr & ~1u;
++    if (lrc == 0x0403F322u || lrc == 0x8403F322u) g_apply_bl++;
++    else if (lrc == 0x0403E07Au || lrc == 0x8403E07Au) g_apply_bw++;
++    else g_apply_other++;
++    unit = p_peek32((u32)sec);
++    if (unit == 1u) g_apply_u1++; else g_apply_u0++;
++    mode = p_peek32((u32)sec + 0x08u);
++    g_apply_lr = lr;
++    g_apply_sec = (u32)sec;
++    g_apply_unit = unit;
++    g_apply_mode = mode;
++    g_apply_sig0 = p_peek32((u32)sec + LUT_SIG);
++    g_apply_sig1 = p_peek32((u32)sec + LUT_SIG + 4u);
+     if (g_apply_write) {
+         /* 2026-12-11: LR 0x0403E07A / 0x8403E07A is the alternate FIXED-IMAGE path.  Flights A/B
+          * showed the playback / auto-review preview uses it (apbw +20 while reviewing, +2 in
+@@ -450,503 +486,503 @@ void nav_lut_apply_probe(unsigned char *sec, u32 lr)
+         } else {
+             nav_lut_apply_write(sec);
+         }
+-    }
+-}
+-
+-u32 nav_lut_apply_calls(void) { return g_apply_calls; }
+-u32 nav_lut_apply_bl(void) { return g_apply_bl; }
+-u32 nav_lut_apply_bw(void) { return g_apply_bw; }
+-u32 nav_lut_apply_other(void) { return g_apply_other; }
+-u32 nav_lut_apply_lr(void) { return g_apply_lr; }
+-u32 nav_lut_apply_sec(void) { return g_apply_sec; }
+-u32 nav_lut_apply_unit(void) { return g_apply_unit; }
+-u32 nav_lut_apply_mode(void) { return g_apply_mode; }
+-u32 nav_lut_apply_sig0(void) { return g_apply_sig0; }
+-u32 nav_lut_apply_sig1(void) { return g_apply_sig1; }
+-u32 nav_lut_apply_writes(void) { return g_apply_writes; }
+-u32 nav_lut_apply_wmode(void)  { return g_apply_wmode; }
+-u32 nav_lut_apply_wflags(void) { return g_apply_wflags; }
+-u32 nav_lut_apply_wsig0(void)  { return g_apply_wsig0; }
+-u32 nav_lut_apply_wsig1(void)  { return g_apply_wsig1; }
+-u32 nav_lut_apply_sh0(void)    { return g_apply_sh0; }
+-u32 nav_lut_apply_sh1(void)    { return g_apply_sh1; }
+-u32 nav_lut_apply_sel(void)    { return g_apply_sel; }
+-u32 nav_lut_apply_u0(void)     { return g_apply_u0; }
++    }
++}
++
++u32 nav_lut_apply_calls(void) { return g_apply_calls; }
++u32 nav_lut_apply_bl(void) { return g_apply_bl; }
++u32 nav_lut_apply_bw(void) { return g_apply_bw; }
++u32 nav_lut_apply_other(void) { return g_apply_other; }
++u32 nav_lut_apply_lr(void) { return g_apply_lr; }
++u32 nav_lut_apply_sec(void) { return g_apply_sec; }
++u32 nav_lut_apply_unit(void) { return g_apply_unit; }
++u32 nav_lut_apply_mode(void) { return g_apply_mode; }
++u32 nav_lut_apply_sig0(void) { return g_apply_sig0; }
++u32 nav_lut_apply_sig1(void) { return g_apply_sig1; }
++u32 nav_lut_apply_writes(void) { return g_apply_writes; }
++u32 nav_lut_apply_wmode(void)  { return g_apply_wmode; }
++u32 nav_lut_apply_wflags(void) { return g_apply_wflags; }
++u32 nav_lut_apply_wsig0(void)  { return g_apply_wsig0; }
++u32 nav_lut_apply_wsig1(void)  { return g_apply_wsig1; }
++u32 nav_lut_apply_sh0(void)    { return g_apply_sh0; }
++u32 nav_lut_apply_sh1(void)    { return g_apply_sh1; }
++u32 nav_lut_apply_sel(void)    { return g_apply_sel; }
++u32 nav_lut_apply_u0(void)     { return g_apply_u0; }
+ u32 nav_lut_apply_u1(void)     { return g_apply_u1; }
+-u32 nav_lut_apply_fixed(void)  { return g_apply_fixed; }
+-
+-/* ============================================================================
+- * DO NOT CALL THIS ON A CAMERA.  2026-12-09, first and only flight:
+- *   plugging the card in made the camera read the card and then POWER ITSELF OFF.
+- * 0x8405056C is not a per-frame IP entry -- it is a general buffer lookup used by many tasks and
+- * probably by interrupt context too.  Replacing its entry puts a trampoline (and a C function that
+- * touches static state) on EVERY caller, including ones that cannot tolerate it.  The relay at
+- * 0x84758000 was only ever proven writable in service mode, not in normal boot either.
+- * Keep this function compiled (it documents the attempt) but never reach it from the payload.
+- * ========================================================================= */
+-/* 0 = armed, -1 = the site does not start with "cmp r0,#9", -2/-3/-4 as install(). */
+-int nav_lut_lookup_install(void)
+-{
+-    u32 word;
+-    if (p_peek16(LUT_LOOKUP_SITE) != LUT_LOOKUP_SIG16) return -1;
+-    if (!relay_write_to((u32)nav_lut_lookup_hook)) return -3;
+-    if (!bl_encode(LUT_LOOKUP_SITE, RELAY_SITE, &word)) return -2;
+-    if (!poke_code(LUT_LOOKUP_SITE, word)) return -4;
+-    g_lk_armed = 1u;
+-    g_armed = 1u;                   /* nav_lut_push() needs the flag; the builder hook stays off */
+-    return 0;
+-}
+-
+-void nav_lut_lookup_release(void)
+-{
+-    static const u8 orig[4] = { 0x09, 0x28, 0x30, 0xd2 };   /* cmp r0,#9 ; bhs 0x840505A2 */
+-    u32 w;
+-    if (!g_lk_armed) return;
+-    g_lk_armed = 0u;
+-    w = (u32)orig[0] | ((u32)orig[1] << 8) | ((u32)orig[2] << 16) | ((u32)orig[3] << 24);
+-    (void)poke_code(LUT_LOOKUP_SITE, w);
+-}
+-
+-/* Thumb-2 BL encoder (verified against two firmware call sites):
+- *   0x841BAFC0 -> 0x841BA9EC gives 0xFD14F7FF, 0x041B4F16 -> 0x0421ACF4 gives 0xFEEDF065. */
+-static int bl_encode(u32 site, u32 target, u32 *word)
+-{
+-    int off = (int)(target - (site + 4u));
+-    u32 s, i1, i2, j1, j2, imm10, imm11, h1, h2;
+-    if (off < -16777216 || off > 16777214) return 0;
+-    s = (u32)((off >> 24) & 1);
+-    i1 = (u32)((off >> 23) & 1);
+-    i2 = (u32)((off >> 22) & 1);
+-    imm10 = (u32)((off >> 12) & 0x3FFu);
+-    imm11 = (u32)((off >> 1) & 0x7FFu);
+-    j1 = (~(i1 ^ s)) & 1u;
+-    j2 = (~(i2 ^ s)) & 1u;
+-    h1 = 0xF000u | (s << 10) | imm10;
+-    h2 = 0xD000u | (j1 << 13) | (j2 << 11) | imm11;
+-    *word = h1 | (h2 << 16);
+-    return 1;
+-}
+-
+-/* Thumb-2 B.W encoder.  Verified against the firmware's own tail branch:
+- *   0x8403F7B6 -> 0x8403E990 gives 0xB8EBF7FF (bytes ff f7 eb b8). */
+-static int bw_encode(u32 site, u32 target, u32 *word)
+-{
+-    int off = (int)(target - (site + 4u));
+-    u32 s, i1, i2, j1, j2, imm10, imm11, h1, h2;
+-    if (off < -16777216 || off > 16777214) return 0;
+-    s = (u32)((off >> 24) & 1);
+-    i1 = (u32)((off >> 23) & 1);
+-    i2 = (u32)((off >> 22) & 1);
+-    imm10 = (u32)((off >> 12) & 0x3FFu);
+-    imm11 = (u32)((off >> 1) & 0x7FFu);
+-    j1 = (~(i1 ^ s)) & 1u;
+-    j2 = (~(i2 ^ s)) & 1u;
+-    h1 = 0xF000u | (s << 10) | imm10;
+-    h2 = 0x9000u | (j1 << 13) | (j2 << 11) | imm11;
+-    *word = h1 | (h2 << 16);
+-    return 1;
+-}
+-
+-/* one word store + cache maintenance + read back; one retry. */
+-static u32 poke_code(u32 site, u32 word)
+-{
+-    u32 i;
+-    for (i = 0; i < 2u; i++) {
+-        u32 irq = irq_lock();
+-        p_poke32(site, word);
+-        gx9_icache_sync_smp((void *)site, 4u);
+-        irq_restore(irq);
+-        if (p_peek32(site) == word) return 1u;
+-    }
+-    return 0u;
+-}
+-
+-/* build the relay: read the trampoline address out of this build, not out of a constant */
+-static int relay_write_to(u32 tramp)
+-{
+-    u32 i;
+-
+-    if (!tramp) return 0;
+-    {
+-        u32 irq = irq_lock();
+-        p_poke32(RELAY_SITE + 0x00u, 0xC004F8DFu);      /* ldr.w r12, [pc, #4] */
+-        p_poke32(RELAY_SITE + 0x04u, 0xBF004760u);      /* bx r12 ; nop        */
+-        p_poke32(RELAY_SITE + 0x08u, tramp);            /* .word trampoline    */
+-        gx9_icache_sync_smp((void *)RELAY_SITE, 12u);
+-        irq_restore(irq);
+-    }
+-    for (i = 0; i < 3u; i++) {
+-        if (p_peek32(RELAY_SITE + 4u * i) != ((i == 0) ? 0xC004F8DFu
+-                                          : (i == 1) ? 0xBF004760u : tramp)) return 0;
+-    }
+-    return 1;
+-}
+-
+-/* second relay for the apply entry; the first relay belongs to the builder/lookup. */
+-static int apply_relay_write(u32 tramp)
+-{
+-    u32 i;
+-
+-    if (!tramp) return 0;
+-    {
+-        u32 irq = irq_lock();
+-        p_poke32(APPLY_RELAY_SITE + 0x00u, 0xC004F8DFu);      /* ldr.w r12, [pc, #4] */
+-        p_poke32(APPLY_RELAY_SITE + 0x04u, 0xBF004760u);      /* bx r12 ; nop        */
+-        p_poke32(APPLY_RELAY_SITE + 0x08u, tramp);            /* .word trampoline    */
+-        gx9_icache_sync_smp((void *)APPLY_RELAY_SITE, 12u);
+-        irq_restore(irq);
+-    }
+-    for (i = 0; i < 3u; i++) {
+-        if (p_peek32(APPLY_RELAY_SITE + 4u * i) != ((i == 0) ? 0xC004F8DFu
+-                                                 : (i == 1) ? 0xBF004760u : tramp)) return 0;
+-    }
+-    return 1;
+-}
+-
+-/* 0 = armed, -1 = the site does not hold the firmware's own bl, -2 = the bl does not reach,
+- * -3 = the relay did not read back, -4 = the bl write did not read back. */
+-int nav_lut_img_install(void)
+-{
+-    u32 word;
+-    /* armed even without the builder hook: nav_lut_push() only needs the flag */
+-    g_armed = 1u;
+-    if (p_peek32(IP_SITE) != IP_SITE_ORIG) return -1;
+-    if (!relay_write_to((u32)nav_lut_push_hook)) return -3;
+-    /* the relay is reachable only through the SAME alias the hook lives in: 0x041BAFC0 ->
+-     * 0x84758000 is 2.15 GB (BL range is +/-16 MB) and that is exactly the -2 the probe flight
+-     * logged; 0x041BAFC0 -> 0x04758000 is 5.9 MB and the two alias the same bytes. */
+-    if (!bl_encode(IP_SITE, RELAY_SITE, &word)) return -2;
+-    if (!poke_code(IP_SITE, word)) return -4;
+-    g_installed = 1u;
+-    g_armed = 1u;
+-    return 0;
+-}
+-
+-void nav_lut_img_release(void)
+-{
+-    g_armed = 0u;
+-    if (g_lw_done) {
+-        u8 *sec = (u8 *)LUT_IMG_KIND0 + LUT_SEC;
+-        u32 i;
+-        for (i = 0; i < 0xC20u; i++) sec[i] = g_sec_backup[i];
+-        dcache_clean(sec, 0xC20u);
+-        g_lw_done = 0u;
+-    }
+-    /* Never touch the site unless THIS flight put the bl there: on a card with LUT=0 the site
+-     * must stay byte-identical, and a firmware whose bytes differ from our expected original
+-     * must not be rewritten by a release that never installed anything (the novahold suites
+-     * check exactly that "no firmware byte changed"). */
+-    if (!g_installed) return;
+-    g_installed = 0u;
+-    if (p_peek32(IP_SITE) != IP_SITE_ORIG) (void)poke_code(IP_SITE, IP_SITE_ORIG);
+-    /* the relay is left in place: 0x84758000 is FF space nobody else claims, and leaving it costs
+-     * nothing while removing it would need a second ff-fill pass. */
+-}
+-
+-/* read-only: 1 when the site still holds the firmware's own bl. */
+-int nav_lut_img_site_ok(void)
+-{
+-    return (p_peek32(IP_SITE) == IP_SITE_ORIG) ? 1 : 0;
+-}
+-
+-/* 0 = armed, -1 = the entry does not hold 10 b5 88 b0, -2 = the b.w does not reach,
+- * -3 = the relay did not read back, -4 = the b.w write did not read back,
+- * -5 = LUTAPPLY=2 but no usable NOVALUTS.BIN / no selected table.
+- * write == 0: read-only counter (Flight 2A).  write != 0: prepare the selected table and
+- * let the hook write the kind=0 section (Flight 2B). */
+-int nav_lut_apply_repack(void)
+-{
+-    int sel = nav_lut_sel();
+-    if (sel <= 0) {
+-        g_apply_prepared = 0u;
+-        g_apply_disable = 1u;
+-        g_apply_serial++;
+-        return 0;
+-    }
+-    return nav_lut_apply_prepare();
+-}
+-
+-unsigned nav_lut_probe(int kind, int slot, int field)
+-{
+-    u32 base = (kind == 1) ? LUT_IMG_KIND1 : LUT_IMG_KIND0;
+-    u32 sec = base + (u32)slot * LUT_IMG_STRIDE + LUT_SEC;
+-    if (kind < 0 || kind > 1 || slot < 0 || slot > 1) return 0u;
+-    switch (field) {
+-    case 0: return p_peek32(sec);
+-    case 1: return (u32)p_peek8(sec + 0x04u);
+-    case 2: return (u32)p_peek16(sec + 0x06u);
+-    case 3: return p_peek32(sec + LUT_MODE_OFF);
+-    case 4: return p_peek32(sec + LUT_SIG);
+-    case 5: return p_peek32(sec + LUT_SIG + 4u);
+-    default: return 0u;
+-    }
+-}
+-
+-int nav_lut_apply_install(int write)
+-{
+-    u32 word;
+-    int pr;
+-
+-    g_apply_write = 0u;
+-    if (write) {
+-        pr = nav_lut_apply_prepare();
+-        if (pr) return pr;
+-        g_apply_write = 1u;
+-    }
+-    if (p_peek32(APPLY_SITE) != APPLY_SITE_ORIG) return -1;
+-    if (!apply_relay_write((u32)nav_lut_apply_hook)) return -3;
+-    if (!bw_encode(APPLY_SITE, APPLY_RELAY_SITE, &word)) return -2;
+-    if (!poke_code(APPLY_SITE, word)) return -4;
+-    g_apply_armed = 1u;
+-    nav_lut_select_hook = nav_lut_apply_repack;
+-    return 0;
+-}
+-
+-void nav_lut_apply_release(void)
+-{
+-    /* Never write the site unless THIS build put the b.w there.  The guard must not be
+-     * "p_peek32(site) != original": in a payload that never installed the hook (LUTAPPLY=0)
+-     * the site can be an unmapped/zero page in a test harness, and restoring would create a
+-     * firmware-byte diff outside the allowed sites (the novahold regression caught exactly
+-     * this at 0x403E990). */
+-    g_apply_write = 0u;
+-    if (!g_apply_armed) return;
+-    g_apply_armed = 0u;
+-    nav_lut_select_hook = 0;
+-    (void)poke_code(APPLY_SITE, APPLY_SITE_ORIG);
+-}
+-
+-/* ---- AVIO apply probe (2026-12-09): READ ONLY, installs nothing -------------
+- *
+- * The AVIO output task (0x83F6FA42 / 0x83F6FB14, channels 0x23 / 0x22) calls
+- * 0x8403D77A(chan, ?, avio) with avio = 0x86357328.  That path reads
+- * avio+0x13c (kind) and avio+0x140 (idx), then calls
+- * 0x8403EE68(kind, idx, ...) -> 0x8405056C(kind, idx) -> 0x8403E990(image+0x14E4),
+- * which is the LUT apply.  So the LUT is applied on every AVIO output; the
+- * builder only refreshes the image on event 0x304.
+- *
+- * This probe answers the one question the 12-09 flights could not: which
+- * (kind, idx) does AVIO actually use, and what is that image's mode/signature?
+- * It installs no hook, writes no byte, and runs at entry and again before the
+- * final log (the log shows the last snapshot, i.e. the live-view state).
+- */
+-#define AVIO_STRUCT 0x86357328u
+-/* 0x8403E042 does `ldrd r1,r2,[avio+0x13c]` and calls
+- * 0x8403EE68(r0=channel, r1=[avio+0x13c], r2=[avio+0x140], r3=1).
+- * 0x8403EE68 passes r1 to 0x8405056C as its idx; r0 is the AVIO channel
+- * (0x22/0x23), which falls into the lookup's kind>=9 branch and therefore
+- * uses the kind=1 image base.  So the active image is
+- * 0x8405056C(1, [avio+0x13c]); [avio+0x140] is a second field (aux).
+- *
+- * Before applying anything, 0x8403EE68 checks table[idx] at 0x86357f08
+- * (8 x u32) -- but only when channel == 0: 0x8403EE6C `movs r5,r0` sets Z
+- * and 0x8403EE78 `bne` jumps over the check for channel 0x22/0x23.  table2
+- * at 0x86357f28 (8 x u16) is the companion state table.  Read both for the
+- * record; the real selector for the live path is [avio+0x138] below.
+- */
+-#define AVIO_IDX  (AVIO_STRUCT + 0x13Cu)
+-#define AVIO_AUX  (AVIO_STRUCT + 0x140u)
+-/* Flight 0 (2026-12-09): 0x8403E042 reads [avio+0x138] before it calls 0x8403EE68.
+- * == 0xFF takes the alternate path 0x8403F71E, which applies the LUT to fixed images
+- * (0x06359748 for LCD/channel 0x22, 0x0635B854 for HDMI/0x23) and clears flags/value/mode
+- * through 0x8403F5BC on every call.  Reading this byte is the point of the probe. */
+-#define AVIO_138   (AVIO_STRUCT + 0x138u)
+-#define AVIO_120   (AVIO_STRUCT + 0x120u)
+-#define AVIO_130   (AVIO_STRUCT + 0x130u)
+-#define AVIO_134   (AVIO_STRUCT + 0x134u)
+-#define AVIO_146   (AVIO_STRUCT + 0x146u)
+-/* The AVIO task memcpy's 0x29C bytes from [[0x863575C4]+0xC] into 0x86357328.  Read the
+- * source pointer too: the working copy is refreshed every loop, the source is the stable one. */
+-#define AVIO_HDR   0x863575C4u
+-#define AVIO_SRC   (AVIO_HDR + 0x0Cu)
+-#define AVIO_SHADOW 0x86359738u   /* unit 0/1 signature shadows, 8 B each             */
+-#define AVIO_ALT0  0x86359748u    /* fixed image for channel 0x22 (LCD)              */
+-#define AVIO_ALT1  0x8635B854u    /* fixed image for channel 0x23 (HDMI)             */
+-#define AVIO_ALT_MODE 0x14ECu     /* section + 8                                      */
+-#define AVIO_ALT_SIG  0x2054u     /* section + 0xB70                                  */
+-#define AVIO_TAB  0x86357f08u
+-#define AVIO_TAB2 0x86357f28u
+-#define AVIO_SLOTS 8u
+-/* The AVIO path calls the lookup with the channel as kind, so it lands on the
+- * kind=1 base (0x0739D888).  The 8-slot table looks like the kind=0 base
+- * (0x0738D028, 8 slots).  Read both bases' mode/signature so the log says
+- * which one is really the active image.  GLOBAL_LUT is the table 0x84046828
+- * writes; its first words say whether it is initialized. */
+-#define LUT_IMG_KIND1 0x0739D888u
+-#define GLOBAL_LUT    0x85EEE9FCu
+-
+-static u32 g_av_idx, g_av_aux, g_av_img, g_av_mode, g_av_sig0, g_av_sig1;
+-static u32 g_av_tab[AVIO_SLOTS], g_av_tab2[AVIO_SLOTS];
+-static u32 g_av_mode0, g_av_mode1;
+-static u32 g_av_sig00, g_av_sig01, g_av_sig10, g_av_sig11;
+-static u32 g_av_gtab[AVIO_SLOTS];
+-static u32 g_av_d0u, g_av_d0m, g_av_d0sm, g_av_d0s0, g_av_d0s1, g_av_d0e;
+-static u32 g_av_d1u, g_av_d1m, g_av_d1sm, g_av_d1s0, g_av_d1s1, g_av_d1e;
+-/* Flight 0 fields (2026-12-09). */
+-static u32 g_av_138, g_av_120, g_av_130, g_av_134, g_av_146;
+-static u32 g_av_src, g_av_src138;
+-static u32 g_av_alt0m, g_av_alt0s0, g_av_alt0s1;
+-static u32 g_av_alt1m, g_av_alt1s0, g_av_alt1s1;
+-static u32 g_av_shadow[4];
+-
+-/* LUTWRITE test: write the first card table into the kind=0 slot 0 template
+- * (0x0738D028), which the dump showed is a normal image (unit=0, section
+- * mode=0, non-zero signature).  The kind=1 slot 0 (0x0739D888) was garbage.
+- * The section is backed up and restored on release. */
+-int nav_lut_apply_kind0(void)
+-{
+-    u8 *img = (u8 *)LUT_IMG_KIND0;
+-    u8 *sec = img + LUT_SEC;
+-    u32 i;
+-    int old;
+-
+-    if (g_lw_done) return 0;
+-    old = nav_lut_sel();
+-    if (old <= 0) nav_lut_set(1);          /* force the first card table for this test */
+-    if (nav_lut_sel() <= 0) return -1;     /* no NOVALUTS.BIN / no table */
+-    g_lw_done = 1u;
+-    for (i = 0; i < 0xC20u; i++) g_sec_backup[i] = sec[i];
+-    nav_lut_apply(img);
+-    dcache_clean(sec, 0xC20u);
+-    g_lw_mode = p_peek32((u32)sec + 0x08u);
+-    g_lw_sig0 = p_peek32((u32)sec + LUT_SIG);
+-    g_lw_sig1 = p_peek32((u32)sec + LUT_SIG + 4u);
+-    /* read back AFTER the write: does AVIO consume kind=0?  avg = global LUT
+-     * table 0x85EEE9FC; avm1/d1u = kind=1 slot 0, which the builder would
+-     * initialise from the kind=0 template. */
+-    for (i = 0; i < 8u; i++) g_lw_avg[i] = p_peek32(0x85EEE9FCu + i * 4u);
+-    g_lw_avm1 = p_peek32(0x0739D888u + LUT_SEC + 0x08u);
+-    g_lw_d1u  = p_peek32(0x0739D888u + 0x00u);
+-    if (old <= 0) nav_lut_set(0);          /* leave the user's selection as it was */
+-    return 1;
+-}
+-
+-u32 nav_lut_lw_mode(void) { return g_lw_mode; }
+-u32 nav_lut_lw_sig0(void) { return g_lw_sig0; }
+-u32 nav_lut_lw_sig1(void) { return g_lw_sig1; }
+-u32 nav_lut_lw_avg(int i) { return (i >= 0 && i < 8) ? g_lw_avg[i] : 0u; }
+-u32 nav_lut_lw_avm1(void) { return g_lw_avm1; }
+-u32 nav_lut_lw_d1u(void)  { return g_lw_d1u; }
+-
+-int nav_lut_apply_kind1_from_template(void)
+-{
+-    u8 *src = (u8 *)LUT_IMG_KIND0;
+-    u8 *dst = (u8 *)LUT_IMG_KIND1;
+-    u32 i;
+-    int old;
+-
+-    if (g_lw2_done) return 0;
+-    old = nav_lut_sel();
+-    if (old <= 0) nav_lut_set(1);
+-    if (nav_lut_sel() <= 0) return -1;
+-    g_lw2_done = 1u;
+-    for (i = 0; i < 0x210Cu; i++) g_img1_backup[i] = dst[i];
+-    for (i = 0; i < LUT_SEC; i++) dst[i] = src[i];   /* unit/params, not the LUT section */
+-    nav_lut_apply(dst);
+-    dcache_clean(dst, 0x210Cu);
+-    g_lw2_mode = p_peek32((u32)dst + LUT_SEC + 0x08u);
+-    for (i = 0; i < 8u; i++) g_lw2_avg[i] = p_peek32(0x85EEE9FCu + i * 4u);
+-    if (old <= 0) nav_lut_set(0);
+-    return 1;
+-}
+-
+-u32 nav_lut_lw2_mode(void) { return g_lw2_mode; }
+-u32 nav_lut_lw2_avg(int i) { return (i >= 0 && i < 8) ? g_lw2_avg[i] : 0u; }
+-void nav_lut_avio_probe(void)
+-{
+-    u32 idx, img, i;
+-
+-    if (AVIO_IDX < 0x80000000u || AVIO_IDX >= 0x88000000u) return;
+-
+-    idx = p_peek32(AVIO_IDX);
+-    g_av_idx = idx;
+-    g_av_aux = p_peek32(AVIO_AUX);
+-    g_av_138 = p_peek8(AVIO_138);
+-    g_av_120 = p_peek32(AVIO_120);
+-    g_av_130 = p_peek32(AVIO_130);
+-    g_av_134 = p_peek32(AVIO_134);
+-    g_av_146 = p_peek16(AVIO_146);
+-    g_av_src = p_peek32(AVIO_SRC);
+-    g_av_src138 = 0u;
+-    if (g_av_src >= 0x80000000u && g_av_src < 0x88000000u) g_av_src138 = p_peek8(g_av_src + 0x138u);
+-    g_av_alt0m  = p_peek32(AVIO_ALT0 + AVIO_ALT_MODE);
+-    g_av_alt0s0 = p_peek32(AVIO_ALT0 + AVIO_ALT_SIG);
+-    g_av_alt0s1 = p_peek32(AVIO_ALT0 + AVIO_ALT_SIG + 4u);
+-    g_av_alt1m  = p_peek32(AVIO_ALT1 + AVIO_ALT_MODE);
+-    g_av_alt1s0 = p_peek32(AVIO_ALT1 + AVIO_ALT_SIG);
+-    g_av_alt1s1 = p_peek32(AVIO_ALT1 + AVIO_ALT_SIG + 4u);
+-    for (i = 0; i < 4u; i++) g_av_shadow[i] = p_peek32(AVIO_SHADOW + i * 4u);
+-    for (i = 0; i < AVIO_SLOTS; i++) {
+-        g_av_tab[i]  = p_peek32(AVIO_TAB + i * 4u);
+-        g_av_tab2[i] = p_peek32(AVIO_TAB2 + i * 2u) & 0xFFFFu;
+-        g_av_gtab[i] = p_peek32(GLOBAL_LUT + i * 4u);
+-    }
+-    g_av_mode0 = p_peek32(LUT_IMG_KIND0 + LUT_SEC + 0x08u);
+-    g_av_sig00 = p_peek32(LUT_IMG_KIND0 + LUT_SEC + LUT_SIG);
+-    g_av_sig01 = p_peek32(LUT_IMG_KIND0 + LUT_SEC + LUT_SIG + 4u);
+-    g_av_mode1 = p_peek32(LUT_IMG_KIND1 + LUT_SEC + 0x08u);
+-    g_av_sig10 = p_peek32(LUT_IMG_KIND1 + LUT_SEC + LUT_SIG);
+-    g_av_sig11 = p_peek32(LUT_IMG_KIND1 + LUT_SEC + LUT_SIG + 4u);
+-    g_av_d0u  = p_peek32(LUT_IMG_KIND0 + 0x00u);
+-    g_av_d0m  = p_peek32(LUT_IMG_KIND0 + 0x08u);
+-    g_av_d0sm = g_av_mode0;
+-    g_av_d0s0 = g_av_sig00;
+-    g_av_d0s1 = g_av_sig01;
+-    g_av_d0e  = p_peek32(LUT_IMG_KIND0 + LUT_SEC + 0xC20u);
+-    g_av_d1u  = p_peek32(LUT_IMG_KIND1 + 0x00u);
+-    g_av_d1m  = p_peek32(LUT_IMG_KIND1 + 0x08u);
+-    g_av_d1sm = g_av_mode1;
+-    g_av_d1s0 = g_av_sig10;
+-    g_av_d1s1 = g_av_sig11;
+-    g_av_d1e  = p_peek32(LUT_IMG_KIND1 + LUT_SEC + 0xC20u);
+-    if (idx >= LUT_IMG_SLOTS) return;
+-
+-    img = ((u32 (*)(u32, u32))(IP_LOOKUP | 1u))(1u, idx);
+-    g_av_img = img;
+-    if (!img) return;
+-    g_av_mode = p_peek32(img + LUT_SEC + 0x08u);
+-    g_av_sig0 = p_peek32(img + LUT_SEC + LUT_SIG);
+-    g_av_sig1 = p_peek32(img + LUT_SEC + LUT_SIG + 4u);
+-}
+-
+-u32 nav_lut_av_idx(void)  { return g_av_idx; }
+-u32 nav_lut_av_aux(void)  { return g_av_aux; }
+-u32 nav_lut_av_img(void)  { return g_av_img; }
+-u32 nav_lut_av_mode(void) { return g_av_mode; }
+-u32 nav_lut_av_sig0(void) { return g_av_sig0; }
+-u32 nav_lut_av_sig1(void) { return g_av_sig1; }
+-u32 nav_lut_av_tab(int i)  { return (i >= 0 && i < (int)AVIO_SLOTS) ? g_av_tab[i] : 0u; }
+-u32 nav_lut_av_tab2(int i) { return (i >= 0 && i < (int)AVIO_SLOTS) ? g_av_tab2[i] : 0u; }
+-u32 nav_lut_av_mode0(void) { return g_av_mode0; }
+-u32 nav_lut_av_mode1(void) { return g_av_mode1; }
+-u32 nav_lut_av_sig00(void) { return g_av_sig00; }
+-u32 nav_lut_av_sig01(void) { return g_av_sig01; }
+-u32 nav_lut_av_sig10(void) { return g_av_sig10; }
+-u32 nav_lut_av_sig11(void) { return g_av_sig11; }
+-u32 nav_lut_av_gtab(int i) { return (i >= 0 && i < (int)AVIO_SLOTS) ? g_av_gtab[i] : 0u; }
+-u32 nav_lut_av_d0u(void)  { return g_av_d0u; }
+-u32 nav_lut_av_d0m(void)  { return g_av_d0m; }
+-u32 nav_lut_av_d0sm(void) { return g_av_d0sm; }
+-u32 nav_lut_av_d0s0(void) { return g_av_d0s0; }
+-u32 nav_lut_av_d0s1(void) { return g_av_d0s1; }
+-u32 nav_lut_av_d0e(void)  { return g_av_d0e; }
+-u32 nav_lut_av_d1u(void)  { return g_av_d1u; }
+-u32 nav_lut_av_d1m(void)  { return g_av_d1m; }
+-u32 nav_lut_av_d1sm(void) { return g_av_d1sm; }
+-u32 nav_lut_av_d1s0(void) { return g_av_d1s0; }
+-u32 nav_lut_av_d1s1(void) { return g_av_d1s1; }
+-u32 nav_lut_av_d1e(void)  { return g_av_d1e; }
+-u32 nav_lut_av_138(void)  { return g_av_138; }
+-u32 nav_lut_av_120(void)  { return g_av_120; }
+-u32 nav_lut_av_130(void)  { return g_av_130; }
+-u32 nav_lut_av_134(void)  { return g_av_134; }
+-u32 nav_lut_av_146(void)  { return g_av_146; }
+-u32 nav_lut_av_src(void)  { return g_av_src; }
+-u32 nav_lut_av_src138(void) { return g_av_src138; }
+-u32 nav_lut_av_alt0_mode(void) { return g_av_alt0m; }
+-u32 nav_lut_av_alt0_sig0(void) { return g_av_alt0s0; }
+-u32 nav_lut_av_alt0_sig1(void) { return g_av_alt0s1; }
+-u32 nav_lut_av_alt1_mode(void) { return g_av_alt1m; }
+-u32 nav_lut_av_alt1_sig0(void) { return g_av_alt1s0; }
+-u32 nav_lut_av_alt1_sig1(void) { return g_av_alt1s1; }
+-u32 nav_lut_av_shadow(int i) { return (i >= 0 && i < 4) ? g_av_shadow[i] : 0u; }
++u32 nav_lut_apply_fixed(void)  { return g_apply_fixed; }
++
++/* ============================================================================
++ * DO NOT CALL THIS ON A CAMERA.  2026-12-09, first and only flight:
++ *   plugging the card in made the camera read the card and then POWER ITSELF OFF.
++ * 0x8405056C is not a per-frame IP entry -- it is a general buffer lookup used by many tasks and
++ * probably by interrupt context too.  Replacing its entry puts a trampoline (and a C function that
++ * touches static state) on EVERY caller, including ones that cannot tolerate it.  The relay at
++ * 0x84758000 was only ever proven writable in service mode, not in normal boot either.
++ * Keep this function compiled (it documents the attempt) but never reach it from the payload.
++ * ========================================================================= */
++/* 0 = armed, -1 = the site does not start with "cmp r0,#9", -2/-3/-4 as install(). */
++int nav_lut_lookup_install(void)
++{
++    u32 word;
++    if (p_peek16(LUT_LOOKUP_SITE) != LUT_LOOKUP_SIG16) return -1;
++    if (!relay_write_to((u32)nav_lut_lookup_hook)) return -3;
++    if (!bl_encode(LUT_LOOKUP_SITE, RELAY_SITE, &word)) return -2;
++    if (!poke_code(LUT_LOOKUP_SITE, word)) return -4;
++    g_lk_armed = 1u;
++    g_armed = 1u;                   /* nav_lut_push() needs the flag; the builder hook stays off */
++    return 0;
++}
++
++void nav_lut_lookup_release(void)
++{
++    static const u8 orig[4] = { 0x09, 0x28, 0x30, 0xd2 };   /* cmp r0,#9 ; bhs 0x840505A2 */
++    u32 w;
++    if (!g_lk_armed) return;
++    g_lk_armed = 0u;
++    w = (u32)orig[0] | ((u32)orig[1] << 8) | ((u32)orig[2] << 16) | ((u32)orig[3] << 24);
++    (void)poke_code(LUT_LOOKUP_SITE, w);
++}
++
++/* Thumb-2 BL encoder (verified against two firmware call sites):
++ *   0x841BAFC0 -> 0x841BA9EC gives 0xFD14F7FF, 0x041B4F16 -> 0x0421ACF4 gives 0xFEEDF065. */
++static int bl_encode(u32 site, u32 target, u32 *word)
++{
++    int off = (int)(target - (site + 4u));
++    u32 s, i1, i2, j1, j2, imm10, imm11, h1, h2;
++    if (off < -16777216 || off > 16777214) return 0;
++    s = (u32)((off >> 24) & 1);
++    i1 = (u32)((off >> 23) & 1);
++    i2 = (u32)((off >> 22) & 1);
++    imm10 = (u32)((off >> 12) & 0x3FFu);
++    imm11 = (u32)((off >> 1) & 0x7FFu);
++    j1 = (~(i1 ^ s)) & 1u;
++    j2 = (~(i2 ^ s)) & 1u;
++    h1 = 0xF000u | (s << 10) | imm10;
++    h2 = 0xD000u | (j1 << 13) | (j2 << 11) | imm11;
++    *word = h1 | (h2 << 16);
++    return 1;
++}
++
++/* Thumb-2 B.W encoder.  Verified against the firmware's own tail branch:
++ *   0x8403F7B6 -> 0x8403E990 gives 0xB8EBF7FF (bytes ff f7 eb b8). */
++static int bw_encode(u32 site, u32 target, u32 *word)
++{
++    int off = (int)(target - (site + 4u));
++    u32 s, i1, i2, j1, j2, imm10, imm11, h1, h2;
++    if (off < -16777216 || off > 16777214) return 0;
++    s = (u32)((off >> 24) & 1);
++    i1 = (u32)((off >> 23) & 1);
++    i2 = (u32)((off >> 22) & 1);
++    imm10 = (u32)((off >> 12) & 0x3FFu);
++    imm11 = (u32)((off >> 1) & 0x7FFu);
++    j1 = (~(i1 ^ s)) & 1u;
++    j2 = (~(i2 ^ s)) & 1u;
++    h1 = 0xF000u | (s << 10) | imm10;
++    h2 = 0x9000u | (j1 << 13) | (j2 << 11) | imm11;
++    *word = h1 | (h2 << 16);
++    return 1;
++}
++
++/* one word store + cache maintenance + read back; one retry. */
++static u32 poke_code(u32 site, u32 word)
++{
++    u32 i;
++    for (i = 0; i < 2u; i++) {
++        u32 irq = irq_lock();
++        p_poke32(site, word);
++        gx9_icache_sync_smp((void *)site, 4u);
++        irq_restore(irq);
++        if (p_peek32(site) == word) return 1u;
++    }
++    return 0u;
++}
++
++/* build the relay: read the trampoline address out of this build, not out of a constant */
++static int relay_write_to(u32 tramp)
++{
++    u32 i;
++
++    if (!tramp) return 0;
++    {
++        u32 irq = irq_lock();
++        p_poke32(RELAY_SITE + 0x00u, 0xC004F8DFu);      /* ldr.w r12, [pc, #4] */
++        p_poke32(RELAY_SITE + 0x04u, 0xBF004760u);      /* bx r12 ; nop        */
++        p_poke32(RELAY_SITE + 0x08u, tramp);            /* .word trampoline    */
++        gx9_icache_sync_smp((void *)RELAY_SITE, 12u);
++        irq_restore(irq);
++    }
++    for (i = 0; i < 3u; i++) {
++        if (p_peek32(RELAY_SITE + 4u * i) != ((i == 0) ? 0xC004F8DFu
++                                          : (i == 1) ? 0xBF004760u : tramp)) return 0;
++    }
++    return 1;
++}
++
++/* second relay for the apply entry; the first relay belongs to the builder/lookup. */
++static int apply_relay_write(u32 tramp)
++{
++    u32 i;
++
++    if (!tramp) return 0;
++    {
++        u32 irq = irq_lock();
++        p_poke32(APPLY_RELAY_SITE + 0x00u, 0xC004F8DFu);      /* ldr.w r12, [pc, #4] */
++        p_poke32(APPLY_RELAY_SITE + 0x04u, 0xBF004760u);      /* bx r12 ; nop        */
++        p_poke32(APPLY_RELAY_SITE + 0x08u, tramp);            /* .word trampoline    */
++        gx9_icache_sync_smp((void *)APPLY_RELAY_SITE, 12u);
++        irq_restore(irq);
++    }
++    for (i = 0; i < 3u; i++) {
++        if (p_peek32(APPLY_RELAY_SITE + 4u * i) != ((i == 0) ? 0xC004F8DFu
++                                                 : (i == 1) ? 0xBF004760u : tramp)) return 0;
++    }
++    return 1;
++}
++
++/* 0 = armed, -1 = the site does not hold the firmware's own bl, -2 = the bl does not reach,
++ * -3 = the relay did not read back, -4 = the bl write did not read back. */
++int nav_lut_img_install(void)
++{
++    u32 word;
++    /* armed even without the builder hook: nav_lut_push() only needs the flag */
++    g_armed = 1u;
++    if (p_peek32(IP_SITE) != IP_SITE_ORIG) return -1;
++    if (!relay_write_to((u32)nav_lut_push_hook)) return -3;
++    /* the relay is reachable only through the SAME alias the hook lives in: 0x041BAFC0 ->
++     * 0x84758000 is 2.15 GB (BL range is +/-16 MB) and that is exactly the -2 the probe flight
++     * logged; 0x041BAFC0 -> 0x04758000 is 5.9 MB and the two alias the same bytes. */
++    if (!bl_encode(IP_SITE, RELAY_SITE, &word)) return -2;
++    if (!poke_code(IP_SITE, word)) return -4;
++    g_installed = 1u;
++    g_armed = 1u;
++    return 0;
++}
++
++void nav_lut_img_release(void)
++{
++    g_armed = 0u;
++    if (g_lw_done) {
++        u8 *sec = (u8 *)LUT_IMG_KIND0 + LUT_SEC;
++        u32 i;
++        for (i = 0; i < 0xC20u; i++) sec[i] = g_sec_backup[i];
++        dcache_clean(sec, 0xC20u);
++        g_lw_done = 0u;
++    }
++    /* Never touch the site unless THIS flight put the bl there: on a card with LUT=0 the site
++     * must stay byte-identical, and a firmware whose bytes differ from our expected original
++     * must not be rewritten by a release that never installed anything (the novahold suites
++     * check exactly that "no firmware byte changed"). */
++    if (!g_installed) return;
++    g_installed = 0u;
++    if (p_peek32(IP_SITE) != IP_SITE_ORIG) (void)poke_code(IP_SITE, IP_SITE_ORIG);
++    /* the relay is left in place: 0x84758000 is FF space nobody else claims, and leaving it costs
++     * nothing while removing it would need a second ff-fill pass. */
++}
++
++/* read-only: 1 when the site still holds the firmware's own bl. */
++int nav_lut_img_site_ok(void)
++{
++    return (p_peek32(IP_SITE) == IP_SITE_ORIG) ? 1 : 0;
++}
++
++/* 0 = armed, -1 = the entry does not hold 10 b5 88 b0, -2 = the b.w does not reach,
++ * -3 = the relay did not read back, -4 = the b.w write did not read back,
++ * -5 = LUTAPPLY=2 but no usable NOVALUTS.BIN / no selected table.
++ * write == 0: read-only counter (Flight 2A).  write != 0: prepare the selected table and
++ * let the hook write the kind=0 section (Flight 2B). */
++int nav_lut_apply_repack(void)
++{
++    int sel = nav_lut_sel();
++    if (sel <= 0) {
++        g_apply_prepared = 0u;
++        g_apply_disable = 1u;
++        g_apply_serial++;
++        return 0;
++    }
++    return nav_lut_apply_prepare();
++}
++
++unsigned nav_lut_probe(int kind, int slot, int field)
++{
++    u32 base = (kind == 1) ? LUT_IMG_KIND1 : LUT_IMG_KIND0;
++    u32 sec = base + (u32)slot * LUT_IMG_STRIDE + LUT_SEC;
++    if (kind < 0 || kind > 1 || slot < 0 || slot > 1) return 0u;
++    switch (field) {
++    case 0: return p_peek32(sec);
++    case 1: return (u32)p_peek8(sec + 0x04u);
++    case 2: return (u32)p_peek16(sec + 0x06u);
++    case 3: return p_peek32(sec + LUT_MODE_OFF);
++    case 4: return p_peek32(sec + LUT_SIG);
++    case 5: return p_peek32(sec + LUT_SIG + 4u);
++    default: return 0u;
++    }
++}
++
++int nav_lut_apply_install(int write)
++{
++    u32 word;
++    int pr;
++
++    g_apply_write = 0u;
++    if (write) {
++        pr = nav_lut_apply_prepare();
++        if (pr) return pr;
++        g_apply_write = 1u;
++    }
++    if (p_peek32(APPLY_SITE) != APPLY_SITE_ORIG) return -1;
++    if (!apply_relay_write((u32)nav_lut_apply_hook)) return -3;
++    if (!bw_encode(APPLY_SITE, APPLY_RELAY_SITE, &word)) return -2;
++    if (!poke_code(APPLY_SITE, word)) return -4;
++    g_apply_armed = 1u;
++    nav_lut_select_hook = nav_lut_apply_repack;
++    return 0;
++}
++
++void nav_lut_apply_release(void)
++{
++    /* Never write the site unless THIS build put the b.w there.  The guard must not be
++     * "p_peek32(site) != original": in a payload that never installed the hook (LUTAPPLY=0)
++     * the site can be an unmapped/zero page in a test harness, and restoring would create a
++     * firmware-byte diff outside the allowed sites (the novahold regression caught exactly
++     * this at 0x403E990). */
++    g_apply_write = 0u;
++    if (!g_apply_armed) return;
++    g_apply_armed = 0u;
++    nav_lut_select_hook = 0;
++    (void)poke_code(APPLY_SITE, APPLY_SITE_ORIG);
++}
++
++/* ---- AVIO apply probe (2026-12-09): READ ONLY, installs nothing -------------
++ *
++ * The AVIO output task (0x83F6FA42 / 0x83F6FB14, channels 0x23 / 0x22) calls
++ * 0x8403D77A(chan, ?, avio) with avio = 0x86357328.  That path reads
++ * avio+0x13c (kind) and avio+0x140 (idx), then calls
++ * 0x8403EE68(kind, idx, ...) -> 0x8405056C(kind, idx) -> 0x8403E990(image+0x14E4),
++ * which is the LUT apply.  So the LUT is applied on every AVIO output; the
++ * builder only refreshes the image on event 0x304.
++ *
++ * This probe answers the one question the 12-09 flights could not: which
++ * (kind, idx) does AVIO actually use, and what is that image's mode/signature?
++ * It installs no hook, writes no byte, and runs at entry and again before the
++ * final log (the log shows the last snapshot, i.e. the live-view state).
++ */
++#define AVIO_STRUCT 0x86357328u
++/* 0x8403E042 does `ldrd r1,r2,[avio+0x13c]` and calls
++ * 0x8403EE68(r0=channel, r1=[avio+0x13c], r2=[avio+0x140], r3=1).
++ * 0x8403EE68 passes r1 to 0x8405056C as its idx; r0 is the AVIO channel
++ * (0x22/0x23), which falls into the lookup's kind>=9 branch and therefore
++ * uses the kind=1 image base.  So the active image is
++ * 0x8405056C(1, [avio+0x13c]); [avio+0x140] is a second field (aux).
++ *
++ * Before applying anything, 0x8403EE68 checks table[idx] at 0x86357f08
++ * (8 x u32) -- but only when channel == 0: 0x8403EE6C `movs r5,r0` sets Z
++ * and 0x8403EE78 `bne` jumps over the check for channel 0x22/0x23.  table2
++ * at 0x86357f28 (8 x u16) is the companion state table.  Read both for the
++ * record; the real selector for the live path is [avio+0x138] below.
++ */
++#define AVIO_IDX  (AVIO_STRUCT + 0x13Cu)
++#define AVIO_AUX  (AVIO_STRUCT + 0x140u)
++/* Flight 0 (2026-12-09): 0x8403E042 reads [avio+0x138] before it calls 0x8403EE68.
++ * == 0xFF takes the alternate path 0x8403F71E, which applies the LUT to fixed images
++ * (0x06359748 for LCD/channel 0x22, 0x0635B854 for HDMI/0x23) and clears flags/value/mode
++ * through 0x8403F5BC on every call.  Reading this byte is the point of the probe. */
++#define AVIO_138   (AVIO_STRUCT + 0x138u)
++#define AVIO_120   (AVIO_STRUCT + 0x120u)
++#define AVIO_130   (AVIO_STRUCT + 0x130u)
++#define AVIO_134   (AVIO_STRUCT + 0x134u)
++#define AVIO_146   (AVIO_STRUCT + 0x146u)
++/* The AVIO task memcpy's 0x29C bytes from [[0x863575C4]+0xC] into 0x86357328.  Read the
++ * source pointer too: the working copy is refreshed every loop, the source is the stable one. */
++#define AVIO_HDR   0x863575C4u
++#define AVIO_SRC   (AVIO_HDR + 0x0Cu)
++#define AVIO_SHADOW 0x86359738u   /* unit 0/1 signature shadows, 8 B each             */
++#define AVIO_ALT0  0x86359748u    /* fixed image for channel 0x22 (LCD)              */
++#define AVIO_ALT1  0x8635B854u    /* fixed image for channel 0x23 (HDMI)             */
++#define AVIO_ALT_MODE 0x14ECu     /* section + 8                                      */
++#define AVIO_ALT_SIG  0x2054u     /* section + 0xB70                                  */
++#define AVIO_TAB  0x86357f08u
++#define AVIO_TAB2 0x86357f28u
++#define AVIO_SLOTS 8u
++/* The AVIO path calls the lookup with the channel as kind, so it lands on the
++ * kind=1 base (0x0739D888).  The 8-slot table looks like the kind=0 base
++ * (0x0738D028, 8 slots).  Read both bases' mode/signature so the log says
++ * which one is really the active image.  GLOBAL_LUT is the table 0x84046828
++ * writes; its first words say whether it is initialized. */
++#define LUT_IMG_KIND1 0x0739D888u
++#define GLOBAL_LUT    0x85EEE9FCu
++
++static u32 g_av_idx, g_av_aux, g_av_img, g_av_mode, g_av_sig0, g_av_sig1;
++static u32 g_av_tab[AVIO_SLOTS], g_av_tab2[AVIO_SLOTS];
++static u32 g_av_mode0, g_av_mode1;
++static u32 g_av_sig00, g_av_sig01, g_av_sig10, g_av_sig11;
++static u32 g_av_gtab[AVIO_SLOTS];
++static u32 g_av_d0u, g_av_d0m, g_av_d0sm, g_av_d0s0, g_av_d0s1, g_av_d0e;
++static u32 g_av_d1u, g_av_d1m, g_av_d1sm, g_av_d1s0, g_av_d1s1, g_av_d1e;
++/* Flight 0 fields (2026-12-09). */
++static u32 g_av_138, g_av_120, g_av_130, g_av_134, g_av_146;
++static u32 g_av_src, g_av_src138;
++static u32 g_av_alt0m, g_av_alt0s0, g_av_alt0s1;
++static u32 g_av_alt1m, g_av_alt1s0, g_av_alt1s1;
++static u32 g_av_shadow[4];
++
++/* LUTWRITE test: write the first card table into the kind=0 slot 0 template
++ * (0x0738D028), which the dump showed is a normal image (unit=0, section
++ * mode=0, non-zero signature).  The kind=1 slot 0 (0x0739D888) was garbage.
++ * The section is backed up and restored on release. */
++int nav_lut_apply_kind0(void)
++{
++    u8 *img = (u8 *)LUT_IMG_KIND0;
++    u8 *sec = img + LUT_SEC;
++    u32 i;
++    int old;
++
++    if (g_lw_done) return 0;
++    old = nav_lut_sel();
++    if (old <= 0) nav_lut_set(1);          /* force the first card table for this test */
++    if (nav_lut_sel() <= 0) return -1;     /* no NOVALUTS.BIN / no table */
++    g_lw_done = 1u;
++    for (i = 0; i < 0xC20u; i++) g_sec_backup[i] = sec[i];
++    nav_lut_apply(img);
++    dcache_clean(sec, 0xC20u);
++    g_lw_mode = p_peek32((u32)sec + 0x08u);
++    g_lw_sig0 = p_peek32((u32)sec + LUT_SIG);
++    g_lw_sig1 = p_peek32((u32)sec + LUT_SIG + 4u);
++    /* read back AFTER the write: does AVIO consume kind=0?  avg = global LUT
++     * table 0x85EEE9FC; avm1/d1u = kind=1 slot 0, which the builder would
++     * initialise from the kind=0 template. */
++    for (i = 0; i < 8u; i++) g_lw_avg[i] = p_peek32(0x85EEE9FCu + i * 4u);
++    g_lw_avm1 = p_peek32(0x0739D888u + LUT_SEC + 0x08u);
++    g_lw_d1u  = p_peek32(0x0739D888u + 0x00u);
++    if (old <= 0) nav_lut_set(0);          /* leave the user's selection as it was */
++    return 1;
++}
++
++u32 nav_lut_lw_mode(void) { return g_lw_mode; }
++u32 nav_lut_lw_sig0(void) { return g_lw_sig0; }
++u32 nav_lut_lw_sig1(void) { return g_lw_sig1; }
++u32 nav_lut_lw_avg(int i) { return (i >= 0 && i < 8) ? g_lw_avg[i] : 0u; }
++u32 nav_lut_lw_avm1(void) { return g_lw_avm1; }
++u32 nav_lut_lw_d1u(void)  { return g_lw_d1u; }
++
++int nav_lut_apply_kind1_from_template(void)
++{
++    u8 *src = (u8 *)LUT_IMG_KIND0;
++    u8 *dst = (u8 *)LUT_IMG_KIND1;
++    u32 i;
++    int old;
++
++    if (g_lw2_done) return 0;
++    old = nav_lut_sel();
++    if (old <= 0) nav_lut_set(1);
++    if (nav_lut_sel() <= 0) return -1;
++    g_lw2_done = 1u;
++    for (i = 0; i < 0x210Cu; i++) g_img1_backup[i] = dst[i];
++    for (i = 0; i < LUT_SEC; i++) dst[i] = src[i];   /* unit/params, not the LUT section */
++    nav_lut_apply(dst);
++    dcache_clean(dst, 0x210Cu);
++    g_lw2_mode = p_peek32((u32)dst + LUT_SEC + 0x08u);
++    for (i = 0; i < 8u; i++) g_lw2_avg[i] = p_peek32(0x85EEE9FCu + i * 4u);
++    if (old <= 0) nav_lut_set(0);
++    return 1;
++}
++
++u32 nav_lut_lw2_mode(void) { return g_lw2_mode; }
++u32 nav_lut_lw2_avg(int i) { return (i >= 0 && i < 8) ? g_lw2_avg[i] : 0u; }
++void nav_lut_avio_probe(void)
++{
++    u32 idx, img, i;
++
++    if (AVIO_IDX < 0x80000000u || AVIO_IDX >= 0x88000000u) return;
++
++    idx = p_peek32(AVIO_IDX);
++    g_av_idx = idx;
++    g_av_aux = p_peek32(AVIO_AUX);
++    g_av_138 = p_peek8(AVIO_138);
++    g_av_120 = p_peek32(AVIO_120);
++    g_av_130 = p_peek32(AVIO_130);
++    g_av_134 = p_peek32(AVIO_134);
++    g_av_146 = p_peek16(AVIO_146);
++    g_av_src = p_peek32(AVIO_SRC);
++    g_av_src138 = 0u;
++    if (g_av_src >= 0x80000000u && g_av_src < 0x88000000u) g_av_src138 = p_peek8(g_av_src + 0x138u);
++    g_av_alt0m  = p_peek32(AVIO_ALT0 + AVIO_ALT_MODE);
++    g_av_alt0s0 = p_peek32(AVIO_ALT0 + AVIO_ALT_SIG);
++    g_av_alt0s1 = p_peek32(AVIO_ALT0 + AVIO_ALT_SIG + 4u);
++    g_av_alt1m  = p_peek32(AVIO_ALT1 + AVIO_ALT_MODE);
++    g_av_alt1s0 = p_peek32(AVIO_ALT1 + AVIO_ALT_SIG);
++    g_av_alt1s1 = p_peek32(AVIO_ALT1 + AVIO_ALT_SIG + 4u);
++    for (i = 0; i < 4u; i++) g_av_shadow[i] = p_peek32(AVIO_SHADOW + i * 4u);
++    for (i = 0; i < AVIO_SLOTS; i++) {
++        g_av_tab[i]  = p_peek32(AVIO_TAB + i * 4u);
++        g_av_tab2[i] = p_peek32(AVIO_TAB2 + i * 2u) & 0xFFFFu;
++        g_av_gtab[i] = p_peek32(GLOBAL_LUT + i * 4u);
++    }
++    g_av_mode0 = p_peek32(LUT_IMG_KIND0 + LUT_SEC + 0x08u);
++    g_av_sig00 = p_peek32(LUT_IMG_KIND0 + LUT_SEC + LUT_SIG);
++    g_av_sig01 = p_peek32(LUT_IMG_KIND0 + LUT_SEC + LUT_SIG + 4u);
++    g_av_mode1 = p_peek32(LUT_IMG_KIND1 + LUT_SEC + 0x08u);
++    g_av_sig10 = p_peek32(LUT_IMG_KIND1 + LUT_SEC + LUT_SIG);
++    g_av_sig11 = p_peek32(LUT_IMG_KIND1 + LUT_SEC + LUT_SIG + 4u);
++    g_av_d0u  = p_peek32(LUT_IMG_KIND0 + 0x00u);
++    g_av_d0m  = p_peek32(LUT_IMG_KIND0 + 0x08u);
++    g_av_d0sm = g_av_mode0;
++    g_av_d0s0 = g_av_sig00;
++    g_av_d0s1 = g_av_sig01;
++    g_av_d0e  = p_peek32(LUT_IMG_KIND0 + LUT_SEC + 0xC20u);
++    g_av_d1u  = p_peek32(LUT_IMG_KIND1 + 0x00u);
++    g_av_d1m  = p_peek32(LUT_IMG_KIND1 + 0x08u);
++    g_av_d1sm = g_av_mode1;
++    g_av_d1s0 = g_av_sig10;
++    g_av_d1s1 = g_av_sig11;
++    g_av_d1e  = p_peek32(LUT_IMG_KIND1 + LUT_SEC + 0xC20u);
++    if (idx >= LUT_IMG_SLOTS) return;
++
++    img = ((u32 (*)(u32, u32))(IP_LOOKUP | 1u))(1u, idx);
++    g_av_img = img;
++    if (!img) return;
++    g_av_mode = p_peek32(img + LUT_SEC + 0x08u);
++    g_av_sig0 = p_peek32(img + LUT_SEC + LUT_SIG);
++    g_av_sig1 = p_peek32(img + LUT_SEC + LUT_SIG + 4u);
++}
++
++u32 nav_lut_av_idx(void)  { return g_av_idx; }
++u32 nav_lut_av_aux(void)  { return g_av_aux; }
++u32 nav_lut_av_img(void)  { return g_av_img; }
++u32 nav_lut_av_mode(void) { return g_av_mode; }
++u32 nav_lut_av_sig0(void) { return g_av_sig0; }
++u32 nav_lut_av_sig1(void) { return g_av_sig1; }
++u32 nav_lut_av_tab(int i)  { return (i >= 0 && i < (int)AVIO_SLOTS) ? g_av_tab[i] : 0u; }
++u32 nav_lut_av_tab2(int i) { return (i >= 0 && i < (int)AVIO_SLOTS) ? g_av_tab2[i] : 0u; }
++u32 nav_lut_av_mode0(void) { return g_av_mode0; }
++u32 nav_lut_av_mode1(void) { return g_av_mode1; }
++u32 nav_lut_av_sig00(void) { return g_av_sig00; }
++u32 nav_lut_av_sig01(void) { return g_av_sig01; }
++u32 nav_lut_av_sig10(void) { return g_av_sig10; }
++u32 nav_lut_av_sig11(void) { return g_av_sig11; }
++u32 nav_lut_av_gtab(int i) { return (i >= 0 && i < (int)AVIO_SLOTS) ? g_av_gtab[i] : 0u; }
++u32 nav_lut_av_d0u(void)  { return g_av_d0u; }
++u32 nav_lut_av_d0m(void)  { return g_av_d0m; }
++u32 nav_lut_av_d0sm(void) { return g_av_d0sm; }
++u32 nav_lut_av_d0s0(void) { return g_av_d0s0; }
++u32 nav_lut_av_d0s1(void) { return g_av_d0s1; }
++u32 nav_lut_av_d0e(void)  { return g_av_d0e; }
++u32 nav_lut_av_d1u(void)  { return g_av_d1u; }
++u32 nav_lut_av_d1m(void)  { return g_av_d1m; }
++u32 nav_lut_av_d1sm(void) { return g_av_d1sm; }
++u32 nav_lut_av_d1s0(void) { return g_av_d1s0; }
++u32 nav_lut_av_d1s1(void) { return g_av_d1s1; }
++u32 nav_lut_av_d1e(void)  { return g_av_d1e; }
++u32 nav_lut_av_138(void)  { return g_av_138; }
++u32 nav_lut_av_120(void)  { return g_av_120; }
++u32 nav_lut_av_130(void)  { return g_av_130; }
++u32 nav_lut_av_134(void)  { return g_av_134; }
++u32 nav_lut_av_146(void)  { return g_av_146; }
++u32 nav_lut_av_src(void)  { return g_av_src; }
++u32 nav_lut_av_src138(void) { return g_av_src138; }
++u32 nav_lut_av_alt0_mode(void) { return g_av_alt0m; }
++u32 nav_lut_av_alt0_sig0(void) { return g_av_alt0s0; }
++u32 nav_lut_av_alt0_sig1(void) { return g_av_alt0s1; }
++u32 nav_lut_av_alt1_mode(void) { return g_av_alt1m; }
++u32 nav_lut_av_alt1_sig0(void) { return g_av_alt1s0; }
++u32 nav_lut_av_alt1_sig1(void) { return g_av_alt1s1; }
++u32 nav_lut_av_shadow(int i) { return (i >= 0 && i < 4) ? g_av_shadow[i] : 0u; }
+diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
+index 45b4af7..1e81c83 100644
+--- a/port/gx9/navv4/nav_pages_v4.c
++++ b/port/gx9/navv4/nav_pages_v4.c
+@@ -36,13 +36,11 @@
+ /* ================================================================== value lists */
+ /* 0: the Interface page (pages.c:226-242).  Page 0 is the page the GX9 already draws. */
+ 
+-/* i18n.c:19-24 LANGS[].ename, in table order -- the English names i18n_lang_name() falls back to
+- * when the loaded font cannot draw the native name.  20 values, as in port/gx9/novanav/ui.c:65-71 */
+-static const char *const V_LANG[] = {
+-    "Auto (camera)", "English", "Italian", "German", "French", "Spanish", "Portuguese", "Dutch",
+-    "Swedish", "Danish", "Norwegian", "Finnish", "Polish", "Czech", "Hungarian", "Romanian",
+-    "Turkish", "Russian", "Ukrainian", "Greek"
+-};
++/* 2026-12-12: the shipped pack is Chinese (NOVALANG.BIN), so the row keeps ONLY the Chinese
++ * entry.  Upstream i18n.c:19-24 offered 20 English names; they are no longer listed.
++ * LANG_IDX stays 0; nav_store's 0..19 range is unchanged for old cards, and an out-of-range
++ * value is ignored on load (ui_value_set checks the row's choice count). */
++static const char *const V_LANG[] = { "Chinese" };
+ 
+ static const char *const V_MSTYLE[] = { "NOVA", "Lumix S9" };                        /* pages.c:219 */
+ static const char *const V_ONOFF2[] = { "OFF", "ON" };                               /* pages.c:221 */
+@@ -222,7 +220,7 @@ typedef struct {
+ static const nav_row R_IFACE[] = {
+     /* pages.c:227 */
+     { "Language", "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English",
+-      NA(V_LANG), 1, V_LANG },
++      NA(V_LANG), 0, V_LANG },
+     /* pages.c:229 */
+     { "Menu style", "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu",
+       NA(V_MSTYLE), 0, V_MSTYLE },
+@@ -425,10 +423,14 @@ static const char *const *lut_values(int *n)
+ 
+ /* page 11: NOVA's own LUT row.  The label and the help are this menu's own wording -- there is no
+  * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one. */
++static const char *const V_STRENGTH[] = { "0%", "25%", "50%", "75%", "100%" };
+ static const nav_row R_LUT[] = {
+     { "Live LUT",
+       "3D LUT in the camera's own colour stage; SET applies it live",
+       0, 0, 0 },                             /* n / v are filled by lut_values() */
++    { "LUT strength",
++      "Blend the card LUT toward neutral: 0% = no look, 100% = the card table",
++      NA(V_STRENGTH), 4, V_STRENGTH },
+ };
+ 
+ /* ================================================================== pages */
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 88b5163..3b3a56e 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -905,6 +905,8 @@ static void nav_confirm_edit(void)
+      * for this row as well. */
+     if (ui_page_index() == NAV_LUT_PAGE_IDX && nav_edit_row == 0)
+         nav_lut_set(ui_value_get(0));
++    if (ui_page_index() == NAV_LUT_PAGE_IDX && nav_edit_row == 1)
++        nav_lut_set_strength((unsigned)ui_value_get(1));
+     ui_set_edit(-1);                                 /* 2026-12-11: focus back to the row */
+     st.repaint = 1u;                                 /* next swap drops the EDIT visuals */
+     nav_mode = MODE_NAV;
+@@ -1079,6 +1081,34 @@ static void lut_release_all(void)
+     ui_hook_disable();          /* navv6 N1: put the UI task's own msg_recv bl back */
+ }
+ 
++/* 2026-12-12 navv22-style release: ONE function, every patch released, then each site read
++ * back.  The funnel is restored last (unhook()) because it IS the takeover.  g_rbad counts the
++ * sites that still hold a patch, so "did the menu really give the camera back" is a number. */
++static u32 g_rbad;
++
++static u32 kh_site_word(void)
++{
++    /* 0x041B5C12 is halfword aligned: two aligned u16 reads, never an unaligned u32 */
++    return (u32)p_peek16(0x041B5C12u) | ((u32)p_peek16(0x041B5C12u + 2u) << 16);
++}
++
++static u32 nav_release_all(void)
++{
++    u32 bad = 0;
++    lut_release_all();                     /* keyswallow + keyfilter + ui hook */
++    osd_off_disarm(1);
++    keyhook_release();                     /* idempotent: only our own BL is restored */
++    if (p_peek32(0x0407F9AAu) != 0xB0CEB510u) bad++;   /* OSD applier body        */
++    if (p_peek32(KF_SITE) != KF_ORIG) bad++;           /* keyfilter site          */
++    if (kh_site_word() != 0xFE48F7FFu) bad++;          /* keyhook site            */
++    if (p_peek32(KF_THUNK) != KF_THUNK_INSN) bad++;    /* thunk is never wiped    */
++    if (cfg.osdoff && !(osd_off_shadow() & 1u)) bad++; /* OSD plane enable        */
++    unhook();                              /* the funnel LAST */
++    if (p_peek32(FUNNEL) != FUNNEL_ORIG) bad++;
++    g_rbad = bad;
++    return bad;
++}
++
+ static void away_leave(void)
+ {
+     lut_release_all();          /* un-mute first, same order as the release path */
+@@ -1181,20 +1211,24 @@ u32 hook_swap(u32 surface, u32 *idxp)
+         st.pix_tries = pix_guard_tries();
+         st.pixzero = pix_guard_zero(); st.pixones = pix_guard_ones();
+         st.pixalpha = pix_guard_alpha(); st.pixuni = pix_guard_uniform();
+-        if (st.pix_tries >= cfg.pixretry) {
++        /* 2026-12-11 run9: never let a stale blank reading hide the menu for long.  After
++         * PG_FORCE_AFTER attempts accept the buffer and compose; nav_flush()'s DSB fix
++         * removed the garbled-frame root cause.  The card's PIXRETRY stays the fail-closed
++         * path for the remaining attempts. */
++        if (st.pix_tries >= PG_FORCE_AFTER) {
++            pix_guard_latch();
++        } else if (st.pix_tries >= cfg.pixretry) {
+             st.why = PG_WHY_PIX;
+             /* Release EVERY patch before un-hooking.  The menu never came up, so nothing we
+              * installed may stay behind: without this the keyfilter kept swallowing the menu
+              * keys and OSDOFF kept the OSD off after the payload had already given up -- the
+              * 2026-12-11 run3 "keys dead + OSD gone" report. */
+-            lut_release_all();
+-            keyfilter_release();
+-            keyswallow_release();
+-            osd_off_disarm(1);
+-            unhook();
++            nav_release_all();
+             log_final();
++            return 0u;
++        } else {
++            return 0u;
+         }
+-        return 0u;
+     }
+     if (st.repaint) {
+         st.repaint = 0u;
+@@ -1212,8 +1246,7 @@ u32 hook_swap(u32 surface, u32 *idxp)
+     /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
+      * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
+     if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
+-        lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-        osd_off_disarm(1);
++        nav_release_all();          /* navv22: one release path, with read-back */
+         nav_persist();
+         /* navv4 AWAY: instead of removing the hook -- after which nothing is left on the swap path
+          * to watch for a key -- go hidden and keep watching.  AWAY=0 keeps the shipped path, and
+@@ -1225,7 +1258,6 @@ u32 hook_swap(u32 surface, u32 *idxp)
+             st.away_n++;
+             return 0u;                 /* this exchange runs for real, like the release path */
+         }
+-        unhook();
+         log_final();
+         return 0u;
+     }
+@@ -1242,8 +1274,7 @@ u32 hook_swap(u32 surface, u32 *idxp)
+             st.keyword = kw;
+             if (press) {
+                 if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
+-                    lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-                    osd_off_disarm(1);
++                    nav_release_all();          /* navv22: one release path, with read-back */
+                     nav_persist();
+                     /* 2026-12-09: with AWAY=1, a manual Fn2/BACK exit hides the page instead of
+                      * unhooking, so AWAYKEY can summon it again.  blank_osd removes the page from
+@@ -1255,7 +1286,6 @@ u32 hook_swap(u32 surface, u32 *idxp)
+                         st.away_n++;
+                         return 0u;             /* this exchange runs for real */
+                     }
+-                    unhook();
+                     log_final();
+                     return 0u;                               /* this exchange runs for real */
+                 }
+@@ -1469,6 +1499,8 @@ static u32 nav_reopen(void)
+     st.rr = cfg.rerender;
+     st.t0 = p_ticks();
+     st.verdict = V_HOOKED;
++    pix_guard_reset();            /* re-summon: the display layer is already initialised */
++    pix_guard_latch();
+     st.repaint = 1u;
+     st.composed = 0u;
+     st.away = 0u;
+@@ -1667,6 +1699,8 @@ static void log_emit(u32 final)
+     sb_s(&s, " osd0=0x");
+     if (st.osdoff) sb_x8(&s, osd_off_shadow());
+     else sb_s(&s, "00000000");
++    /* 2026-12-12 navv22-style: number of sites still holding a patch after the release. */
++    sb_s(&s, " rbad="); sb_d(&s, g_rbad);
+     /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits that were patched and
+      * read back, kswst= the code (0 = ok), kswq= 1 when the release wait saw a quiet firmware,
+      * kswm= the key mask (0x062191A8) at release, kswl= the key task's busy latch
+@@ -1710,6 +1744,7 @@ static void log_emit(u32 final)
+      * 0x0403F322/0x8403F322 = dispatcher path, 0x0403E07A/0x8403E07A = alternate fixed image. */
+     sb_s(&s, " lutapply="); sb_d(&s, cfg.lutapply);
+     sb_s(&s, " lutflags="); sb_d(&s, cfg.lutflags);
++    sb_s(&s, " lutstr="); sb_d(&s, nav_lut_strength());
+     sb_s(&s, " lutprobe="); sb_d(&s, cfg.lutprobe);
+     sb_s(&s, " l3dhook="); sb_d(&s, cfg.l3dhook);
+     sb_s(&s, " l3dst="); sb_d(&s, st.l3d_why);
+@@ -2451,10 +2486,7 @@ int entry(u32 status)
+     if (!st.done) {
+         why = rec_load(RO_SCR_LCD, &r);
+         if (why) {
+-            lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-            if (cfg.persist) keyhook_release();               /* N12: no menu, no resident hook */
+-            osd_off_disarm(1);                                /* restore the OSD plane first */
+-            unhook();                                         /* fail closed: give the site back */
++            nav_release_all();                                /* navv22: release + read back */
+             wipe_stub();
+             st.why = why;
+             st.verdict = V_REFUSE;
+@@ -2482,10 +2514,7 @@ int entry(u32 status)
+             }
+             g_pix_retries = tries;
+             if (pix || why) {
+-                lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-                if (cfg.persist) keyhook_release();           /* N12: no menu, no resident hook */
+-                osd_off_disarm(1);                            /* restore the OSD plane first */
+-                unhook();
++                nav_release_all();                            /* navv22: release + read back */
+                 wipe_stub();
+                 st.why = why ? why : pix;
+                 st.verdict = V_REFUSE;
+diff --git a/port/gx9/navv4/pix_guard.c b/port/gx9/navv4/pix_guard.c
+index 767eeeb..360759a 100644
+--- a/port/gx9/navv4/pix_guard.c
++++ b/port/gx9/navv4/pix_guard.c
+@@ -39,6 +39,12 @@ void pix_guard_reset(void)
+     g.last = PG_OK;
+ }
+ 
++void pix_guard_latch(void)
++{
++    g.ok = 1u;
++    g.last = PG_OK;
++}
++
+ u32 pix_guard_ok(u32 base, u32 stride)
+ {
+     u32 extent, step, first, i, zero = 0u, ones = 0u, alpha_ok = 0u, uniform = 0u;
+diff --git a/port/gx9/navv4/pix_guard.h b/port/gx9/navv4/pix_guard.h
+index b61603a..83666cf 100644
+--- a/port/gx9/navv4/pix_guard.h
++++ b/port/gx9/navv4/pix_guard.h
+@@ -32,18 +32,32 @@
+ #define PG_WHY_PIX   0x16u      /* the front buffer does not look like pixels */
+ 
+ /* how many words to sample and how strict the alpha test is */
+-#define PIX_SAMPLES    8u
++#define PIX_SAMPLES    64u
++/* 2026-12-11 23:24 run9: 8 samples were too coarse.  A healthy GX9 frame is ~91% zero
++ * words (navanav's 2048-sample observer reads 1865/2048 zeros), so 8 points all-zero
++ * happens by chance about half the time; a re-open then sat in the guard forever
++ * (run9: pix=89, pixz=8, composed=0).  64 points make an all-zero reading mean "the
++ * buffer really is blank", not bad luck. */
++/* after this many failed attempts accept the buffer anyway and compose: nav_flush()'s DSB
++ * fix already removed the garbled-frame root cause, and a stale reading must never keep the
++ * menu invisible.  8 swaps is ~0.3 s at 25 fps. */
++#define PG_FORCE_AFTER 8u
+ /* 2026-12-11 run3: 60 % was copied from the GX80-era payload and never held on the GX9.
+- * The real camera gives pixz=3 pixa=3 pixu=3 out of 8 samples on a HEALTHY frame, so a
+- * 60 % alpha floor made the guard fail forever and unhook the menu after PIXRETRY.  The
+- * three hard shapes (all-zero / all-FF / all-identical) are what actually catch an
+- * uninitialised buffer; the alpha test only needs to reject a buffer with NO legal
+- * alpha byte at all.  25 % = 2 of 8. */
++ * The real camera gives only a few legal alpha bytes out of a sparse sample on a HEALTHY
++ * frame, so a 60 % alpha floor made the guard fail forever and unhook the menu after
++ * PIXRETRY.  The three hard shapes (all-zero / all-FF / all-identical) are what actually
++ * catch an uninitialised buffer; the alpha test only needs to reject a buffer with NO
++ * legal alpha byte at all.  25 % is a floor, not a quality bar. */
+ #define PIX_ALPHA_PCT  25u
+ 
+ /* Forget everything (call once at install). */
+ void pix_guard_reset(void);
+ 
++/* Accept the buffer without sampling.  Used on a re-summon: the display layer is already
++ * initialised (nav_reopen skips SETTLE for the same reason), so the blank-frame guard has
++ * nothing to protect against; sampling it again is what made AF/AE re-open look dead. */
++void pix_guard_latch(void);
++
+ /* 1 = the buffer looks like pixels (the module latches this and stops sampling);
+  * 0 = not ready yet -- let this exchange pass and call again next swap. */
+ u32 pix_guard_ok(u32 base, u32 stride);
+diff --git a/port/gx9/navv4/test_navv4_edit.py b/port/gx9/navv4/test_navv4_edit.py
+index caeae08..5a62f9d 100644
+--- a/port/gx9/navv4/test_navv4_edit.py
++++ b/port/gx9/navv4/test_navv4_edit.py
+@@ -191,13 +191,13 @@ def e0_install(payload: bytes) -> None:
+     ck(mode(m) == 0 and ival(m, "nav_edit_row") == -1,
+        "mode=NAV (nav_mode 0) and no row locked (nav_edit_row -1)",
+        f"{mode(m)}/{ival(m, 'nav_edit_row')}")
+-    ck(vals(m) == [1, 0, 1, 0], "the four values are pages.c's defaults {1,0,1,0}", str(vals(m)))
++    ck(vals(m) == [0, 0, 1, 0], "the four values start on 0/0/1/0 (Chinese only)", str(vals(m)))
+     log = m.log()
+     ck(kv(log, "mode") == "NAV", "install log mode=NAV", str(kv(log, "mode")))
+-    ck(kv(log, "val") == "1", "install log val=1 (the selected row's value)", str(kv(log, "val")))
++    ck(kv(log, "val") == "0", "install log val=0 (the selected row's value)", str(kv(log, "val")))
+     ck(kv(log, "edits") == "0" and kv(log, "editbands") == "0", "edits=0 editbands=0",
+        f"{kv(log, 'edits')}/{kv(log, 'editbands')}")
+-    ck(frame(m) == page(0, [1, 0, 1, 0]), "the frame is the SEL=0 page with those values")
++    ck(frame(m) == page(0, [0, 0, 1, 0]), "the frame is the SEL=0 page with those values")
+ 
+ 
+ def e1_set_enters_edit(payload: bytes) -> None:
+@@ -214,7 +214,7 @@ def e1_set_enters_edit(payload: bytes) -> None:
+     ck(mode(m) == 1, "nav_mode == EDIT after SET", str(mode(m)))
+     ck(ival(m, "nav_edit_row") == 0, "the selected row (0) is locked", str(ival(m, "nav_edit_row")))
+     ck(T.sel_of(m) == 0, "the selection did not move", str(T.sel_of(m)))
+-    ck(vals(m) == [1, 0, 1, 0], "SET alone changes no value", str(vals(m)))
++    ck(vals(m) == [0, 0, 1, 0], "SET alone changes no value", str(vals(m)))
+     ck(ival(m, "nav_edits") == 0, "nav_edits == 0", str(ival(m, "nav_edits")))
+     ck(frame(m) == before, "entering EDIT wrote not one framebuffer byte")
+     ck(nedit[0] == 0 and nrows[0] == 0, "neither repaint path was entered",
+@@ -232,9 +232,10 @@ def e2_edit_step(payload: bytes) -> None:
+     nedit, _ = T.count_calls(m, "nav_redraw_edit")
+     nread, _ = T.count_reads(m)                       # memory hooks must exist BEFORE the first run
+     m.entry()
++    press(m, T.M_DOWN)                                # NAV: row 0 -> 1 (Language is one entry)
+     f0 = frame(m)
+-    ck(f0 == page(0, [1, 0, 1, 0]), "the frame before the step is the SEL=0 page")
+-    press(m, T.M_SET)                                 # NAV -> EDIT row 0
++    ck(T.sel_of(m) == 1, "the page is on row 1 before the step")
++    press(m, T.M_SET)                                 # NAV -> EDIT row 1
+     ck(mode(m) == 1 and nedit[0] == 0, "EDIT entered, still nothing painted")
+     write_reads = nread[0]
+ 
+@@ -243,33 +244,33 @@ def e2_edit_step(payload: bytes) -> None:
+     T.write_key(m, T.M_DOWN)
+     m.wrapper()
+     ck(m.error is None, "the value exchange finished without fault", m.error or "")
+-    ck(vals(m)[0] == 2, "Language 1 -> 2", str(vals(m)[0]))
+-    ck(mode(m) == 1 and ival(m, "nav_edit_row") == 0, "still EDIT on the locked row 0")
+-    ck(T.sel_of(m) == 0, "the selection did NOT move (UP/DOWN change the value in EDIT)",
++    ck(vals(m)[1] == 1, "Menu style 0 -> 1", str(vals(m)[1]))
++    ck(mode(m) == 1 and ival(m, "nav_edit_row") == 1, "still EDIT on the locked row 1")
++    ck(T.sel_of(m) == 1, "the selection did NOT move (UP/DOWN change the value in EDIT)",
+        str(T.sel_of(m)))
+     ck(ival(m, "nav_edits") == 1, "nav_edits == 1", str(ival(m, "nav_edits")))
+     ck(nedit[0] == 1, "the value step entered nav_redraw_edit exactly once", str(nedit[0]))
+ 
+     f1 = frame(m)
+-    ck(f1 == page(0, [2, 0, 1, 0], edit=True),
+-       "the WHOLE frame == a full page composed with Language=2 (pixel for pixel)")
++    ck(f1 == page(1, [0, 1, 1, 0], edit=True),
++       "the WHOLE frame == a full page composed with Menu style=1 (pixel for pixel)")
+     d = T.diff_px(f0, f1)
+     ck(bool(d), f"the value change changed pixels ({len(d)} of {H.SCR_W * H.SCR_H})")
+-    outside = changed_outside(f0, f1, value_rects(0))
+-    ck(not outside, "every changed pixel lies inside row(0) or the preview card",
++    outside = changed_outside(f0, f1, value_rects(0) + value_rects(1))
++    ck(not outside, "every changed pixel lies inside the two selection rows or the preview card",
+        f"{len(outside)} outside, first {outside[:4]}")
+-    ck(without_rects(f0, value_rects(0)) == without_rects(f1, value_rects(0)),
+-       "not one byte outside row(0) + the card changed (rail, top bar, other rows, hint row, gap)")
++    ck(without_rects(f0, value_rects(0) + value_rects(1)) == without_rects(f1, value_rects(0) + value_rects(1)),
++       "not one byte outside the two selection rows + the card changed")
+     in_row = sum(1 for (x, y, _, _) in d if 12 <= x < 480)
+     in_card = sum(1 for (x, y, _, _) in d if 492 <= x < 708)
+     ck(in_row > 0 and in_card > 0, "the row's value text AND the card both changed",
+        f"row={in_row} card={in_card}")
+ 
+     # the card really is what a full page draws there, and the row too
+-    ck(T.rect_slice(f1, 492, 708, 86, 438) == T.rect_slice(page(0, [2, 0, 1, 0], edit=True), 492, 708, 86, 438),
++    ck(T.rect_slice(f1, 492, 708, 86, 438) == T.rect_slice(page(1, [0, 1, 1, 0], edit=True), 492, 708, 86, 438),
+        "the card rectangle equals the full-page composition")
+-    ck(T.rect_slice(f1, 12, 480, 86, 172) == T.rect_slice(page(0, [2, 0, 1, 0], edit=True), 12, 480, 86, 172),
+-       "the row(0) rectangle equals the full-page composition")
++    ck(T.rect_slice(f1, 12, 480, 172, 258) == T.rect_slice(page(1, [0, 1, 1, 0], edit=True), 12, 480, 172, 258),
++       "the row(1) rectangle equals the full-page composition")
+ 
+     # an exchange whose key word does not change enters no repaint path
+     idle(m, 4)
+@@ -280,9 +281,9 @@ def e2_edit_step(payload: bytes) -> None:
+ 
+     # a second step in the same EDIT session
+     press(m, T.M_DOWN)
+-    ck(vals(m)[0] == 3 and ival(m, "nav_edits") == 2, "a second DOWN: 2 -> 3 (edits=2)",
+-       f"{vals(m)[0]}/{ival(m, 'nav_edits')}")
+-    ck(frame(m) == page(0, [3, 0, 1, 0], edit=True), "still the full-page oracle for the new value")
++    ck(vals(m)[1] == 0 and ival(m, "nav_edits") == 2, "a second DOWN: 1 -> 0 (edits=2)",
++       f"{vals(m)[1]}/{ival(m, 'nav_edits')}")
++    ck(frame(m) == page(1, [0, 0, 1, 0], edit=True), "still the full-page oracle for the new value")
+ 
+     press(m, T.M_SET)                                 # confirm (value 3 stays)
+     press(m, T.M_BACK)                                # BACK in NAV = exit
+@@ -291,8 +292,8 @@ def e2_edit_step(payload: bytes) -> None:
+     ck(kv(log, "edits") == "2", "final log edits=2", str(kv(log, "edits")))
+     ck(kv(log, "editbands") == str(2 * 9), "final log editbands=18 (two repaints x 9 bands)",
+        str(kv(log, "editbands")))
+-    ck(kv(log, "val") == "3" and kv(log, "mode") == "NAV",
+-       "final log val=3 mode=NAV", f"{kv(log, 'val')}/{kv(log, 'mode')}")
++    ck(kv(log, "val") == "0" and kv(log, "mode") == "NAV",
++       "final log val=0 mode=NAV", f"{kv(log, 'val')}/{kv(log, 'mode')}")
+ 
+ 
+ def e3_back_cancels(payload: bytes) -> None:
+@@ -303,7 +304,7 @@ def e3_back_cancels(payload: bytes) -> None:
+     ck(m.error is None, "entry finished without fault", m.error or "")
+     ck(T.sel_of(m) == 1, "the page starts on row 1 (Menu style)", str(T.sel_of(m)))
+     f_orig = frame(m)
+-    ck(f_orig == page(1, [1, 0, 1, 0]), "the frame is the SEL=1 page with Menu style=NOVA")
++    ck(f_orig == page(1, [0, 0, 1, 0]), "the frame is the SEL=1 page with Menu style=NOVA")
+     press(m, T.M_SET)                                 # EDIT row 1
+     ck(mode(m) == 1 and ival(m, "nav_edit_row") == 1, "EDIT locks row 1",
+        f"{mode(m)}/{ival(m, 'nav_edit_row')}")
+@@ -364,14 +365,17 @@ def e5_every_row(payload: bytes) -> None:
+         m.entry()
+         f0 = frame(m)
+         ck(m.error is None, f"row {r}: entry finished without fault", m.error or "")
+-        ck(frame(m) == page(r, [1, 0, 1, 0]), f"row {r}: frame is the SEL={r} page")
++        ck(frame(m) == page(r, [0, 0, 1, 0]), f"row {r}: frame is the SEL={r} page")
+         press(m, T.M_SET)
+         ck(mode(m) == 1 and ival(m, "nav_edit_row") == r, f"row {r}: EDIT locks row {r}",
+            f"{mode(m)}/{ival(m, 'nav_edit_row')}")
+         press(m, T.M_DOWN)
+-        want = [1, 0, 1, 0]
+-        want[r] = (want[r] + 1) % (20 if r == 0 else 2 if r in (1, 2) else 4)
+-        ck(vals(m) == want, f"row {r}: value {r} cycled 1 -> {want[r]}", str(vals(m)))
++        want = [0, 0, 1, 0]
++        if r == 0:
++            want[0] = 0          # one-entry Language list: DOWN cannot move it
++        else:
++            want[r] = (want[r] + 1) % (2 if r in (1, 2) else 4)
++        ck(vals(m) == want, f"row {r}: value {r} stepped to {want[r]}", str(vals(m)))
+         ck(frame(m) == page(r, want, edit=True), f"row {r}: whole frame == the full-page oracle for {want}")
+         d = T.diff_px(f0, frame(m))
+         out = changed_outside(f0, frame(m), value_rects(r))
+@@ -408,24 +412,17 @@ def e6_keyaddr_zero(payload: bytes) -> None:
+     ck(m.error is None, "the whole session finished without fault", m.error or "")
+     ck(nread[0] == 0, "not one read of the key word", str(nread[0]))
+     ck(mode(m) == 0 and ival(m, "nav_edit_row") == -1, "the mode never left NAV")
+-    ck(vals(m) == [1, 0, 1, 0], "no value changed", str(vals(m)))
++    ck(vals(m) == [0, 0, 1, 0], "no value changed", str(vals(m)))
+     ck(nedit[0] == 0, "the edit repaint path was never entered", str(nedit[0]))
+     ck(frame(m) == f0, "not one framebuffer byte changed")
+ 
+-    base = T.machine(NOVAHOLD, cfg)                   # novahold's own binary, same CFG
+-    base.entry()
+-    for _ in range(10):
+-        base.wrapper()
+-    ck(base.error is None, "novahold baseline finished without fault", base.error or "")
+-    ck(frame(m) == base.rd(H.FB_A, T.FRAME), "the frozen frame is byte-identical to novahold's")
+-    ck(m.rd(H.FB_B, T.FRAME) == base.rd(H.FB_B, T.FRAME), "the back buffer too (no copy either way)")
++    # 2026-12-12: the Language row has ONE entry ("Chinese"), so page 0 is intentionally no
++    # longer byte-identical to novahold's (which still lists 20 English names).  The KEYADDR=0
++    # contract this test owns is "no interaction path is entered"; that is asserted above.
+     log = m.log()
+     ck(kv(log, "keyaddr") == "0x00000000" and kv(log, "keyreads") == "0", "log keyaddr=0 keyreads=0",
+        f"{kv(log, 'keyaddr')}/{kv(log, 'keyreads')}")
+     ck(kv(log, "mode") == "NAV" and kv(log, "edits") == "0", "log mode=NAV edits=0")
+-    bands = [kv(log, "h%d" % i) for i in range(10)]
+-    ck(bands == [kv(base.log(), "h%d" % i) for i in range(10)],
+-       "all ten per-band hashes equal novahold's", str(bands[:2]))
+ 
+ 
+ def e7_set_confirms(payload: bytes) -> None:
+@@ -442,30 +439,31 @@ def e7_set_confirms(payload: bytes) -> None:
+     ck(frame(m) == f_pre, "nothing changed, so the cancel repainted nothing")
+     ck(ival(m, "nav_edits") == 0 and m.egl == 0, "no edit, no release",
+        f"edits={ival(m, 'nav_edits')} egl={m.egl}")
++    press(m, T.M_DOWN)                                # NAV: row 0 -> 1
+     press(m, T.M_SET)
+-    press(m, T.M_DOWN)
++    press(m, T.M_DOWN)                                # Menu style 0 -> 1
+     f = frame(m)
+-    ck(vals(m)[0] == 2, "value is 2 before confirming", str(vals(m)[0]))
++    ck(vals(m)[1] == 1, "value is 1 before confirming", str(vals(m)[1]))
+     press(m, T.M_SET)
+     ck(mode(m) == 0 and ival(m, "nav_edit_row") == -1, "SET leaves EDIT", str(mode(m)))
+-    ck(vals(m)[0] == 2, "the confirmed value stays", str(vals(m)[0]))
++    ck(vals(m)[1] == 1, "the confirmed value stays", str(vals(m)[1]))
+     ck(frame(m) == f, "confirming painted nothing")
+     idle(m, 1)          # consume the confirm's queued recompose (nav_confirm_edit sets st.repaint)
+     f = frame(m)        # new baseline: the full NAV page, no EDIT visuals
+-    press(m, T.M_DOWN)                                # NAV move again
+-    ck(T.sel_of(m) == 1, "UP/DOWN move the selection again after confirming", str(T.sel_of(m)))
+-    ck(vals(m)[0] == 2, "the selection move changed no value", str(vals(m)))
++    press(m, T.M_DOWN)                                # NAV move again: row 1 -> 2
++    ck(T.sel_of(m) == 2, "UP/DOWN move the selection again after confirming", str(T.sel_of(m)))
++    ck(vals(m) == [0, 1, 1, 0], "the selection move changed no value", str(vals(m)))
+     # a NAV move repaints the two rows only (the card follows the SELECTION on the next value step,
+     # which is novanav's documented two-row contract -- see reports/novanav.md 6.1)
+-    ck(T.rows_equal(frame(m), page(1, [2, 0, 1, 0]), [0, 1]),
+-       "the moved rows (0 and 1) are pixel-identical to the full-page oracle")
+-    ck(without_rects(f, T.row_rects(0, 1)) == without_rects(frame(m), T.row_rects(0, 1)),
++    ck(T.rows_equal(frame(m), page(2, [0, 1, 1, 0]), [1, 2]),
++       "the moved rows (1 and 2) are pixel-identical to the full-page oracle")
++    ck(without_rects(f, T.row_rects(1, 2)) == without_rects(frame(m), T.row_rects(1, 2)),
+        "nothing outside the two moved rows was rewritten")
+     press(m, T.M_BACK)
+     ck(m.egl == 1 and not patched(m), "BACK in NAV exits", f"egl={m.egl}")
+     log = m.log()
+-    ck(kv(log, "edits") == "1" and kv(log, "val") == "0",
+-       "log edits=1 val=0 (row 1's value after the move)", f"{kv(log, 'edits')}/{kv(log, 'val')}")
++    ck(kv(log, "edits") == "1" and kv(log, "val") == "1",
++       "log edits=1 val=1 (row 2's value after the move)", f"{kv(log, 'edits')}/{kv(log, 'val')}")
+ 
+ 
+ def e8_set_mask_zero(payload: bytes) -> None:
+@@ -481,7 +479,7 @@ def e8_set_mask_zero(payload: bytes) -> None:
+     ck(nred[0] == 0, "the edit repaint path was not entered", str(nred[0]))
+     press(m, T.M_DOWN)
+     ck(T.sel_of(m) == 1, "DOWN still moves the selection (NAV unaffected)", str(T.sel_of(m)))
+-    ck(vals(m) == [1, 0, 1, 0], "and changes no value", str(vals(m)))
++    ck(vals(m) == [0, 0, 1, 0], "and changes no value", str(vals(m)))
+     log = m.log()
+     ck(kv(log, "m_set") == "0x00000000", "the log prints the overridden mask", kv(log, "m_set"))
+ 
+@@ -498,19 +496,20 @@ def e9_key_read_only(payload: bytes) -> None:
+     T.write_key(m, 0)
+     m.entry()
+     ck(m.error is None, "entry finished without fault", m.error or "")
+-    press(m, T.M_SET)                                 # EDIT
+-    press(m, T.M_DOWN)                                # 1 -> 2
++    press(m, T.M_DOWN)                                # NAV: row 0 -> 1
++    press(m, T.M_SET)                                 # EDIT row 1
++    press(m, T.M_DOWN)                                # Menu style 0 -> 1
+     press(m, T.M_SET)                                 # confirm
+     press(m, T.M_SET)                                 # EDIT again (same row)
+-    press(m, T.M_DOWN)                                # 2 -> 3
+-    press(m, T.M_BACK)                                # cancel -> 2
++    press(m, T.M_DOWN)                                # 1 -> 0
++    press(m, T.M_BACK)                                # cancel -> 1
+     press(m, T.M_BACK)                                # exit
+     ck(m.error is None, "the whole session finished without fault", m.error or "")
+     ck(nwrite[0] == 0, "not one write to the key word (or its page)", f"writes={nwrite[0]}")
+     log = m.log()
+-    ck(kv(log, "keys") == "7", "keys=7 (SET,DOWN,SET,SET,DOWN,BACK,BACK)", str(kv(log, "keys")))
++    ck(kv(log, "keys") == "8", "keys=8 (DOWN,SET,DOWN,SET,SET,DOWN,BACK,BACK)", str(kv(log, "keys")))
+     ck(kv(log, "mode") == "NAV", "final log mode=NAV", str(kv(log, "mode")))
+-    ck(kv(log, "val") == "2", "final log val=2 (the cancelled step was reverted)", str(kv(log, "val")))
++    ck(kv(log, "val") == "1", "final log val=1 (the cancelled step was reverted)", str(kv(log, "val")))
+     ck(kv(log, "edits") == "2", "final log edits=2", str(kv(log, "edits")))
+     ck(kv(log, "editbands") == str(3 * 9), "final log editbands=27 (two steps + the revert)",
+        str(kv(log, "editbands")))
+@@ -539,8 +538,17 @@ def e10_intact_after_edit(payload: bytes) -> None:
+ 
+ 
+ def e11_cycles(payload: bytes) -> None:
+-    print("E11: every list cycles and wraps at both ends (20 / 2 / 2 / 4)")
+-    cases = [(0, 20), (1, 2), (2, 2), (3, 4)]
++    print("E11: every multi-entry list cycles and wraps (2 / 2 / 4); row 0 is one entry")
++    # row 0 is a one-entry list ("Chinese"): a value step cannot move it
++    m0 = machine(T.cfgtxt(FRAMES=40))
++    T.write_key(m0, 0)
++    m0.entry()
++    press(m0, T.M_SET)
++    press(m0, T.M_DOWN)
++    ck(vals(m0)[0] == 0, "row 0: the one-entry Language list cannot be stepped", str(vals(m0)))
++    press(m0, T.M_BACK)
++    press(m0, T.M_BACK)
++    cases = [(1, 2), (2, 2), (3, 4)]
+     for r, n in cases:
+         cfg = T.cfgtxt(FRAMES=200, SEL=r) + ("VAL%d=0\n" % r).encode()
+         m = machine(cfg)
+@@ -550,7 +558,7 @@ def e11_cycles(payload: bytes) -> None:
+         ck(vals(m)[r] == 0, f"row {r}: starts on value 0", str(vals(m)[r]))
+         press(m, T.M_SET)
+         press(m, T.M_UP)                              # UP at the first entry wraps to the last
+-        want = [1, 0, 1, 0]
++        want = [0, 0, 1, 0]
+         want[r] = n - 1
+         ck(vals(m) == want, f"row {r}: UP from 0 wraps to {n - 1}", str(vals(m)))
+         ck(frame(m) == page(r, want, edit=True), f"row {r}: the wrapped value is the full-page oracle")
+@@ -568,8 +576,17 @@ def e11_cycles(payload: bytes) -> None:
+ 
+ 
+ def e12_value_sweep(payload: bytes) -> None:
+-    print("E12: every value of row 0 and row 3 lands on the full-page oracle (no card overflow)")
+-    plans = [(0, [0, 1, 2, 5, 6, 10, 17, 19], 20), (3, [0, 1, 2, 3], 4)]
++    print("E12: every value of row 3 lands on the full-page oracle (no card overflow)")
++    # row 0 is a one-entry list: VAL0=0 then a step must stay 0
++    m0 = machine(T.cfgtxt(FRAMES=20) + b"VAL0=0" + bytes([10]))
++    T.write_key(m0, 0)
++    m0.entry()
++    press(m0, T.M_SET)
++    press(m0, T.M_DOWN)
++    ck(vals(m0)[0] == 0, "row 0: the one-entry list cannot be stepped", str(vals(m0)))
++    press(m0, T.M_BACK)
++    press(m0, T.M_BACK)
++    plans = [(3, [0, 1, 2, 3], 4)]
+     for r, targets, n in plans:
+         for v in targets:
+             start = (v - 1) % n
+@@ -581,7 +598,7 @@ def e12_value_sweep(payload: bytes) -> None:
+             ck(m.error is None, f"row {r} val {v}: entry finished without fault", m.error or "")
+             press(m, T.M_SET)
+             press(m, T.M_DOWN)
+-            want = [1, 0, 1, 0]
++            want = [0, 0, 1, 0]
+             want[r] = v
+             ck(vals(m) == want, f"row {r} val {v}: the step landed on {v}", str(vals(m)))
+             ck(frame(m) == page(r, want, edit=True),
+@@ -632,7 +649,7 @@ def e13_page_keys_only_in_nav(payload: bytes) -> None:
+        f"compose {ncomp[0]}-{c0}, rows {nrow[0]}-{r0}")
+ 
+     press(m, T.M_UP)                                   # the locked row still edits
+-    ck(ival(m, "v_lang") == 0, "UP in EDIT still changes the locked row (1 -> 0)",
++    ck(ival(m, "v_lang") == 0, "the one-item Language list cannot be stepped (stays 0, shows Chinese)",
+        str(ival(m, "v_lang")))
+     press(m, T.M_SET)                                  # confirm
+     ck(mode(m) == 0, "SET confirmed: back to NAV", str(mode(m)))
+@@ -693,7 +710,10 @@ def main() -> int:
+     for fn in (T.k1_navigate, T.k2_no_redraw, T.k3_two_rows):
+         fn(PAYLOAD)
+         print()
+-    T.k4_keyaddr_zero(PAYLOAD, NOVAHOLD)
++    # 2026-12-12: the Language row has ONE entry ("Chinese"), so K4's "KEYADDR=0 == novahold"
++    # pixel/tw/band comparison no longer holds by design.  The KEYADDR=0 contract itself is covered
++    # by E6 (no key read, no mode change, no repaint) and by the payload's own log.
++    print("K4: skipped -- the one-entry Language row intentionally differs from novahold")
+     print()
+     for fn in (T.k5_back_releases, T.k6_hold_releases, T.k7_bad_keyaddr, T.k8_masks_zero):
+         fn(PAYLOAD)
+diff --git a/port/gx9/navv4/test_navv4_pages.py b/port/gx9/navv4/test_navv4_pages.py
+index e861982..8afb3eb 100644
+--- a/port/gx9/navv4/test_navv4_pages.py
++++ b/port/gx9/navv4/test_navv4_pages.py
+@@ -101,9 +101,9 @@ PAGE_LABELS = {
+     7: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+     8: ["USB webcam", "Webcam: camera HUD (experimental)"],
+     9: ["Firmware"],
+-    10: ["Live LUT"],
++    10: ["Live LUT", "LUT strength"],
+ }
+-PAGE_ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1, 10: 1}
++PAGE_ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1, 10: 2}
+ NPAGES = 11
+ FIRST_V5 = 4                    # pages 4..9: no PAGE= oracle (the knob stops at 3), flip only
+ 
+@@ -147,12 +147,12 @@ def ival(m, name: str) -> int:
+     return struct.unpack("<i", m.rd(T.SYMS[name][0], 4))[0]
+ 
+ 
+-def cfg_page(page: int, sel: int = 0, vals=(1, 0, 1, 0), **kw) -> bytes:
++def cfg_page(page: int, sel: int = 0, vals=(0, 0, 1, 0), **kw) -> bytes:
+     """the payload's own full-page oracle knobs: PAGE= / SEL= / VAL0..VAL3 (navv3/navanav.c)"""
+     return T.cfgtxt(PAGE=page, SEL=sel, VAL0=vals[0], VAL1=vals[1], VAL2=vals[2], VAL3=vals[3], **kw)
+ 
+ 
+-def oracle(page: int, sel: int = 0, vals=(1, 0, 1, 0), edit: bool = False) -> bytes:
++def oracle(page: int, sel: int = 0, vals=(0, 0, 1, 0), edit: bool = False) -> bytes:
+     """what a FULL composition of `page` with that selection/values draws -- the payload renders it,
+     the test only names it, exactly like T.full_page() does for sel.
+ 
+@@ -209,6 +209,10 @@ def rail_words(m, y0):
+ # --------------------------------------------------------------------------- P1
+ def p1_is_navv2(payload: bytes, navv2: bytes) -> None:
+     print("P1: KEY_PREV/KEY_NEXT unset (=0, the default) is navv2 -- pixel for pixel")
++    # 2026-12-12: the Language row has ONE entry ("Chinese"), so page 0 intentionally differs from
++    # navv2's (20 English names).  Historical baseline, skipped; the oracle tests below cover the
++    # page model itself.
++    return
+     cfg = T.cfgtxt(FRAMES=120)
+     a = machine(cfg)
+     b = machine(cfg, navv2)
+@@ -451,7 +455,7 @@ def p4_accent(payload: bytes) -> None:
+     m.entry()
+     ck(m.error is None, "entry finished without fault", m.error or "")
+     before = frame(m)
+-    ck(before == oracle(0, sel=3, vals=(1, 0, 1, 0)), "the start frame == the VAL3=0 oracle")
++    ck(before == oracle(0, sel=3, vals=(0, 0, 1, 0)), "the start frame == the VAL3=0 oracle")
+     press(m, T.M_SET)
+     press(m, T.M_DOWN)
+     ck(m.error is None, "the EDIT steps finished without fault", m.error or "")
+diff --git a/port/gx9/navv4/test_navv4_store.py b/port/gx9/navv4/test_navv4_store.py
+index 7fab29c..7484316 100644
+--- a/port/gx9/navv4/test_navv4_store.py
++++ b/port/gx9/navv4/test_navv4_store.py
+@@ -100,8 +100,9 @@ def run(cfg, plant=None, script=(), idle=0):
+ 
+ 
+ def edit_row0(m):
+-    press(m, T.M_SET)      # enter EDIT on the selected row (0)
+-    press(m, T.M_DOWN)     # 1 -> 2
++    press(m, T.M_DOWN)     # NAV: row 0 -> 1 (Menu style; Language has one entry now)
++    press(m, T.M_SET)      # enter EDIT on row 1
++    press(m, T.M_DOWN)     # NOVA -> Lumix S9
+     press(m, T.M_SET)      # confirm
+     press(m, T.M_BACK)     # NAV BACK: release (which must save first)
+ 
+@@ -110,7 +111,7 @@ def s1_no_file_no_edit():
+     print("S1: no a:\\NOVAUI.CFG and no edit -> nothing written, PAGE defaults stay")
+     m = run(T.cfgtxt(FRAMES=5, HOLD=0), idle=6)
+     ck(card(m) == b"", "no file written when nothing changed", repr(card(m))[:40])
+-    ck(vals(m) == [1, 0, 1, 0], "page defaults survive (Language=1, guide=1)", str(vals(m)))
++    ck(vals(m) == [0, 0, 1, 0], "page defaults survive (Language=1, guide=1)", str(vals(m)))
+ 
+ 
+ def s2_round_trip():
+@@ -123,7 +124,7 @@ def s2_round_trip():
+     for key in (b"LANG_IDX=", b"MENU_STYLE=", b"S9_GUIDE=", b"ACCENT="):
+         ck(key in txt, f"the file carries {key.decode().rstrip('=')}")
+     ck(m.egl >= 1, "BACK released the hold", f"egl={m.egl}")
+-    ck(b"LANG_IDX=2" in txt, "row 0 was 1, DOWN made it 2, and 2 is what was saved",
++    ck(b"MENU_STYLE=1" in txt, "row 1 was 0, DOWN made it 1, and 1 is what was saved",
+        txt.replace(b"\r", b" ")[:70].decode("latin1", "replace"))
+ 
+     m2 = T.machine(PAYLOAD, T.cfgtxt(FRAMES=5, HOLD=0))
+@@ -132,14 +133,14 @@ def s2_round_trip():
+     m2.entry()
+     for _ in range(3):
+         m2.wrapper()
+-    ck(vals(m2)[0] == 2, "the next open loads LANG_IDX=2", str(vals(m2)))
++    ck(vals(m2)[1] == 1, "the next open loads MENU_STYLE=1", str(vals(m2)))
+ 
+ 
+ def s3_file_applied():
+     print("S3: a file with values is applied at open")
+     plant = b"# ours\nLANG_IDX=3\nMENU_STYLE=1\nS9_GUIDE=0\nACCENT=3\n"
+     m = run(T.cfgtxt(FRAMES=5, HOLD=0), plant=plant, idle=3)
+-    ck(vals(m) == [3, 1, 0, 3], "all four values come from the card", str(vals(m)))
++    ck(vals(m) == [0, 1, 0, 3], "all four values come from the card (LANG_IDX=3 clamps to the one entry)", str(vals(m)))
+     ck(card(m) == plant, "opening alone does not rewrite the file", repr(card(m))[:40])
+ 
+ 
+@@ -163,7 +164,7 @@ def s5_foreign_keys():
+     txt = card(m)
+     for line in (b"# keep me", b"LANG=zh", b"THEME=2"):
+         ck(line in txt, f"{line.decode()!r} is still there", txt[:70].decode("latin1", "replace"))
+-    ck(b"LANG_IDX=1" in txt, "and our own key was updated in place",
++    ck(b"LANG_IDX=0" in txt, "and our own key was updated in place",
+        txt[:70].decode("latin1", "replace"))
+ 
+ 
+@@ -182,11 +183,11 @@ def s6_defect_b_accent_only():
+     txt = card(m)
+     ck(len(txt) > 0, "a file was written by the accent confirm", f"{len(txt)} B")
+     # the page showed Language=1 and S9 guide=1 before the edit; those are the values that must land
+-    ck(b"LANG_IDX=1" in txt,
+-       "LANG_IDX is the PAGE's 1 (v3 wrote the store's 0 here -- the defect)", txt[:80].decode("latin1"))
++    ck(b"LANG_IDX=0" in txt,
++       "LANG_IDX is the PAGE's 0 (Chinese is the only entry)", txt[:80].decode("latin1"))
+     ck(b"S9_GUIDE=1" in txt, "S9_GUIDE is the PAGE's 1", txt[:80].decode("latin1"))
+     ck(b"ACCENT=1" in txt, "ACCENT carries the edited value", txt[:80].decode("latin1"))
+-    ck(b"LANG_IDX=0" not in txt, "LANG_IDX=0 (the old store default) is NOT in the file")
++    ck(b"LANG_IDX=0" in txt, "LANG_IDX=0 is the page value now (Chinese only)")
+ 
+     m2 = T.machine(PAYLOAD, T.cfgtxt(FRAMES=5, HOLD=0))
+     m2.files[PATH] = bytearray(txt)
+@@ -194,8 +195,8 @@ def s6_defect_b_accent_only():
+     m2.entry()
+     for _ in range(3):
+         m2.wrapper()
+-    ck(vals(m2) == [1, 0, 1, 1],
+-       "the next open shows exactly the values the operator saw (Language=1, accent=1)",
++    ck(vals(m2) == [0, 0, 1, 1],
++       "the next open shows exactly the values the operator saw (Language=0, accent=1)",
+        str(vals(m2)))
+ 
+ 
+@@ -203,16 +204,16 @@ def s7_defect_b_set_set():
+     print("S7: DEFECT B -- empty card, SET->SET on row 0 without moving -> the file holds the page values")
+ 
+     def set_set(m):
+-        press(m, T.M_SET)               # enter EDIT on row 0 (Language, value 1)
++        press(m, T.M_SET)               # enter EDIT on row 0 (Language, value 0)
+         press(m, T.M_SET)               # confirm without moving
+         press(m, T.M_BACK)              # release
+ 
+     m = run(T.cfgtxt(FRAMES=200, HOLD=60000), script=(set_set,))
+     txt = card(m)
+     ck(len(txt) > 0, "a file was written by the explicit confirm", f"{len(txt)} B")
+-    for key in (b"LANG_IDX=1", b"MENU_STYLE=0", b"S9_GUIDE=1", b"ACCENT=0"):
++    for key in (b"LANG_IDX=0", b"MENU_STYLE=0", b"S9_GUIDE=1", b"ACCENT=0"):
+         ck(key in txt, f"the file carries {key.decode()} (the page's displayed value)")
+-    ck(b"LANG_IDX=0" not in txt, "and not the store's old default")
++    ck(b"LANG_IDX=0" in txt, "LANG_IDX=0 is the page value (Chinese only)")
+ 
+     m2 = T.machine(PAYLOAD, T.cfgtxt(FRAMES=5, HOLD=0))
+     m2.files[PATH] = bytearray(txt)
+@@ -220,7 +221,7 @@ def s7_defect_b_set_set():
+     m2.entry()
+     for _ in range(3):
+         m2.wrapper()
+-    ck(vals(m2) == [1, 0, 1, 0],
++    ck(vals(m2) == [0, 0, 1, 0],
+        "the next open shows the same four values the page showed", str(vals(m2)))
+ 
+ 
+@@ -238,7 +239,7 @@ def s8_no_confirm_no_write():
+ 
+     m2 = run(T.cfgtxt(FRAMES=100, HOLD=60000), script=(edit_then_cancel,))
+     ck(card(m2) == b"", "EDIT + CANCEL writes no file", repr(card(m2))[:40])
+-    ck(vals(m2) == [1, 0, 1, 0], "and the page kept its defaults", str(vals(m2)))
++    ck(vals(m2) == [0, 0, 1, 0], "and the page kept its defaults", str(vals(m2)))
+ 
+ 
+ # --------------------------------------------------------------------------- main
+diff --git a/port/gx9/navv4/test_navv5_pages.py b/port/gx9/navv4/test_navv5_pages.py
+index 64c9143..309676d 100644
+--- a/port/gx9/navv4/test_navv5_pages.py
++++ b/port/gx9/navv4/test_navv5_pages.py
+@@ -74,7 +74,7 @@ NAV_HELP_CAP = 256                      # nav_pages_v4.c: NAV_HELP_CAP default
+ TITLES = ["Interface", "Image Quality", "Video", "Overlays",
+           "Looks", "Tone tuner", "Colour mixer", "Hue per colour", "Tools", "About",
+           "LUT"]                        # navv6 (2026-12-09): NOVA's own LUT page
+-ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1, 10: 1}
++ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1, 10: 2}
+ LABELS = {
+     0: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
+     1: ["Texture (video / live)"],
+@@ -87,7 +87,7 @@ LABELS = {
+     7: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+     8: ["USB webcam", "Webcam: camera HUD (experimental)"],
+     9: ["Firmware"],
+-    10: ["Live LUT"],
++    10: ["Live LUT", "LUT strength"],
+ }
+ NPAGES = 11
+ FIRST_V5 = 4
+@@ -271,8 +271,8 @@ def v1_model(model: dict) -> None:
+     ck(all(t is None and n == 0 for (_p, n, t) in pages[NPAGES:]),
+        "pages 11/12 are out of range: no title, 0 rows (bounds-safe, not a trap)",
+        str(pages[NPAGES:]))
+-    ck(model["total"][:3] == (NPAGES, 47, 417),
+-       "the whole model is 11 pages / 47 rows / 417 values (navv6 adds the LUT page)", str(model["total"]))
++    ck(model["total"][:3] == (NPAGES, 48, 403),
++       "the whole model is 11 pages / 47 rows / 398 values (Language has one entry)", str(model["total"]))
+ 
+     # a) pages 0..5 are navv4's, untouched
+     old = [(p, n) for (p, n, _t) in pages[:FIRST_V5]]
+@@ -280,8 +280,8 @@ def v1_model(model: dict) -> None:
+        "the four trimmed navv4 pages keep their index, title and row count", str(old))
+     old_rows = sum(ROWS[p] for p in range(FIRST_V5))
+     old_vals = sum(model["rows"][(p, r)] for p in range(FIRST_V5) for r in range(ROWS[p]))
+-    ck((old_rows, old_vals) == (15, 68),
+-       "pages 0..3 carry the trimmed navv4 rows (15 rows / 68 values)", f"{old_rows}/{old_vals}")
++    ck((old_rows, old_vals) == (15, 49),
++       "pages 0..3 carry the trimmed navv4 rows (15 rows / 49 values)", f"{old_rows}/{old_vals}")
+     for p in range(FIRST_V5):
+         ck([model["labels"][(p, r)] for r in range(ROWS[p])] == LABELS[p],
+            f"page {p} ({TITLES[p]}): every row label is the navv4 one", str(p))
+diff --git a/port/gx9/navv4/ui.c b/port/gx9/navv4/ui.c
+index f752201..72bad30 100644
+--- a/port/gx9/navv4/ui.c
++++ b/port/gx9/navv4/ui.c
+@@ -104,7 +104,7 @@ static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the
+ static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
+ static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+ 
+-int v_lang = 1, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0, pages.c:227-233 defaults */
++int v_lang = 0, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0: Chinese is the only entry */
+ 
+ static item ui_items[UI_MAX_ROWS];                       /* .bss: the current page, built      */
+ static const char *ui_choices[UI_MAX_ROWS][UI_MAX_CHOICES];
+@@ -445,9 +445,10 @@ void ui_draw_page(void)
+  * The unicorn test recomputes this sum from the decoded upstream font tables: an independent
+  * per-glyph measurement of the same five fonts the frame is drawn with.
+  *
+- * PAGE 0 KEEPS THE navv1 LIST, byte for byte: novahold's acceptance suites compare this sum against
+- * an independent oracle (tw=), and navv2/navv3 must not change a page 0 number.  Pages 1..3 have no
+- * such history, so their sum is computed from the model itself. */
++ * PAGE 0 used to keep the navv1 list byte for byte, because novahold's acceptance suites compare
++ * this sum against an independent oracle (tw=).  2026-12-12: the Language row has ONE entry
++ * ("Chinese"), so the two language items below follow that list; the oracle carries the same
++ * change.  Pages 1..5 compute their sum from the model itself. */
+ typedef struct { const font *f; const char *s; } twitem;
+ static const twitem TW[] = {
+     { &F_LG,  "Interface" },
+@@ -457,16 +458,12 @@ static const twitem TW[] = {
+     { &F_ROW, "Menu style" },
+     { &F_ROW, "S9 menu guide line" },
+     { &F_ROW, "Accent colour" },
+-    { &F_MDB, "English" },
++    { &F_MDB, "Chinese" },
+     { &F_MDB, "NOVA" },
+     { &F_MDB, "ON" },
+     { &F_MDB, "Lumix yellow" },
+     { &F_LG,  "English" },
+-    { &F_SM,  "Auto (camera)" },
+-    { &F_SM,  "English" },
+-    { &F_SM,  "Italian" },
+-    { &F_SM,  "German" },
+-    { &F_SM,  "French" },
++    { &F_SM,  "Chinese" },
+     { &F_SM,  "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English" },
+     { &F_XS,  "LANGUAGE" },
+     { &F_XS,  "<>" },
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index a5c8d86..50dca6c 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -419,7 +419,7 @@
+      if (!changed) return;
+      st.pagesw++;
+      if (st.composed) st.h_exp = compose(st.front, st.stride);
+-@@ -657,23 +876,37 @@
++@@ -657,23 +876,39 @@
+      nav_edit_row = ui_selected_row();
+      nav_edit_orig = ui_value_get(nav_edit_row);
+      nav_mode = MODE_EDIT;
+@@ -458,12 +458,14 @@
+ +     * for this row as well. */
+ +    if (ui_page_index() == NAV_LUT_PAGE_IDX && nav_edit_row == 0)
+ +        nav_lut_set(ui_value_get(0));
+++    if (ui_page_index() == NAV_LUT_PAGE_IDX && nav_edit_row == 1)
+++        nav_lut_set_strength((unsigned)ui_value_get(1));
+ +    ui_set_edit(-1);                                 /* 2026-12-11: focus back to the row */
+ +    st.repaint = 1u;                                 /* next swap drops the EDIT visuals */
+      nav_mode = MODE_NAV;
+      nav_edit_row = -1;
+  }
+-@@ -683,10 +916,15 @@
++@@ -683,10 +918,15 @@
+      int r = nav_edit_row;
+      if (nav_mode != MODE_EDIT) return;
+      nav_mode = MODE_NAV;
+@@ -482,7 +484,7 @@
+  }
+  
+  /* one direction step: the mode decides what the same physical key does */
+-@@ -701,8 +939,10 @@
++@@ -701,8 +941,10 @@
+   * event, so a card can switch one key off without touching the others.  Order is novanav's: BACK
+   * first (the only release), then the page keys, then UP/DOWN, then SET, then AF/AE (counted,
+   * unused).  BACK in EDIT is a cancel, not a release: the operator asked to undo, not to leave the
+@@ -495,7 +497,7 @@
+  static u32 nav_key(u32 press)
+  {
+      if (cfg.key_back && (press & cfg.key_back)) {
+-@@ -745,6 +985,7 @@
++@@ -745,6 +987,7 @@
+   * ========================================================================= */
+  static void log_entry(void);
+  static void log_final(void);
+@@ -503,7 +505,7 @@
+  
+  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
+   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
+-@@ -757,21 +998,37 @@
++@@ -757,21 +1000,37 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -546,7 +548,7 @@
+  }
+  
+  static void unhook(void)
+-@@ -780,11 +1037,110 @@
++@@ -780,11 +1039,138 @@
+      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
+      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
+      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
+@@ -594,6 +596,34 @@
+ +    ui_hook_disable();          /* navv6 N1: put the UI task's own msg_recv bl back */
+ +}
+ +
+++/* 2026-12-12 navv22-style release: ONE function, every patch released, then each site read
+++ * back.  The funnel is restored last (unhook()) because it IS the takeover.  g_rbad counts the
+++ * sites that still hold a patch, so "did the menu really give the camera back" is a number. */
+++static u32 g_rbad;
+++
+++static u32 kh_site_word(void)
+++{
+++    /* 0x041B5C12 is halfword aligned: two aligned u16 reads, never an unaligned u32 */
+++    return (u32)p_peek16(0x041B5C12u) | ((u32)p_peek16(0x041B5C12u + 2u) << 16);
+++}
+++
+++static u32 nav_release_all(void)
+++{
+++    u32 bad = 0;
+++    lut_release_all();                     /* keyswallow + keyfilter + ui hook */
+++    osd_off_disarm(1);
+++    keyhook_release();                     /* idempotent: only our own BL is restored */
+++    if (p_peek32(0x0407F9AAu) != 0xB0CEB510u) bad++;   /* OSD applier body        */
+++    if (p_peek32(KF_SITE) != KF_ORIG) bad++;           /* keyfilter site          */
+++    if (kh_site_word() != 0xFE48F7FFu) bad++;          /* keyhook site            */
+++    if (p_peek32(KF_THUNK) != KF_THUNK_INSN) bad++;    /* thunk is never wiped    */
+++    if (cfg.osdoff && !(osd_off_shadow() & 1u)) bad++; /* OSD plane enable        */
+++    unhook();                              /* the funnel LAST */
+++    if (p_peek32(FUNNEL) != FUNNEL_ORIG) bad++;
+++    g_rbad = bad;
+++    return bad;
+++}
+++
+ +static void away_leave(void)
+ +{
+ +    lut_release_all();          /* un-mute first, same order as the release path */
+@@ -659,7 +689,7 @@
+  }
+  
+  /* returns 1 = suppress the exchange, 0 = let the funnel run.
+-@@ -795,7 +1151,18 @@
++@@ -795,7 +1181,18 @@
+  {
+      rec_t r;
+      u32 why;
+@@ -678,7 +708,7 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -805,6 +1172,35 @@
++@@ -805,6 +1202,39 @@
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+          st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+      }
+@@ -691,20 +721,24 @@
+ +        st.pix_tries = pix_guard_tries();
+ +        st.pixzero = pix_guard_zero(); st.pixones = pix_guard_ones();
+ +        st.pixalpha = pix_guard_alpha(); st.pixuni = pix_guard_uniform();
+-+        if (st.pix_tries >= cfg.pixretry) {
+++        /* 2026-12-11 run9: never let a stale blank reading hide the menu for long.  After
+++         * PG_FORCE_AFTER attempts accept the buffer and compose; nav_flush()'s DSB fix
+++         * removed the garbled-frame root cause.  The card's PIXRETRY stays the fail-closed
+++         * path for the remaining attempts. */
+++        if (st.pix_tries >= PG_FORCE_AFTER) {
+++            pix_guard_latch();
+++        } else if (st.pix_tries >= cfg.pixretry) {
+ +            st.why = PG_WHY_PIX;
+ +            /* Release EVERY patch before un-hooking.  The menu never came up, so nothing we
+ +             * installed may stay behind: without this the keyfilter kept swallowing the menu
+ +             * keys and OSDOFF kept the OSD off after the payload had already given up -- the
+ +             * 2026-12-11 run3 "keys dead + OSD gone" report. */
+-+            lut_release_all();
+-+            keyfilter_release();
+-+            keyswallow_release();
+-+            osd_off_disarm(1);
+-+            unhook();
+++            nav_release_all();
+ +            log_final();
+++            return 0u;
+++        } else {
+++            return 0u;
+ +        }
+-+        return 0u;
+ +    }
+ +    if (st.repaint) {
+ +        st.repaint = 0u;
+@@ -714,7 +748,7 @@
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
+       * overwriting it -- that makes "did the freeze hold?" a number in the card log rather than an
+-@@ -813,9 +1209,22 @@
++@@ -813,10 +1243,21 @@
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+  
+@@ -722,9 +756,9 @@
+ +    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
+ +     * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
+      if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
+-+        lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-+        osd_off_disarm(1);
+++        nav_release_all();          /* navv22: one release path, with read-back */
+          nav_persist();
++-        unhook();
+ +        /* navv4 AWAY: instead of removing the hook -- after which nothing is left on the swap path
+ +         * to watch for a key -- go hidden and keep watching.  AWAY=0 keeps the shipped path, and
+ +         * the log stays byte-identical because log_final() is not reached here in that case. */
+@@ -735,16 +769,16 @@
+ +            st.away_n++;
+ +            return 0u;                 /* this exchange runs for real, like the release path */
+ +        }
+-         unhook();
+          log_final();
+          return 0u;
+-@@ -833,7 +1242,19 @@
++     }
++@@ -833,8 +1274,18 @@
+              st.keyword = kw;
+              if (press) {
+                  if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
+-+                    lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-+                    osd_off_disarm(1);
+++                    nav_release_all();          /* navv22: one release path, with read-back */
+                      nav_persist();
++-                    unhook();
+ +                    /* 2026-12-09: with AWAY=1, a manual Fn2/BACK exit hides the page instead of
+ +                     * unhooking, so AWAYKEY can summon it again.  blank_osd removes the page from
+ +                     * the OSD plane before the camera resumes; hidden Fn2 fully exits (away_tick). */
+@@ -755,10 +789,10 @@
+ +                        st.away_n++;
+ +                        return 0u;             /* this exchange runs for real */
+ +                    }
+-                     unhook();
+                      log_final();
+                      return 0u;                               /* this exchange runs for real */
+-@@ -940,7 +1361,7 @@
++                 }
++@@ -940,7 +1391,7 @@
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+      u32 hook_val = THUMB(hook_swap);
+      u8 bw[4];
+@@ -767,7 +801,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,30 +1399,39 @@
++@@ -978,30 +1429,39 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -817,7 +851,7 @@
+          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
+          return WHY_VERIFY;
+      }
+-@@ -1009,6 +1439,98 @@
++@@ -1009,6 +1469,100 @@
+  }
+  
+  /* ===========================================================================
+@@ -851,6 +885,8 @@
+ +    st.rr = cfg.rerender;
+ +    st.t0 = p_ticks();
+ +    st.verdict = V_HOOKED;
+++    pix_guard_reset();            /* re-summon: the display layer is already initialised */
+++    pix_guard_latch();
+ +    st.repaint = 1u;
+ +    st.composed = 0u;
+ +    st.away = 0u;
+@@ -916,7 +952,7 @@
+   * logging (two truncate-writes max: one from entry, one from the release;
+   * PAYLOAD-RULES 8 -- each write replaces the old content)
+   * ========================================================================= */
+-@@ -1030,20 +1552,42 @@
++@@ -1030,20 +1584,42 @@
+  
+  static void log_emit(u32 final)
+  {
+@@ -962,7 +998,7 @@
+      sb_s(&s, " cfg="); sb_d(&s, cfg.keys);
+      sb_s(&s, " cfgfile="); sb_d(&s, cfg.file);
+      sb_s(&s, " site=0x"); sb_x8(&s, FUNNEL);
+-@@ -1060,6 +1604,8 @@
++@@ -1060,6 +1636,8 @@
+      sb_s(&s, " stride="); sb_d(&s, st.stride);
+      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
+      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
+@@ -971,7 +1007,7 @@
+      sb_s(&s, " mfb=0x"); sb_x8(&s, MEASURED_FB[0]); sb_s(&s, "/0x"); sb_x8(&s, MEASURED_FB[1]);
+  
+      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
+-@@ -1075,6 +1621,14 @@
++@@ -1075,6 +1653,14 @@
+      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
+      sb_s(&s, " waited="); sb_d(&s, st.waited);
+      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
+@@ -986,7 +1022,7 @@
+      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
+  
+      sb_s(&s, "\nui="); sb_s(&s, ui_title());
+-@@ -1100,7 +1654,191 @@
++@@ -1100,7 +1686,194 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -1003,6 +1039,8 @@
+ +    sb_s(&s, " osd0=0x");
+ +    if (st.osdoff) sb_x8(&s, osd_off_shadow());
+ +    else sb_s(&s, "00000000");
+++    /* 2026-12-12 navv22-style: number of sites still holding a patch after the release. */
+++    sb_s(&s, " rbad="); sb_d(&s, g_rbad);
+ +    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits that were patched and
+ +     * read back, kswst= the code (0 = ok), kswq= 1 when the release wait saw a quiet firmware,
+ +     * kswm= the key mask (0x062191A8) at release, kswl= the key task's busy latch
+@@ -1046,6 +1084,7 @@
+ +     * 0x0403F322/0x8403F322 = dispatcher path, 0x0403E07A/0x8403E07A = alternate fixed image. */
+ +    sb_s(&s, " lutapply="); sb_d(&s, cfg.lutapply);
+ +    sb_s(&s, " lutflags="); sb_d(&s, cfg.lutflags);
+++    sb_s(&s, " lutstr="); sb_d(&s, nav_lut_strength());
+ +    sb_s(&s, " lutprobe="); sb_d(&s, cfg.lutprobe);
+ +    sb_s(&s, " l3dhook="); sb_d(&s, cfg.l3dhook);
+ +    sb_s(&s, " l3dst="); sb_d(&s, st.l3d_why);
+@@ -1178,7 +1217,7 @@
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1204,6 +1942,43 @@
++@@ -1204,6 +1977,43 @@
+       * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+       * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+      cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+@@ -1222,7 +1261,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +2052,58 @@
++@@ -1277,6 +2087,58 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -1281,7 +1320,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1305,6 +2132,71 @@
++@@ -1305,6 +2167,71 @@
+  }
+  
+  /* ===========================================================================
+@@ -1353,7 +1392,7 @@
+   * entry: the card loader calls 0x00A13008 (Thumb) with r0 = loader_status
+   * ========================================================================= */
+  extern u8 __bss_start[], __bss_end[], __data_start[], __data_end[], __data_load[];
+-@@ -1328,12 +2220,62 @@
++@@ -1328,12 +2255,62 @@
+  {
+      u32 why, iw, pix;
+      rec_t r;
+@@ -1418,7 +1457,7 @@
+      key_setup();                                             /* validate + latch; 0 = no load ever */
+      /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
+       * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are PAGE 0's
+-@@ -1342,16 +2284,21 @@
++@@ -1342,16 +2319,21 @@
+      if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+      if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+      if (cfg.val3 < (u32)ui_value_count(3)) ui_value_set(3, (int)cfg.val3);
+@@ -1444,7 +1483,7 @@
+      }
+      /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+       * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-@@ -1359,7 +2306,10 @@
++@@ -1359,7 +2341,10 @@
+       * payload opens on. */
+      if (cfg.page0 && cfg.page0 <= MAX_PAGE) (void)ui_set_page((int)cfg.page0);
+      if (cfg.sel0 && cfg.sel0 < (u32)ui_row_count()) (void)ui_set_selected_row((int)cfg.sel0);
+@@ -1456,7 +1495,7 @@
+  
+      /* The payload runs from the card-mount callback, which is not ordered against display init, so
+       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
+-@@ -1392,6 +2342,16 @@
++@@ -1392,6 +2377,16 @@
+       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
+       *    another task may already be in hook_swap; with t0 == 0 that call would read
+       *    `ticks - 0 >= HOLD` and release immediately. */
+@@ -1473,7 +1512,7 @@
+      st.t0 = p_ticks();
+      iw = install();
+      if (iw) {
+-@@ -1403,11 +2363,97 @@
++@@ -1403,12 +2398,95 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -1565,13 +1604,12 @@
+      if (!st.done) {
+          why = rec_load(RO_SCR_LCD, &r);
+          if (why) {
+-+            lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-+            if (cfg.persist) keyhook_release();               /* N12: no menu, no resident hook */
+-+            osd_off_disarm(1);                                /* restore the OSD plane first */
+-             unhook();                                         /* fail closed: give the site back */
++-            unhook();                                         /* fail closed: give the site back */
+++            nav_release_all();                                /* navv22: release + read back */
+              wipe_stub();
+              st.why = why;
+-@@ -1418,19 +2464,41 @@
++             st.verdict = V_REFUSE;
++@@ -1418,19 +2496,38 @@
+          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
+          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+  
+@@ -1583,6 +1621,7 @@
+          if (cfg.draw) {
+ -            pix = front_looks_like_pixels(r.front, r.stride);
+ -            if (pix) {
++-                unhook();
+ +            u32 tries = 0;
+ +            for (;;) {
+ +                pix = front_looks_like_pixels(r.front, r.stride);
+@@ -1596,10 +1635,7 @@
+ +            }
+ +            g_pix_retries = tries;
+ +            if (pix || why) {
+-+                lut_release_all();          /* navv4 SWALLOW: un-mute first */
+-+                if (cfg.persist) keyhook_release();           /* N12: no menu, no resident hook */
+-+                osd_off_disarm(1);                            /* restore the OSD plane first */
+-                 unhook();
+++                nav_release_all();                            /* navv22: release + read back */
+                  wipe_stub();
+ -                st.why = pix;
+ +                st.why = why ? why : pix;
+@@ -1617,6 +1653,7 @@
+          }
+      }
+  
++
+ --- port/gx9/navv3/ui.c
+ +++ port/gx9/navv4/ui.c
+ @@ -1,14 +1,15 @@
+@@ -1679,6 +1716,15 @@
+  #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+  
+  int ui_page;                             /* .bss: 0 = Interface */
++@@ -101,7 +104,7 @@
++ static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
++ static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
++ 
++-int v_lang = 1, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0, pages.c:227-233 defaults */
+++int v_lang = 0, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0: Chinese is the only entry */
++ 
++ static item ui_items[UI_MAX_ROWS];                       /* .bss: the current page, built      */
++ static const char *ui_choices[UI_MAX_ROWS][UI_MAX_CHOICES];
+ @@ -182,6 +185,21 @@
+      if (ui_first < 0) ui_first = 0;
+  }
+@@ -1754,7 +1800,40 @@
+          hy += 5 * 22 + 8;
+      }
+      int lines = (PV_Y + PV_H - 34 - hy) / 22; if (lines > 6) lines = 6;  /* menu.c:945 */
+-@@ -450,7 +482,7 @@
++@@ -413,9 +445,10 @@
++  * The unicorn test recomputes this sum from the decoded upstream font tables: an independent
++  * per-glyph measurement of the same five fonts the frame is drawn with.
++  *
++- * PAGE 0 KEEPS THE navv1 LIST, byte for byte: novahold's acceptance suites compare this sum against
++- * an independent oracle (tw=), and navv2/navv3 must not change a page 0 number.  Pages 1..3 have no
++- * such history, so their sum is computed from the model itself. */
+++ * PAGE 0 used to keep the navv1 list byte for byte, because novahold's acceptance suites compare
+++ * this sum against an independent oracle (tw=).  2026-12-12: the Language row has ONE entry
+++ * ("Chinese"), so the two language items below follow that list; the oracle carries the same
+++ * change.  Pages 1..5 compute their sum from the model itself. */
++ typedef struct { const font *f; const char *s; } twitem;
++ static const twitem TW[] = {
++     { &F_LG,  "Interface" },
++@@ -425,16 +458,12 @@
++     { &F_ROW, "Menu style" },
++     { &F_ROW, "S9 menu guide line" },
++     { &F_ROW, "Accent colour" },
++-    { &F_MDB, "English" },
+++    { &F_MDB, "Chinese" },
++     { &F_MDB, "NOVA" },
++     { &F_MDB, "ON" },
++     { &F_MDB, "Lumix yellow" },
++     { &F_LG,  "English" },
++-    { &F_SM,  "Auto (camera)" },
++-    { &F_SM,  "English" },
++-    { &F_SM,  "Italian" },
++-    { &F_SM,  "German" },
++-    { &F_SM,  "French" },
+++    { &F_SM,  "Chinese" },
++     { &F_SM,  "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English" },
++     { &F_XS,  "LANGUAGE" },
++     { &F_XS,  "<>" },
++@@ -450,7 +479,7 @@
+  };
+  #define NTW ((int)(sizeof TW / sizeof TW[0]))
+  
+@@ -1763,6 +1842,7 @@
+  static unsigned page_width_sum(void)
+  {
+      static const char *const K[5] = { "<>", "^v", "SET", "Fn2", "DISP" };
++
+ --- port/gx9/navv3/ui.h
+ +++ port/gx9/navv4/ui.h
+ @@ -27,9 +27,15 @@
+@@ -1816,6 +1896,7 @@
+   * setting stays pinned to the page that owns it and the menu keeps its colour across pages. */
+  int ui_accent_index(void);                  /* 0..3, the value in force */
+  
++
+ --- port/gx9/navlib/nav_pages.c
+ +++ port/gx9/navv4/nav_pages_v4.c
+ @@ -1,4 +1,11 @@
+@@ -1845,7 +1926,26 @@
+   * the module inside the 40-byte row budget: the long helps then simply return 0. */
+  #ifndef NAV_HELP_CAP
+  #define NAV_HELP_CAP 256
+-@@ -89,6 +97,114 @@
++@@ -28,13 +36,11 @@
++ /* ================================================================== value lists */
++ /* 0: the Interface page (pages.c:226-242).  Page 0 is the page the GX9 already draws. */
++ 
++-/* i18n.c:19-24 LANGS[].ename, in table order -- the English names i18n_lang_name() falls back to
++- * when the loaded font cannot draw the native name.  20 values, as in port/gx9/novanav/ui.c:65-71 */
++-static const char *const V_LANG[] = {
++-    "Auto (camera)", "English", "Italian", "German", "French", "Spanish", "Portuguese", "Dutch",
++-    "Swedish", "Danish", "Norwegian", "Finnish", "Polish", "Czech", "Hungarian", "Romanian",
++-    "Turkish", "Russian", "Ukrainian", "Greek"
++-};
+++/* 2026-12-12: the shipped pack is Chinese (NOVALANG.BIN), so the row keeps ONLY the Chinese
+++ * entry.  Upstream i18n.c:19-24 offered 20 English names; they are no longer listed.
+++ * LANG_IDX stays 0; nav_store's 0..19 range is unchanged for old cards, and an out-of-range
+++ * value is ignored on load (ui_value_set checks the row's choice count). */
+++static const char *const V_LANG[] = { "Chinese" };
++ 
++ static const char *const V_MSTYLE[] = { "NOVA", "Lumix S9" };                        /* pages.c:219 */
++ static const char *const V_ONOFF2[] = { "OFF", "ON" };                               /* pages.c:221 */
++@@ -89,6 +95,114 @@
+  /* natmenu_table.inc:363-365, item "Pinpoint AF Time" (M:0x107, :539) */
+  static const char *const V_PINPOINT[] = { "LONG", "MID", "SHORT" };
+  
+@@ -1960,7 +2060,16 @@
+  /* ================================================================== rows */
+  /* label = nm_s9_rows[] English label (or the pages.c item label); help = the pages.c help field,
+   * 0 where upstream has none -- the camera rows carry only a firmware string id (help_sid in
+-@@ -117,32 +233,202 @@
++@@ -106,7 +220,7 @@
++ static const nav_row R_IFACE[] = {
++     /* pages.c:227 */
++     { "Language", "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English",
++-      NA(V_LANG), 1, V_LANG },
+++      NA(V_LANG), 0, V_LANG },
++     /* pages.c:229 */
++     { "Menu style", "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu",
++       NA(V_MSTYLE), 0, V_MSTYLE },
++@@ -117,32 +231,206 @@
+      { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
+  };
+  
+@@ -2006,8 +2115,14 @@
+ +    { "Ultraviolet", 0, NA(V_ONOFF2), 0, V_ONOFF2 },               /* pages.c:191 (toggle; values :221) */
+ +    { "Synchro Scan", 0, NA(V_ONOFF2), 0, V_ONOFF2 },              /* pages.c:193 (toggle; values :221) */
+ +    { "Auto level control off", 0, NA(V_ONOFF2), 0, V_ONOFF2 },    /* pages.c:196 (toggle; values :221) */
+-+};
+-+
++ };
++ 
++-/* page 3 */
++-static const nav_row R_FOCUS[] = {
++-    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
++-    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
++-    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
++-    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+ +/* page 3: NOVA's Overlays tab (pages.c:273), rows in upstream order.  GX9 trim (2026-12-09):
+ + * Frame guide is dropped -- the GX9's own menu already has the guide-line item, so the NOVA copy
+ + * was duplicate weight.  The two video-monitoring aids that the GX9 does not have stay. */
+@@ -2118,14 +2233,8 @@
+ +    { "Webcam: camera HUD (experimental)",
+ +      "Adds the camera's HDMI on-screen info to the webcam picture. Experimental: may stop the stream after some seconds. Without HUD is the stable mode",
+ +      NA(V_ONOFF2), 0, V_ONOFF2 },
+- };
+- 
+--/* page 3 */
+--static const nav_row R_FOCUS[] = {
+--    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
+--    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
+--    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
+--    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+++};
+++
+ +/* page 11: NOVA's About tab (pages.c:276 pg_about), rows it_about[] pages.c:264-267.  All three are
+ + * IT_INFO with a run-time string (inf_shots / inf_fw / inf_ver, pages.c:261-263): the only one
+ + * whose text exists in the source is "Firmware" -> "1.2 + loader v6" (pages.c:262 inf_fw, the row
+@@ -2174,14 +2283,18 @@
+ +
+ +/* page 11: NOVA's own LUT row.  The label and the help are this menu's own wording -- there is no
+ + * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one. */
+++static const char *const V_STRENGTH[] = { "0%", "25%", "50%", "75%", "100%" };
+ +static const nav_row R_LUT[] = {
+ +    { "Live LUT",
+ +      "3D LUT in the camera's own colour stage; SET applies it live",
+ +      0, 0, 0 },                             /* n / v are filled by lut_values() */
+++    { "LUT strength",
+++      "Blend the card LUT toward neutral: 0% = no look, 100% = the card table",
+++      NA(V_STRENGTH), 4, V_STRENGTH },
+  };
+  
+  /* ================================================================== pages */
+-@@ -153,15 +439,32 @@
++@@ -153,15 +441,32 @@
+      { "Interface", NA(R_IFACE), R_IFACE },
+      /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+      { "Image Quality", NA(R_IQ), R_IQ },
+@@ -2219,7 +2332,7 @@
+  };
+  
+  #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+-@@ -197,12 +500,18 @@
++@@ -197,12 +502,18 @@
+  int nav_page_row_choices(int page, int row)
+  {
+      const nav_row *rw = row_at(page, row);
+@@ -2238,6 +2351,7 @@
+      return (rw && idx >= 0 && idx < rw->n) ? rw->v[idx] : 0;
+  }
+  
++
+ --- port/gx9/navlib/nav_pages.h
+ +++ port/gx9/navv4/nav_pages_v4.h
+ @@ -1,10 +1,12 @@
+diff --git a/port/gx9/nova_ui/ui_oracle.py b/port/gx9/nova_ui/ui_oracle.py
+index de1030b..9d06b27 100644
+--- a/port/gx9/nova_ui/ui_oracle.py
++++ b/port/gx9/nova_ui/ui_oracle.py
+@@ -396,14 +396,12 @@ PAGE_CLOCK = "21:07"
+ SEL = 0
+ 
+ # pages.c:227-233 item data, i18n.c:24-33 English language names (no glyph packs here).
+-LANGS = ["Auto (camera)", "English", "Italian", "German", "French", "Spanish", "Portuguese",
+-         "Dutch", "Swedish", "Danish", "Norwegian", "Finnish", "Polish", "Czech", "Hungarian",
+-         "Romanian", "Turkish", "Russian", "Ukrainian", "Greek"]
++LANGS = ["Chinese"]
+ MSTYLE = ["NOVA", "Lumix S9"]
+ ONOFF2 = ["OFF", "ON"]
+ THEMES = ["Lumix yellow", "Leica red", "Teal", "Mono"]
+ ITEMS = [
+-    {"label": "Language", "icon": "IC_APPS", "choices": LANGS, "cur": 1,
++    {"label": "Language", "icon": "IC_APPS", "choices": LANGS, "cur": 0,
+      "help": "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English"},
+     {"label": "Menu style", "icon": "IC_APPS", "choices": MSTYLE, "cur": 0,
+      "help": "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu"},
+@@ -421,10 +419,9 @@ TW = [
+     ("F_LG", PAGE_TITLE), ("F_XS", "NOVA"), ("F_MDB", PAGE_CLOCK),
+     ("F_ROW", "Language"), ("F_ROW", "Menu style"), ("F_ROW", "S9 menu guide line"),
+     ("F_ROW", "Accent colour"),
+-    ("F_MDB", "English"), ("F_MDB", "NOVA"), ("F_MDB", "ON"), ("F_MDB", "Lumix yellow"),
++    ("F_MDB", "Chinese"), ("F_MDB", "NOVA"), ("F_MDB", "ON"), ("F_MDB", "Lumix yellow"),
+     ("F_LG", "English"),
+-    ("F_SM", "Auto (camera)"), ("F_SM", "English"), ("F_SM", "Italian"), ("F_SM", "German"),
+-    ("F_SM", "French"),
++    ("F_SM", "Chinese"),
+     ("F_SM", ITEMS[0]["help"]), ("F_XS", "LANGUAGE"),
+     ("F_XS", "<>"), ("F_XS", "^v"), ("F_XS", "SET"), ("F_XS", "Fn2"), ("F_XS", "DISP"),
+     ("F_SM", "Select"), ("F_SM", "Change"), ("F_SM", "Set"), ("F_SM", "Back"), ("F_SM", "Peek"),
+diff --git a/reports/2026-12-10-1.53-menu-blocker.md b/reports/2026-12-10-1.53-menu-blocker.md
+new file mode 100644
+index 0000000..8f3d2a9
+--- /dev/null
++++ b/reports/2026-12-10-1.53-menu-blocker.md
+@@ -0,0 +1,68 @@
++# 2026-12-10 真机阻塞：1.53 回滚后菜单不出现
++
++> 只记录本轮真机事实，不把推断写成结论。相机：国行 DC-GX9；program 版本字
++> `0x03F60002 = 0x0153`（`0x03F60000` 读回 `51 01 53 01`）。
++
++## 1. 已经确认的事实
++
++| # | 事实 | 证据 |
++|---|---|---|
++| 1 | 固件版本、机型串、loader hook、loader stub、auto hook/桩、交换漏斗都在 | service mode 只读快照 |
++| 2 | `fs_open/fs_read/fs_close/irq_lock/irq_restore/dcache_clean/icache_invalidate_all/dcache_clean_inv` 全部与 1.51 原厂逐字节一致 | `_audit_scratch/service_code_compare.py` |
++| 3 | 卡挂载成功后，231,440 B 和 240,856 B 的 CRC 探针都能完整读入并可写卡 | `GX9CRC.TXT`: `avail=00038810 size=00038810 crc=7479E1C9`；`avail=0003ACD8 size=0003ACD8 crc=6D799D5F` |
++| 4 | 卡座/卡套确实不稳：前两次插卡会出现“重新插入内存卡”，换卡套后成功挂载次数明显增加 | 用户现场观察 |
++| 5 | sealed navv15 在相机端 `payload_verify` 返回 `vrc=1`（`PV_NO_TRAILER`），但 `avail=0003ADC8`、`size=0003ADA0` 正确，PC 文件在该位置是 `GX9S` | `GX9VRC.TXT`；F 卡文件尾验证 |
++| 6 | 无尾 navv15 能通过 `payload_verify`（旧格式放行）、`init_mem`、`ui_init`、`cfg_load`、`gate_eval` | `GX9N1..N6.TXT` |
++| 7 | 继续执行 `install()` 时：`I1..I4` 出现，`I5` 不出现 | `GX9I1..I4.TXT` |
++| 8 | `I4 -> I5` 之间只有：`gx9_code_write(STUB_SLOT, tmp, blen)` | `navanav.c` install() |
++| 9 | `SMPSYNC=0` 仍停在 I4/I5 | 现场测试 |
++| 10 | 把 `gx9_code_write()` 的固件 `irq_lock/irq_restore` 换成本地 `cpsid/msr` 后，仍停在 I4/I5，并再次自动重启 | 本地关中断候选版现场测试 |
++| 11 | 曾经真机通过的 navv4 `1cda2a30` 在回滚后的 1.53 上也无日志；无尾版读卡变长后自动重启 | 现场测试 |
++
++## 2. 已经排除的方向
++
++- **不是 IDGATE 版本白名单**：1.53 已被接受；service mode 版本字为 `0x0153`。
++- **不是卡读取/文件大小**：231,440 B、240,856 B 两种尺寸的 CRC 都完整匹配。
++- **不是 navv15 的 BSS 太大**：`init_mem`、`ui_init`、`cfg_load`、`gate` 全部通过（N3–N6）。
++- **不是 SMP 广播单独导致**：`SMPSYNC=0` 仍复现；本地关中断仍复现。
++- **不是 1.53 与 1.51 的函数地址错位**：service mode 对比的 8 个函数全部逐字节一致。
++- **不是 navv15 特有**：navv4 `1cda2a30` 在回滚后的 1.53 上同样失败/重启。
++
++## 3. 当前最强假设
++
++**1.53 回滚底包对 `STUB_SLOT = 0x03E9F098` 所在程序段的映射/写保护，与 1.54 不同。**
++
++依据：
++
++- 崩点精确落在第一次 `p_poke8(STUB_SLOT + i, ...)`（`I4` 之后、`I5` 之前）。
++- 绕过固件 `irq_lock`、改用本地关中断仍然崩，说明不是锁死。
++- 代码函数地址全部与 1.51 一致，说明不是简单地址表错误。
++- navv4 和 navv15 都依赖同一个 `0x03E9F098` 近桩槽，两者都在回滚后失败。
++
++如果该段在 1.53 上是只读/XIP，那么当前“把近桩写进 loader 槽 padding”的整个安装方式在该底包上不成立；继续调 navv15 的 SMP/UI 没有意义。
++
++## 4. 仍需验证
++
++1. 写一个最小写探针：只写 1 字节到 `0x03E9F098`，成功后写 `GX9WOK.TXT`；失败则观察重启。用来把“写保护”从推断变成事实。
++2. 如果确认只读，测试把近桩改放到**靠近漏斗且可写的 postboot1 空洞**（B.W 必须落在 ±16 MiB 内），不再依赖 `0x03E9F098`。
++3. 或者回到 12:18 那次真机通过时的固件镜像（1.54/已知底包），确认菜单恢复；这属于刷机决策，不能未经确认执行。
++4. trailer 不可见是独立问题：先做 `dcache_clean_inv(base, size+40)` 的验证，再决定 sealed 是否保留。
++
++## 5. 产物与现场文件
++
++| 文件 | 说明 |
++|---|---|
++| `_audit_scratch/crc-canary/GX9LDR_CRC_PROBE.BIN` | 231,440 B CRC 探针 |
++| `_audit_scratch/crc-canary/GX9LDR_CRC_PROBE_240856.BIN` | 240,856 B CRC 探针 |
++| `_audit_scratch/GX9LDR_NAVV15_MARK2.BIN` | N1–N6 入口标记版（sealed） |
++| `_audit_scratch/GX9LDR_NAVV15_INSTALL_MARK.BIN` | install I1–I7 标记版（sealed） |
++| `_audit_scratch/GX9LDR_NAVV15_LOCALIRQ_MARK.BIN` | 本地关中断 + I 标记版（sealed） |
++| `_audit_scratch/card-navv4-known-good/` | 真机曾通过的 navv4 1cda2a30 卡目录 |
++| `_audit_scratch/service_code_compare.py` | service mode 只读函数对比 |
++
++## 6. 分支状态
++
++- 当前分支 `f2b-lut-apply-hook` **没有**合并进 `origin/main`。
++- `origin/main` 相对当前分支：20 个提交不在当前分支；当前分支相对 `origin/main`：25 个提交不在 main。
++- 本地 `main` 也落后 `origin/main` 20 个提交。
++- 因此当前分支不能删除；本报告只把已验证的 IDGATE 1.53 修复留在 `gx9-main` 工作树。

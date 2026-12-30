@@ -1,0 +1,14 @@
+../nova_ui/i18n_pack.c:108:i18n_pack_load	56	static
+../nova_ui/i18n_pack.c:69:unload	0	static
+../nova_ui/i18n_pack.c:81:parse_cfg	280	static
+../nova_ui/i18n_pack.c:59:rd16	0	static
+../nova_ui/i18n_pack.c:58:rd32	0	static
+../nova_ui/i18n_pack.c:191:tr	24	static
+../nova_ui/i18n_pack.c:189:ensure	0	static
+../nova_ui/i18n_pack.c:61:fnv	0	static
+../nova_ui/i18n_pack.c:215:i18n_glyph	56	static
+../nova_ui/i18n_pack.c:209:font_key	0	static
+../nova_ui/i18n_pack.c:235:i18n_pack_strings	0	static
+../nova_ui/i18n_pack.c:236:i18n_pack_bytes	0	static
+../nova_ui/i18n_pack.c:237:i18n_pack_code0	0	static
+../nova_ui/i18n_pack.c:238:i18n_pack_code1	0	static

@@ -1,0 +1,17 @@
+payload=NOVA-GX9 NOVAHOLD -- freeze the exchange + NOVA Interface page on the frozen frame
+merges=out/GX9LDR_DISPHOLD.BIN (hook/funnel 0x0480A442) + out/GX9LDR_NOVAUI.BIN (page)
+file=/d/1Agents/LUMIX/gx9-nova-menu/out/GX9LDR_NOVAHOLD.BIN
+size=177320
+sha256=45d26d1568dd9bd06d6f50b9e4ed33e6541fcf1d86ab9fcc36bcbfd0ede390da
+gfx_c_sha256=2456996961ad2f01d7a3b9b9d5dfbc007cc7aa81be046be5a4bb26b73a86b180
+assets_c_sha256=71a41f48c6fea5d90ac613aa77deb4b2a6c7798bd7f462d27820eecf287b5de7
+entry=0x00A13009 (GXLD +8, Thumb)
+hook_site=0x0480A442 (swap funnel; 40 4a 70 b5 unique in postboot1)
+stub_bytes=48 at 0x03E9F098 (104 B padding of the loader slot)
+_end=0x00a6114c
+sizes= 176352	    968	 141573	 318893	  4ddad	out/novahold.elf
+framebuffer=the surface record's front, and ONLY the measured pair {0x09DB0800,0x09A2C800}
+config=a:\NOVAHOLD.CFG (fallback a:\HOOKDRAW.CFG)
+log=a:\NOVAHOLD.LOG
+render=once by default; RERENDER=N re-paints every Nth suppressed exchange
+built=2026-12-08T16:54:36Z

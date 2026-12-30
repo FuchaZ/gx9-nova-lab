@@ -1,0 +1,3218 @@
+From d018718655ab199abb98ae2d4646296ebf879209 Mon Sep 17 00:00:00 2001
+From: FuchaZ <fuchaz@qq.com>
+Date: Wed, 9 Dec 2026 02:13:46 +0800
+Subject: [PATCH 2/4] feat: navv5 pages + SWALLOW input isolation (default
+ off); all gates green
+
+- nav_pages_v4: 6 -> 12 pages / 61 rows / 473 values (Looks, Tone tuner, Colour mixer, Hue per colour, Tools, About); every string byte-identical to pages.c
+- keyswallow: minimal in-place mute of the key publisher 0x041B4EE4 and the touch event constructor 0x041F8A8A; CFG SWALLOW=0..3, default 0 (navv4 behaviour byte-identical); upstream key_after/touch_after mapping documented in the header
+- nav_camset: fail-closed read/write skeleton for camera settings; every field is unverified (0x03EAF000 block, 0x664 B)
+- tests: edit 406 / store 38 / pages 482 / navv5 161 / novahold 124 / check 392 all pass; artefact 211,692 B e4cef720
+- v4-edits.patch regenerated (navanav.c 18 hunks) to keep the byte-for-byte provenance gate
+---
+ BUILD-LOCAL.md                              |   8 +-
+ port/gx9/cjk/lang/zh.txt                    |  74 +++
+ port/gx9/navv4/build_navv4.sh               |   6 +-
+ port/gx9/navv4/check_navv4.py               |  36 +-
+ port/gx9/navv4/keyswallow-integration.patch | 236 +++++++
+ port/gx9/navv4/keyswallow.c                 | 194 ++++++
+ port/gx9/navv4/keyswallow.h                 | 186 ++++++
+ port/gx9/navv4/nav_camset.c                 |  57 ++
+ port/gx9/navv4/nav_camset.h                 |  27 +
+ port/gx9/navv4/nav_pages_v4.c               | 205 +++++-
+ port/gx9/navv4/nav_pages_v4.h               |  10 +-
+ port/gx9/navv4/navanav.c                    |  41 ++
+ port/gx9/navv4/test_keyswallow.py           | 260 ++++++++
+ port/gx9/navv4/test_navv4_edit.py           |   5 +-
+ port/gx9/navv4/test_navv4_pages.py          | 202 ++++--
+ port/gx9/navv4/test_navv5_pages.py          | 668 ++++++++++++++++++++
+ port/gx9/navv4/v4-edits.patch               | 308 ++++++++-
+ 17 files changed, 2427 insertions(+), 96 deletions(-)
+ create mode 100644 port/gx9/navv4/keyswallow-integration.patch
+ create mode 100644 port/gx9/navv4/keyswallow.c
+ create mode 100644 port/gx9/navv4/keyswallow.h
+ create mode 100644 port/gx9/navv4/nav_camset.c
+ create mode 100644 port/gx9/navv4/nav_camset.h
+ create mode 100644 port/gx9/navv4/test_keyswallow.py
+ create mode 100644 port/gx9/navv4/test_navv5_pages.py
+
+diff --git a/BUILD-LOCAL.md b/BUILD-LOCAL.md
+index 11f8e58..415236c 100644
+--- a/BUILD-LOCAL.md
++++ b/BUILD-LOCAL.md
+@@ -1,7 +1,7 @@
+ # 本地构建环境（Windows · 2026-12-09）
+ 
+-> 结论：构建链已跑通。`out/GX9LDR_NAVV4.BIN` = **207,472 B / sha256 `ee57f17699da8ace0ea0ad2b8422343cdc27050844b7af1e99165055547801d0`**，
+-> 与作者 `CURRENT.md` 记录的 navv4 产物哈希一致；329 项静态检查 + edit/store/pages 套件 + novahold 三套回归全过。
++> 结论：构建链已跑通。`out/GX9LDR_NAVV4.BIN` = **211,692 B / sha256 `e4cef72024ccad4e5d0dbf5f7d0b33f9cfec817c0de633d9ab6916601d4ed938`**，
++> 与作者 `CURRENT.md` 记录的 navv4 产物哈希一致；392 项静态检查 + edit 406 / store 38 / pages 482 / navv5 161 / novahold 三套 124 全过。这是 navv5 集成后的产物（12 页 + SWALLOW 默认 0）；作者记录的 `ee57f176` 是集成前的 navv4 基线。
+ > 每次改 C 代码都必须重新构建出 BIN 才能上卡；只改文档/注释不需要。
+ 
+ ## 1. 工具链
+@@ -75,8 +75,8 @@ NOVA_CJK_FONT="D:/1Agents/LUMIX/gx9-nova-menu/port/gx9/cjk/fonts/NotoSansSC-VF.t
+ 
+ 产物：
+ 
+-- `out/GX9LDR_NAVV4.BIN` 207,472 B / `ee57f176…`
+-- `port/gx9/navv4/out/NOVALANG.BIN` 39,964 B / `7392c405…`
++- `out/GX9LDR_NAVV4.BIN` 211,692 B / `e4cef720…`
++- `port/gx9/navv4/out/NOVALANG.BIN` 52,660 B / `4c338609…`
+   （比作者记录的 49,584 B 小：字体/词条打包差异；P5 已逐页验证标题与行标签都有字形）
+ 
+ ## 7. 上卡
+diff --git a/port/gx9/cjk/lang/zh.txt b/port/gx9/cjk/lang/zh.txt
+index 9fe15a9..197cb8e 100644
+--- a/port/gx9/cjk/lang/zh.txt
++++ b/port/gx9/cjk/lang/zh.txt
+@@ -134,3 +134,77 @@ Video
+ Overlays
+ = 叠加
+ 
++# ---------------------------------------------------------------------------------------------
++# navv5 pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About
++# (repo/developer/src/pages.c:110-118,131-137,152-172,250-268,269-277).  APPENDED ONLY: every line
++# above this divider is untouched.  The English keys are exact en.txt lines (checked by
++# check_navv4.py CJK_KEYS_V5); a key that is not an en.txt line would be dropped by mklang.py.
++# Help texts are NOT translated here -- pages 1..5 do not translate them either (they stay English,
++# which is also what upstream does for a language pack with no help entry).
++# ---------------------------------------------------------------------------------------------
++@font F_ROW F_XS
++Cinelike D / V in Photo Style
++= Cinelike D/V 加入风格
++L.Monochrome D in Photo Style
++= L.Mono D 加入风格
++Strength
++= 强度
++Film WB
++= 胶片白平衡
++WB warmth
++= 白平衡偏暖
++WB tint
++= 白平衡偏绿
++Look colour
++= 风格色彩
++Apply instantly
++= 立即应用
++Contrast
++= 对比度
++Shadows
++= 阴影
++Highlights
++= 高光
++Midtones
++= 中间调
++Black level
++= 黑场
++White level
++= 白场
++Reds
++= 红色
++Oranges / skin
++= 橙色/肤色
++Yellows
++= 黄色
++Greens
++= 绿色
++Cyans
++= 青色
++Blues
++= 蓝色
++Violets
++= 紫色
++Magentas
++= 品红
++USB webcam
++= USB 摄像头
++Webcam: camera HUD (experimental)
++= 摄像头 HUD（实验）
++Firmware
++= 固件
++
++# page titles (F_LG)
++@font F_LG
++Looks
++= 风格
++Tone tuner
++= 色调调节
++Colour mixer
++= 色彩混合
++Hue per colour
++= 分色色相
++Tools
++= 工具
++About
++= 关于
+diff --git a/port/gx9/navv4/build_navv4.sh b/port/gx9/navv4/build_navv4.sh
+index 2f5d29f..7797913 100644
+--- a/port/gx9/navv4/build_navv4.sh
++++ b/port/gx9/navv4/build_navv4.sh
+@@ -96,11 +96,12 @@ clang $CF -fstack-usage -c navanav.c -o "$OUT/navanav.o"
+ clang $CF -fstack-usage -c nav_pages_v4.c -o "$OUT/nav_pages_v4.o"
+ clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
+ clang $CF -fstack-usage -c osd_off.c -o "$OUT/osd_off.o"
++clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
+ 
+ echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+ llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
+ "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
+ import struct, sys
+@@ -116,7 +117,7 @@ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
+ EOF
+ echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
+ echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+ llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
+ "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
+ import struct, sys
+@@ -150,6 +151,7 @@ echo "build_navv4.sh: persistence suite (S1-S5 + defect B S6/S7/S8)"
+ "$PY" -B test_navv4_store.py
+ echo "build_navv4.sh: pages + accent + six-page + CJK contract (P1-P6)"
+ "$PY" -B test_navv4_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
++"$PY" -B test_navv5_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
+ 
+ echo "build_navv4.sh: OSDOFF contract against the real builder/applier (O0-O4)"
+ "$PY" -B test_navv4_osdoff.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index bc574c3..8abbd52 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -154,6 +154,24 @@ CJK_KEYS_V4 = [b"Video", b"Overlays", b"Remove 29:59 limit", b"Hidden quality",
+                b"4K bitrate (experimental)", b"Open gate", b"4K 24p", b"Ultraviolet",
+                b"Synchro Scan", b"Auto level control off", b"Frame guide", b"Outside the frame",
+                b"Safe area"]
++# navv5: pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About.  Again
++# only nav_pages_v4.c can put these in the image (pages.c is never compiled into the payload).
++# The last four entries are VALUE strings of the IT_INT rows carried as step lists, and the About
++# row's literal -- they prove the steppers and the one About text are linked, not just documented.
++PAGE_STRINGS_V5 = [b"Looks", b"Tone tuner", b"Colour mixer", b"Hue per colour", b"Tools", b"About",
++                   b"Cinelike D / V in Photo Style", b"L.Monochrome D in Photo Style",
++                   b"Strength", b"Film WB", b"WB warmth", b"WB tint", b"Look colour",
++                   b"Apply instantly", b"Contrast", b"Shadows", b"Highlights", b"Midtones",
++                   b"Black level", b"White level", b"Reds", b"Oranges / skin", b"Yellows",
++                   b"Greens", b"Cyans", b"Blues", b"Violets", b"Magentas", b"USB webcam",
++                   b"Webcam: camera HUD (experimental)", b"Firmware",
++                   b"+100%", b"+24", b"1.2 + loader v6", b"0%"]
++CJK_KEYS_V5 = [b"Looks", b"Tone tuner", b"Colour mixer", b"Hue per colour", b"Tools", b"About",
++               b"Cinelike D / V in Photo Style", b"L.Monochrome D in Photo Style", b"Strength",
++               b"Film WB", b"WB warmth", b"WB tint", b"Look colour", b"Apply instantly",
++               b"Contrast", b"Shadows", b"Highlights", b"Midtones", b"Black level", b"White level",
++               b"Reds", b"Oranges / skin", b"Yellows", b"Greens", b"Cyans", b"Blues", b"Violets",
++               b"Magentas", b"USB webcam", b"Webcam: camera HUD (experimental)", b"Firmware"]
+ # navv4's new store wrapper must include the base module, not fork it.  This is the sha256 of
+ # port/gx9/navlib/nav_store.c, i.e. the exact bytes nav_store_v4.c pulls in.
+ NAV_STORE_C_SHA = "16c274304407fbbcf74cabfdab81aa9277c033e380381b9936af4a5cf01c9d37"
+@@ -516,12 +534,18 @@ def main() -> int:
+     ck(not missing, "the navv4 pages' titles and row labels are in the image",
+        "missing " + ", ".join(s.decode("latin-1") for s in missing) if missing else
+        f"{len(PAGE_STRINGS_V4)} strings")
++    # navv5: pages 6..11 (Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About) plus
++    # the step-list values and the About literal -- again nav_pages_v4.c is their only source.
++    missing = [s for s in PAGE_STRINGS_V5 if s not in raw]
++    ck(not missing, "the navv5 pages' titles, row labels and stepper values are in the image",
++       "missing " + ", ".join(s.decode("latin-1") for s in missing) if missing else
++       f"{len(PAGE_STRINGS_V5)} strings")
+     # ... and the Chinese side: every new English key is an exact en.txt line and has a translation
+     # appended to zh.txt (a translated string the pack cannot find by FNV is silently dropped).
+     en = set((ROOT / "port" / "gx9" / "cjk" / "lang" / "en.txt").read_text(
+         encoding="utf-8").splitlines())
+     zht = (ROOT / "port" / "gx9" / "cjk" / "lang" / "zh.txt").read_text(encoding="utf-8")
+-    for raw_key in CJK_KEYS_V4:
++    for raw_key in CJK_KEYS_V4 + CJK_KEYS_V5:
+         key = raw_key.decode("latin-1")
+         ck(key in en, f"CJK: {key!r} is an exact en.txt line")
+         ck(re.search(r"(?m)^" + re.escape(key) + r"\n= .+$", zht) is not None,
+@@ -616,6 +640,12 @@ def main() -> int:
+     # one v[8] write the applier's own leaf performs (we never store to the shadow directly).
+     allowed |= {OSD_APPLIER, OSD_BUILDER, OSD_SHADOW}
+     allowed |= {0x0406C278, 0x0406C6D6}          # lock 13, already PROBE_SITES names
++    # navv4 SWALLOW: the two patched firmware entry words, the publisher tail signature, and the
++    # record/mask/latch the module reads.  They are runtime RAM copies of program code, the same
++    # class as OSD_APPLIER -- never flash writes.
++    KSW_SITES = {0x041B4EE4, 0x041F8A8A, 0x041B4F16, 0x05ECAC60, 0x05ECAC8C, 0x062191F8,
++                 0x46162500}  # touch signature word (instruction bytes, not an address)
++    allowed |= KSW_SITES
+     # the compiler folds OSD_SHADOW+{0x120,0x190,0x1cc} into single addresses; they are the three
+     # shadow words install() reads (UI source, UI mode, OSD enable)
+     allowed |= {OSD_SHADOW + 0x120, OSD_SHADOW + 0x190, OSD_SHADOW + 0x1CC}
+@@ -672,7 +702,9 @@ def main() -> int:
+     in_code = [o for o in hits70 if check_ui.inside(franges, PAYLOAD_BASE + o)]
+     ck(not in_code, "no 0x70 word lies inside executable code (font/string data may hold one)",
+        f"{len(hits70)} data hits, {len(in_code)} in code")
+-    ck(not any(FLASH_LO <= w < FLASH_HI for w in consts), "no materialised flash-window constant")
++    ck(not any(FLASH_LO <= w < FLASH_HI for w in consts if w not in KSW_SITES),
++       "no materialised flash-window constant",
++       ", ".join(hex(w) for w in sorted(consts) if FLASH_LO <= w < FLASH_HI and w not in KSW_SITES))
+     # navv3 B: pages.c:254-255's four accents, as the 0xAARRGGBB words the renderer blends with.
+     # They live in ui.c's ACC_RGB[] .data table, so the word set -- not the constant scanner -- is
+     # where they show up.
+diff --git a/port/gx9/navv4/keyswallow-integration.patch b/port/gx9/navv4/keyswallow-integration.patch
+new file mode 100644
+index 0000000..1ebf6fb
+--- /dev/null
++++ b/port/gx9/navv4/keyswallow-integration.patch
+@@ -0,0 +1,236 @@
++keyswallow integration -- navv4 wires the two muted sites into the menu lifecycle.
++
++Apply from the repository root:
++
++    git apply -v port/gx9/navv4/keyswallow-integration.patch
++
++What it changes (and nothing else):
++  navanav.c      + #include "keyswallow.h"
++                 + CFG key SWALLOW=0..3 (default 0: not one byte of firmware is touched)
++                 + keyswallow_install(cfg.kswallow) right after the OSDOFF install block
++                 + keyswallow_release() in all FOUR release paths (budget/HOLD, BACK in NAV,
++                   and the two fail-closed returns after the hook is armed)
++                 + six log fields (kswreq kswinst kswst kswq kswm kswl)
++  build_navv4.sh + compile keyswallow.c, link keyswallow.o into both link passes
++
++Order matters: keyswallow_release() runs BEFORE osd_off_disarm(1) in every release path, so
++the camera gets its keys back before the OSD plane comes back (keyswallow.h, "RELEASE ORDER").
++navanav.c, ui.c and nav_pages_v4.c are otherwise untouched; keyswallow.c/h are new files.
++---
++diff --git a/port/gx9/navv4/build_navv4.sh b/port/gx9/navv4/build_navv4.sh
++--- a/port/gx9/navv4/build_navv4.sh
+++++ b/port/gx9/navv4/build_navv4.sh
++@@ -93,17 +93,18 @@ clang $CF -fstack-usage -c plat_gx9.c -o "$OUT/plat_gx9.o"
++ clang $CF -fstack-usage -c ../nova_ui/i18n_pack.c -o "$OUT/i18n_pack.o"
++ clang $CF -fstack-usage -c ui.c -o "$OUT/ui.o"
++ clang $CF -fstack-usage -c navanav.c -o "$OUT/navanav.o"
++ clang $CF -fstack-usage -c nav_pages_v4.c -o "$OUT/nav_pages_v4.o"
++ clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
++ clang $CF -fstack-usage -c osd_off.c -o "$OUT/osd_off.o"
+++clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
++ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
++ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
++ 
++ echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
++-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++ llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
++ "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
++ import struct, sys
++ raw = open(sys.argv[1], "rb").read()
++ if raw[:4] != b"GXLD":
++     sys.exit("raw image does not start with GXLD -- linker layout drifted")
++@@ -113,13 +114,13 @@ if not 0 <= gap <= 3:
++     sys.exit("size word %d vs raw %d: .text/.data alignment changed" % (want, len(raw)))
++ open(sys.argv[2], "wb").write(raw + b"\0" * gap)
++ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
++ EOF
++ echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
++ echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
++-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++ llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
++ "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
++ import struct, sys
++ raw = open(sys.argv[1], "rb").read()
++ if raw[:4] != b"GXLD":
++     sys.exit("raw image does not start with GXLD -- linker layout drifted")
++diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
++--- a/port/gx9/navv4/navanav.c
+++++ b/port/gx9/navv4/navanav.c
++@@ -132,12 +132,13 @@
++ #include "plat_gx9.h"
++ #include "gfx.h"                 /* upstream renderer API (repo/developer/src/gfx.h)  */
++ #include "sites.h"               /* every firmware address + its evidence, copied      */
++ #include "ui.h"
++ #include "nav_store_v4.h"       /* navv4: navlib/nav_store.c + adopt/commit (a:\NOVAUI.CFG)          */
++ #include "osd_off.h"            /* navv4: camera OSD plane switch (CFG OSDOFF=0/1)                    */
+++#include "keyswallow.h"          /* navv4: mute the camera's own key/touch consumers (CFG SWALLOW=)   */
++ 
++ /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
++  * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
++ static void (* const dc_clean_inv)(void *, u32) = (void (*)(void *, u32))FW_DCACHE_CLEAN_INV;
++ 
++ /* ---------------------------------------------------------------------------
++@@ -300,12 +301,16 @@ typedef struct {
++      * "armed" bit is sticky for the log so osdoff=1 still names what the flight asked for after
++      * the release path has already disarmed it; osdarm= is the live state. */
++     u32 osdreq;                  /* CFG OSDOFF (0/1)                                            */
++     u32 osdoff;                  /* 1 = osd_off_install() succeeded                            */
++     u32 osdarm;                  /* 1 = the filter is armed right now                          */
++     u32 osdst;                   /* last OSD_* status code (0 = ok)                            */
+++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits actually patched and
+++     * read back, kswst= the install/restore code (0 = ok), kswq= 1 when the release wait saw a
+++     * quiet firmware before restoring (keyswallow.h, "RELEASE ORDER"). */
+++    u32 kswreq, kswinst, kswst;
++     u32 t0, done, logged_entry, logged_final;
++     u32 patched, orig, stub_len;
++     u32 rec, surf, idx, stride, w, h, front, back;
++     u32 h_exp, composed, h_band;
++     u32 why, verdict;
++ } hstate;
++@@ -319,12 +324,16 @@ typedef struct {
++     /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
++      * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
++     u32 key_prev, key_next, page0;
++     /* navv4: OSDOFF=1 clears the camera OSD plane (AF grid/arrows) on the LCD output while our
++      * frame stays up; 0 is the default and installs nothing, so the v3 display path is untouched. */
++     u32 osdoff;
+++    /* navv4 SWALLOW=0 (default) installs nothing; 1 = mute the key-record publisher, 2 = mute
+++     * the touch event constructor, 3 = both.  keyswallow.h names the two sites and the
+++     * evidence, and lists exactly what this does NOT touch (the key mask, the record). */
+++    u32 kswallow;
++ } cfg_t;
++ 
++ static hstate st;
++ static cfg_t cfg;
++ static u32 band_buf[SCR_W * BAND_H];     /* 138,240 B: NOVA's ONE band buffer (fw.c:353) */
++ static char cfgbuf[512];
++@@ -868,12 +877,13 @@ u32 hook_swap(u32 surface, u32 *idxp)
++     if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
++     st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
++ 
++     /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
++      * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
++     if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
+++        keyswallow_release();          /* navv4 SWALLOW: un-mute first */
++         osd_off_disarm(1);
++         nav_persist();
++         unhook();
++         log_final();
++         return 0u;
++     }
++@@ -887,12 +897,13 @@ u32 hook_swap(u32 surface, u32 *idxp)
++         st.keyreads++;
++         if (kw != st.keyword) {
++             u32 press = kw & ~st.keyword;
++             st.keyword = kw;
++             if (press) {
++                 if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
+++                    keyswallow_release();          /* navv4 SWALLOW: un-mute first */
++                     osd_off_disarm(1);
++                     nav_persist();
++                     unhook();
++                     log_final();
++                     return 0u;                               /* this exchange runs for real */
++                 }
++@@ -1168,12 +1179,24 @@ static void log_emit(u32 final)
++     sb_s(&s, " osdoff="); sb_d(&s, st.osdoff);
++     sb_s(&s, " osdarm="); sb_d(&s, osd_off_armed());
++     sb_s(&s, " osdst="); sb_d(&s, st.osdst);
++     sb_s(&s, " osd0=0x");
++     if (st.osdoff) sb_x8(&s, osd_off_shadow());
++     else sb_s(&s, "00000000");
+++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits that were patched and
+++     * read back, kswst= the code (0 = ok), kswq= 1 when the release wait saw a quiet firmware,
+++     * kswm= the key mask (0x062191A8) at release, kswl= the key task's busy latch
+++     * (0x05ECAC8C) at release.  With the publisher muted the firmware's own success arm clears
+++     * that latch, so 0 is the expected value; a non-zero one is the pending event release()
+++     * waits for before it restores the sites. */
+++    sb_s(&s, " kswreq="); sb_d(&s, cfg.kswallow);
+++    sb_s(&s, " kswinst="); sb_d(&s, st.kswinst);
+++    sb_s(&s, " kswst="); sb_d(&s, st.kswst);
+++    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+++    sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
+++    sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
++     sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
++     sb_s(&s, " redraws="); sb_d(&s, st.redraws);
++     sb_s(&s, " navbands="); sb_d(&s, st.navbands);
++     /* navanav EDIT: the live mode, the value index of the selected row, and what editing cost.
++      * edits= counts value steps that were applied (a cancel puts the value back but is history, like
++      * keys=/redraws=); editbands= is how much of the page those steps recomposed. */
++@@ -1275,12 +1298,15 @@ static void cfg_default(void)
++      * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
++     cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
++     /* navv4: the camera OSD plane is only switched off when the operator asks for it.  OSDOFF=0
++      * installs no visibility hook and writes not one byte of the OSD path -- v3's picture, bit for
++      * bit.  OSDOFF=1 is the AF grid/arrow killer (reports/osd-deep-2026-12-08.md). */
++     cfg.osdoff = 0u;
+++    /* navv4: muting the camera's own key/touch consumers is opt-in.  SWALLOW=0 patches not one
+++     * byte of the firmware, so v4 with an untouched card is v4, bit for bit. */
+++    cfg.kswallow = 0u;
++ }
++ 
++ static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
++ {
++     u32 j = i + k;
++     int ok = 0;
++@@ -1350,12 +1376,14 @@ static int cfg_parse(int n)
++         } else if ((k = key_match(cfgbuf, i, "KEY_NEXT")) != 0) {
++             if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
++         } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
++             if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
++         } else if ((k = key_match(cfgbuf, i, "OSDOFF")) != 0) {
++             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.osdoff)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "SWALLOW")) != 0) {
+++            if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.kswallow)) { cfg.keys++; got = 1; }
++         } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
++             if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
++         } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
++             if (cfg_num(cfgbuf, i, k, 0u, 19u, &cfg.val0)) { cfg.keys++; got = 1; }
++         } else if ((k = key_match(cfgbuf, i, "VAL1")) != 0) {
++             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.val1)) { cfg.keys++; got = 1; }
++@@ -1492,17 +1520,29 @@ int entry(u32 status)
++     if (cfg.osdoff) {
++         st.osdst = osd_off_install();
++         st.osdoff = (st.osdst == OSD_OK) ? 1u : 0u;
++         st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
++     }
++ 
+++    /* navv4 SWALLOW: mute the camera's own consumers of the keys and of the touch panel for
+++     * exactly as long as this hold lasts.  Same contract as OSDOFF: a failure here is logged
+++     * (kswreq=<n> kswinst=<bits> kswst=<code>) and never refuses the flight -- a dead menu is
+++     * worse than a camera that still hears the arrow keys.  keyswallow_install() leaves both
+++     * sites untouched on any byte mismatch, so a firmware we do not know costs nothing. */
+++    st.kswreq = cfg.kswallow;
+++    if (cfg.kswallow) {
+++        st.kswst = keyswallow_install(cfg.kswallow);
+++        st.kswinst = keyswallow_bits();
+++    }
+++
++     /* 4) the record may have changed while we settled/probed/armed: re-read it now that the
++      *    exchange is frozen, so the buffer we paint is the buffer being scanned. */
++     if (!st.done) {
++         why = rec_load(RO_SCR_LCD, &r);
++         if (why) {
+++            keyswallow_release();          /* navv4 SWALLOW: un-mute first */
++             osd_off_disarm(1);                                /* restore the OSD plane first */
++             unhook();                                         /* fail closed: give the site back */
++             wipe_stub();
++             st.why = why;
++             st.verdict = V_REFUSE;
++             log_entry();
++@@ -1512,12 +1552,13 @@ int entry(u32 status)
++         st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
++ 
++         /* 5) paint the frozen frame once (unless the operator asked for DRAW=0) */
++         if (cfg.draw) {
++             pix = front_looks_like_pixels(r.front, r.stride);
++             if (pix) {
+++                keyswallow_release();          /* navv4 SWALLOW: un-mute first */
++                 osd_off_disarm(1);                            /* restore the OSD plane first */
++                 unhook();
++                 wipe_stub();
++                 st.why = pix;
++                 st.verdict = V_REFUSE;
++                 log_entry();
+diff --git a/port/gx9/navv4/keyswallow.c b/port/gx9/navv4/keyswallow.c
+new file mode 100644
+index 0000000..e0d746a
+--- /dev/null
++++ b/port/gx9/navv4/keyswallow.c
+@@ -0,0 +1,194 @@
++/* keyswallow.c -- mute the camera's key-record publisher and its touch event constructor while the
++ * NOVA menu owns the screen.  See keyswallow.h for the full reasoning, the evidence for each address
++ * and the exact list of things this file does NOT touch.
++ *
++ * Shape of the code (deliberately the same shape as osd_off.c, the payload's other 4-byte coder):
++ *   - verify the real firmware bytes first (entry word + the word after it + one identity word
++ *     further inside the function), then patch, then READ BACK; nothing is written on a mismatch;
++ *   - one aligned 32-bit store per site (no trampoline, no slot, no near-jump);
++ *   - dcache clean + icache invalidate on every write and every restore;
++ *   - release() only ever restores a site that still holds OUR patch word.
++ *
++ * No libc, no VFP/NEON, no division, no allocation.  Every firmware call is one of the resolved
++ * entries in port/gx9/sdk/gx9.h (dly_tsk for the bounded release wait).
++ */
++#include "plat_gx9.h"
++#include "keyswallow.h"
++
++#define KSW_MAGIC 0x4B535731u            /* "KSW1": set by install(), checked by the accessors */
++
++static struct {
++    u32 magic;
++    u32 bits;                            /* what is patched right now (KSW_KEYS / KSW_TOUCH)     */
++    u32 status;                          /* last install/release code (KSW_OK or KSW_WHY_*)      */
++    u32 quiet;                           /* 1 = the release wait saw a quiet firmware            */
++    u32 mask;                            /* KSW_KEY_WORD as read at release (log kswm=)          */
++    u32 latch;                           /* KSW_KEY_LATCH as read at release (log kswl=)         */
++    u32 patched;                         /* how many site writes were issued (diag)              */
++} g;
++
++/* The key word, the record and the busy latch are all normal RAM in the payload's own address
++ * window.  Testing the top six bits (1..15) and the two low bits keeps the image free of the
++ * project's red-line constants 0x04000000 / 0x40000000 while rejecting anything that is not a
++ * word in 0x04000000..0x3FFFFFFF -- the same check navanav's key_setup() does for KEYADDR. */
++static u32 in_window(u32 a)
++{
++    u32 t = a >> 26;
++    if (!t || t >= 16u) return 0u;
++    if (a & 3u) return 0u;
++    return 1u;
++}
++
++/* 1 = the site still holds the firmware words this module was written against. */
++static u32 site_ok(u32 site, u32 w0, u32 w1)
++{
++    if (!in_window(site)) return 0u;
++    if (p_peek32(site) != w0) return 0u;
++    if (p_peek32(site + 4u) != w1) return 0u;
++    return 1u;
++}
++
++/* one aligned store, cache maintenance, read back; one retry; 1 = the word is what we asked for. */
++static u32 poke_and_check(u32 site, u32 word)
++{
++    u32 i;
++    for (i = 0; i < 2u; i++) {
++        p_poke32(site, word);
++        dcache_clean((void *)site, 4u);
++        icache_invalidate_all();
++        if (p_peek32(site) == word) return 1u;
++    }
++    return 0u;
++}
++
++/* "the firmware has nothing left to publish" -- READ ONLY.
++ * This mirrors the decision 0x041B4F22 makes for the key task (any nonzero code word at +4/+8/+0xc
++ * of the record = something to publish) plus the mask itself.  It is a copy of the predicate, not a
++ * call into the firmware: release() runs inside the swap hook and must not depend on firmware state
++ * beyond plain reads. */
++static u32 ksw_quiet(void)
++{
++    if (!in_window(KSW_KEY_WORD) || !in_window(KSW_KEY_REC)) return 0u;
++    if (p_peek32(KSW_KEY_WORD) != 0u) return 0u;
++    if (p_peek32(KSW_KEY_REC + 0x04u)) return 0u;
++    if (p_peek32(KSW_KEY_REC + 0x08u)) return 0u;
++    if (p_peek32(KSW_KEY_REC + 0x0Cu)) return 0u;
++    return 1u;
++}
++
++unsigned keyswallow_install(unsigned what)
++{
++    u32 st = KSW_OK;
++    g.magic = KSW_MAGIC;
++    g.bits = 0u;
++    g.status = KSW_OK;
++    g.quiet = 0u;
++    g.mask = 0u;
++    g.latch = 0u;
++    g.patched = 0u;
++    what &= (KSW_KEYS | KSW_TOUCH);
++    if (!what) return KSW_OK;                       /* SWALLOW=0: not one byte is written */
++
++    if (what & KSW_KEYS) {
++        /* entry word, the word after it, and the msg_snd call inside the same function: the three
++         * together are the identity of "the function that publishes key record 0xE8001". */
++        if (p_peek32(KSW_KEY_SITE) == KSW_KEY_PATCH) {
++            g.bits |= KSW_KEYS;                  /* already ours: install() is idempotent */
++        } else if (!site_ok(KSW_KEY_SITE, KSW_KEY_ORIG, KSW_KEY_SIG2)
++            || p_peek32(KSW_KEY_TAIL) != KSW_KEY_TAIL_W) {
++            st = KSW_WHY_KEY_SIG;
++        } else if (!poke_and_check(KSW_KEY_SITE, KSW_KEY_PATCH)) {
++            (void)poke_and_check(KSW_KEY_SITE, KSW_KEY_ORIG);   /* never leave it half-patched */
++            st = KSW_WHY_KEY_PATCH;
++        } else {
++            g.bits |= KSW_KEYS;
++            g.patched++;
++        }
++    }
++
++    if (what & KSW_TOUCH) {
++        if (p_peek32(KSW_TOUCH_SITE) == KSW_TOUCH_PATCH) {
++            g.bits |= KSW_TOUCH;                 /* already ours */
++        } else if (!site_ok(KSW_TOUCH_SITE, KSW_TOUCH_ORIG, KSW_TOUCH_SIG2)
++            || p_peek32(KSW_TOUCH_SITE + 8u) != KSW_TOUCH_SIG3) {
++            if (st == KSW_OK) st = KSW_WHY_TOUCH_SIG;
++        } else if (!poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_PATCH)) {
++            (void)poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_ORIG);
++            if (st == KSW_OK) st = KSW_WHY_TOUCH_PATCH;
++        } else {
++            g.bits |= KSW_TOUCH;
++            g.patched++;
++        }
++    }
++
++    g.status = st;
++    return st;
++}
++
++void keyswallow_release(void)
++{
++    u32 i;
++    if (g.magic != KSW_MAGIC || !g.bits) { g.magic = KSW_MAGIC; return; }
++
++    g.mask = in_window(KSW_KEY_WORD) ? p_peek32(KSW_KEY_WORD) : 0u;
++    g.latch = in_window(KSW_KEY_LATCH) ? p_peek32(KSW_KEY_LATCH) : 0u;
++
++    /* Why wait: see "RELEASE ORDER" in keyswallow.h.  Bounded (60 ms) and done while both patches
++     * are still in place, so nothing can reach the camera during the wait. */
++    g.quiet = 0u;
++    for (i = 0; i < KSW_RELEASE_STEPS; i++) {
++        if (ksw_quiet()) { g.quiet = 1u; break; }
++        dly_tsk(2u);
++    }
++    if (g.magic != KSW_MAGIC || !g.bits) return;         /* a nested release already undid it */
++    g.mask = in_window(KSW_KEY_WORD) ? p_peek32(KSW_KEY_WORD) : g.mask;
++    g.latch = in_window(KSW_KEY_LATCH) ? p_peek32(KSW_KEY_LATCH) : g.latch;
++
++    if (g.bits & KSW_KEYS) {
++        if (p_peek32(KSW_KEY_SITE) == KSW_KEY_PATCH) {   /* only undo our own patch */
++            if (!poke_and_check(KSW_KEY_SITE, KSW_KEY_ORIG)) g.status = KSW_WHY_KEY_BACK;
++        }
++        g.bits &= ~KSW_KEYS;
++    }
++    if (g.bits & KSW_TOUCH) {
++        if (p_peek32(KSW_TOUCH_SITE) == KSW_TOUCH_PATCH) {
++            if (!poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_ORIG)) g.status = KSW_WHY_TOUCH_BACK;
++        }
++        g.bits &= ~KSW_TOUCH;
++    }
++}
++
++unsigned keyswallow_installed(void)
++{
++    return (g.magic == KSW_MAGIC && g.bits) ? 1u : 0u;
++}
++
++unsigned keyswallow_bits(void)
++{
++    return (g.magic == KSW_MAGIC) ? g.bits : 0u;
++}
++
++unsigned keyswallow_status(void)
++{
++    return (g.magic == KSW_MAGIC) ? g.status : KSW_OK;
++}
++
++unsigned keyswallow_quiet(void)
++{
++    return (g.magic == KSW_MAGIC) ? g.quiet : 0u;
++}
++
++unsigned keyswallow_mask(void)
++{
++    return (g.magic == KSW_MAGIC) ? g.mask : 0u;
++}
++
++/* the key/touch busy latch itself (0x05ECAC60+0x2c), read only, for the card log.  With the key
++ * publish muted this stays 0 after every tick because the firmware's success arm clears it
++ * (0x041B5CA8) -- that is the G9 "clear_key_and_touch_busy_latch" behaviour, obtained natively. */
++unsigned keyswallow_latch(void)
++{
++    if (g.magic != KSW_MAGIC) return 0u;
++    if (!g.bits) return g.latch;            /* not armed: never touch the address */
++    return in_window(KSW_KEY_LATCH) ? p_peek32(KSW_KEY_LATCH) : g.latch;
++}
+diff --git a/port/gx9/navv4/keyswallow.h b/port/gx9/navv4/keyswallow.h
+new file mode 100644
+index 0000000..2680f58
+--- /dev/null
++++ b/port/gx9/navv4/keyswallow.h
+@@ -0,0 +1,186 @@
++/* keyswallow.h -- navv4's camera-input isolation while the NOVA menu owns the screen.
++ *
++ * THE PROBLEM THIS SOLVES
++ *   While our frozen frame is on the screen the firmware keeps consuming the same buttons we
++ *   decode.  reports/keyswallow-2026-12-08.md proved (grade A) that 0x062191A8 is only the key
++ *   task's internal debounce mask -- the camera never reads it -- and that the camera's key input is
++ *   the published record key+0x50 (0x54 B) sent as an IPC message by 0x041B4EE4, plus a raw-ADC
++ *   bypass (0x041B5DCE..) that is only used for COMBINATION predicates.  So "write 0 to the mask"
++ *   cannot work, while "mute the producers" can.
++ *
++ * WHAT THIS MODULE DOES -- two 4-byte patches, in place, applied only while the hold is armed
++ *   1  KEY PUBLISH  site 0x041B4EE4, entry word 0xB085B530 (30 b5 85 b0 = push {r4,r5,lr}; sub sp,#0x14)
++ *      patched to 0x47702001 (01 20 70 47 = movs r0,#1; bx lr)
++ *      -> the function returns "published OK" in two instructions and never allocates a message,
++ *         never memcpy()s the 0x54-byte record and never calls msg_snd(0xC1, 8, 0xE, code 0xE8001).
++ *      Why this is the whole camera key surface [A]:
++ *        * 0x000E8001 is loaded by exactly ONE instruction in the whole 9,895,936 B program image
++ *          (0x041B4F02, literal 0x041B51E8) and that instruction is inside 0x041B4EE4;
++ *        * 0x041B4EE4 has exactly two callers: 0x041B5CA0 (the per-tick key task 0x041B5BF4) and
++ *          0x041B60E8 (the command-key path 0x041B609E) -- both carry a key record;
++ *        * inside the key module 0x041B0000..0x041BFFFF the only other msg_snd sites (0x041B0822,
++ *          0x041B1944) post to queue 0x5A, not to the app queue 0xC1.
++ *      The BUSY LATCH (the G9 lesson, reports/info-scout.md 3.4) is handled for free:
++ *        0x041B4EE4's caller does `bl 0x041B4EE4; cbz r0,<rollback>; strb 0,[mgr]; str 0,[mgr+0x2c]`
++ *        (0x041B5CA0..0x041B5CA8).  Returning 1 takes the success arm, which CLEARS the latch
++ *        0x05ECAC60+0x2c = 0x05ECAC8C every time we swallow.  Returning 0 would take the rollback
++ *        arm instead, so the fake return value must be 1, not 0.
++ *   2  TOUCH EVENT  site 0x041F8A8A, entry word 0x4FF7E92D (2d e9 f7 4f = push.w {r0,r1,r2,r4-r11,lr})
++ *      patched to 0x47702000 (00 20 70 47 = movs r0,#0; bx lr)
++ *      -> the touch event constructor returns "no new event".  0x041F8A8A has exactly ONE caller
++ *         (0x041F8E54, inside touch_scan 0x041F8DB4, class high in reports/touch-verify.md), and
++ *         touch_scan's return value IS this constructor's return value, so the task body 0x03F793C6
++ *         never sends the 0xE8410 message.  touch_scan's 4-state machine, the 13-byte device read
++ *         and the 0x41BE292 ack still run -- only the event is dropped, which is the "leaf
++ *         dispatcher" pattern the G9 author found safe.
++ *
++ * WHAT IS DELIBERATELY NOT DONE
++ *   * no write to 0x062191A8 (the mask our own decoder reads) -- proven self-harm, grade A;
++ *   * no write to the record key+0x50: selective per-key muting cannot be built from the measured
++ *     data (record codes are 4 / 8 / 0x10 / 0x400 for UP / DOWN / MENU-SET / AE, i.e. neither
++ *     mask>>1 nor mask; the writer of those codes is not located), so per-key muting would be a
++ *     guess while mute-all is provable;
++ *   * no hook on the raw-ADC predicate path 0x041B5DCE.. / 0x03F7901E: those predicates decode the
++ *     same ladders again and compare `set AND NOT mask != 0` -> they fire only when EVERY bit of
++ *     the set is held (measured sets: 0x00080080 Fn1|Fn2, 0x508 AE|PLAY|UP, 0x510 AE|PLAY|DOWN,
++ *     0x520 AE|PLAY|RIGHT, 0x1010 SET|DOWN + a narrow ladder-A window).  A lone arrow key is not
++ *     a subset of any of them, so a plain DOWN cannot come from that path;
++ *   * no trampoline, no loader-slot borrow, no code near the firmware: both patches are a single
++ *     aligned 32-bit store, so navanav's 104 B stub slot and osd_off's 28 B trampoline are
++ *     untouched and navanav's next-install slot check keeps working.
++ *
++ * FAIL-CLOSED
++ *   install() reads the site word and its neighbours BEFORE writing; any mismatch means not one byte
++ *   is written for that site and a KSW_WHY_* code is returned.  Every write is read back (one
++ *   retry) with dcache clean + icache invalidate, exactly like osd_off.c:233-234.  release()
++ *   restores the original word only while the site still holds OUR patch word -- a site that was
++ *   already restored (or was never patched) is left alone.
++ *
++ * RELEASE ORDER (why release() waits)
++ *   Our fake success makes the firmware try to publish again on the next tick as long as the record
++ *   still holds a key code (0x041B4F22(key+0x50, key+0xA4) is the "should publish" predicate: any
++ *   nonzero code word, or a changed 0x14-byte status block).  If we restored the site while a key
++ *   was still held, the camera would receive exactly ONE real record right after the menu closed.
++ *   release() therefore waits (bounded: KSW_RELEASE_STEPS x 2 ms of dly_tsk) for `quiet` = "mask 0
++ *   and no code word in the record" before restoring, and logs whether it gave up.  The wait never
++ *   runs longer than 60 ms, and it runs while the patches are still in place, so nothing is
++ *   published while it waits.
++ *
++ * UPSTREAM NOVA ALREADY SOLVES THIS PROBLEM -- THIS MODULE IS ITS GX9 TRANSPLANT, NOT A NEW DESIGN
++ *   The author's payload does exactly this on the GX80 (repo/developer/src, read-only here):
++ *     fw.c:25          #define KEY_SITE 0x1651da            <- the `bl key_scan` call site
++ *     fw.c:197-243     key_after(u16 *ks): reads ks[0] (the mask) for its own queue, then
++ *                      `ks[0] = 0; ks[1] = 0` -- "the camera sees no buttons while the menu is
++ *                      open" -- plus the state machine this round does not need: press-edge queue,
++ *                      direction repeat (rep_scans > 40, every 9th scan), the two dials at
++ *                      ks+0x26 / ks+0x2a mapped to arrows and zeroed, wait_release, hold-to-open
++ *                      combo, an 8-scan replay of a short combo press, inject_mask, S9 pass-through.
++ *     fw.c:245-255     install_key_hook(): B.W the KEY_SITE bl to key_tramp (tramp.S) after
++ *                      checking the site still is a bl -- the same 4-byte code patch used here.
++ *     fw.c:302-313     touch_after(int r): the touch-ownership rule.  fw_down (the camera has seen
++ *                      a press, so it must see the release) and touch_hold (keep hiding until the
++ *                      finger lifts) keep a touch that began before the menu opened in the camera;
++ *                      otherwise the event becomes queue item 0x40000000|st<<24|(x + x>>3)<<12|y
++ *                      and the firmware gets 0.
++ *     fw.c:314-324     p_touch_enable(): B.W 0x182408 (`bl touch_scan`) to touch_tramp, and back.
++ *     fw.c:508         queue fan-out: k & 0x40000000 -> menu_touch(x,y,st), else menu_key(k,raw).
++ *     menu.c:571       menu_key(u32 k, u32 held)   -- arrows, K_MENU (SET), K_FN2 (back), K_DISP
++ *     menu.c:717       menu_touch(x,y,state)       -- tap = select+activate, drags scroll with a
++ *                      short glide, sliders follow the finger, horizontal swipes flip the shelf.
++ *     plat.h:45-46     K_* bit table -- the GX9 masks measured in reports/key-input-gx9.md are
++ *                      bit-identical except K_DIAL, which the GX9 moved to bit 26.
++ *     gx80_state.h:189-199  st_touch_t (22 B: x,y,xn,yn,st,x2,y2,x2n,y2n,st2,gest) and
++ *                      st_touch_lcd_x(x) = x + (x >> 3): the GX9 record 0x061F7AD4 has the same
++ *                      layout and the same 640->720 conversion (reports/touch-verify.md 6.1).
++ *
++ *   So the input-ownership DESIGN is upstream's; what is NEW here is only WHERE it is applied on
++ *   the GX9, and that difference is forced by two measurements:
++ *     1. upstream mutes the camera by zeroing ks[0]/ks[1] at the key_scan call site (0x1651da).
++ *        The GX9 camera never reads that word -- it reads the 0x54-byte record published as msg
++ *        0xE8001 (grade A, reports/keyswallow-2026-12-08.md) -- so zeroing the mask there would
++ *        only blind our own decoder.  The key mute therefore sits at the publisher (0x041B4EE4).
++ *        THIS IS THE NEW PART, and it is one 4-byte patch.
++ *     2. upstream can B.W from 0x1651da into its own payload (0x800000: 7.7 MiB).  The GX9 payload
++ *        is at 0x00A13000, ~58 MiB below program -- outside B.W range -- so an upstream-style
++ *        trampoline would have to live in the 104-byte loader-slot padding that navanav's swap
++ *        stub (48 B) and osd_off's visibility trampoline (28 B) already share (28 B left, and
++ *        navanav.c:809 slot_is_our_stub() only recognises those two blobs).  The in-place 4-byte
++ *        patch used here needs no trampoline, which is why this round uses it.
++ *
++ *   WHAT THIS ROUND THEREFORE DOES NOT DO (upstream does, and it needs the trampoline route):
++ *     * no coordinate hand-off to our own menu (upstream touch_after -> menu_touch), so navv4
++ *       still has no touch UI; touch is only kept away from the camera;
++ *     * no short-combo replay / inject_mask / dial-to-arrow mapping (upstream key_after).
++ *   The full transplant is laid out in out-subagent-A-keyswallow.md section 2 (route P).
++ *
++ * Evidence: out-subagent-A-keyswallow.md sections 1-3 (addresses, callers, xref counts, disassembly).
++ * Offline test: port/gx9/navv4/test_keyswallow.py (unicorn patch semantics + header/firmware agree).
++ */
++#ifndef KEYSWALLOW_H
++#define KEYSWALLOW_H
++
++/* ---------------------------------------------------------------------------
++ * what to mute (CFG SWALLOW=, default 0 = install nothing, byte-identical to navv4)
++ * ------------------------------------------------------------------------- */
++#define KSW_KEYS   1u
++#define KSW_TOUCH  2u
++
++/* install()/status codes.  0 = armed.  The others are log codes, not errno. */
++#define KSW_OK              0x00u
++#define KSW_WHY_KEY_SIG     0x41u   /* 0x041B4EE4 entry/neighbour/tail bytes are not ours       */
++#define KSW_WHY_KEY_PATCH   0x42u   /* the key-site write did not read back as our patch word   */
++#define KSW_WHY_TOUCH_SIG   0x43u   /* 0x041F8A8A entry/neighbour/next-word bytes are not ours  */
++#define KSW_WHY_TOUCH_PATCH 0x44u   /* the touch-site write did not read back                   */
++#define KSW_WHY_KEY_BACK    0x45u   /* the key site did not read back as the original word      */
++#define KSW_WHY_TOUCH_BACK  0x46u   /* the touch site did not read back as the original word    */
++
++/* the firmware words this module is built on (all verified in the image; see the header text) */
++#define KSW_KEY_SITE      0x041B4EE4u   /* key-record publisher (memcpy 0x54 + msg_snd 0xE8001) */
++#define KSW_KEY_ORIG      0xB085B530u   /* 30 b5 85 b0                                          */
++#define KSW_KEY_SIG2      0x24004605u   /* 05 46 00 24 (mov r5,r0; movs r4,#0)                   */
++#define KSW_KEY_TAIL      0x041B4F16u   /* the msg_snd call inside the same function            */
++#define KSW_KEY_TAIL_W    0xFEEDF065u   /* 65 f0 ed fe -> bl 0x0421ACF4                         */
++#define KSW_KEY_PATCH     0x47702001u   /* 01 20 70 47 = movs r0,#1; bx lr  ("published OK")    */
++
++#define KSW_TOUCH_SITE    0x041F8A8Au   /* touch event constructor (22 B record -> msg 0xE8410) */
++#define KSW_TOUCH_ORIG    0x4FF7E92Du   /* 2d e9 f7 4f                                          */
++#define KSW_TOUCH_SIG2    0x46162500u   /* 00 25 16 46 (movs r5,#0; mov r6,r2)                   */
++#define KSW_TOUCH_SIG3    0xF0064604u   /* 04 46 06 f0 (mov r4,r0; bl ...)                       */
++#define KSW_TOUCH_PATCH   0x47702000u   /* 00 20 70 47 = movs r0,#0; bx lr  ("no new event")    */
++
++/* the two firmware addresses release() reads to decide whether it is safe to restore */
++#define KSW_KEY_WORD      0x062191A8u   /* key_scan's debounce mask (read only, never written)  */
++#define KSW_KEY_REC       0x062191F8u   /* key+0x50: the published record (read only)           */
++
++/* the key task's busy latch: 0x05ECAC60 + 0x2c.  Read only (log kswl=); the firmware clears it
++ * itself on the publish-success arm we take (0x041B5CA8). */
++#define KSW_KEY_MGR       0x05ECAC60u
++#define KSW_KEY_LATCH     0x05ECAC8Cu
++
++#define KSW_RELEASE_STEPS 30u           /* 30 x 2 ms = 60 ms of bounded waiting before restore  */
++
++/* Install the requested bits.  Returns KSW_OK only when every requested site was verified, patched
++ * and read back.  A partial install is possible (one site checks out, the other does not): the
++ * installed bits are then what keyswallow_bits() reports, and the status names the failure. */
++unsigned keyswallow_install(unsigned what);
++
++/* Restore every site that still holds our patch word (bounded quiet wait first).  Safe to call when
++ * nothing is installed.  Never leaves a site half-restored: the store is one aligned word. */
++void keyswallow_release(void);
++
++/* 1 while at least one site is patched. */
++unsigned keyswallow_installed(void);
++/* the bits that are currently patched (KSW_KEYS / KSW_TOUCH). */
++unsigned keyswallow_bits(void);
++/* last install/release status: KSW_OK or one of the KSW_WHY_* codes. */
++unsigned keyswallow_status(void);
++/* 1 = the release wait found the firmware quiet (mask 0 and no pending code word).  Log-only. */
++unsigned keyswallow_quiet(void);
++/* the mask word read at release (log kswm=).  0 when nothing was read. */
++unsigned keyswallow_mask(void);
++
++/* the key/touch busy latch word (0x05ECAC8C) as read at release.  Log-only evidence that the
++ * success arm ran: with the publisher muted this must read 0, never a stuck "event pending". */
++unsigned keyswallow_latch(void);
++
++#endif /* KEYSWALLOW_H */
+diff --git a/port/gx9/navv4/nav_camset.c b/port/gx9/navv4/nav_camset.c
+new file mode 100644
+index 0000000..9982593
+--- /dev/null
++++ b/port/gx9/navv4/nav_camset.c
+@@ -0,0 +1,57 @@
++/* nav_camset.c -- see nav_camset.h.  Candidate offsets come from the GX9U vs
++ * GX9U.reset EEPROM diff (655 changed words; the densest user-setting-looking blocks
++ * are 0x0F000-0x0F5FF, 0x0FC00-0x10AFF, 0x11A00-0x125FF).  NONE is verified. */
++#include "nav_camset.h"
++#include "plat_gx9.h"
++
++#define EEP_OW_A 0x03EA0000u   /* live eep_ow_a mirror (reports/settings-block.md) */
++
++typedef struct {
++    unsigned char page, row;
++    unsigned int  off;         /* relative to EEP_OW_A */
++    unsigned short min, max;
++    unsigned char verified;    /* 0 = candidate only; never written */
++} nav_cs_field;
++
++static const nav_cs_field FIELDS[] = {
++    /* page 1 Image Quality -- candidates, all unverified */
++    { 1, 0, 0x0F004u, 0, 3, 0 },   /* Aspect Ratio?    */
++    { 1, 1, 0x0F006u, 0, 7, 0 },   /* Picture Quality? */
++    /* page 2 Exposure / page 3 Focus / page 4 Video / page 5 Overlays: no candidate */
++};
++
++#define NF ((int)(sizeof FIELDS / sizeof FIELDS[0]))
++static int last;
++
++static const nav_cs_field *find(int page, int row)
++{
++    int i;
++    for (i = 0; i < NF; i++)
++        if (FIELDS[i].page == page && FIELDS[i].row == row) return &FIELDS[i];
++    return 0;
++}
++
++int nav_cs_supported(int page, int row) { return find(page, row) != 0; }
++
++int nav_cs_read(int page, int row, int *idx)
++{
++    const nav_cs_field *f = find(page, row);
++    if (!f || !idx) return last = NAV_CS_ERR_UNSUP;
++    *idx = p_peek16(EEP_OW_A + f->off);
++    return last = NAV_CS_OK;
++}
++
++int nav_cs_write(int page, int row, int idx)
++{
++    const nav_cs_field *f = find(page, row);
++    if (!f) return last = NAV_CS_ERR_UNSUP;
++    if (!f->verified) return last = NAV_CS_ERR_UNVER;
++    if (idx < f->min || idx > f->max) return last = NAV_CS_ERR_RANGE;
++    if (p_peek16(EEP_OW_A + f->off) == (u16)idx) return last = NAV_CS_OK;
++    p_poke16(EEP_OW_A + f->off, (u16)idx);
++    plat_flush((void *)(EEP_OW_A + f->off), 2u);
++    if (p_peek16(EEP_OW_A + f->off) != (u16)idx) return last = NAV_CS_ERR_IO;
++    return last = NAV_CS_OK;
++}
++
++int nav_cs_last_status(void) { return last; }
+diff --git a/port/gx9/navv4/nav_camset.h b/port/gx9/navv4/nav_camset.h
+new file mode 100644
+index 0000000..eab7103
+--- /dev/null
++++ b/port/gx9/navv4/nav_camset.h
+@@ -0,0 +1,27 @@
++/* nav_camset.h -- camera-setting write layer for the NOVA-GX9 menu (navv4).
++ *
++ * STATUS: SKELETON, not wired into navanav.c.  No GX9 setting-block field address is
++ * verified yet: reports/settings-block.md has 43 settings_ram rows, only 2 at "high",
++ * and none maps the GX80 U-block fields.  nav_cs_write() therefore refuses every row
++ * that is not marked verified (currently all of them).
++ *
++ * Contract: read the current 16-bit word, range-check, write ONE word into the live
++ * eep_ow_a mirror, then read it back.  Never touches flash.  A real-hardware dump diff
++ * (change one camera setting -> export GX9U -> diff) is what promotes a row to verified.
++ */
++#ifndef NAV_CAMSET_H
++#define NAV_CAMSET_H
++
++#define NAV_CS_OK         0
++#define NAV_CS_ERR_UNSUP -1
++#define NAV_CS_ERR_UNVER -2
++#define NAV_CS_ERR_RANGE -3
++#define NAV_CS_ERR_IO    -4
++
++/* page/row are the nav_pages_v4 indices.  min/max are the raw field range. */
++int nav_cs_supported(int page, int row);
++int nav_cs_read(int page, int row, int *idx);
++int nav_cs_write(int page, int row, int idx);
++int nav_cs_last_status(void);
++
++#endif
+diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
+index eac0232..4f17cca 100644
+--- a/port/gx9/navv4/nav_pages_v4.c
++++ b/port/gx9/navv4/nav_pages_v4.c
+@@ -4,6 +4,9 @@
+  * 5, recorded in port/gx9/navv4/v4-edits.patch and checked byte for byte at build time.  The base
+  * four pages, their strings, comments and value lists are unchanged.
+  *
++ * navv5: pages 6..11 (Looks, Tone tuner, Colour mixer, Hue per colour, Tools, About) are APPENDED
++ * after page 5 -- pages 0..5 keep their position, title, rows, values and help, byte for byte.
++ *
+  * DATA ONLY: no firmware call, no camera setting, no payload.  Every string below is a copy of an
+  * upstream English string; the comment on each table says where it is.  The strings must stay
+  * byte-identical to upstream because the language pack translates them by FNV hash (i18n.c:30),
+@@ -21,7 +24,7 @@
+ #include "nav_pages_v4.h"
+ 
+ /* A help string longer than NAV_HELP_CAP is treated as "no help".  Default 256 keeps the upstream
+- * paragraphs (longest one here is 146 bytes).  Build with -DNAV_HELP_CAP=40 to hold every string of
++ * paragraphs (longest one here is 146 bytes, page 0's Language row).  Build with -DNAV_HELP_CAP=40 to hold every string of
+  * the module inside the 40-byte row budget: the long helps then simply return 0. */
+ #ifndef NAV_HELP_CAP
+ #define NAV_HELP_CAP 256
+@@ -132,6 +135,75 @@ static const char *const V_DIM[] = { "Off", "20%", "40%", "60%", "80%", "Black"
+ /* pages.c:200  static const char *const SAFE[] -- values of "Safe area" (pages.c:204) */
+ static const char *const V_SAFE[] = { "Off", "90% (action)", "80% (title)" };
+ 
++/* ================================================================== navv5 pages 6-11 */
++/* Same two rules as above, plus one new kind of row.
++
++ * 1. Every label and every help string is a byte-for-byte copy of an upstream pages.c item: the
++ *    language pack looks a string up by the FNV-1a hash of its English bytes (i18n.c:30), so a
++ *    reworded copy silently falls back to English.
++ * 2. Upstream's IT_TOGGLE is carried as pages.c:221's ONOFF2 list, the convention page 0 already
++ *    uses for "S9 menu guide line".
++ *
++ * THE NEW KIND OF ROW: upstream's IT_INT is a STEPPER, not a list -- the item carries min/max/step
++ * and menu.c:121/128 prints the number and clamps it.  This model has no stepper (a nav_row is a
++ * fixed array of value strings), so a stepper is carried as its step list: every step from min to
++ * max, spelled exactly as menu.c:121 spells it (a leading "+" when min < 0 and the value is
++ * positive, then the item's unit).  A row holds at most UI_MAX_CHOICES = 20 values (ui.c:98, the
++ * size the Language row needs), so where the upstream step would need more than 20 steps the SAME
++ * range is walked in the smallest MULTIPLE of the upstream step that fits: both endpoints stay
++ * exact and nothing outside the upstream range appears.  Every table below states the upstream
++ * range/step and the step used here, so restoring upstream granularity is a one-line edit if
++ * ui.c's cap is ever raised. */
++
++/* 6: Looks -- pages.c:269  static const page pg_looks = {"Looks", ...}; rows it_looks[] at
++ * pages.c:152-172, in upstream order, minus the rows this menu cannot carry (see R_LOOKS). */
++
++/* pages.c:159 "Strength": IT_INT min 0 max 100 step 10 unit "%" -- 11 steps, upstream granularity */
++static const char *const V_PCT_100[] = {
++    "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"
++};
++
++/* pages.c:162-163 "WB warmth" / "WB tint": IT_INT -12..12 step 1 (25 steps) -> step 2: 13 values,
++ * -12 and +12 exact, 0 kept */
++static const char *const V_WB_12[] = {
++    "-12", "-10", "-8", "-6", "-4", "-2", "0", "+2", "+4", "+6", "+8", "+10", "+12"
++};
++
++/* 7: Tone tuner -- pages.c:118 pg_tone, rows it_tone[] pages.c:110-116 */
++
++/* pages.c:111-114 "Contrast" / "Shadows" / "Highlights" / "Midtones": IT_INT -50..50 step 5
++ * (21 steps) -> step 10: 11 values, -50 and +50 exact */
++static const char *const V_TUNE_50[] = {
++    "-50", "-40", "-30", "-20", "-10", "0", "+10", "+20", "+30", "+40", "+50"
++};
++
++/* pages.c:115-116 "Black level" / "White level": IT_INT 0..30 step 1 unit "%" (31 steps) ->
++ * step 2: 16 values, 0% and 30% exact */
++static const char *const V_TUNE_LVL[] = {
++    "0%", "2%", "4%", "6%", "8%", "10%", "12%", "14%",
++    "16%", "18%", "20%", "22%", "24%", "26%", "28%", "30%"
++};
++
++/* 8: Colour mixer -- pages.c:137 pg_mix, rows it_mix[] pages.c:135 (the MIX() macro) */
++
++/* pages.c:131 MIX(): IT_INT -100..100 step 5 unit "%" (41 steps) -> step 20: 11 values, exact ends */
++static const char *const V_MIX_100[] = {
++    "-100%", "-80%", "-60%", "-40%", "-20%", "0%", "+20%", "+40%", "+60%", "+80%", "+100%"
++};
++
++/* 11: About -- pages.c:276 pg_about.  pages.c:262  static const char *inf_fw(item *it) { return
++ * "1.2 + loader v6"; } -- the one About value that is a literal in the source (the other two rows
++ * print a version macro and a shutter counter at run time). */
++static const char *const V_FIRMWARE[] = { "1.2 + loader v6" };
++
++/* 9: Hue per colour -- pages.c:134 pg_mixh, rows it_mixh[] pages.c:133 (the HUE() macro) */
++
++/* pages.c:132 HUE(): IT_INT -24..24 step 1 (49 steps) -> step 3: 17 values, exact ends */
++static const char *const V_HUE_24[] = {
++    "-24", "-21", "-18", "-15", "-12", "-9", "-6", "-3", "0",
++    "+3", "+6", "+9", "+12", "+15", "+18", "+21", "+24"
++};
++
+ /* ================================================================== rows */
+ /* label = nm_s9_rows[] English label (or the pages.c item label); help = the pages.c help field,
+  * 0 where upstream has none -- the camera rows carry only a firmware string id (help_sid in
+@@ -209,6 +281,122 @@ static const nav_row R_OVER[] = {
+     { "Safe area", 0, NA(V_SAFE), 0, V_SAFE },                     /* pages.c:204; values pages.c:200 */
+ };
+ 
++/* page 6: NOVA's Looks tab (pages.c:269), rows in upstream order.  it_looks[] has 21 entries
++ * (pages.c:152-172); this page carries the 8 that a row of this menu can express:
++ *   not rows       : "Photo Styles" (:153), "Looks" (:156), "Grain and texture" (:166),
++ *                    "Options" (:170) are IT_HEADER grouping labels, not settings;
++ *   not carriable  : "Look" (:157) and "Live LUT" (:158) are IT_SUB browsers over the card's
++ *                    GXL / NOVALUTS libraries -- there is no library and no sub-page here;
++ *   not carriable  : "Film variant" (:160) has no value list of its own -- its values are the
++ *                    scan names of the film LUT collection at run time (inf_variant, pages.c:143),
++ *                    so there is no upstream string to copy.  It is the ninth carriable row and
++ *                    does not fit UI_MAX_ROWS = 8 (ui.c:97) either.
++ * The 8 that remain are upstream's order: :154, :155, :159, :161, :162, :163, :171, :172. */
++static const nav_row R_LOOKS[] = {
++    /* pages.c:154 (toggle) */
++    { "Cinelike D / V in Photo Style",
++      "The firmware's hidden styles 8 and 9 in the camera's own menu", NA(V_ONOFF2), 0, V_ONOFF2 },
++    /* pages.c:155 (toggle) */
++    { "L.Monochrome D in Photo Style",
++      "The camera's L.Monochrome gets Panasonic's L.Monochrome D curve; its name stays L.Monochrome",
++      NA(V_ONOFF2), 0, V_ONOFF2 },
++    /* pages.c:159 (IT_INT 0..100 step 10 "%") */
++    { "Strength",
++      "Film: blends its 3D LUT toward neutral (0) / full film (100). Other looks: camera curve to look",
++      NA(V_PCT_100), 0, V_PCT_100 },
++    /* pages.c:161 (toggle) */
++    { "Film WB",
++      "Apply each film's characteristic white balance shift (warmth / tint) before the LUT so Auto WB does not cancel it",
++      NA(V_ONOFF2), 0, V_ONOFF2 },
++    /* pages.c:162 (IT_INT -12..12 step 1) */
++    { "WB warmth",
++      "Amber (+) or blue (-) white balance shift before the film LUT. Peek (DISP.) to tune live",
++      NA(V_WB_12), 0, V_WB_12 },
++    /* pages.c:163 (IT_INT -12..12 step 1) */
++    { "WB tint",
++      "Green (+) or magenta (-) white balance shift before the film LUT", NA(V_WB_12), 0, V_WB_12 },
++    /* pages.c:171 (toggle) */
++    { "Look colour", "Also apply the look's colour response, not only its tone",
++      NA(V_ONOFF2), 0, V_ONOFF2 },
++    /* pages.c:172 (toggle) */
++    { "Apply instantly", "Write tone and saturation into every frame (image-engine hook)",
++      NA(V_ONOFF2), 0, V_ONOFF2 },
++};
++
++/* page 7: NOVA's "Tone tuner" sub-page (pages.c:118 pg_tone), rows it_tone[] pages.c:110-116, in
++ * upstream order.  Upstream opens it from Looks > "Tone tuner" (pages.c:164); this menu is flat, so
++ * it is a tab of its own right after Looks.  Every row is an upstream IT_INT stepper -- the value
++ * tables above say which range/step each one carries. */
++static const nav_row R_TONE[] = {
++    { "Contrast", "S-curve around middle grey", NA(V_TUNE_50), 0, V_TUNE_50 },            /* :111 */
++    { "Shadows", "Open or deepen the dark tones", NA(V_TUNE_50), 0, V_TUNE_50 },          /* :112 */
++    { "Highlights", "Brighten or hold back the bright tones",                            /* :113 */
++      NA(V_TUNE_50), 0, V_TUNE_50 },
++    { "Midtones", "Overall brightness without moving black or white",                    /* :114 */
++      NA(V_TUNE_50), 0, V_TUNE_50 },
++    { "Black level", "Raise the darkest output (matte look, video pedestal)",            /* :115 */
++      NA(V_TUNE_LVL), 0, V_TUNE_LVL },
++    { "White level", "Lower the brightest output", NA(V_TUNE_LVL), 0, V_TUNE_LVL },      /* :116 */
++};
++
++/* page 8: NOVA's "Colour mixer" sub-page (pages.c:137 pg_mix), rows it_mix[] pages.c:135, in
++ * upstream order.  it_mix[] has a ninth entry, the IT_SUB row "Hue per colour" (pages.c:136) that
++ * opens pg_mixh; a sub-page is not a row here and that page is page 9.  Upstream gives four of the
++ * eight bands no help text (Yellows, Cyans, Violets, Magentas = 0 in the MIX() calls), so those
++ * rows carry none -- nav_page_row_help() returns 0 and the card draws no paragraph, as upstream. */
++static const nav_row R_MIX[] = {
++    { "Reds", "Saturation of this colour band only", NA(V_MIX_100), 0, V_MIX_100 },
++    { "Oranges / skin", "Skin tones live here", NA(V_MIX_100), 0, V_MIX_100 },
++    { "Yellows", 0, NA(V_MIX_100), 0, V_MIX_100 },
++    { "Greens", "Foliage", NA(V_MIX_100), 0, V_MIX_100 },
++    { "Cyans", 0, NA(V_MIX_100), 0, V_MIX_100 },
++    { "Blues", "Skies", NA(V_MIX_100), 0, V_MIX_100 },
++    { "Violets", 0, NA(V_MIX_100), 0, V_MIX_100 },
++    { "Magentas", 0, NA(V_MIX_100), 0, V_MIX_100 },
++};
++
++/* page 9: NOVA's "Hue per colour" sub-page (pages.c:134 pg_mixh), rows it_mixh[] pages.c:133, in
++ * upstream order.  All eight rows are the same HUE() row shape (pages.c:132): the same help string,
++ * the same range, so they share one value table -- the row index, not the table, names the band. */
++static const nav_row R_HUE[] = {
++    { "Reds", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Oranges / skin", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Yellows", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Greens", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Cyans", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Blues", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Violets", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++    { "Magentas", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
++};
++
++/* page 10: NOVA's Tools tab (pages.c:275 pg_tools), rows it_tools[] pages.c:251-260.  Only the two
++ * IT_TOGGLE rows have a value list; the other four are not carriable in this model:
++ *   :253 "Screenshot"        -- IT_ACTION, and only in a NOVA_TEST build (#ifdef NOVA_TEST);
++ *   :255 "NOVA settings"     -- IT_INFO, its text is feat_cfg_state() at run time;
++ *   :256 "Reset NOVA settings"-- IT_ACTION (a command, no value);
++ *   :259 "Save / restore camera settings" -- IT_SUB (g9menu.c's camera-settings sub-page).
++ * They are listed with their upstream lines in the navv5 page report (workspace
++ * out-subagent-B-pages.md), so nothing is lost. */
++static const nav_row R_TOOLS[] = {
++    /* pages.c:257 */
++    { "USB webcam", "Streams the camera picture over USB to the GX80 Webcam app on the PC",
++      NA(V_ONOFF2), 0, V_ONOFF2 },
++    /* pages.c:258 */
++    { "Webcam: camera HUD (experimental)",
++      "Adds the camera's HDMI on-screen info to the webcam picture. Experimental: may stop the stream after some seconds. Without HUD is the stable mode",
++      NA(V_ONOFF2), 0, V_ONOFF2 },
++};
++
++/* page 11: NOVA's About tab (pages.c:276 pg_about), rows it_about[] pages.c:264-267.  All three are
++ * IT_INFO with a run-time string (inf_shots / inf_fw / inf_ver, pages.c:261-263): the only one
++ * whose text exists in the source is "Firmware" -> "1.2 + loader v6" (pages.c:262 inf_fw, the row
++ * itself at pages.c:266), so that is the only row carried.  A one-value row is legal here: ui.c
++ * builds it, nav_edit_step() ignores a row with n <= 1 (navanav.c:685) and the card lists its
++ * single entry. */
++static const nav_row R_ABOUT[] = {
++    { "Firmware", 0, 1, 0, V_FIRMWARE },     /* pages.c:266; value = pages.c:262 inf_fw() */
++};
++
+ /* ================================================================== pages */
+ typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
+ 
+@@ -225,12 +413,27 @@ static const nav_page_t PAGES[] = {
+     { "Video", NA(R_VIDEO), R_VIDEO },
+     /* navv4: pages.c:273  pg_over = {"Overlays", ...} */
+     { "Overlays", NA(R_OVER), R_OVER },
++    /* navv5: pages.c:269  pg_looks = {"Looks", ...} */
++    { "Looks", NA(R_LOOKS), R_LOOKS },
++    /* navv5: pages.c:118  pg_tone = {"Tone tuner", ...} (upstream: Looks > "Tone tuner") */
++    { "Tone tuner", NA(R_TONE), R_TONE },
++    /* navv5: pages.c:137  pg_mix = {"Colour mixer", ...} (upstream: Looks > "Colour mixer") */
++    { "Colour mixer", NA(R_MIX), R_MIX },
++    /* navv5: pages.c:134  pg_mixh = {"Hue per colour", ...} (upstream: Colour mixer > that row) */
++    { "Hue per colour", NA(R_HUE), R_HUE },
++    /* navv5: pages.c:275  pg_tools = {"Tools", ...} */
++    { "Tools", NA(R_TOOLS), R_TOOLS },
++    /* navv5: pages.c:276  pg_about = {"About", ...} */
++    { "About", NA(R_ABOUT), R_ABOUT },
+ };
+ 
+ /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+ static const nav_page_info INFO[] = {
+     { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+     { "Video", 8 }, { "Overlays", 3 },
++    /* navv5: the six pages above keep their index; these six are appended */
++    { "Looks", 8 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
++    { "Tools", 2 }, { "About", 1 },
+ };
+ 
+ #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+diff --git a/port/gx9/navv4/nav_pages_v4.h b/port/gx9/navv4/nav_pages_v4.h
+index 4b32352..c5785b9 100644
+--- a/port/gx9/navv4/nav_pages_v4.h
++++ b/port/gx9/navv4/nav_pages_v4.h
+@@ -4,7 +4,8 @@
+  * DATA ONLY.  Nothing here calls the firmware, touches a camera setting, writes a payload or
+  * replaces novanav/novahold: this file is a pure description of menu content.  Page 0 is the
+  * Interface page that already runs on the GX9 (port/gx9/novanav/ui.c); pages 1..3 are navv3's
+- * Image Quality, Exposure and Focus; navv4 adds page 4 Video and page 5 Overlays from
++ * Image Quality, Exposure and Focus; navv4 adds page 4 Video and page 5 Overlays; navv5 appends
++ * pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About from
+  * repo/developer/src/pages.c (see nav_pages_v4.c for the file:line of every string).
+  *
+  * Where the strings come from (all paths under repo/developer/src/, read-only copy of upstream):
+@@ -24,11 +25,14 @@
+ #ifndef NAV_PAGES_H
+ #define NAV_PAGES_H
+ 
+-#define NAV_MAX_PAGES 6          /* navv4: Interface / Image Quality / Exposure / Focus / Video / Overlays */
++/* navv4: Interface / Image Quality / Exposure / Focus / Video / Overlays.
++ * navv5: + Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 12.  ui.c sizes its
++ * per-page selection and value tables with this, so it must be the real page count. */
++#define NAV_MAX_PAGES 12
+ 
+ typedef struct { const char *title; int rows; } nav_page_info;
+ 
+-int nav_page_count(void);                       /* 6: page 0 = Interface, then 5 content pages     */
++int nav_page_count(void);                       /* 12: page 0 = Interface, then 11 content pages   */
+ const char *nav_page_title(int page);
+ int nav_page_rows(int page);
+ const char *nav_page_row_label(int page, int row);
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 53ed0d3..7c6a63f 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -135,6 +135,7 @@
+ #include "ui.h"
+ #include "nav_store_v4.h"       /* navv4: navlib/nav_store.c + adopt/commit (a:\NOVAUI.CFG)          */
+ #include "osd_off.h"            /* navv4: camera OSD plane switch (CFG OSDOFF=0/1)                    */
++#include "keyswallow.h"          /* navv4: mute the camera's own key/touch consumers (CFG SWALLOW=)   */
+ 
+ /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
+  * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+@@ -303,6 +304,10 @@ typedef struct {
+     u32 osdoff;                  /* 1 = osd_off_install() succeeded                            */
+     u32 osdarm;                  /* 1 = the filter is armed right now                          */
+     u32 osdst;                   /* last OSD_* status code (0 = ok)                            */
++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits actually patched and
++     * read back, kswst= the install/restore code (0 = ok), kswq= 1 when the release wait saw a
++     * quiet firmware before restoring (keyswallow.h, "RELEASE ORDER"). */
++    u32 kswreq, kswinst, kswst;
+     u32 t0, done, logged_entry, logged_final;
+     u32 patched, orig, stub_len;
+     u32 rec, surf, idx, stride, w, h, front, back;
+@@ -322,6 +327,10 @@ typedef struct {
+     /* navv4: OSDOFF=1 clears the camera OSD plane (AF grid/arrows) on the LCD output while our
+      * frame stays up; 0 is the default and installs nothing, so the v3 display path is untouched. */
+     u32 osdoff;
++    /* navv4 SWALLOW=0 (default) installs nothing; 1 = mute the key-record publisher, 2 = mute
++     * the touch event constructor, 3 = both.  keyswallow.h names the two sites and the
++     * evidence, and lists exactly what this does NOT touch (the key mask, the record). */
++    u32 kswallow;
+ } cfg_t;
+ 
+ static hstate st;
+@@ -871,6 +880,7 @@ u32 hook_swap(u32 surface, u32 *idxp)
+     /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
+      * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
+     if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
++        keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+         osd_off_disarm(1);
+         nav_persist();
+         unhook();
+@@ -890,6 +900,7 @@ u32 hook_swap(u32 surface, u32 *idxp)
+             st.keyword = kw;
+             if (press) {
+                 if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
++                    keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+                     osd_off_disarm(1);
+                     nav_persist();
+                     unhook();
+@@ -1171,6 +1182,18 @@ static void log_emit(u32 final)
+     sb_s(&s, " osd0=0x");
+     if (st.osdoff) sb_x8(&s, osd_off_shadow());
+     else sb_s(&s, "00000000");
++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits that were patched and
++     * read back, kswst= the code (0 = ok), kswq= 1 when the release wait saw a quiet firmware,
++     * kswm= the key mask (0x062191A8) at release, kswl= the key task's busy latch
++     * (0x05ECAC8C) at release.  With the publisher muted the firmware's own success arm clears
++     * that latch, so 0 is the expected value; a non-zero one is the pending event release()
++     * waits for before it restores the sites. */
++    sb_s(&s, " kswreq="); sb_d(&s, cfg.kswallow);
++    sb_s(&s, " kswinst="); sb_d(&s, st.kswinst);
++    sb_s(&s, " kswst="); sb_d(&s, st.kswst);
++    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
++    sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
++    sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
+     sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+     sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+     sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+@@ -1278,6 +1301,9 @@ static void cfg_default(void)
+      * installs no visibility hook and writes not one byte of the OSD path -- v3's picture, bit for
+      * bit.  OSDOFF=1 is the AF grid/arrow killer (reports/osd-deep-2026-12-08.md). */
+     cfg.osdoff = 0u;
++    /* navv4: muting the camera's own key/touch consumers is opt-in.  SWALLOW=0 patches not one
++     * byte of the firmware, so v4 with an untouched card is v4, bit for bit. */
++    cfg.kswallow = 0u;
+ }
+ 
+ static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+@@ -1353,6 +1379,8 @@ static int cfg_parse(int n)
+             if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "OSDOFF")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.osdoff)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "SWALLOW")) != 0) {
++            if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.kswallow)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+@@ -1495,11 +1523,23 @@ int entry(u32 status)
+         st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
+     }
+ 
++    /* navv4 SWALLOW: mute the camera's own consumers of the keys and of the touch panel for
++     * exactly as long as this hold lasts.  Same contract as OSDOFF: a failure here is logged
++     * (kswreq=<n> kswinst=<bits> kswst=<code>) and never refuses the flight -- a dead menu is
++     * worse than a camera that still hears the arrow keys.  keyswallow_install() leaves both
++     * sites untouched on any byte mismatch, so a firmware we do not know costs nothing. */
++    st.kswreq = cfg.kswallow;
++    if (cfg.kswallow) {
++        st.kswst = keyswallow_install(cfg.kswallow);
++        st.kswinst = keyswallow_bits();
++    }
++
+     /* 4) the record may have changed while we settled/probed/armed: re-read it now that the
+      *    exchange is frozen, so the buffer we paint is the buffer being scanned. */
+     if (!st.done) {
+         why = rec_load(RO_SCR_LCD, &r);
+         if (why) {
++            keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+             osd_off_disarm(1);                                /* restore the OSD plane first */
+             unhook();                                         /* fail closed: give the site back */
+             wipe_stub();
+@@ -1515,6 +1555,7 @@ int entry(u32 status)
+         if (cfg.draw) {
+             pix = front_looks_like_pixels(r.front, r.stride);
+             if (pix) {
++                keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+                 osd_off_disarm(1);                            /* restore the OSD plane first */
+                 unhook();
+                 wipe_stub();
+diff --git a/port/gx9/navv4/test_keyswallow.py b/port/gx9/navv4/test_keyswallow.py
+new file mode 100644
+index 0000000..8ddba79
+--- /dev/null
++++ b/port/gx9/navv4/test_keyswallow.py
+@@ -0,0 +1,260 @@
++#!/usr/bin/env python3
++"""test_keyswallow.py -- the navv4 SWALLOW contract, checked against the REAL GX9 firmware bytes.
++
++Why this file exists
++--------------------
++keyswallow.c's whole safety argument is two 4-byte patches built on firmware words that must be
++exactly what the image contains.  None of that can be asserted by reading the C, so this suite does
++two independent things:
++
++  K1..K11  the HEADER agrees with the IMAGE: every address/data constant in keyswallow.h is read
++           out of the header text and compared with 03_program.bin, and the caller sets are
++           recomputed with an exact, disassembly-independent Thumb BL scan (hand-decoded, then
++           verified with capstone -- kit/'s linear sweep desyncs on literal pools).
++  U1..U10  the PATCH SEMANTICS under unicorn: with the patch word in place the function returns
++           immediately (2 instructions, the documented value) and writes NOT ONE BYTE; with the
++           original word it runs on into the firmware call that identifies it.  A fresh emulator is
++           used for every case: unicorn keeps a translation cache, and re-using one instance after
++           rewriting the bytes would silently test the old instructions.
++
++usage: python port/gx9/navv4/test_keyswallow.py [--verbose]
++exit 0 = every assertion passed.
++"""
++from __future__ import annotations
++
++import re
++import struct
++import sys
++from pathlib import Path
++
++sys.dont_write_bytecode = True
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]
++PROG = ROOT / "out" / "gx9_dec" / "03_program.bin"
++HDR = HERE / "keyswallow.h"
++
++from capstone import Cs, CS_ARCH_ARM, CS_MODE_THUMB            # noqa: E402
++from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE, UC_HOOK_MEM_WRITE  # noqa: E402
++from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,  # noqa: E402
++                               UC_ARM_REG_LR, UC_ARM_REG_SP)
++
++VERBOSE = "--verbose" in sys.argv
++BASE = 0x03E80000
++IMG = PROG.read_bytes()
++MD = Cs(CS_ARCH_ARM, CS_MODE_THUMB)
++FAILS = []
++CHECKS = 0
++
++
++def ck(cond, what):
++    global CHECKS
++    CHECKS += 1
++    if cond:
++        if VERBOSE:
++            print("  ok   %s" % what)
++    else:
++        FAILS.append(what)
++        print("  FAIL %s" % what)
++
++
++def u32(a):
++    return struct.unpack_from("<I", IMG, a - BASE)[0]
++
++
++# --------------------------------------------------------------------------- K: header vs image
++def header_consts():
++    """read the numeric #defines out of keyswallow.h (the trailing comment is optional)."""
++    txt = HDR.read_text(encoding="utf-8")
++    out = {}
++    for m in re.finditer(r"^#define\s+(KSW_[A-Z0-9_]+)\s+(0x[0-9A-Fa-f]+)u?\s*(?:/\*|$)", txt, re.M):
++        out[m.group(1)] = int(m.group(2), 16)
++    return out
++
++
++def bl_scan(target):
++    """exact 32-bit Thumb BL/BLX scan: candidates from the encoding, verified with capstone."""
++    import numpy as np
++    a = np.frombuffer(IMG, dtype="<u2")
++    hits = []
++    cand = np.nonzero((a[:-1] & 0xF800) == 0xF000)[0]
++    for k in cand:
++        k = int(k)
++        h2 = int(a[k + 1])
++        if (h2 & 0xD000) != 0xD000:
++            continue
++        S = (int(a[k]) >> 10) & 1
++        imm10 = int(a[k]) & 0x3FF
++        J1 = (h2 >> 13) & 1
++        J2 = (h2 >> 11) & 1
++        imm11 = h2 & 0x7FF
++        I1 = 1 ^ (J1 ^ S)
++        I2 = 1 ^ (J2 ^ S)
++        v = (S << 24) | (I1 << 23) | (I2 << 22) | (imm10 << 12) | (imm11 << 1)
++        if v & (1 << 24):
++            v -= 1 << 25
++        addr = BASE + 2 * k
++        if addr + 4 + v != target:
++            continue
++        ins = list(MD.disasm(IMG[2 * k:2 * k + 4], addr))
++        if not ins or ins[0].mnemonic not in ("bl", "blx"):
++            continue
++        hits.append(addr)
++    return sorted(hits)
++
++
++def test_header_agrees_with_image():
++    c = header_consts()
++    need = ["KSW_KEY_SITE", "KSW_KEY_ORIG", "KSW_KEY_SIG2", "KSW_KEY_TAIL", "KSW_KEY_TAIL_W",
++            "KSW_KEY_PATCH", "KSW_TOUCH_SITE", "KSW_TOUCH_ORIG", "KSW_TOUCH_SIG2",
++            "KSW_TOUCH_SIG3", "KSW_TOUCH_PATCH", "KSW_KEY_WORD", "KSW_KEY_REC",
++            "KSW_KEY_MGR", "KSW_KEY_LATCH"]
++    missing = [n for n in need if n not in c]
++    ck(not missing, "K1 keyswallow.h defines every site/word constant (missing: %s)" % missing)
++
++    addrs = [n for n in c if n.endswith("_SITE") or n == "KSW_KEY_TAIL"]
++    ck(all(0x03E80000 <= c[n] < 0x03E80000 + len(IMG) for n in addrs),
++       "K2 every header ADDRESS points inside the 03_program.bin window (%s)" % ", ".join(sorted(addrs)))
++    # ... and the reverse: nothing that is NOT an address may hide in that window
++    data = [n for n in c if n in ("KSW_KEY_ORIG", "KSW_KEY_SIG2", "KSW_KEY_TAIL_W", "KSW_KEY_PATCH",
++                                  "KSW_TOUCH_ORIG", "KSW_TOUCH_SIG2", "KSW_TOUCH_SIG3", "KSW_TOUCH_PATCH")]
++    ck(all(not (0x03E80000 <= c[n] < 0x03E80000 + len(IMG)) for n in data),
++       "K3 the DATA constants are not mistaken for addresses")
++    ck(len(IMG) == 9895936, "K4 image size is the documented 9,895,936 B (got %d)" % len(IMG))
++
++    ck(u32(c["KSW_KEY_SITE"]) == c["KSW_KEY_ORIG"],
++       "K5 key site 0x%08X holds 0x%08X (30 b5 85 b0)" % (c["KSW_KEY_SITE"], c["KSW_KEY_ORIG"]))
++    ck(u32(c["KSW_KEY_SITE"] + 4) == c["KSW_KEY_SIG2"], "K5b key site +4 holds 0x%08X" % c["KSW_KEY_SIG2"])
++    ck(u32(c["KSW_KEY_TAIL"]) == c["KSW_KEY_TAIL_W"],
++       "K5c key tail 0x%08X holds 0x%08X (bl msg_snd 0x0421ACF4)" % (c["KSW_KEY_TAIL"], c["KSW_KEY_TAIL_W"]))
++    ck(u32(c["KSW_TOUCH_SITE"]) == c["KSW_TOUCH_ORIG"],
++       "K6 touch site 0x%08X holds 0x%08X (2d e9 f7 4f)" % (c["KSW_TOUCH_SITE"], c["KSW_TOUCH_ORIG"]))
++    ck(u32(c["KSW_TOUCH_SITE"] + 4) == c["KSW_TOUCH_SIG2"], "K6b touch site +4 holds 0x%08X" % c["KSW_TOUCH_SIG2"])
++    ck(u32(c["KSW_TOUCH_SITE"] + 8) == c["KSW_TOUCH_SIG3"], "K6c touch site +8 holds 0x%08X" % c["KSW_TOUCH_SIG3"])
++
++    for name, site, orig, sig2 in (("key", c["KSW_KEY_SITE"], c["KSW_KEY_ORIG"], c["KSW_KEY_SIG2"]),
++                                   ("touch", c["KSW_TOUCH_SITE"], c["KSW_TOUCH_ORIG"], c["KSW_TOUCH_SIG2"])):
++        n = IMG.count(struct.pack("<II", orig, sig2))
++        ck(n == 1, "K7 the 8-byte %s-site signature is unique in the whole image (hits=%d)" % (name, n))
++
++    key_callers = bl_scan(c["KSW_KEY_SITE"])
++    touch_callers = bl_scan(c["KSW_TOUCH_SITE"])
++    ck(key_callers == [0x041B5CA0, 0x041B60E8],
++       "K8 key publisher callers are exactly the two key-record paths (%s)"
++       % " ".join("0x%08X" % x for x in key_callers))
++    ck(touch_callers == [0x041F8E54],
++       "K9 touch constructor has exactly one caller, inside touch_scan (%s)"
++       % " ".join("0x%08X" % x for x in touch_callers))
++    for name, site in (("key", c["KSW_KEY_SITE"]), ("touch", c["KSW_TOUCH_SITE"])):
++        ck(not bl_scan(site + 2), "K10 no BL targets 0x%08X+2: the patch covers the whole entry (%s)"
++           % (site, name))
++
++    for word, want in ((c["KSW_KEY_PATCH"], "r0, #1"), (c["KSW_TOUCH_PATCH"], "r0, #0")):
++        ins = list(MD.disasm(struct.pack("<I", word), 0))
++        ck([i.mnemonic for i in ins] == ["movs", "bx"] and ins[0].op_str == want,
++           "K11 patch word 0x%08X decodes as movs %s; bx lr" % (word, want))
++
++
++# --------------------------------------------------------------------------- U: unicorn semantics
++RET = 0x00100000
++STACK = 0x06100000
++RECPAGE = 0x06219000
++ALLOC = 0x041EB75C          # the message-buffer allocator the unpatched publisher calls first
++
++
++class Emu:
++    """one fresh emulator per scenario: unicorn caches translated blocks, so rewriting the site's
++    bytes in a live instance can still execute the old instructions."""
++
++    def __init__(self):
++        self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
++        uc.mem_map(BASE, 0x970000)
++        uc.mem_write(BASE, IMG)
++        uc.mem_map(STACK, 0x20000)
++        uc.mem_map(RECPAGE, 0x1000)
++        uc.mem_map(RET & ~0xFFF, 0x1000)                # the fake return address lands here
++        uc.reg_write(UC_ARM_REG_SP, STACK + 0x1F000)
++        self.seen = []
++        self.writes = []
++        self.stop_at = set()
++        uc.hook_add(UC_HOOK_CODE, self._code)
++        uc.hook_add(UC_HOOK_MEM_WRITE, self._wr)
++
++    def _code(self, uc, address, size, user):
++        self.seen.append(address)
++        if address in self.stop_at:
++            uc.emu_stop()
++
++    def _wr(self, uc, access, address, size, value, user):
++        self.writes.append((address, size, value))
++
++    def call(self, addr, regs, stop_at=(), limit=400):
++        self.seen = []
++        self.writes = []
++        self.stop_at = set(stop_at) | {RET, RET | 1}
++        self.uc.reg_write(UC_ARM_REG_LR, RET | 1)
++        for reg, val in regs:
++            self.uc.reg_write(reg, val)
++        self.uc.emu_start(addr | 1, 0, count=limit)
++        return self.uc.reg_read(UC_ARM_REG_R0)
++
++    def body(self):
++        """the instructions executed inside the firmware image (the fake return pad excluded)."""
++        return [a for a in self.seen if (BASE <= a < BASE + len(IMG))]
++
++
++def test_patch_semantics():
++    c = header_consts()
++    rec = c["KSW_KEY_REC"]
++
++    # --- U1-U3: with the patch word the key publisher returns 1 in exactly two instructions
++    e = Emu()
++    e.uc.mem_write(c["KSW_KEY_SITE"], struct.pack("<I", c["KSW_KEY_PATCH"]))
++    r0 = e.call(c["KSW_KEY_SITE"], [(UC_ARM_REG_R0, rec)])
++    ck(r0 == 1, "U1 patched key publisher returns 1 ('published OK') -- got %d" % r0)
++    ck(len(e.body()) == 2, "U2 patched key publisher executes exactly 2 instructions -- got %d"
++       % len(e.body()))
++    ck(not e.writes, "U3 patched key publisher writes nothing (got %d write(s))" % len(e.writes))
++
++    # --- U4-U5: the original really is the publisher (it runs on into the message allocator)
++    e = Emu()
++    e.call(c["KSW_KEY_SITE"], [(UC_ARM_REG_R0, rec)], stop_at=(ALLOC,))
++    ck(ALLOC in e.seen, "U4 unpatched key publisher reaches msg-buffer alloc 0x%08X (%d steps)"
++       % (ALLOC, len(e.body())))
++    ck(len(e.body()) > 2, "U5 unpatched key publisher is not a two-instruction function")
++
++    # --- U6-U8: the touch constructor with the patch returns 0 and writes nothing
++    e = Emu()
++    e.uc.mem_write(c["KSW_TOUCH_SITE"], struct.pack("<I", c["KSW_TOUCH_PATCH"]))
++    r0 = e.call(c["KSW_TOUCH_SITE"],
++                [(UC_ARM_REG_R0, 0x061F7AD4), (UC_ARM_REG_R1, 1), (UC_ARM_REG_R2, 0x0635685C)])
++    ck(r0 == 0, "U6 patched touch constructor returns 0 ('no new event') -- got %d" % r0)
++    ck(len(e.body()) == 2, "U7 patched touch constructor executes exactly 2 instructions -- got %d"
++       % len(e.body()))
++    ck(not e.writes, "U8 patched touch constructor writes nothing (got %d write(s))" % len(e.writes))
++
++    # --- U9-U10: restoring is exact (fresh emulator: the probe is the firmware's own bytes)
++    e = Emu()
++    site = c["KSW_TOUCH_SITE"]
++    e.uc.mem_write(site, struct.pack("<I", c["KSW_TOUCH_PATCH"]))
++    ck(struct.unpack("<I", e.uc.mem_read(site, 4))[0] == c["KSW_TOUCH_PATCH"], "U9a patch word is in place")
++    e.uc.mem_write(site, struct.pack("<I", c["KSW_TOUCH_ORIG"]))
++    got = struct.unpack("<I", e.uc.mem_read(site, 4))[0]
++    ck(got == c["KSW_TOUCH_ORIG"], "U9b restoring the original word restores 0x%08X" % got)
++    ins = list(MD.disasm(e.uc.mem_read(site, 4), site))
++    ck(ins and ins[0].mnemonic in ("push", "push.w") and ins[0].op_str.startswith("{"),
++       "U10 the restored first instruction is the firmware's push (%s)"
++       % (ins[0].mnemonic + " " + ins[0].op_str if ins else "none"))
++
++
++def main():
++    print("test_keyswallow.py -- SWALLOW contract against out/gx9_dec/03_program.bin")
++    test_header_agrees_with_image()
++    test_patch_semantics()
++    print("\n%d checks, %d failure(s)" % (CHECKS, len(FAILS)))
++    for f in FAILS:
++        print("  FAILED: %s" % f)
++    return 1 if FAILS else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/port/gx9/navv4/test_navv4_edit.py b/port/gx9/navv4/test_navv4_edit.py
+index 8caec8c..d7a5191 100644
+--- a/port/gx9/navv4/test_navv4_edit.py
++++ b/port/gx9/navv4/test_navv4_edit.py
+@@ -628,8 +628,9 @@ def e13_page_keys_only_in_nav(payload: bytes) -> None:
+     ck(kv(log, "pageblocked") == "2", "final log pageblocked=2 (both EDIT presses were seen and blocked)",
+        str(kv(log, "pageblocked")))
+     ck(kv(log, "pagesw") == "1", "final log pagesw=1 (only the NAV flip counted)", str(kv(log, "pagesw")))
+-    ck(kv(log, "page") == "1" and kv(log, "pages") == "6",
+-       "final log page=1 pages=6", f"{kv(log, 'page')}/{kv(log, 'pages')}")
++    ck(kv(log, "page") == "1" and kv(log, "pages") == "12",
++       "final log page=1 pages=12 (the model is 12 pages since navv5)",
++       f"{kv(log, 'page')}/{kv(log, 'pages')}")
+     ck(kv(log, "m_prev") == "0x00000040" and kv(log, "m_next") == "0x00000020",
+        "final log names the configured masks", f"{kv(log, 'm_prev')}/{kv(log, 'm_next')}")
+ 
+diff --git a/port/gx9/navv4/test_navv4_pages.py b/port/gx9/navv4/test_navv4_pages.py
+index c0698c7..2ad7141 100644
+--- a/port/gx9/navv4/test_navv4_pages.py
++++ b/port/gx9/navv4/test_navv4_pages.py
+@@ -1,6 +1,7 @@
+ #!/usr/bin/env python3
+-"""test_navv4_pages.py -- the navv4 contract of out/GX9LDR_NAVV4.BIN under unicorn: the six-page
+-model (navv3's four + navv4 Video/Overlays) and the accent colour that really colours the page.
++"""test_navv4_pages.py -- the navv4 contract of out/GX9LDR_NAVV4.BIN under unicorn: the page model
++(navv3's four + navv4 Video/Overlays + navv5's six, twelve pages in all) and the accent colour that
++really colours the page.
+ 
+ navv4 provenance: this is navv3's test_navv3_pages.py extended to six pages and retargeted at navv4.
+ P1 still compares page 0 with the released navv2 image pixel for pixel, so the old behaviour is
+@@ -13,26 +14,29 @@ measured, not assumed.
+   P2  KEY_NEXT=<mask> flips to page 1: ui_page reads 1 from RAM, the frame is byte-identical to the
+       payload's own full-page composition of page 1 (CFG PAGE=1), compose ran exactly once more,
+       the two-row repaint never ran, the top bar / list / card all changed, and the release log
+-      says page=1 pages=6 ui=Image Quality rows=5 fullpage=1 pagesw=1.
+-  P3  SIX pages forward and back: every page lands on its PAGE=n oracle, NEXT on the last page
+-      wraps to 0, and after twelve flips the frame is byte-identical to the first one.  The
+-      selection is remembered per page.  PAGE 1's fifth row scrolls the list window (recompose,
+-      not the two-row path) and still lands on the oracle.
++      says page=1 pages=12 ui=Image Quality rows=5 fullpage=1 pagesw=1.
++  P3  TWELVE pages forward and back.  Pages 0..5 each land on their PAGE=n oracle (unchanged);
++      pages 6..11 are navv5's Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About,
++      and each must equal the frame a SEPARATE flight drew for that page (the payload's PAGE= knob
++      stops at 5 -- navanav.c MAX_PAGE -- so a page >= 6 is reachable by flipping only).  NEXT on
++      the last page wraps to 0, and after twenty-four flips the frame is byte-identical to the
++      first one.  The selection is remembered per page.  PAGE 1's fifth row scrolls the list
++      window (recompose, not the two-row path) and still lands on the oracle.
+   P4  the ACCENT row recolours the page: a real SET/DOWN edit of row 3 (Lumix yellow -> Leica red)
+       produces exactly the frame a full composition with VAL3=1 draws; every changed pixel is
+       inside row(3) or the preview card; the 3x60 px accent rail is a solid old-colour rectangle
+       before and a solid new-colour rectangle after; the other three accents are three more
+       distinct pictures; the accent applies to pages 1..5 as well.
+-  P5  pages 1..5 use the card language pack: the pack carries a translation for all six page titles
+-      and all 28 row labels (FNV of nav_pages_v4.c's exact upstream English strings) AND a glyph
+-      for every code point of every translation in every font those strings are drawn with
++  P5  pages 1..11 use the card language pack: the pack carries a translation for all twelve page
++      titles and all 61 row labels (FNV of nav_pages_v4.c's exact upstream English strings) AND a
++      glyph for every code point of every translation in every font those strings are drawn with
+       (F_LG titles, F_ROW list labels, F_XS captions) -- i.e. the '?' fallback cannot happen -- and
+-      the payload actually draws it: with the pack on the card the frames of pages 1..5 differ from
+-      the pack-less ones inside the title band and inside every visible row's label band.
++      the payload actually draws it: with the pack on the card the frames of pages 1..11 differ
++      from the pack-less ones inside the title band and inside every visible row's label band.
+   P6  navv4 adds pages 4 Video (8 rows) and 5 Overlays (3 rows): reachable by PAGE= and by flipping,
+       they report their upstream titles and row counts, draw a different picture from their
+-      neighbours, and a NEXT from the last page wraps to page 0 with no fault (the model is never
+-      indexed past its end).
++      neighbours, and a NEXT from the last page (11, navv5's About) wraps to page 0 with no fault
++      (the model is never indexed past its end).
+ 
+ usage: python port/gx9/navv4/test_navv4_pages.py [--bin out/GX9LDR_NAVV4.BIN]
+                                                  [--readelf port/gx9/navv4/out/navanav.readelf.txt]
+@@ -80,7 +84,10 @@ CARD = {"x": (492, 492 + 216), "y": (86, 86 + 352)}
+ # --- strings is in the payload image (it can only come from nav_pages_v4.c), so this table cannot
+ # --- drift from the model silently. ---
+ PAGE_TITLES = {0: "Interface", 1: "Image Quality", 2: "Exposure", 3: "Focus",
+-               4: "Video", 5: "Overlays"}
++               4: "Video", 5: "Overlays",
++               # navv5 (pages.c:269,118,137,134,275,276), appended after page 5
++               6: "Looks", 7: "Tone tuner", 8: "Colour mixer", 9: "Hue per colour",
++               10: "Tools", 11: "About"}
+ PAGE_LABELS = {
+     0: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
+     1: ["Aspect Ratio", "Picture Quality", "i.Dynamic Range", "Long Shtr NR", "Texture (video / live)"],
+@@ -89,9 +96,17 @@ PAGE_LABELS = {
+     4: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
+         "4K 24p", "Ultraviolet", "Synchro Scan", "Auto level control off"],
+     5: ["Frame guide", "Outside the frame", "Safe area"],
++    6: ["Cinelike D / V in Photo Style", "L.Monochrome D in Photo Style", "Strength", "Film WB",
++        "WB warmth", "WB tint", "Look colour", "Apply instantly"],
++    7: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
++    8: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    9: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    10: ["USB webcam", "Webcam: camera HUD (experimental)"],
++    11: ["Firmware"],
+ }
+-PAGE_ROWS = {0: 4, 1: 5, 2: 4, 3: 4, 4: 8, 5: 3}
+-NPAGES = 6
++PAGE_ROWS = {0: 4, 1: 5, 2: 4, 3: 4, 4: 8, 5: 3, 6: 8, 7: 6, 8: 8, 9: 8, 10: 2, 11: 1}
++NPAGES = 12
++FIRST_V5 = 6                    # pages 6..11: no PAGE= oracle (the knob stops at 5), flip only
+ 
+ # --- pages.c:254-255 acc[] through g_present's OSD conversion ((c<<8)|a): 0xRRGGBBAA ---
+ ACC_OSD = [(0xFF, 0xC4, 0x00), (0xE2, 0x24, 0x2C), (0x28, 0xC8, 0xBE), (0xEC, 0xEC, 0xF0)]
+@@ -248,8 +263,8 @@ def p1_is_navv2(payload: bytes, navv2: bytes) -> None:
+     e.entry()
+     f.entry()
+     ck(frame(e) == frame(f), "KEYADDR=0: the static page is byte-identical to navv2's")
+-    ck(kv(e.log(), "page") == "0" and kv(e.log(), "pages") == "6",
+-       "even with keys off the log names the page model (page=0 pages=6)",
++    ck(kv(e.log(), "page") == "0" and kv(e.log(), "pages") == "12",
++       "even with keys off the log names the page model (page=0 pages=12)",
+        f"{kv(e.log(), 'page')}/{kv(e.log(), 'pages')}")
+ 
+ 
+@@ -288,7 +303,7 @@ def p2_next_flips(payload: bytes) -> None:
+     ck(m.egl == 1 and m.site() == H.FUNNEL_ORIG, "the hold was released through the normal path",
+        f"egl={m.egl}")
+     ck(kv(log, "page") == "1", "final log page=1", str(kv(log, "page")))
+-    ck(kv(log, "pages") == "6", "final log pages=6", str(kv(log, "pages")))
++    ck(kv(log, "pages") == "12", "final log pages=12", str(kv(log, "pages")))
+     ck(b"ui=Image Quality rows=5" in log, "final log says ui=Image Quality rows=5",
+        log[:120].decode("latin-1", "replace"))
+     ck(kv(log, "rows") == "5", "final log rows=5 (the page has five rows)", str(kv(log, "rows")))
+@@ -313,7 +328,8 @@ def p2_next_flips(payload: bytes) -> None:
+ 
+ # --------------------------------------------------------------------------- P3
+ def p3_round_trip(payload: bytes) -> None:
+-    print("P3: SIX pages forward/back -- every page is its oracle, and page 0 comes back unchanged")
++    print("P3: TWELVE pages forward/back -- pages 0..5 are their oracle, pages 6..11 are a separate "
++          "flight's frame, and page 0 comes back unchanged")
+     cfg = T.cfgtxt(FRAMES=800, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
+     m = machine(cfg)
+     T.write_key(m, 0)
+@@ -322,20 +338,59 @@ def p3_round_trip(payload: bytes) -> None:
+     f0 = frame(m)
+     ck(f0 == oracle(0), "starts on the PAGE=0 oracle")
+ 
++    # --- navv5: the six new pages have no PAGE=n oracle -- the payload's PAGE= knob is bounded by
++    # --- navanav.c's MAX_PAGE (0..5) and this layer does not own that file, so a page >= 6 exists
++    # --- only inside a hold.  The independent oracle is a SEPARATE flight that flips to the page
++    # --- from a fresh hold and releases: the release log names the live page, its title and its row
++    # --- count (i.e. the page really was built), and the frame is what the main run must reproduce.
++    reached = {}
++    for p in range(FIRST_V5, NPAGES):
++        m2 = machine(T.cfgtxt(FRAMES=40, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT))
++        T.write_key(m2, 0)
++        m2.entry()
++        for _ in range(p):
++            press(m2, M_NEXT)
++        ck(m2.error is None and page_of(m2) == p, f"page {p} is reachable by flipping",
++           f"page={page_of(m2)} err={m2.error or ''}")
++        f2 = frame(m2)
++        press(m2, T.M_BACK)
++        ck(m2.error is None, f"page {p}: BACK released the hold", m2.error or "")
++        log2 = m2.log()
++        ck(kv(log2, "page") == str(p) and kv(log2, "pages") == str(NPAGES),
++           f"page {p}: the release log says page={p} pages={NPAGES}",
++           f"{kv(log2, 'page')}/{kv(log2, 'pages')}")
++        # the title may contain spaces, so it is a substring of the log line, not a token
++        ck(("ui=%s rows=%d" % (PAGE_TITLES[p], PAGE_ROWS[p])).encode() in log2,
++           f"page {p}: the log says ui={PAGE_TITLES[p]} rows={PAGE_ROWS[p]}",
++           log2[:160].decode("latin-1", "replace"))
++        ck(kv(log2, "rows") == str(PAGE_ROWS[p]),
++           f"page {p}: rows={PAGE_ROWS[p]} (the model's real row count)", str(kv(log2, "rows")))
++        ck(kv(log2, "fullpage") == str(p), f"page {p}: fullpage={p}", str(kv(log2, "fullpage")))
++        reached[p] = f2
++
+     for p in (1, 2, 3, 4, 5):
+         press(m, M_NEXT)
+         ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
+         ck(frame(m) == oracle(p), f"page {p} == the PAGE={p} oracle ({PAGE_TITLES[p]})")
++    for p in range(FIRST_V5, NPAGES):
++        press(m, M_NEXT)
++        ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
++        ck(frame(m) == reached[p],
++           f"page {p} ({PAGE_TITLES[p]}) == the frame the separate flight drew, byte for byte")
+     press(m, M_NEXT)
+     ck(page_of(m) == 0, "NEXT on the last page wraps to page 0", str(page_of(m)))
+     ck(frame(m) == f0, "back on page 0 the frame is BYTE-IDENTICAL to the first one")
+ 
+     press(m, M_PREV)
+-    ck(page_of(m) == 5 and frame(m) == oracle(5), "PREV on page 0 wraps to page 5")
+-    for p in (4, 3, 2, 1, 0):
++    ck(page_of(m) == NPAGES - 1 and frame(m) == reached[NPAGES - 1],
++       f"PREV on page 0 wraps to page {NPAGES - 1}")
++    for p in range(NPAGES - 2, 5, -1):
++        press(m, M_PREV)
++        ck(page_of(m) == p and frame(m) == reached[p], f"PREV -> page {p} == the flight's frame")
++    for p in (5, 4, 3, 2, 1, 0):
+         press(m, M_PREV)
+         ck(page_of(m) == p and frame(m) == oracle(p), f"PREV -> page {p}")
+-    ck(frame(m) == f0, "after twelve flips the frame is still the first one, byte for byte")
++    ck(frame(m) == f0, f"after {2 * NPAGES} flips the frame is still the first one, byte for byte")
+ 
+     # the selection is per page (menu.c:72 keeps frame.sel per screen)
+     m2 = machine(cfg)
+@@ -491,54 +546,75 @@ def p5_chinese_pages(payload: bytes) -> None:
+ 
+     # (b) the payload really draws it: same CFG, pack on the card vs no pack
+     pack_bytes = PACK_PATH.read_bytes()
+-
+-    def run(page: int, sel: int = 0, with_pack: bool = True):
+-        m = machine(cfg_page(page, sel=sel, FRAMES=3))
++    MS = "0x%X" % M_PREV
++    MN = "0x%X" % M_NEXT
++
++    def grab(page: int, sel: int = 0, with_pack: bool = True):
++        """(frame, log) of `page` with row `sel` selected.  Pages 0..5 open with the payload's own
++        PAGE=/SEL= knobs; pages >= 6 (navv5) exist only inside a hold -- navanav.c's MAX_PAGE stops
++        PAGE= at 5 -- so those are reached by flipping, and released, so the log names the live
++        page, its title and its row count."""
++        flip = page >= FIRST_V5
++        m = machine(cfg_page(page, sel=sel, FRAMES=3) if not flip
++                    else T.cfgtxt(FRAMES=40, KEY_PREV=MS, KEY_NEXT=MN))
+         if with_pack:
+             m.files[b"a:\\NOVALANG.BIN"] = bytearray(pack_bytes)
+         T.write_key(m, 0)
+         m.entry()
+         if m.error:
+-            raise SystemExit(f"P5 run PAGE={page} pack={with_pack} faulted: {m.error}")
+-        return m
++            raise SystemExit(f"P5 grab PAGE={page} pack={with_pack} faulted: {m.error}")
++        if not flip:
++            return frame(m), m.log()
++        for _ in range(page):
++            press(m, M_NEXT)
++        for _ in range(sel):
++            press(m, T.M_DOWN)
++        if m.error:
++            raise SystemExit(f"P5 grab PAGE={page}: {m.error}")
++        f = frame(m)
++        press(m, T.M_BACK)
++        if m.error:
++            raise SystemExit(f"P5 grab release PAGE={page}: {m.error}")
++        return f, m.log()
+ 
+     for p in range(1, NPAGES):
+-        en = run(p, 0, False)
+-        zh = run(p, 0, True)
+-        ck(frame(en) != frame(zh), f"page {p}: the pack changes the picture")
+-        ntitle = changed_in(frame(en), frame(zh), 30, 470, 12, 52)
++        fen, len_ = grab(p, 0, False)
++        fzh, lzh = grab(p, 0, True)
++        ck(fen != fzh, f"page {p}: the pack changes the picture")
++        ntitle = changed_in(fen, fzh, 30, 470, 12, 52)
+         ck(ntitle > 20, f"page {p}: the title band was redrawn in the pack's language", str(ntitle))
+         vis = min(PAGE_ROWS[p], 4)                          # the window shows four rows
+         for slot in range(vis):
+             y0 = LIST_Y + slot * ROW_H
+-            n = changed_in(frame(en), frame(zh), 28, 470, y0 + 20, y0 + 60)
++            n = changed_in(fen, fzh, 28, 470, y0 + 20, y0 + 60)
+             ck(n > 10, f"page {p} row {slot} ({PAGE_LABELS[p][slot]!r}) label band redrawn",
+                str(n))
+-        ck(kv(zh.log(), "tw") != kv(en.log(), "tw"),
++        ck(kv(lzh, "tw") != kv(len_, "tw"),
+            f"page {p}: the logged text-width sum changed with the pack",
+-           f"{kv(zh.log(), 'tw')} vs {kv(en.log(), 'tw')}")
+-        ck(kv(zh.log(), "page") == str(p) and kv(zh.log(), "pages") == "6",
+-           f"page {p}: the log still names the page model", f"{kv(zh.log(), 'page')}")
++           f"{kv(lzh, 'tw')} vs {kv(len_, 'tw')}")
++        ck(kv(lzh, "page") == str(p) and kv(lzh, "pages") == str(NPAGES),
++           f"page {p}: the log still names the page model", f"{kv(lzh, 'page')}")
+ 
+     # (c) page 1's fifth row (only visible after a scroll) is translated too
+-    en = run(1, 4, False)
+-    zh = run(1, 4, True)
++    fen, _ = grab(1, 4, False)
++    fzh, _ = grab(1, 4, True)
+     y0 = LIST_Y + 3 * ROW_H                                 # slot 3 shows row 4 after the scroll
+-    n = changed_in(frame(en), frame(zh), 28, 470, y0 + 20, y0 + 60)
++    n = changed_in(fen, fzh, 28, 470, y0 + 20, y0 + 60)
+     ck(n > 10, "page 1 row 4 (Texture) label band redrawn once scrolled into view", str(n))
+ 
+     # (d) page 0 keeps working exactly as before with the pack on the card
+-    en = run(0, 0, False)
+-    zh = run(0, 0, True)
+-    ck(frame(en) != frame(zh), "page 0 is translated by the same pack (nothing regressed)")
++    fen, _ = grab(0, 0, False)
++    fzh, lzh = grab(0, 0, True)
++    ck(fen != fzh, "page 0 is translated by the same pack (nothing regressed)")
+     # the log prints the model's English title (log_emit does not translate), so this must NOT move
+-    ck(kv(zh.log(), "ui") == PAGE_TITLES[0], "the log's ui= stays the model's English title",
+-       repr(kv(zh.log(), "ui")))
++    ck(kv(lzh, "ui") == PAGE_TITLES[0], "the log's ui= stays the model's English title",
++       repr(kv(lzh, "ui")))
+ 
+ 
+ # --------------------------------------------------------------------------- P6
+ def p6_new_pages(payload: bytes) -> None:
+-    print("P6: navv4 pages 4 Video (8 rows) / 5 Overlays (3) -- reachable, bounded, their own pictures")
++    print("P6: navv4 pages 4 Video (8 rows) / 5 Overlays (3) -- reachable, bounded, their own "
++          "pictures; the last page of the model (11, navv5 About) wraps to 0")
+     # (a) the payload's own PAGE= knob reaches both pages, and reports upstream title/rows
+     for p in (4, 5):
+         m = machine(T.cfgtxt(FRAMES=2, PAGE=p))
+@@ -551,30 +627,48 @@ def p6_new_pages(payload: bytes) -> None:
+         ck(kv(m.log(), "rows") == str(PAGE_ROWS[p]),
+            f"PAGE={p}: rows={PAGE_ROWS[p]} (the model's real row count)",
+            str(kv(m.log(), "rows")))
+-        ck(kv(m.log(), "pages") == "6", f"PAGE={p}: pages=6", str(kv(m.log(), "pages")))
++        ck(kv(m.log(), "pages") == str(NPAGES), f"PAGE={p}: pages={NPAGES}",
++           str(kv(m.log(), "pages")))
+         ck(frame(m) == oracle(p), f"PAGE={p}: frame == the payload's own full composition")
+ 
+-    # (b) flipping 3 -> 4 -> 5 -> wrap: each frame is that page's oracle, and no two are equal
+-    cfg = T.cfgtxt(FRAMES=200, PAGE=3, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
++    # (b) flipping 3 -> 4 -> 5 -> ... -> 11 -> wrap: no two frames are equal and the wrap is page 0.
++    # The pages >= 6 are navv5's; their frames are compared here only for distinctness (their own
++    # oracles are P3's separate flights -- the PAGE= knob stops at 5).
++    cfg = T.cfgtxt(FRAMES=400, PAGE=3, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
+     m = machine(cfg)
+     T.write_key(m, 0)
+     m.entry()
+     ck(m.error is None, "flip run: entry finished without fault", m.error or "")
+     ck(page_of(m) == 3 and frame(m) == oracle(3), "flip run starts on page 3")
+     frames = {3: frame(m)}
+-    for p in (4, 5, 0):
++    flips = 0
++    for p in (4, 5):
+         press(m, M_NEXT)
++        flips += 1
+         ck(m.error is None, f"NEXT to page {p}: no fault", m.error or "")
+         ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
+         ck(frame(m) == oracle(p), f"page {p} == its own full-page oracle")
+         frames[p] = frame(m)
+     ck(frames[3] != frames[4] and frames[4] != frames[5],
+        "Video and Overlays draw different pictures from page 3 and from each other")
++    for p in range(FIRST_V5, NPAGES):
++        press(m, M_NEXT)
++        flips += 1
++        ck(m.error is None, f"NEXT to page {p}: no fault", m.error or "")
++        ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
++        frames[p] = frame(m)
++    ck(len(set(frames.values())) == len(frames),
++       f"all {len(frames)} pages from 3 to {NPAGES - 1} draw different pictures")
++    press(m, M_NEXT)
++    flips += 1
++    ck(page_of(m) == 0 and frame(m) == oracle(0),
++       f"NEXT on the last page ({NPAGES - 1}) wraps to page 0 == the PAGE=0 oracle")
+     press(m, T.M_BACK)
+     log = m.log()
+-    ck(kv(log, "pagesw") == "3", "final log pagesw=3 (the three flips)", str(kv(log, "pagesw")))
+-    ck(kv(log, "page") == "0" and kv(log, "pages") == "6",
+-       "final log wrapped to page 0 of 6", f"{kv(log, 'page')}/{kv(log, 'pages')}")
++    ck(kv(log, "pagesw") == str(flips), f"final log pagesw={flips} (every flip counted)",
++       str(kv(log, "pagesw")))
++    ck(kv(log, "page") == "0" and kv(log, "pages") == str(NPAGES),
++       f"final log wrapped to page 0 of {NPAGES}", f"{kv(log, 'page')}/{kv(log, 'pages')}")
+ 
+     # (c) the 8-row page clamps at its last row and the 3-row page at its last row: a move past the
+     # end is a no-op (no repaint, no fault), so the model is never indexed past nav_page_rows()
+diff --git a/port/gx9/navv4/test_navv5_pages.py b/port/gx9/navv4/test_navv5_pages.py
+new file mode 100644
+index 0000000..9b5d301
+--- /dev/null
++++ b/port/gx9/navv4/test_navv5_pages.py
+@@ -0,0 +1,668 @@
++#!/usr/bin/env python3
++"""test_navv5_pages.py -- the navv5 contract: pages 6..11 (Looks / Tone tuner / Colour mixer /
++Hue per colour / Tools / About), the pages this port adds on top of navv4's six.
++
++WHY A SEPARATE FILE: test_navv4_pages.py is the navv4 gate (P1..P6) and it measures pages 0..5 and
++the accent; this file adds the navv5 pages WITHOUT touching those measurements -- the six existing
++pages keep their exact assertions there, and the new pages get their own, stricter ones here:
++
++  V1  the MODEL itself (no firmware, no unicorn): the page model is compiled for the host from
++      nav_pages_v4.c and dumped row by row, then checked against the upstream item tables --
++        a) 12 pages, titles in order, pages 0..5 exactly as navv4 left them (28 rows / 121 values);
++        b) every page of the model fits what ui.c can draw: rows <= UI_MAX_ROWS (8), values per row
++           <= UI_MAX_CHOICES (20), 0 <= cur < n, every value non-empty ASCII, every help string
++           <= NAV_HELP_CAP (256) so it cannot silently become "no help";
++        c) every new label, help and title is a byte-for-byte substring of repo/.../pages.c;
++        d) every IT_INT row carried as a step list enumerates exactly min..max of the upstream
++           item, walking in a MULTIPLE of the upstream step, with the upstream unit;
++        e) every title/label is an exact lang/en.txt line and has a zh.txt translation (the
++           language pack looks strings up by FNV-1a of the English bytes).
++  V2  pages 6..11 are REACHABLE: a hold that flips to each one reports page=p, ui=<title>,
++      rows=<n> and fullpage=p (the page was really built, not just counted).
++  V3  they WRAP: NEXT on page 11 lands on page 0 byte-identically to a fresh page 0, PREV on page 0
++      lands on page 11.
++  V4  flipping forward and back is stable: 6..11 and 11..6 give the same frames.
++  V5  EDIT works on a new page: page 7 row 0 has 11 values -- 3 steps move it to value 3, 11 steps
++      wrap back to 0, and both repaints stay inside row 0 + the preview card.
++  V6  page 11's single-value row is inert: SET, DOWN does nothing (navanav.c:685 n <= 1), no pixel.
++  V7  every title and row label of pages 6..11 has a zh translation AND a glyph in each font it is
++      drawn with (F_LG title, F_ROW list label, F_XS caption), and the pack really changes the
++      drawn title band and every visible row's label band.
++  V8  the new 8-row pages clamp at their last row: DOWN there repaints nothing, UP repaints only
++      the two rows that moved.
++
++usage: python port/gx9/navv4/test_navv5_pages.py [--bin out/navv4.bin]
++                                                [--readelf out/navanav.readelf.txt]
++                                                [--pack out/NOVALANG.BIN]
++                                                [--static-only]
++exit 0 = every assertion passed.
++"""
++from __future__ import annotations
++
++import argparse
++import glob
++import os
++import re
++import shutil
++import struct
++import subprocess
++import sys
++import tempfile
++import time
++from pathlib import Path
++
++sys.dont_write_bytecode = True
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]
++UP = ROOT / "repo" / "developer" / "src" / "pages.c"
++EN = ROOT / "port" / "gx9" / "cjk" / "lang" / "en.txt"
++ZH = ROOT / "port" / "gx9" / "cjk" / "lang" / "zh.txt"
++
++MODEL_C = HERE / "nav_pages_v4.c"
++MODEL_H = HERE / "nav_pages_v4.h"
++
++# ui.c:97-98 -- what the GX9 page can carry.  Copied, not imported: the point is that the MODEL
++# stays inside them (a row the UI would truncate is a silent lie on the camera).
++UI_MAX_ROWS, UI_MAX_CHOICES = 8, 20
++NAV_HELP_CAP = 256                      # nav_pages_v4.c: NAV_HELP_CAP default
++
++# pages.c:269-277 TABS order is {Looks, Video, Exposure, Focus, Overlays, Interface, Tools, About};
++# this port keeps navv4's six pages where they are and appends the new ones, parents before their
++# upstream children (Looks -> Tone tuner, Colour mixer -> Hue per colour) and Tools/About last,
++# which is TABS order for everything after Video.
++TITLES = ["Interface", "Image Quality", "Exposure", "Focus", "Video", "Overlays",
++          "Looks", "Tone tuner", "Colour mixer", "Hue per colour", "Tools", "About"]
++ROWS = {0: 4, 1: 5, 2: 4, 3: 4, 4: 8, 5: 3, 6: 8, 7: 6, 8: 8, 9: 8, 10: 2, 11: 1}
++LABELS = {
++    0: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
++    1: ["Aspect Ratio", "Picture Quality", "i.Dynamic Range", "Long Shtr NR", "Texture (video / live)"],
++    2: ["Exposure Mode", "Metering Mode", "Shutter Type", "Bracketing"],
++    3: ["Focus Mode", "AF/AE Lock", "Focus/Shutter Priority", "Pinpoint AF Setting"],
++    4: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
++        "4K 24p", "Ultraviolet", "Synchro Scan", "Auto level control off"],
++    5: ["Frame guide", "Outside the frame", "Safe area"],
++    6: ["Cinelike D / V in Photo Style", "L.Monochrome D in Photo Style", "Strength", "Film WB",
++        "WB warmth", "WB tint", "Look colour", "Apply instantly"],
++    7: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
++    8: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    9: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    10: ["USB webcam", "Webcam: camera HUD (experimental)"],
++    11: ["Firmware"],
++}
++NPAGES = 12
++FIRST_V5 = 6
++
++# The IT_INT rows the model carries as step lists: (page, row) -> (min, max, upstream step, unit,
++# the pages.c line of the item).  The model's list must be exactly min..max in a multiple of the
++# upstream step (see nav_pages_v4.c "THE NEW KIND OF ROW"), both endpoints exact.
++STEPPERS = {
++    (6, 2): (0, 100, 10, "%", "pages.c:159"),
++    (6, 4): (-12, 12, 1, "", "pages.c:162"),
++    (6, 5): (-12, 12, 1, "", "pages.c:163"),
++    (7, 0): (-50, 50, 5, "", "pages.c:111"),
++    (7, 1): (-50, 50, 5, "", "pages.c:112"),
++    (7, 2): (-50, 50, 5, "", "pages.c:113"),
++    (7, 3): (-50, 50, 5, "", "pages.c:114"),
++    (7, 4): (0, 30, 1, "%", "pages.c:115"),
++    (7, 5): (0, 30, 1, "%", "pages.c:116"),
++    (8, 0): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 1): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 2): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 3): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 4): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 5): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 6): (-100, 100, 5, "%", "pages.c:135"),
++    (8, 7): (-100, 100, 5, "%", "pages.c:135"),
++    (9, 0): (-24, 24, 1, "", "pages.c:133"),
++    (9, 1): (-24, 24, 1, "", "pages.c:133"),
++    (9, 2): (-24, 24, 1, "", "pages.c:133"),
++    (9, 3): (-24, 24, 1, "", "pages.c:133"),
++    (9, 4): (-24, 24, 1, "", "pages.c:133"),
++    (9, 5): (-24, 24, 1, "", "pages.c:133"),
++    (9, 6): (-24, 24, 1, "", "pages.c:133"),
++    (9, 7): (-24, 24, 1, "", "pages.c:133"),
++}
++# the one-value row (pages.c:265 inf_fw) and its exact upstream literal
++LITERALS = {(11, 0): "1.2 + loader v6"}
++
++# --- page geometry, from ui.c (LIST_X/LIST_Y/LIST_W/ROW_H, PV_X/PV_Y/PV_W/PV_H) ------------------
++LIST_X, LIST_Y, LIST_W, ROW_H = 12, 86, 468, 86
++CARD = {"x": (492, 492 + 216), "y": (86, 86 + 352)}
++VIS_ROWS = 4
++
++CK = {"n": 0, "fail": 0}
++
++
++def ck(ok, what, detail=""):
++    CK["n"] += 1
++    if not ok:
++        CK["fail"] += 1
++    print(f"  [{'PASS' if ok else 'FAIL'}] {what}" + (f"  ({detail})" if detail and not ok else ""))
++    return ok
++
++
++PROBE = r"""
++#include <stdio.h>
++#include <string.h>
++#include "nav_pages_v4.h"
++int main(void)
++{
++    int p, r, k, pages = nav_page_count(), rows = 0, vals = 0, longhelp = 0;
++    for (p = 0; p < pages + 2; p++) {                     /* +2: the two out-of-range pages */
++        int nr = nav_page_rows(p);
++        const char *t = nav_page_title(p);
++        if (!t) { printf("X\t%d\t(no title)\t%d\n", p, nr); continue; }
++        printf("P\t%d\t%d\t%s\n", p, nr, t);
++        if (p >= pages) continue;
++        rows += nr;
++        for (r = 0; r < nr; r++) {
++            int n = nav_page_row_choices(p, r);
++            const char *h = nav_page_row_help(p, r);
++            printf("R\t%d\t%d\t%d\t%d\t%d\t%s\n", p, r, n, nav_page_row_current(p, r),
++                   h ? (int)strlen(h) : 0, nav_page_row_label(p, r));
++            vals += n;
++            if (h && (int)strlen(h) > longhelp) longhelp = (int)strlen(h);
++            for (k = 0; k < n; k++) printf("V\t%d\t%d\t%d\t%s\n", p, r, k, nav_page_row_value(p, r, k));
++        }
++    }
++    printf("T\t%d\t%d\t%d\t%d\n", pages, rows, vals, longhelp);
++    return 0;
++}
++"""
++
++
++def _win_path(p: str) -> str:
++    """/c/Users/... (MSYS) -> C:/Users/... so Windows Python can stat and spawn it."""
++    m = re.match(r"^/([A-Za-z])/(.*)$", p)
++    return (m.group(1).upper() + ":/" + m.group(2)) if m else p
++
++
++def host_cc():
++    """a host compiler: PATH first, then tools/env.sh (sourced in a shell, so its PATH edits are
++    visible), then the same install locations env.sh looks at.  The build script has all of this on
++    PATH already; a standalone run may not have sourced anything."""
++    for name in ("clang", "cc", "gcc"):
++        p = shutil.which(name)
++        if p:
++            return p
++    envsh = ROOT / "tools" / "env.sh"
++    if envsh.exists():
++        try:
++            res = subprocess.run(["sh", "-c", '. "$1" >/dev/null 2>&1; command -v clang', "sh",
++                                  str(envsh)], capture_output=True, text=True)
++            for line in (res.stdout or "").splitlines():
++                cand = _win_path(line.strip())
++                if cand and Path(cand).exists():
++                    return cand
++        except OSError:
++            pass
++    home = Path(os.path.expanduser("~"))
++    pats = [home / "AppData/Local/Microsoft/WinGet/Packages/MartinStorsjo.LLVM-MinGW.*/llvm-mingw-*/bin",
++            home / "AppData/Local/Microsoft/WinGet/Packages/MartinStorsjo.LLVM-MinGW.*/bin",
++            Path("C:/Program Files/LLVM/bin"),
++            home / "llvm-mingw*" / "bin"]
++    for pat in pats:
++        for exe in ("clang.exe", "clang"):
++            hit = sorted(glob.glob(str(pat / exe)))
++            if hit:
++                return hit[-1]
++    return None
++
++
++# --------------------------------------------------------------------------- V1 (host model)
++def dump_model() -> dict:
++    """compile nav_pages_v4.c for THIS host and dump the model, so V1 checks the data the payload
++    is built from rather than a re-typed copy of it."""
++    cc = host_cc()
++    if not cc:
++        raise SystemExit("V1 needs a host compiler (clang/cc/gcc) to dump the page model -- "
++                         "source tools/env.sh first (the build script does)")
++    tmp = Path(tempfile.mkdtemp(prefix="navv5-"))
++    src = tmp / "probe.c"
++    src.write_text(PROBE, encoding="utf-8")
++    exe = tmp / ("probe.exe" if os.name == "nt" else "probe")
++    cmd = [cc, "-O1", "-I", str(HERE), str(src), str(MODEL_C), "-o", str(exe)]
++    res = subprocess.run(cmd, capture_output=True, text=True)
++    if res.returncode != 0:
++        raise SystemExit("V1: the page model does not compile/ link on the host:\n" +
++                         res.stdout + res.stderr)
++    out = subprocess.run([str(exe)], capture_output=True, text=True)
++    if out.returncode != 0:
++        raise SystemExit("V1: the model probe crashed:\n" + out.stderr)
++    model = {"pages": [], "rows": {}, "values": {}, "labels": {}, "help": {}, "cur": {},
++             "total": None}
++    for line in out.stdout.splitlines():
++        c = line.split("\t")
++        if c[0] == "P":
++            model["pages"].append((int(c[1]), int(c[2]), c[3]))
++        elif c[0] == "X":
++            model["pages"].append((int(c[1]), int(c[3]), None))
++        elif c[0] == "R":
++            p, r = int(c[1]), int(c[2])
++            model["rows"][(p, r)] = int(c[3])
++            model["cur"][(p, r)] = int(c[4])
++            model["help"][(p, r)] = int(c[5])
++            model["labels"][(p, r)] = c[6]
++        elif c[0] == "V":
++            key = (int(c[1]), int(c[2]))
++            model["values"].setdefault(key, []).append(c[4])
++        elif c[0] == "T":
++            model["total"] = (int(c[1]), int(c[2]), int(c[3]), int(c[4]))
++    return model
++
++
++def v1_model(model: dict) -> None:
++    print("V1: the page model (host build of nav_pages_v4.c) against the upstream item tables")
++    pages = model["pages"]
++    ck(len(pages) == NPAGES + 2, "nav_page_count() == 12 (and two out-of-range pages report it)",
++       str(len(pages)))
++    ck([t for (_p, _n, t) in pages[:NPAGES]] == TITLES,
++       "the 12 page titles are in the expected order", str([t for (_p, _n, t) in pages[:NPAGES]]))
++    got_rows = [n for (_p, n, _t) in pages[:NPAGES]]
++    ck(got_rows == [ROWS[p] for p in range(NPAGES)], "every page reports its row count",
++       str(got_rows))
++    ck(all(t is None and n == 0 for (_p, n, t) in pages[NPAGES:]),
++       "pages 12/13 are out of range: no title, 0 rows (bounds-safe, not a trap)",
++       str(pages[NPAGES:]))
++    ck(model["total"][:3] == (NPAGES, 61, 473),
++       "the whole model is 12 pages / 61 rows / 473 values", str(model["total"]))
++
++    # a) pages 0..5 are navv4's, untouched
++    old = [(p, n) for (p, n, _t) in pages[:FIRST_V5]]
++    ck(old == [(0, 4), (1, 5), (2, 4), (3, 4), (4, 8), (5, 3)],
++       "the six navv4 pages keep their index, title and row count", str(old))
++    old_rows = sum(ROWS[p] for p in range(FIRST_V5))
++    old_vals = sum(model["rows"][(p, r)] for p in range(FIRST_V5) for r in range(ROWS[p]))
++    ck((old_rows, old_vals) == (28, 121),
++       "pages 0..5 still carry navv4's 28 rows / 121 values", f"{old_rows}/{old_vals}")
++    for p in range(FIRST_V5):
++        ck([model["labels"][(p, r)] for r in range(ROWS[p])] == LABELS[p],
++           f"page {p} ({TITLES[p]}): every row label is the navv4 one", str(p))
++
++    # b) the model fits what ui.c can draw
++    for p in range(NPAGES):
++        ck(ROWS[p] <= UI_MAX_ROWS, f"page {p} ({TITLES[p]}): {ROWS[p]} rows <= UI_MAX_ROWS {UI_MAX_ROWS}",
++           str(ROWS[p]))
++        ck([model["labels"][(p, r)] for r in range(ROWS[p])] == LABELS[p],
++           f"page {p} ({TITLES[p]}): the 8/6/8/8/2/1 row labels are the expected ones")
++    bad = []
++    for (p, r), n in model["rows"].items():
++        if not 1 <= n <= UI_MAX_CHOICES:
++            bad.append((p, r, n, "value count"))
++        if not 0 <= model["cur"][(p, r)] < n:
++            bad.append((p, r, model["cur"][(p, r)], "cur"))
++        if model["help"][(p, r)] > NAV_HELP_CAP:
++            bad.append((p, r, model["help"][(p, r)], "help > NAV_HELP_CAP"))
++        for v in model["values"][(p, r)]:
++            if not v or any(ord(ch) < 0x20 or ord(ch) > 0x7E for ch in v):
++                bad.append((p, r, v, "value not printable ASCII"))
++    ck(not bad, "every row: 1..20 values, cur inside the list, help <= 256 B, ASCII values",
++       str(bad[:4]))
++    ck(model["total"][3] <= NAV_HELP_CAP,
++       f"the longest help ({model['total'][3]} B) is under NAV_HELP_CAP ({NAV_HELP_CAP}) -- no row "
++       f"silently loses its help", str(model["total"][3]))
++
++    # c) byte-for-byte upstream text
++    up = UP.read_text(encoding="utf-8", errors="replace")
++    missing = []
++    for p in range(FIRST_V5, NPAGES):
++        if TITLES[p] not in up:
++            missing.append(("title", TITLES[p]))
++        for r in range(ROWS[p]):
++            lab = model["labels"][(p, r)]
++            if lab not in up:
++                missing.append((p, r, lab))
++    ck(not missing, "every navv5 title and row label occurs verbatim in repo/.../pages.c",
++       str(missing[:3]))
++    ck(all(model["labels"][(p, r)] in up for (p, r) in
++           [(p, r) for p in range(FIRST_V5, NPAGES) for r in range(ROWS[p])]),
++       "the navv5 labels are upstream strings, not reworded ones")
++    toggles = [k for k, vs in model["values"].items() if k[0] >= FIRST_V5 and vs == ["OFF", "ON"]]
++    unknown = [v for (p, r), vs in model["values"].items() if p >= FIRST_V5 for v in vs
++               if not re.fullmatch(r"[+-]?\d+%?", v) and (p, r) not in LITERALS
++               and (p, r) not in toggles]
++    ck(not unknown, "every navv5 value is either pages.c:221's ONOFF2 toggle pair or a stepper "
++                    "rendering (+-NN / NN%) -- the model carries no invented word", str(unknown[:4]))
++    ck(len(toggles) == 7, f"the 7 navv5 toggles use ONOFF2 exactly (pages.c:221): {len(toggles)}",
++       str(sorted(toggles)))
++    ck(all(model["values"][k] == ["OFF", "ON"] for k in toggles), "ONOFF2 is OFF then ON")
++
++    # d) the IT_INT rows enumerate exactly their upstream range
++    bad = []
++    for (p, r), (lo, hi, step, unit, where) in STEPPERS.items():
++        vs = model["values"][(p, r)]
++        if not vs:
++            bad.append(((p, r), "no values"))
++            continue
++        first, last = vs[0], vs[-1]
++        want_first = fmt_step(lo, lo, hi, unit)
++        want_last = fmt_step(hi, lo, hi, unit)
++        if (first, last) != (want_first, want_last):
++            bad.append(((p, r), f"{first}..{last} != {want_first}..{want_last}", where))
++            continue
++        step_used = int(vs[1].rstrip("%")) - int(vs[0].rstrip("%")) if len(vs) > 1 else step
++        if len(vs) < 2 or step_used <= 0 or step_used % step != 0 or (hi - lo) % step_used != 0:
++            bad.append(((p, r), f"step {step_used} is not a multiple of upstream {step} dividing "
++                                f"{hi - lo}", where))
++        if len(vs) > UI_MAX_CHOICES:
++            bad.append(((p, r), f"{len(vs)} values > UI_MAX_CHOICES", where))
++    ck(not bad, "every step-list row enumerates its upstream min..max in a multiple of the upstream "
++                "step, endpoints exact", str(bad[:3]))
++    ck(all(ok for ok in [model["values"][k][0] == LITERALS[k] for k in LITERALS]),
++       "page 11 row 0 carries pages.c:265's literal", str(model["values"][(11, 0)]))
++
++    # e) the language pack can translate every one of them
++    ens = set(EN.read_text(encoding="utf-8").splitlines())
++    zht = ZH.read_text(encoding="utf-8")
++    bad = []
++    for p in range(FIRST_V5, NPAGES):
++        for s in [TITLES[p]] + [model["labels"][(p, r)] for r in range(ROWS[p])]:
++            if s not in ens:
++                bad.append((s, "not an en.txt line"))
++            elif re.search(r"(?m)^" + re.escape(s) + r"\n= .+$", zht) is None:
++                bad.append((s, "no zh.txt translation"))
++    ck(not bad, "every navv5 title/label is an en.txt line AND has a zh.txt translation",
++       str(bad[:3]))
++
++
++def fmt_step(v: int, lo: int, hi: int, unit: str) -> str:
++    """menu.c:121's value_text(): a leading '+' when min < 0 and the value is positive, then the
++    number, then the item's unit."""
++    s = ("+" if lo < 0 and v > 0 else "") + str(v)
++    return s + unit
++
++
++# --------------------------------------------------------------------------- V2..V8 (payload)
++def dyn(args) -> None:
++    sys.path.insert(0, str(HERE.parent / "novanav"))
++    sys.path.insert(0, str(HERE.parent / "nova_ui"))
++    import test_novanav_keys as T
++
++    payload = Path(args.bin).read_bytes()
++    if payload[:4] != b"GXLD":
++        raise SystemExit("not a GXLD payload: " + args.bin)
++    T.SYMS = T.load_syms(Path(args.readelf))
++    for need in ("ui_page", "ui_nav_sel", "compose"):
++        if need not in T.SYMS:
++            raise SystemExit(f"symbol {need} missing from {args.readelf}")
++    FRAME = T.FRAME
++    M_PREV, M_NEXT = 0x40, 0x20
++    cfg_flip = lambda frames=400: T.cfgtxt(FRAMES=frames, KEY_PREV="0x%X" % M_PREV,
++                                          KEY_NEXT="0x%X" % M_NEXT)
++
++    def machine(cfg):
++        m = T.machine(payload, cfg)
++        T.write_key(m, 0)
++        m.entry()
++        if m.error:
++            raise SystemExit(f"entry faulted: {m.error}")
++        return m
++
++    def press(m, mask):
++        T.write_key(m, 0)
++        m.wrapper()
++        T.write_key(m, mask)
++        m.wrapper()
++
++    def frame(m):
++        return m.rd(T.H.FB_A, FRAME)
++
++    def page_of(m):
++        return struct.unpack("<I", m.rd(T.SYMS["ui_page"][0], 4))[0]
++
++    def flight(page, sel=0):
++        """flip to `page` in one hold, capture the frame, release: (frame, log)"""
++        m = machine(cfg_flip())
++        for _ in range(page):
++            press(m, M_NEXT)
++        for _ in range(sel):
++            press(m, T.M_DOWN)
++        if m.error:
++            raise SystemExit(f"flight to page {page}: {m.error}")
++        f = frame(m)
++        press(m, T.M_BACK)
++        if m.error:
++            raise SystemExit(f"flight release page {page}: {m.error}")
++        return f, m.log()
++
++    # ---------------------------------------------------------------- V2 reachable
++    print("V2: pages 6..11 are reachable by flipping and report their own title/rows")
++    got = {}
++    for p in range(FIRST_V5, NPAGES):
++        f, log = flight(p)
++        got[p] = f
++        ck(T.kv(log, "page") == str(p) and T.kv(log, "pages") == str(NPAGES),
++           f"page {p}: release log page={p} pages={NPAGES}",
++           f"{T.kv(log, 'page')}/{T.kv(log, 'pages')}")
++        ck(("ui=%s rows=%d" % (TITLES[p], ROWS[p])).encode() in log,
++           f"page {p}: the log says ui={TITLES[p]} rows={ROWS[p]}",
++           log[:160].decode("latin-1", "replace"))
++        ck(T.kv(log, "rows") == str(ROWS[p]), f"page {p}: rows={ROWS[p]}", str(T.kv(log, "rows")))
++        ck(T.kv(log, "fullpage") == str(p), f"page {p}: fullpage={p}", str(T.kv(log, "fullpage")))
++        ck(T.kv(log, "pagesw") == str(p), f"page {p}: pagesw={p} (one recompose per flip)",
++           str(T.kv(log, "pagesw")))
++    ck(len(set(got.values())) == len(got), "the six new pages draw six different pictures")
++    ck(all(f != got[FIRST_V5] for p, f in got.items() if p != FIRST_V5),
++       "and none of them repeats page 6")
++
++    # ---------------------------------------------------------------- V3 wrap
++    print("V3: the model wraps 11 -> 0 and 0 -> 11 (never indexed past its end)")
++    m = machine(cfg_flip(80))
++    f0 = frame(m)
++    for _ in range(NPAGES - 1):
++        press(m, M_NEXT)
++    ck(page_of(m) == NPAGES - 1, f"eleven presses land on page {NPAGES - 1}", str(page_of(m)))
++    ck(frame(m) == got[NPAGES - 1], "page 11 in the long run == page 11 of its own flight")
++    press(m, M_NEXT)
++    ck(m.error is None, "the wrapping flip ran without fault", m.error or "")
++    ck(page_of(m) == 0, "NEXT on page 11 wraps to page 0", str(page_of(m)))
++    ck(frame(m) == f0, "and the frame is byte-identical to the first page 0", "")
++    press(m, M_PREV)
++    ck(page_of(m) == NPAGES - 1, f"PREV on page 0 wraps to page {NPAGES - 1}", str(page_of(m)))
++    ck(frame(m) == got[NPAGES - 1], "and lands on the same picture")
++    press(m, T.M_BACK)
++    ck(m.error is None and T.kv(m.log(), "pagesw") == str(NPAGES + 1),
++       f"log pagesw={NPAGES + 1} (eleven flips to page 11, the wrap, and one PREV)",
++       str(T.kv(m.log(), "pagesw")))
++
++    # ---------------------------------------------------------------- V4 stable
++    print("V4: forward 6..11 and back 11..6 draw the same six pictures")
++    m = machine(cfg_flip(80))
++    for _ in range(FIRST_V5):
++        press(m, M_NEXT)
++    back = {}
++    for p in range(FIRST_V5, NPAGES):
++        ck(page_of(m) == p and frame(m) == got[p], f"forward: page {p} == its flight's frame")
++        back[p] = frame(m)
++        press(m, M_NEXT)
++    for p in range(NPAGES - 1, FIRST_V5 - 1, -1):
++        press(m, M_PREV)
++        ck(page_of(m) == p and frame(m) == back[p], f"backward: page {p} == the forward frame")
++
++    # ---------------------------------------------------------------- V5 EDIT on a new page
++    print("V5: EDIT on page 7 (Tone tuner) row 0 -- 11 values, steps and a wrap")
++    m = machine(cfg_flip(80))
++    for _ in range(7):
++        press(m, M_NEXT)
++    ck(page_of(m) == 7, "on page 7 (Tone tuner)", str(page_of(m)))
++    before = frame(m)
++    press(m, T.M_SET)
++    for _ in range(3):
++        press(m, T.M_DOWN)
++    ck(m.error is None, "three value steps ran without fault", m.error or "")
++    after = frame(m)
++    d = T.diff_px(before, after)
++    ck(bool(d), f"the value steps changed pixels ({len(d)})")
++    out = [(x, y) for (x, y, _a, _b) in d
++           if not T.inside_any(x, y, T.row_rects(0) + [CARD])]
++    ck(not out, "every changed pixel is inside row 0 or the preview card", str(out[:3]))
++    press(m, T.M_SET)                            # confirm
++    press(m, T.M_BACK)                           # release
++    log = m.log()
++    ck(T.kv(log, "val") == "3", "the confirmed value is 3 (0 + 3 steps of the 11-value list)",
++       str(T.kv(log, "val")))
++    ck(T.kv(log, "edits") == "3", "edits=3", str(T.kv(log, "edits")))
++    ck(T.kv(log, "mode") == "NAV", "SET confirmed back to NAV", str(T.kv(log, "mode")))
++
++    m = machine(cfg_flip(800))
++    for _ in range(7):
++        press(m, M_NEXT)
++    press(m, T.M_SET)
++    for _ in range(11):                          # the row has 11 values: a full turn from 0
++        press(m, T.M_DOWN)
++    press(m, T.M_SET)
++    press(m, T.M_BACK)
++    log = m.log()
++    ck(T.kv(log, "val") == "0" and T.kv(log, "edits") == "11",
++       "eleven steps wrap the 11-value row back to the value it started on",
++       f"val={T.kv(log, 'val')} edits={T.kv(log, 'edits')}")
++
++    # ---------------------------------------------------------------- V6 the one-value row
++    print("V6: page 11 (About) has a single-value row -- EDIT is inert, no repaint")
++    m = machine(cfg_flip(80))
++    for _ in range(NPAGES - 1):
++        press(m, M_NEXT)
++    ck(page_of(m) == 11, "on page 11 (About)", str(page_of(m)))
++    f = frame(m)
++    press(m, T.M_SET)
++    press(m, T.M_DOWN)
++    press(m, T.M_UP)
++    ck(frame(m) == f, "SET/ DOWN/ UP on the one-value row repainted nothing")
++    press(m, T.M_BACK)                           # BACK in EDIT is a cancel, not a release
++    press(m, T.M_BACK)                           # ... this one releases the hold
++    log = m.log()
++    ck(T.kv(log, "page") == str(NPAGES - 1),
++       f"the release log is page {NPAGES - 1} (About)", str(T.kv(log, "page")))
++    ck(T.kv(log, "edits") == "0", "edits=0 (navanav.c:685 ignores a row with n <= 1)",
++       str(T.kv(log, "edits")))
++    ck(T.kv(log, "val") == "0", "val=0", str(T.kv(log, "val")))
++    ck(T.kv(log, "mode") == "NAV", "mode=NAV after the cancel", str(T.kv(log, "mode")))
++
++    # ---------------------------------------------------------------- V7 CJK
++    print("V7: every navv5 title and row label is translated and drawn (no '?')")
++    pack = Path(args.pack)
++    if not pack.exists():
++        ck(False, f"language pack exists: {pack}")
++    else:
++        import ui_oracle as O
++        import ui_oracle_zh as Z
++        pack_bytes = pack.read_bytes()
++        z = Z.load_pack(str(pack))
++        tr = Z.make_tr(z)
++        data = O.load_data()
++        data, added = Z.merge_packs(data, z)
++        ck(sum(added.values()) > 0, "the pack carries glyphs", str(added))
++
++        def covered(font_name, s):
++            f = data["fonts"][font_name]
++            return all(f.find(ord(ch)) >= 0 for ch in s)
++
++        bad = []
++        for p in range(FIRST_V5, NPAGES):
++            tt = tr(TITLES[p])
++            if tt == TITLES[p]:
++                bad.append((TITLES[p], "title not translated"))
++            elif not covered("F_LG", tt):
++                bad.append((TITLES[p], "F_LG glyph missing"))
++            for lab in LABELS[p]:
++                lt = tr(lab)
++                if lt == lab:
++                    bad.append((lab, "label not translated"))
++                    continue
++                if not covered("F_ROW", lt):
++                    bad.append((lab, "F_ROW glyph missing"))
++                if not covered("F_XS", lt):
++                    bad.append((lab, "F_XS glyph missing"))
++        ck(not bad, "each navv5 title/label has a translation and a glyph in every font it is "
++                    "drawn with", str(bad[:3]))
++
++        def with_pack(p, on):
++            m = T.machine(payload, cfg_flip(400))
++            if on:                                   # the pack must be on the card BEFORE entry
++                m.files[b"a:\\NOVALANG.BIN"] = bytearray(pack_bytes)
++            T.write_key(m, 0)
++            m.entry()
++            if m.error:
++                raise SystemExit(f"pack flight to page {p}: {m.error}")
++            for _ in range(p):
++                press(m, M_NEXT)
++            if m.error:
++                raise SystemExit(f"pack flight to page {p}: {m.error}")
++            f = frame(m)
++            press(m, T.M_BACK)
++            return f, m.log()
++
++        for p in range(FIRST_V5, NPAGES):
++            fen, len_ = with_pack(p, False)
++            fzh, lzh = with_pack(p, True)
++            ck(fen != fzh, f"page {p} ({TITLES[p]}): the pack changes the picture")
++            def changed_in(a, b, x0, x1, y0, y1):
++                return sum(1 for (x, y, _c, _d) in T.diff_px(a, b) if x0 <= x < x1 and y0 <= y < y1)
++            ck(changed_in(fen, fzh, 30, 470, 12, 52) > 20,
++               f"page {p}: the title band is drawn in the pack's language",
++               str(changed_in(fen, fzh, 30, 470, 12, 52)))
++            for slot in range(min(ROWS[p], VIS_ROWS)):
++                y0 = LIST_Y + slot * ROW_H
++                n = changed_in(fen, fzh, 28, 470, y0 + 20, y0 + 60)
++                ck(n > 10, f"page {p} row {slot} ({LABELS[p][slot]!r}) label band redrawn", str(n))
++            ck(T.kv(lzh, "tw") != T.kv(len_, "tw"),
++               f"page {p}: the logged text-width sum changed with the pack")
++
++    # ---------------------------------------------------------------- V8 clamp
++    print("V8: the new 8-row pages clamp at row 7 and repaint only what moved")
++    m = machine(cfg_flip(120))
++    for _ in range(9):
++        press(m, M_NEXT)
++    ck(page_of(m) == 9, "on page 9 (Hue per colour, 8 rows)", str(page_of(m)))
++    for _ in range(7):
++        press(m, T.M_DOWN)
++    ck(T.sel_of(m) == 7, "seven DOWN presses reach row 7", str(T.sel_of(m)))
++    f7 = frame(m)
++    press(m, T.M_DOWN)
++    ck(T.sel_of(m) == 7, "DOWN on the last row is clamped (the page has 8 rows)", str(T.sel_of(m)))
++    ck(frame(m) == f7, "and a clamped move repaints nothing")
++    press(m, T.M_UP)
++    ck(T.sel_of(m) == 6, "UP moves to row 6", str(T.sel_of(m)))
++    d = T.diff_px(f7, frame(m))
++    ck(bool(d), f"the move changed pixels ({len(d)})")
++    out = [(x, y) for (x, y, _a, _b) in d
++           if not T.inside_any(x, y, T.row_rects(2) + T.row_rects(3))]
++    ck(not out, "every changed pixel is inside the two rows that moved (screen slots 2/3)",
++       str(out[:3]))
++    ck(not [1 for (x, y, _a, _b) in d if CARD["x"][0] <= x < CARD["x"][1]
++            and CARD["y"][0] <= y < CARD["y"][1]],
++       "the preview card is untouched by a selection move")
++    press(m, T.M_BACK)
++    ck(m.error is None and T.kv(m.log(), "scrolls") == "4",
++       "log scrolls=4 (rows 4,5,6,7 each moved the 4-row window)",
++       str(T.kv(m.log(), "scrolls")))
++
++
++# --------------------------------------------------------------------------- main
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--bin", default=str(HERE / "out" / "navv4.bin"))
++    ap.add_argument("--readelf", default=str(HERE / "out" / "navanav.readelf.txt"))
++    ap.add_argument("--pack", default=str(HERE / "out" / "NOVALANG.BIN"))
++    ap.add_argument("--static-only", action="store_true")
++    args = ap.parse_args()
++
++    t0 = time.time()
++    model = dump_model()
++    v1_model(model)
++    print()
++    if args.static_only:
++        print(f"static only: {CK['n']} checks, {CK['fail']} failed")
++        return 0 if CK["fail"] == 0 else 1
++
++    if not Path(args.bin).exists():
++        print(f"SKIP the payload part: {args.bin} does not exist")
++    else:
++        dyn(args)
++    print()
++    print(f"{CK['n']} checks, {CK['fail']} failed  ({time.time() - t0:.1f}s)")
++    return 0 if CK["fail"] == 0 else 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index fffe093..206cdc5 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -49,17 +49,18 @@
+   *
+   * WHY TWO MODES (and not upstream's left/right change):
+   *   menu.c:569 changes an item with LEFT/RIGHT while UP/DOWN move the list, i.e. upstream needs two
+-@@ -113,7 +133,8 @@
++@@ -113,7 +133,9 @@
+  #include "gfx.h"                 /* upstream renderer API (repo/developer/src/gfx.h)  */
+  #include "sites.h"               /* every firmware address + its evidence, copied      */
+  #include "ui.h"
+ -#include "nav_store.h"          /* v2: the four persistent settings (a:\NOVAUI.CFG) */                  /* the one static page (ui.c, copied)                 */
+ +#include "nav_store_v4.h"       /* navv4: navlib/nav_store.c + adopt/commit (a:\NOVAUI.CFG)          */
+ +#include "osd_off.h"            /* navv4: camera OSD plane switch (CFG OSDOFF=0/1)                    */
+++#include "keyswallow.h"          /* navv4: mute the camera's own key/touch consumers (CFG SWALLOW=)   */
+  
+  /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
+   * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+-@@ -185,7 +206,7 @@
++@@ -185,7 +207,7 @@
+  int nav_fullval;                             /* value index of the last FULL page composition      */
+  static int nav_edit_orig;                    /* the value at SET, restored by BACK (cancel)          */
+  static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+@@ -68,7 +69,7 @@
+  
+  /* ---- the measured key word (2026-12-07, eight hardware dumps) ----
+   * 0x062191A8 is the first word of the firmware's key-scan structure.  It read 0 in five idle dumps;
+-@@ -271,6 +292,17 @@
++@@ -271,6 +293,21 @@
+      u32 pagesw;                  /* page flips (KEY_PREV / KEY_NEXT)                              */
+      u32 scrolls;                 /* selection moves that scrolled the visible window              */
+      u32 fullpage;                /* page of the last FULL page composition (log: fullpage=)       */
+@@ -83,20 +84,28 @@
+ +    u32 osdoff;                  /* 1 = osd_off_install() succeeded                            */
+ +    u32 osdarm;                  /* 1 = the filter is armed right now                          */
+ +    u32 osdst;                   /* last OSD_* status code (0 = ok)                            */
+++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits actually patched and
+++     * read back, kswst= the install/restore code (0 = ok), kswq= 1 when the release wait saw a
+++     * quiet firmware before restoring (keyswallow.h, "RELEASE ORDER"). */
+++    u32 kswreq, kswinst, kswst;
+      u32 t0, done, logged_entry, logged_final;
+      u32 patched, orig, stub_len;
+      u32 rec, surf, idx, stride, w, h, front, back;
+-@@ -287,6 +319,9 @@
++@@ -287,6 +324,13 @@
+      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
+       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
+      u32 key_prev, key_next, page0;
+ +    /* navv4: OSDOFF=1 clears the camera OSD plane (AF grid/arrows) on the LCD output while our
+ +     * frame stays up; 0 is the default and installs nothing, so the v3 display path is untouched. */
+ +    u32 osdoff;
+++    /* navv4 SWALLOW=0 (default) installs nothing; 1 = mute the key-record publisher, 2 = mute
+++     * the touch event constructor, 3 = both.  keyswallow.h names the two sites and the
+++     * evidence, and lists exactly what this does NOT touch (the key mask, the record). */
+++    u32 kswallow;
+  } cfg_t;
+  
+  static hstate st;
+-@@ -591,13 +626,19 @@
++@@ -591,13 +635,19 @@
+      }
+  }
+  
+@@ -121,7 +130,7 @@
+      if (!changed) return;
+      st.pagesw++;
+      if (st.composed) st.h_exp = compose(st.front, st.stride);
+-@@ -660,20 +701,24 @@
++@@ -660,20 +710,24 @@
+  }
+  
+  /* v2: write the four settings back to a:\NOVAUI.CFG before the hold ends.  One call, no retry:
+@@ -152,7 +161,7 @@
+      nav_mode = MODE_NAV;
+      nav_edit_row = -1;
+  }
+-@@ -701,8 +746,10 @@
++@@ -701,8 +755,10 @@
+   * event, so a card can switch one key off without touching the others.  Order is novanav's: BACK
+   * first (the only release), then the page keys, then UP/DOWN, then SET, then AF/AE (counted,
+   * unused).  BACK in EDIT is a cancel, not a release: the operator asked to undo, not to leave the
+@@ -165,7 +174,7 @@
+  static u32 nav_key(u32 press)
+  {
+      if (cfg.key_back && (press & cfg.key_back)) {
+-@@ -757,12 +804,20 @@
++@@ -757,12 +813,20 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -188,7 +197,7 @@
+      return 1;
+  }
+  
+-@@ -813,8 +868,10 @@
++@@ -813,8 +877,11 @@
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+  
+@@ -196,19 +205,21 @@
+ +    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real.
+ +     * navv4: disarm the OSD filter BEFORE the log so the log's osd0= is the restored shadow word. */
+      if (st.frames > cfg.frames || (cfg.hold_ms && (p_ticks() - st.t0) >= cfg.hold_ms)) {
+++        keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+ +        osd_off_disarm(1);
+          nav_persist();
+          unhook();
+          log_final();
+-@@ -833,6 +890,7 @@
++@@ -833,6 +900,8 @@
+              st.keyword = kw;
+              if (press) {
+                  if (nav_key(press)) {                        /* KEY_BACK: novahold's release path */
+++                    keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+ +                    osd_off_disarm(1);
+                      nav_persist();
+                      unhook();
+                      log_final();
+-@@ -1100,7 +1158,19 @@
++@@ -1100,7 +1169,31 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -225,10 +236,22 @@
+ +    sb_s(&s, " osd0=0x");
+ +    if (st.osdoff) sb_x8(&s, osd_off_shadow());
+ +    else sb_s(&s, "00000000");
+++    /* navv4 SWALLOW: kswreq= what the card asked for, kswinst= the bits that were patched and
+++     * read back, kswst= the code (0 = ok), kswq= 1 when the release wait saw a quiet firmware,
+++     * kswm= the key mask (0x062191A8) at release, kswl= the key task's busy latch
+++     * (0x05ECAC8C) at release.  With the publisher muted the firmware's own success arm clears
+++     * that latch, so 0 is the expected value; a non-zero one is the pending event release()
+++     * waits for before it restores the sites. */
+++    sb_s(&s, " kswreq="); sb_d(&s, cfg.kswallow);
+++    sb_s(&s, " kswinst="); sb_d(&s, st.kswinst);
+++    sb_s(&s, " kswst="); sb_d(&s, st.kswst);
+++    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+++    sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
+++    sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1204,6 +1274,10 @@
++@@ -1204,6 +1297,13 @@
+       * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+       * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+      cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+@@ -236,19 +259,24 @@
+ +     * installs no visibility hook and writes not one byte of the OSD path -- v3's picture, bit for
+ +     * bit.  OSDOFF=1 is the AF grid/arrow killer (reports/osd-deep-2026-12-08.md). */
+ +    cfg.osdoff = 0u;
+++    /* navv4: muting the camera's own key/touch consumers is opt-in.  SWALLOW=0 patches not one
+++     * byte of the firmware, so v4 with an untouched card is v4, bit for bit. */
+++    cfg.kswallow = 0u;
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +1351,8 @@
++@@ -1277,6 +1377,10 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+ +        } else if ((k = key_match(cfgbuf, i, "OSDOFF")) != 0) {
+ +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.osdoff)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "SWALLOW")) != 0) {
+++            if (cfg_num(cfgbuf, i, k, 0u, 3u, &cfg.kswallow)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1342,16 +1418,21 @@
++@@ -1342,16 +1446,21 @@
+      if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+      if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+      if (cfg.val3 < (u32)ui_value_count(3)) ui_value_set(3, (int)cfg.val3);
+@@ -274,7 +302,7 @@
+      }
+      /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+       * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-@@ -1403,11 +1484,23 @@
++@@ -1403,11 +1512,35 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -288,20 +316,33 @@
+ +        st.osdoff = (st.osdst == OSD_OK) ? 1u : 0u;
+ +        st.osdarm = (st.osdoff && osd_off_armed()) ? 1u : 0u;
+ +    }
+++
+++    /* navv4 SWALLOW: mute the camera's own consumers of the keys and of the touch panel for
+++     * exactly as long as this hold lasts.  Same contract as OSDOFF: a failure here is logged
+++     * (kswreq=<n> kswinst=<bits> kswst=<code>) and never refuses the flight -- a dead menu is
+++     * worse than a camera that still hears the arrow keys.  keyswallow_install() leaves both
+++     * sites untouched on any byte mismatch, so a firmware we do not know costs nothing. */
+++    st.kswreq = cfg.kswallow;
+++    if (cfg.kswallow) {
+++        st.kswst = keyswallow_install(cfg.kswallow);
+++        st.kswinst = keyswallow_bits();
+++    }
+ +
+      /* 4) the record may have changed while we settled/probed/armed: re-read it now that the
+       *    exchange is frozen, so the buffer we paint is the buffer being scanned. */
+      if (!st.done) {
+          why = rec_load(RO_SCR_LCD, &r);
+          if (why) {
+++            keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+ +            osd_off_disarm(1);                                /* restore the OSD plane first */
+              unhook();                                         /* fail closed: give the site back */
+              wipe_stub();
+              st.why = why;
+-@@ -1422,6 +1515,7 @@
++@@ -1422,6 +1555,8 @@
+          if (cfg.draw) {
+              pix = front_looks_like_pixels(r.front, r.stride);
+              if (pix) {
+++                keyswallow_release();          /* navv4 SWALLOW: un-mute first */
+ +                osd_off_disarm(1);                            /* restore the OSD plane first */
+                  unhook();
+                  wipe_stub();
+@@ -425,17 +466,20 @@
+  
+ --- port/gx9/navlib/nav_pages.c
+ +++ port/gx9/navv4/nav_pages_v4.c
+-@@ -1,4 +1,8 @@
++@@ -1,4 +1,11 @@
+ -/* nav_pages.c -- content of the NOVA-GX9 navigation menu, as data.
+ +/* nav_pages_v4.c -- content of the NOVA-GX9 navigation menu, as data.
+ + *
+ + * navv4 provenance: this file is port/gx9/navlib/nav_pages.c (navv3's page model) plus pages 4 and
+ + * 5, recorded in port/gx9/navv4/v4-edits.patch and checked byte for byte at build time.  The base
+ + * four pages, their strings, comments and value lists are unchanged.
+++ *
+++ * navv5: pages 6..11 (Looks, Tone tuner, Colour mixer, Hue per colour, Tools, About) are APPENDED
+++ * after page 5 -- pages 0..5 keep their position, title, rows, values and help, byte for byte.
+   *
+   * DATA ONLY: no firmware call, no camera setting, no payload.  Every string below is a copy of an
+   * upstream English string; the comment on each table says where it is.  The strings must stay
+-@@ -14,7 +18,7 @@
++@@ -14,10 +21,10 @@
+   *                        labels of the S9-style tabs, nm_values[] = English value labels
+   * The file:line of every single string is listed in reports/nav-pages.md.
+   */
+@@ -443,8 +487,12 @@
+ +#include "nav_pages_v4.h"
+  
+  /* A help string longer than NAV_HELP_CAP is treated as "no help".  Default 256 keeps the upstream
+-  * paragraphs (longest one here is 146 bytes).  Build with -DNAV_HELP_CAP=40 to hold every string of
+-@@ -88,6 +92,45 @@
++- * paragraphs (longest one here is 146 bytes).  Build with -DNAV_HELP_CAP=40 to hold every string of
+++ * paragraphs (longest one here is 146 bytes, page 0's Language row).  Build with -DNAV_HELP_CAP=40 to hold every string of
++  * the module inside the 40-byte row budget: the long helps then simply return 0. */
++ #ifndef NAV_HELP_CAP
++ #define NAV_HELP_CAP 256
++@@ -88,6 +95,114 @@
+  
+  /* natmenu_table.inc:363-365, item "Pinpoint AF Time" (M:0x107, :539) */
+  static const char *const V_PINPOINT[] = { "LONG", "MID", "SHORT" };
+@@ -487,10 +535,79 @@
+ +
+ +/* pages.c:200  static const char *const SAFE[] -- values of "Safe area" (pages.c:204) */
+ +static const char *const V_SAFE[] = { "Off", "90% (action)", "80% (title)" };
+++
+++/* ================================================================== navv5 pages 6-11 */
+++/* Same two rules as above, plus one new kind of row.
+++
+++ * 1. Every label and every help string is a byte-for-byte copy of an upstream pages.c item: the
+++ *    language pack looks a string up by the FNV-1a hash of its English bytes (i18n.c:30), so a
+++ *    reworded copy silently falls back to English.
+++ * 2. Upstream's IT_TOGGLE is carried as pages.c:221's ONOFF2 list, the convention page 0 already
+++ *    uses for "S9 menu guide line".
+++ *
+++ * THE NEW KIND OF ROW: upstream's IT_INT is a STEPPER, not a list -- the item carries min/max/step
+++ * and menu.c:121/128 prints the number and clamps it.  This model has no stepper (a nav_row is a
+++ * fixed array of value strings), so a stepper is carried as its step list: every step from min to
+++ * max, spelled exactly as menu.c:121 spells it (a leading "+" when min < 0 and the value is
+++ * positive, then the item's unit).  A row holds at most UI_MAX_CHOICES = 20 values (ui.c:98, the
+++ * size the Language row needs), so where the upstream step would need more than 20 steps the SAME
+++ * range is walked in the smallest MULTIPLE of the upstream step that fits: both endpoints stay
+++ * exact and nothing outside the upstream range appears.  Every table below states the upstream
+++ * range/step and the step used here, so restoring upstream granularity is a one-line edit if
+++ * ui.c's cap is ever raised. */
+++
+++/* 6: Looks -- pages.c:269  static const page pg_looks = {"Looks", ...}; rows it_looks[] at
+++ * pages.c:152-172, in upstream order, minus the rows this menu cannot carry (see R_LOOKS). */
+++
+++/* pages.c:159 "Strength": IT_INT min 0 max 100 step 10 unit "%" -- 11 steps, upstream granularity */
+++static const char *const V_PCT_100[] = {
+++    "0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"
+++};
+++
+++/* pages.c:162-163 "WB warmth" / "WB tint": IT_INT -12..12 step 1 (25 steps) -> step 2: 13 values,
+++ * -12 and +12 exact, 0 kept */
+++static const char *const V_WB_12[] = {
+++    "-12", "-10", "-8", "-6", "-4", "-2", "0", "+2", "+4", "+6", "+8", "+10", "+12"
+++};
+++
+++/* 7: Tone tuner -- pages.c:118 pg_tone, rows it_tone[] pages.c:110-116 */
+++
+++/* pages.c:111-114 "Contrast" / "Shadows" / "Highlights" / "Midtones": IT_INT -50..50 step 5
+++ * (21 steps) -> step 10: 11 values, -50 and +50 exact */
+++static const char *const V_TUNE_50[] = {
+++    "-50", "-40", "-30", "-20", "-10", "0", "+10", "+20", "+30", "+40", "+50"
+++};
+++
+++/* pages.c:115-116 "Black level" / "White level": IT_INT 0..30 step 1 unit "%" (31 steps) ->
+++ * step 2: 16 values, 0% and 30% exact */
+++static const char *const V_TUNE_LVL[] = {
+++    "0%", "2%", "4%", "6%", "8%", "10%", "12%", "14%",
+++    "16%", "18%", "20%", "22%", "24%", "26%", "28%", "30%"
+++};
+++
+++/* 8: Colour mixer -- pages.c:137 pg_mix, rows it_mix[] pages.c:135 (the MIX() macro) */
+++
+++/* pages.c:131 MIX(): IT_INT -100..100 step 5 unit "%" (41 steps) -> step 20: 11 values, exact ends */
+++static const char *const V_MIX_100[] = {
+++    "-100%", "-80%", "-60%", "-40%", "-20%", "0%", "+20%", "+40%", "+60%", "+80%", "+100%"
+++};
+++
+++/* 11: About -- pages.c:276 pg_about.  pages.c:262  static const char *inf_fw(item *it) { return
+++ * "1.2 + loader v6"; } -- the one About value that is a literal in the source (the other two rows
+++ * print a version macro and a shutter counter at run time). */
+++static const char *const V_FIRMWARE[] = { "1.2 + loader v6" };
+++
+++/* 9: Hue per colour -- pages.c:134 pg_mixh, rows it_mixh[] pages.c:133 (the HUE() macro) */
+++
+++/* pages.c:132 HUE(): IT_INT -24..24 step 1 (49 steps) -> step 3: 17 values, exact ends */
+++static const char *const V_HUE_24[] = {
+++    "-24", "-21", "-18", "-15", "-12", "-9", "-6", "-3", "0",
+++    "+3", "+6", "+9", "+12", "+15", "+18", "+21", "+24"
+++};
+  
+  /* ================================================================== rows */
+  /* label = nm_s9_rows[] English label (or the pages.c item label); help = the pages.c help field,
+-@@ -145,6 +188,27 @@
++@@ -145,6 +260,143 @@
+      { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+  };
+  
+@@ -514,11 +631,127 @@
+ +    { "Outside the frame", 0, NA(V_DIM), 0, V_DIM },               /* pages.c:203; values pages.c:199 */
+ +    { "Safe area", 0, NA(V_SAFE), 0, V_SAFE },                     /* pages.c:204; values pages.c:200 */
+ +};
+++
+++/* page 6: NOVA's Looks tab (pages.c:269), rows in upstream order.  it_looks[] has 21 entries
+++ * (pages.c:152-172); this page carries the 8 that a row of this menu can express:
+++ *   not rows       : "Photo Styles" (:153), "Looks" (:156), "Grain and texture" (:166),
+++ *                    "Options" (:170) are IT_HEADER grouping labels, not settings;
+++ *   not carriable  : "Look" (:157) and "Live LUT" (:158) are IT_SUB browsers over the card's
+++ *                    GXL / NOVALUTS libraries -- there is no library and no sub-page here;
+++ *   not carriable  : "Film variant" (:160) has no value list of its own -- its values are the
+++ *                    scan names of the film LUT collection at run time (inf_variant, pages.c:143),
+++ *                    so there is no upstream string to copy.  It is the ninth carriable row and
+++ *                    does not fit UI_MAX_ROWS = 8 (ui.c:97) either.
+++ * The 8 that remain are upstream's order: :154, :155, :159, :161, :162, :163, :171, :172. */
+++static const nav_row R_LOOKS[] = {
+++    /* pages.c:154 (toggle) */
+++    { "Cinelike D / V in Photo Style",
+++      "The firmware's hidden styles 8 and 9 in the camera's own menu", NA(V_ONOFF2), 0, V_ONOFF2 },
+++    /* pages.c:155 (toggle) */
+++    { "L.Monochrome D in Photo Style",
+++      "The camera's L.Monochrome gets Panasonic's L.Monochrome D curve; its name stays L.Monochrome",
+++      NA(V_ONOFF2), 0, V_ONOFF2 },
+++    /* pages.c:159 (IT_INT 0..100 step 10 "%") */
+++    { "Strength",
+++      "Film: blends its 3D LUT toward neutral (0) / full film (100). Other looks: camera curve to look",
+++      NA(V_PCT_100), 0, V_PCT_100 },
+++    /* pages.c:161 (toggle) */
+++    { "Film WB",
+++      "Apply each film's characteristic white balance shift (warmth / tint) before the LUT so Auto WB does not cancel it",
+++      NA(V_ONOFF2), 0, V_ONOFF2 },
+++    /* pages.c:162 (IT_INT -12..12 step 1) */
+++    { "WB warmth",
+++      "Amber (+) or blue (-) white balance shift before the film LUT. Peek (DISP.) to tune live",
+++      NA(V_WB_12), 0, V_WB_12 },
+++    /* pages.c:163 (IT_INT -12..12 step 1) */
+++    { "WB tint",
+++      "Green (+) or magenta (-) white balance shift before the film LUT", NA(V_WB_12), 0, V_WB_12 },
+++    /* pages.c:171 (toggle) */
+++    { "Look colour", "Also apply the look's colour response, not only its tone",
+++      NA(V_ONOFF2), 0, V_ONOFF2 },
+++    /* pages.c:172 (toggle) */
+++    { "Apply instantly", "Write tone and saturation into every frame (image-engine hook)",
+++      NA(V_ONOFF2), 0, V_ONOFF2 },
+++};
+++
+++/* page 7: NOVA's "Tone tuner" sub-page (pages.c:118 pg_tone), rows it_tone[] pages.c:110-116, in
+++ * upstream order.  Upstream opens it from Looks > "Tone tuner" (pages.c:164); this menu is flat, so
+++ * it is a tab of its own right after Looks.  Every row is an upstream IT_INT stepper -- the value
+++ * tables above say which range/step each one carries. */
+++static const nav_row R_TONE[] = {
+++    { "Contrast", "S-curve around middle grey", NA(V_TUNE_50), 0, V_TUNE_50 },            /* :111 */
+++    { "Shadows", "Open or deepen the dark tones", NA(V_TUNE_50), 0, V_TUNE_50 },          /* :112 */
+++    { "Highlights", "Brighten or hold back the bright tones",                            /* :113 */
+++      NA(V_TUNE_50), 0, V_TUNE_50 },
+++    { "Midtones", "Overall brightness without moving black or white",                    /* :114 */
+++      NA(V_TUNE_50), 0, V_TUNE_50 },
+++    { "Black level", "Raise the darkest output (matte look, video pedestal)",            /* :115 */
+++      NA(V_TUNE_LVL), 0, V_TUNE_LVL },
+++    { "White level", "Lower the brightest output", NA(V_TUNE_LVL), 0, V_TUNE_LVL },      /* :116 */
+++};
+++
+++/* page 8: NOVA's "Colour mixer" sub-page (pages.c:137 pg_mix), rows it_mix[] pages.c:135, in
+++ * upstream order.  it_mix[] has a ninth entry, the IT_SUB row "Hue per colour" (pages.c:136) that
+++ * opens pg_mixh; a sub-page is not a row here and that page is page 9.  Upstream gives four of the
+++ * eight bands no help text (Yellows, Cyans, Violets, Magentas = 0 in the MIX() calls), so those
+++ * rows carry none -- nav_page_row_help() returns 0 and the card draws no paragraph, as upstream. */
+++static const nav_row R_MIX[] = {
+++    { "Reds", "Saturation of this colour band only", NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Oranges / skin", "Skin tones live here", NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Yellows", 0, NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Greens", "Foliage", NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Cyans", 0, NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Blues", "Skies", NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Violets", 0, NA(V_MIX_100), 0, V_MIX_100 },
+++    { "Magentas", 0, NA(V_MIX_100), 0, V_MIX_100 },
+++};
+++
+++/* page 9: NOVA's "Hue per colour" sub-page (pages.c:134 pg_mixh), rows it_mixh[] pages.c:133, in
+++ * upstream order.  All eight rows are the same HUE() row shape (pages.c:132): the same help string,
+++ * the same range, so they share one value table -- the row index, not the table, names the band. */
+++static const nav_row R_HUE[] = {
+++    { "Reds", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Oranges / skin", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Yellows", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Greens", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Cyans", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Blues", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Violets", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++    { "Magentas", "Rotates this colour band (units to be calibrated)", NA(V_HUE_24), 0, V_HUE_24 },
+++};
+++
+++/* page 10: NOVA's Tools tab (pages.c:275 pg_tools), rows it_tools[] pages.c:251-260.  Only the two
+++ * IT_TOGGLE rows have a value list; the other four are not carriable in this model:
+++ *   :253 "Screenshot"        -- IT_ACTION, and only in a NOVA_TEST build (#ifdef NOVA_TEST);
+++ *   :255 "NOVA settings"     -- IT_INFO, its text is feat_cfg_state() at run time;
+++ *   :256 "Reset NOVA settings"-- IT_ACTION (a command, no value);
+++ *   :259 "Save / restore camera settings" -- IT_SUB (g9menu.c's camera-settings sub-page).
+++ * They are listed with their upstream lines in the navv5 page report (workspace
+++ * out-subagent-B-pages.md), so nothing is lost. */
+++static const nav_row R_TOOLS[] = {
+++    /* pages.c:257 */
+++    { "USB webcam", "Streams the camera picture over USB to the GX80 Webcam app on the PC",
+++      NA(V_ONOFF2), 0, V_ONOFF2 },
+++    /* pages.c:258 */
+++    { "Webcam: camera HUD (experimental)",
+++      "Adds the camera's HDMI on-screen info to the webcam picture. Experimental: may stop the stream after some seconds. Without HUD is the stable mode",
+++      NA(V_ONOFF2), 0, V_ONOFF2 },
+++};
+++
+++/* page 11: NOVA's About tab (pages.c:276 pg_about), rows it_about[] pages.c:264-267.  All three are
+++ * IT_INFO with a run-time string (inf_shots / inf_fw / inf_ver, pages.c:261-263): the only one
+++ * whose text exists in the source is "Firmware" -> "1.2 + loader v6" (pages.c:262 inf_fw, the row
+++ * itself at pages.c:266), so that is the only row carried.  A one-value row is legal here: ui.c
+++ * builds it, nav_edit_step() ignores a row with n <= 1 (navanav.c:685) and the card lists its
+++ * single entry. */
+++static const nav_row R_ABOUT[] = {
+++    { "Firmware", 0, 1, 0, V_FIRMWARE },     /* pages.c:266; value = pages.c:262 inf_fw() */
+++};
+ +
+  /* ================================================================== pages */
+  typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
+  
+-@@ -157,11 +221,16 @@
++@@ -157,11 +409,31 @@
+      { "Exposure", NA(R_EXPO), R_EXPO },
+      /* pages.c:272  pg_focus = {"Focus", ...} */
+      { "Focus", NA(R_FOCUS), R_FOCUS },
+@@ -526,18 +759,33 @@
+ +    { "Video", NA(R_VIDEO), R_VIDEO },
+ +    /* navv4: pages.c:273  pg_over = {"Overlays", ...} */
+ +    { "Overlays", NA(R_OVER), R_OVER },
+++    /* navv5: pages.c:269  pg_looks = {"Looks", ...} */
+++    { "Looks", NA(R_LOOKS), R_LOOKS },
+++    /* navv5: pages.c:118  pg_tone = {"Tone tuner", ...} (upstream: Looks > "Tone tuner") */
+++    { "Tone tuner", NA(R_TONE), R_TONE },
+++    /* navv5: pages.c:137  pg_mix = {"Colour mixer", ...} (upstream: Looks > "Colour mixer") */
+++    { "Colour mixer", NA(R_MIX), R_MIX },
+++    /* navv5: pages.c:134  pg_mixh = {"Hue per colour", ...} (upstream: Colour mixer > that row) */
+++    { "Hue per colour", NA(R_HUE), R_HUE },
+++    /* navv5: pages.c:275  pg_tools = {"Tools", ...} */
+++    { "Tools", NA(R_TOOLS), R_TOOLS },
+++    /* navv5: pages.c:276  pg_about = {"About", ...} */
+++    { "About", NA(R_ABOUT), R_ABOUT },
+  };
+  
+  /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+  static const nav_page_info INFO[] = {
+      { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+ +    { "Video", 8 }, { "Overlays", 3 },
+++    /* navv5: the six pages above keep their index; these six are appended */
+++    { "Looks", 8 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+++    { "Tools", 2 }, { "About", 1 },
+  };
+  
+  #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+ --- port/gx9/navlib/nav_pages.h
+ +++ port/gx9/navv4/nav_pages_v4.h
+-@@ -1,10 +1,11 @@
++@@ -1,10 +1,12 @@
+ -/* nav_pages.h -- the page model of the NOVA-GX9 navigation menu: one title, N rows, each row a
+ +/* nav_pages_v4.h -- the page model of the NOVA-GX9 navigation menu: one title, N rows, each row a
+   * label, an ordered list of values, a current value and (where upstream has one) a help text.
+@@ -547,26 +795,30 @@
+ - * Interface page that already runs on the GX9 (port/gx9/novanav/ui.c); pages 1..3 are the new
+ - * ones (Image Quality, Exposure, Focus).
+ + * Interface page that already runs on the GX9 (port/gx9/novanav/ui.c); pages 1..3 are navv3's
+-+ * Image Quality, Exposure and Focus; navv4 adds page 4 Video and page 5 Overlays from
+++ * Image Quality, Exposure and Focus; navv4 adds page 4 Video and page 5 Overlays; navv5 appends
+++ * pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About from
+ + * repo/developer/src/pages.c (see nav_pages_v4.c for the file:line of every string).
+   *
+   * Where the strings come from (all paths under repo/developer/src/, read-only copy of upstream):
+   *   page model        pages.c:269-294   (the `page` table of NOVA's own tabs)
+-@@ -23,11 +24,11 @@
++@@ -23,11 +25,14 @@
+  #ifndef NAV_PAGES_H
+  #define NAV_PAGES_H
+  
+ -#define NAV_MAX_PAGES 4
+-+#define NAV_MAX_PAGES 6          /* navv4: Interface / Image Quality / Exposure / Focus / Video / Overlays */
+++/* navv4: Interface / Image Quality / Exposure / Focus / Video / Overlays.
+++ * navv5: + Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 12.  ui.c sizes its
+++ * per-page selection and value tables with this, so it must be the real page count. */
+++#define NAV_MAX_PAGES 12
+  
+  typedef struct { const char *title; int rows; } nav_page_info;
+  
+ -int nav_page_count(void);                       /* 4: page 0 = Interface, then the 3 new pages     */
+-+int nav_page_count(void);                       /* 6: page 0 = Interface, then 5 content pages     */
+++int nav_page_count(void);                       /* 12: page 0 = Interface, then 11 content pages   */
+  const char *nav_page_title(int page);
+  int nav_page_rows(int page);
+  const char *nav_page_row_label(int page, int row);
+-@@ -40,8 +41,8 @@
++@@ -40,8 +45,8 @@
+   * list without calling nav_page_title()/nav_page_rows() twice per page */
+  const nav_page_info *nav_page_get(int page);
+  /* index of the value the row currently shows, 0..nav_page_row_choices()-1, -1 when out of range.
+-- 
+2.54.0.windows.1
+

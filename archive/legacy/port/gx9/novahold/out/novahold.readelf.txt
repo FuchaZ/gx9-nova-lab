@@ -1,0 +1,369 @@
+There are 9 section headers, starting at offset 0x30450:
+
+Section Headers:
+  [Nr] Name              Type            Address  Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            00000000 000000 000000 00      0   0  0
+  [ 1] .hdr              PROGBITS        00a13000 003000 000008 00   A  0   0  1
+  [ 2] .text             PROGBITS        00a13008 003008 02b0d8 00 AXMS  0   0  4
+  [ 3] .got              PROGBITS        00a3e0e0 02e0e0 000044 00  WA  0   0  4
+  [ 4] .data             PROGBITS        00a3e4c0 02e4c0 000384 00  WA  0   0  4
+  [ 5] .bss              NOBITS          00a3e844 02e844 022905 00  WA  0   0  4
+  [ 6] .symtab           SYMTAB          00000000 02e844 001430 10      8 275  4
+  [ 7] .shstrtab         STRTAB          00000000 02fc74 000036 00      0   0  1
+  [ 8] .strtab           STRTAB          00000000 02fcaa 0007a6 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  R (retain), y (purecode), p (processor specific)
+
+Elf file type is EXEC (Executable file)
+Entry point 0xa13009
+There are 7 program headers, starting at offset 52
+
+Program Headers:
+  Type           Offset   VirtAddr   PhysAddr   FileSiz MemSiz  Flg Align
+  PHDR           0x000034 0x00a10034 0x00a10034 0x000e0 0x000e0 R   0x4
+  LOAD           0x000000 0x00a10000 0x00a10000 0x03008 0x03008 R   0x10000
+  LOAD           0x003008 0x00a13008 0x00a13008 0x2b0d8 0x2b0d8 R E 0x10000
+  LOAD           0x02e0e0 0x00a3e0e0 0x00a3e0e0 0x00044 0x00044 RW  0x10000
+  LOAD           0x02e4c0 0x00a3e4c0 0x00a3e124 0x00384 0x22c89 RW  0x10000
+  GNU_RELRO      0x02e0e0 0x00a3e0e0 0x00a3e0e0 0x00044 0x00044 R   0x1
+  GNU_STACK      0x000000 0x00000000 0x00000000 0x00000 0x00000 RW  0x0
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     
+   01     .hdr 
+   02     .text 
+   03     .got 
+   04     .data .bss 
+   05     .got 
+   06     
+   None   .symtab .shstrtab .strtab 
+
+Symbol table '.symtab' contains 323 entries:
+   Num:    Value  Size Type    Bind   Vis       Ndx Name
+     0: 00000000     0 NOTYPE  LOCAL  DEFAULT   UND 
+     1: 00000000     0 FILE    LOCAL  DEFAULT   ABS novahold.c
+     2: 00a13800     0 NOTYPE  LOCAL  DEFAULT     2 $t
+     3: 00a13975    60 FUNC    LOCAL  DEFAULT     2 rec_find
+     4: 00a139b1   100 FUNC    LOCAL  DEFAULT     2 unhook
+     5: 00a13a15     6 FUNC    LOCAL  DEFAULT     2 log_final
+     6: 00a13a1d   108 FUNC    LOCAL  DEFAULT     2 hash_fb_band
+     7: 00a13a89   204 FUNC    LOCAL  DEFAULT     2 compose_band
+     8: 00a13b55    56 FUNC    LOCAL  DEFAULT     2 compose
+     9: 00a1396c     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    10: 00a3e844   216 OBJECT  LOCAL  DEFAULT     5 st
+    11: 00a3e91c    60 OBJECT  LOCAL  DEFAULT     5 cfg
+    12: 00a13974     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    13: 00a13c75   342 FUNC    LOCAL  DEFAULT     2 rec_load
+    14: 00a139b0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    15: 00a142a9    22 FUNC    LOCAL  DEFAULT     2 mem_copy
+    16: 00a13a10     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    17: 00a13a14     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    18: 00a14305  1684 FUNC    LOCAL  DEFAULT     2 log_emit
+    19: 00a13a1c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    20: 00a142bf    10 FUNC    LOCAL  DEFAULT     2 plat_dcache_clean_inv
+    21: 00a13a84     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    22: 00a13a88     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    23: 00a142c9    48 FUNC    LOCAL  DEFAULT     2 scene
+    24: 00a142f9     2 FUNC    LOCAL  DEFAULT     2 hash_band0
+    25: 00a142fb    10 FUNC    LOCAL  DEFAULT     2 plat_flush
+    26: 00a13b48     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    27: 00a3e958 138240 OBJECT LOCAL  DEFAULT     5 band_buf
+    28: 00a13b54     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    29: 00a13b88     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    30: 00a13008     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    31: 00a13b8d   144 FUNC    LOCAL  DEFAULT     2 init_mem
+    32: 00a13c1d    88 FUNC    LOCAL  DEFAULT     2 cfg_load
+    33: 00a13dd1   312 FUNC    LOCAL  DEFAULT     2 probe_run
+    34: 00a13f09   728 FUNC    LOCAL  DEFAULT     2 install
+    35: 00a13dcb     6 FUNC    LOCAL  DEFAULT     2 log_entry
+    36: 00a141e1    50 FUNC    LOCAL  DEFAULT     2 wipe_stub
+    37: 00a14213   150 FUNC    LOCAL  DEFAULT     2 front_looks_like_pixels
+    38: 00a13180     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    39: 00a13b8c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    40: 00a13c08     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    41: 00a13c1c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    42: 00a14a69    68 FUNC    LOCAL  DEFAULT     2 cfg_default
+    43: 00a14aad   524 FUNC    LOCAL  DEFAULT     2 cfg_parse
+    44: 00a13c60     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    45: 00a60f10   512 OBJECT  LOCAL  DEFAULT     5 cfgbuf
+    46: 00a13c74     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    47: 00a13dca     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    48: 00a13dd0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    49: 00a14de1   104 FUNC    LOCAL  DEFAULT     2 plane_read
+    50: 00a13ef4     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    51: 00a60e54   188 OBJECT  LOCAL  DEFAULT     5 pr
+    52: 00a168c8    16 OBJECT  LOCAL  DEFAULT     2 surv_row
+    53: 00a168b8    16 OBJECT  LOCAL  DEFAULT     2 surv_col
+    54: 00a3e4c0    72 OBJECT  LOCAL  DEFAULT     4 SITES
+    55: 00a13f08     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    56: 00a14e49   108 FUNC    LOCAL  DEFAULT     2 slot_is_our_stub
+    57: 00a14eb5    22 FUNC    LOCAL  DEFAULT     2 ro_u32
+    58: 00a14ecb    18 FUNC    LOCAL  DEFAULT     2 enc_bw
+    59: 00a14edd   114 FUNC    LOCAL  DEFAULT     2 dec_bw
+    60: 00a141d0     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    61: 00a141e0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    62: 00a14212     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    63: 00a142a8     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    64: 00a142be     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    65: 00a142c8     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    66: 00a142f4     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    67: 00a142f8     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    68: 00a142fa     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    69: 00a14304     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    70: 00a14999    44 FUNC    LOCAL  DEFAULT     2 sb_s
+    71: 00a149c5    60 FUNC    LOCAL  DEFAULT     2 sb_x8
+    72: 00a14a01   104 FUNC    LOCAL  DEFAULT     2 sb_d
+    73: 00a14638     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    74: 00a60558  2300 OBJECT  LOCAL  DEFAULT     5 log_emit.log
+    75: 00a146a8     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    76: 00a148e8     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    77: 00a16e18     8 OBJECT  LOCAL  DEFAULT     2 MEASURED_FB
+    78: 00a14998     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    79: 00a149c4     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    80: 00a149fc     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    81: 00a16958    17 OBJECT  LOCAL  DEFAULT     2 sb_x8.hx
+    82: 00a14a00     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    83: 00a14a68     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    84: 00a14aa8     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    85: 00a14aac     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    86: 00a14af4     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    87: 00a14b18     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    88: 00a14cb9    52 FUNC    LOCAL  DEFAULT     2 key_match
+    89: 00a14ced    80 FUNC    LOCAL  DEFAULT     2 cfg_num
+    90: 00a14c7c     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    91: 00a14cb8     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    92: 00a14d3d    12 FUNC    LOCAL  DEFAULT     2 c_upper
+    93: 00a14ce8     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    94: 00a14cec     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    95: 00a14d49   152 FUNC    LOCAL  DEFAULT     2 parse_u32
+    96: 00a14d38     0 NOTYPE  LOCAL  DEFAULT     2 $d
+    97: 00a14d3c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    98: 00a14d48     0 NOTYPE  LOCAL  DEFAULT     2 $t
+    99: 00a14ddc     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   100: 00a14de0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   101: 00a14e44     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   102: 00a14e48     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   103: 00a14eac     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   104: 00a14eb4     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   105: 00a14eca     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   106: 00a14edc     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   107: 00000000     0 FILE    LOCAL  DEFAULT   ABS ui.c
+   108: 00a14f4e     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   109: 00a14f52     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   110: 00a14f58     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   111: 00a14f60     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   112: 00a14f64     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   113: 00a14fa5   156 FUNC    LOCAL  DEFAULT     2 top_bar
+   114: 00a15041   212 FUNC    LOCAL  DEFAULT     2 row
+   115: 00a15115   308 FUNC    LOCAL  DEFAULT     2 preview
+   116: 00a15249   248 FUNC    LOCAL  DEFAULT     2 hints
+   117: 00a14fa4     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   118: 00a15028     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   119: 00a15040     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   120: 00a15369    56 FUNC    LOCAL  DEFAULT     2 value_of
+   121: 00a153a1    62 FUNC    LOCAL  DEFAULT     2 chev
+   122: 00a15108     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   123: 00a3e5f0   208 OBJECT  LOCAL  DEFAULT     4 it_iface
+   124: 00a15114     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   125: 00a153e1   480 FUNC    LOCAL  DEFAULT     2 wrap_c
+   126: 00a155c1    88 FUNC    LOCAL  DEFAULT     2 caption
+   127: 00a15238     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   128: 00a15248     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   129: 00a15619    84 FUNC    LOCAL  DEFAULT     2 keycap_w
+   130: 00a15330     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   131: 00a3e738    20 OBJECT  LOCAL  DEFAULT     4 hints.K
+   132: 00a3e74c    20 OBJECT  LOCAL  DEFAULT     4 hints.L
+   133: 00a15340     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   134: 00a15364     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   135: 00a3e508   232 OBJECT  LOCAL  DEFAULT     4 TW
+   136: 00a15368     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   137: 00a1539c     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   138: 00a153a0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   139: 00a153e0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   140: 00a155bc     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   141: 00a155c0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   142: 00a15614     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   143: 00a15618     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   144: 00a15668     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   145: 00a3e6c0     4 OBJECT  LOCAL  DEFAULT     4 v_lang
+   146: 00a3e6c4    80 OBJECT  LOCAL  DEFAULT     4 LANGS
+   147: 00a61110     4 OBJECT  LOCAL  DEFAULT     5 v_style
+   148: 00a3e714     8 OBJECT  LOCAL  DEFAULT     4 MSTYLE
+   149: 00a3e71c     4 OBJECT  LOCAL  DEFAULT     4 v_guide
+   150: 00a3e720     8 OBJECT  LOCAL  DEFAULT     4 ONOFF2
+   151: 00a61114     4 OBJECT  LOCAL  DEFAULT     5 v_accent
+   152: 00a3e728    16 OBJECT  LOCAL  DEFAULT     4 THEMES
+   153: 00000000     0 FILE    LOCAL  DEFAULT   ABS ui_i18n.c
+   154: 00a1566c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   155: 00a1566e     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   156: 00000000     0 FILE    LOCAL  DEFAULT   ABS plat_gx9.c
+   157: 00a15672     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   158: 00a1567c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   159: 00a15680     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   160: 00a15684     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   161: 00a15688     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   162: 00a1568c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   163: 00a156ce     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   164: 00000000     0 FILE    LOCAL  DEFAULT   ABS gfx.c
+   165: 00a15710     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   166: 00a15759   164 FUNC    LOCAL  DEFAULT     2 eff
+   167: 00a15740     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   168: 00a6111c     4 OBJECT  LOCAL  DEFAULT     5 by0
+   169: 00a3e760     4 OBJECT  LOCAL  DEFAULT     4 bh
+   170: 00a61120     4 OBJECT  LOCAL  DEFAULT     5 bx0
+   171: 00a3e764     4 OBJECT  LOCAL  DEFAULT     4 bw
+   172: 00a3e768     4 OBJECT  LOCAL  DEFAULT     4 gstr
+   173: 00a15758     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   174: 00a157cc     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   175: 00a61124     4 OBJECT  LOCAL  DEFAULT     5 ux0
+   176: 00a61130     4 OBJECT  LOCAL  DEFAULT     5 cx0
+   177: 00a61128     4 OBJECT  LOCAL  DEFAULT     5 uy0
+   178: 00a6112c     4 OBJECT  LOCAL  DEFAULT     5 cy0
+   179: 00a3e76c     4 OBJECT  LOCAL  DEFAULT     4 ux1
+   180: 00a3e778     4 OBJECT  LOCAL  DEFAULT     4 cx1
+   181: 00a3e770     4 OBJECT  LOCAL  DEFAULT     4 uy1
+   182: 00a3e774     4 OBJECT  LOCAL  DEFAULT     4 cy1
+   183: 00a157fd   256 FUNC    LOCAL  DEFAULT     2 blend
+   184: 00a157fc     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   185: 00a15a25    14 FUNC    LOCAL  DEFAULT     2 mul8
+   186: 00a158e4     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   187: 00a61140     4 OBJECT  LOCAL  DEFAULT     5 blend.lo
+   188: 00a6113c     4 OBJECT  LOCAL  DEFAULT     5 blend.la
+   189: 00a61138     4 OBJECT  LOCAL  DEFAULT     5 blend.lc
+   190: 00a61148     1 OBJECT  LOCAL  DEFAULT     5 blend.lvalid
+   191: 00a61144     4 OBJECT  LOCAL  DEFAULT     5 blend.lres
+   192: 00a158fc     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   193: 00a159f4     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   194: 00a15a24     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   195: 00a15a32     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   196: 00a15a59   768 FUNC    LOCAL  DEFAULT     2 rrect_cov
+   197: 00a15a58     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   198: 00a16605    68 FUNC    LOCAL  DEFAULT     2 corner_cov
+   199: 00a15d38     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   200: 00a15d58     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   201: 00a15d8a     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   202: 00a15da3    24 FUNC    LOCAL  DEFAULT     2 raw_w
+   203: 00a15da2     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   204: 00a15dbd   380 FUNC    LOCAL  DEFAULT     2 text16
+   205: 00a15dbc     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   206: 00a16205   116 FUNC    LOCAL  DEFAULT     2 next_cp
+   207: 00a16649    62 FUNC    LOCAL  DEFAULT     2 find
+   208: 00a16687    56 FUNC    LOCAL  DEFAULT     2 comp_of
+   209: 00a166dd    78 FUNC    LOCAL  DEFAULT     2 kern_of
+   210: 00a1672d   396 FUNC    LOCAL  DEFAULT     2 glyph_draw
+   211: 00a166bf    30 FUNC    LOCAL  DEFAULT     2 qmark
+   212: 00a15f2c     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   213: 00a15f38     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   214: 00a15f66     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   215: 00a15f80     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   216: 00a15fa7    68 FUNC    LOCAL  DEFAULT     2 textb_c
+   217: 00a15fa6     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   218: 00a15fea     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   219: 00a16030     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   220: 00a160c5   320 FUNC    LOCAL  DEFAULT     2 up_cp
+   221: 00a160c4     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   222: 00a1618e     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   223: 00a161b2     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   224: 00a16204     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   225: 00a16278     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   226: 00a162d1   202 FUNC    LOCAL  DEFAULT     2 fit
+   227: 00a162cc     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   228: 00a162d0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   229: 00a1639c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   230: 00a163ec     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   231: 00a163f0     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   232: 00a164ec     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   233: 00a16510     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   234: 00a16554     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   235: 00a1655c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   236: 00a165f0     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   237: 00a16604     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   238: 00a16648     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   239: 00a16686     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   240: 00a166be     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   241: 00a166dc     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   242: 00a1672c     0 NOTYPE  LOCAL  DEFAULT     2 $t
+   243: 00a16898     0 NOTYPE  LOCAL  DEFAULT     2 $d
+   244: 00000000     0 FILE    LOCAL  DEFAULT   ABS assets.c
+   245: 00a16e20   278 OBJECT  LOCAL  DEFAULT     2 F_XS_cp
+   246: 00a16f36  1167 OBJECT  LOCAL  DEFAULT     2 F_XS_k
+   247: 00a173c6   280 OBJECT  LOCAL  DEFAULT     2 F_XS_ks
+   248: 00a174de   990 OBJECT  LOCAL  DEFAULT     2 F_XS_cc
+   249: 00a3b800  1668 OBJECT  LOCAL  DEFAULT     2 F_XS_g
+   250: 00a3be84   432 OBJECT  LOCAL  DEFAULT     2 F_XS_cm
+   251: 00a178bc   278 OBJECT  LOCAL  DEFAULT     2 F_SM_cp
+   252: 00a179d2  1281 OBJECT  LOCAL  DEFAULT     2 F_SM_k
+   253: 00a17ed4   280 OBJECT  LOCAL  DEFAULT     2 F_SM_ks
+   254: 00a17fec   990 OBJECT  LOCAL  DEFAULT     2 F_SM_cc
+   255: 00a3c034  1668 OBJECT  LOCAL  DEFAULT     2 F_SM_g
+   256: 00a3c6b8   444 OBJECT  LOCAL  DEFAULT     2 F_SM_cm
+   257: 00a183ca   278 OBJECT  LOCAL  DEFAULT     2 F_MDB_cp
+   258: 00a184e0  1503 OBJECT  LOCAL  DEFAULT     2 F_MDB_k
+   259: 00a18ac0   280 OBJECT  LOCAL  DEFAULT     2 F_MDB_ks
+   260: 00a18bd8   990 OBJECT  LOCAL  DEFAULT     2 F_MDB_cc
+   261: 00a3c874  1668 OBJECT  LOCAL  DEFAULT     2 F_MDB_g
+   262: 00a3cef8   468 OBJECT  LOCAL  DEFAULT     2 F_MDB_cm
+   263: 00a18fb6   278 OBJECT  LOCAL  DEFAULT     2 F_LG_cp
+   264: 00a190cc  1767 OBJECT  LOCAL  DEFAULT     2 F_LG_k
+   265: 00a197b4   280 OBJECT  LOCAL  DEFAULT     2 F_LG_ks
+   266: 00a198cc   990 OBJECT  LOCAL  DEFAULT     2 F_LG_cc
+   267: 00a3d0cc  1668 OBJECT  LOCAL  DEFAULT     2 F_LG_g
+   268: 00a3d750   480 OBJECT  LOCAL  DEFAULT     2 F_LG_cm
+   269: 00a19caa   242 OBJECT  LOCAL  DEFAULT     2 F_ROW_cp
+   270: 00a19d9c  1656 OBJECT  LOCAL  DEFAULT     2 F_ROW_k
+   271: 00a1a414   244 OBJECT  LOCAL  DEFAULT     2 F_ROW_ks
+   272: 00a1a508   990 OBJECT  LOCAL  DEFAULT     2 F_ROW_cc
+   273: 00a3d930  1452 OBJECT  LOCAL  DEFAULT     2 F_ROW_g
+   274: 00a3dedc   468 OBJECT  LOCAL  DEFAULT     2 F_ROW_cm
+   275: 00a13801   372 FUNC    GLOBAL DEFAULT     2 hook_swap
+   276: 00a15673    10 FUNC    GLOBAL DEFAULT     2 p_ticks
+   277: 00a1567d     4 FUNC    GLOBAL DEFAULT     2 p_peek32
+   278: 00a15711    72 FUNC    GLOBAL DEFAULT     2 g_band
+   279: 00a16511    76 FUNC    GLOBAL DEFAULT     2 g_band_hash
+   280: 00a1655d   168 FUNC    GLOBAL DEFAULT     2 g_present
+   281: 00a13009   384 FUNC    GLOBAL DEFAULT     2 entry
+   282: 00a3e4c0     0 NOTYPE  GLOBAL DEFAULT     4 __data_start
+   283: 00a3e844     0 NOTYPE  GLOBAL DEFAULT     4 __data_end
+   284: 00a3e124     0 NOTYPE  GLOBAL DEFAULT     3 __data_load
+   285: 00a3e844     0 NOTYPE  GLOBAL DEFAULT     4 __bss_start
+   286: 00a6114c     0 NOTYPE  GLOBAL DEFAULT     5 __bss_end
+   287: 00a1568d    66 FUNC    GLOBAL DEFAULT     2 p_file_read
+   288: 00a15681     4 FUNC    GLOBAL DEFAULT     2 p_peek16
+   289: 00a15685     4 FUNC    GLOBAL DEFAULT     2 p_peek8
+   290: 00a15689     4 FUNC    GLOBAL DEFAULT     2 p_poke8
+   291: 00a3e0b0     0 NOTYPE  GLOBAL DEFAULT     2 stub_h_blob
+   292: 00a3e0e0     0 NOTYPE  GLOBAL DEFAULT     2 stub_h_blob_end
+   293: 00a14f65    62 FUNC    GLOBAL DEFAULT     2 ui_draw_page
+   294: 00a158fd   296 FUNC    GLOBAL DEFAULT     2 g_fill
+   295: 00a14f59    12 FUNC    GLOBAL DEFAULT     2 ui_title
+   296: 00a14f53     4 FUNC    GLOBAL DEFAULT     2 ui_row_count
+   297: 00a14f4f     4 FUNC    GLOBAL DEFAULT     2 ui_selected_row
+   298: 00a15341    40 FUNC    GLOBAL DEFAULT     2 ui_text_width_sum
+   299: 00a156cf    66 FUNC    GLOBAL DEFAULT     2 p_file_write
+   300: 00a15f39    46 FUNC    GLOBAL DEFAULT     2 g_textb
+   301: 00a16279    88 FUNC    GLOBAL DEFAULT     2 g_textb_fit
+   302: 00a15feb    70 FUNC    GLOBAL DEFAULT     2 g_textb_r
+   303: 00a3e77c    40 OBJECT  GLOBAL DEFAULT     4 F_XS
+   304: 00a3e7f4    40 OBJECT  GLOBAL DEFAULT     4 F_LG
+   305: 00a3e7cc    40 OBJECT  GLOBAL DEFAULT     4 F_MDB
+   306: 00a15a33    36 FUNC    GLOBAL DEFAULT     2 g_rrect
+   307: 00a3e81c    40 OBJECT  GLOBAL DEFAULT     4 F_ROW
+   308: 00a163f1   288 FUNC    GLOBAL DEFAULT     2 g_icon
+   309: 00a15f81    38 FUNC    GLOBAL DEFAULT     2 g_textb_c
+   310: 00a1639d    84 FUNC    GLOBAL DEFAULT     2 g_textb_cfit
+   311: 00a1a8e8   664 OBJECT  GLOBAL DEFAULT     2 icons_M
+   312: 00a3e7a4    40 OBJECT  GLOBAL DEFAULT     4 F_SM
+   313: 00a15f67    26 FUNC    GLOBAL DEFAULT     2 g_textb_w
+   314: 00a15d59    50 FUNC    GLOBAL DEFAULT     2 g_rframe
+   315: 00a15d8b    24 FUNC    GLOBAL DEFAULT     2 g_text_w
+   316: 00a1566d     2 FUNC    GLOBAL DEFAULT     2 tr
+   317: 00a16031   148 FUNC    GLOBAL DEFAULT     2 g_upper
+   318: 00a1566f     4 FUNC    GLOBAL DEFAULT     2 i18n_glyph
+   319: 00a61118     4 OBJECT  GLOBAL DEFAULT     5 g_fb
+   320: 00a1ab80 134272 OBJECT GLOBAL DEFAULT     2 asset_blob
+   321: 00a61134     4 OBJECT  GLOBAL DEFAULT     5 g_text_cut
+   322: 00a6114c     0 NOTYPE  GLOBAL DEFAULT     5 _end

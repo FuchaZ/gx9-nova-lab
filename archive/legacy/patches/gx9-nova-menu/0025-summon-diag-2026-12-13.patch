@@ -1,0 +1,1357 @@
+diff --git a/port/gx9/navv4/build_navv4.sh b/port/gx9/navv4/build_navv4.sh
+index 81fd0a3..7a8ed80 100644
+--- a/port/gx9/navv4/build_navv4.sh
++++ b/port/gx9/navv4/build_navv4.sh
+@@ -169,6 +169,8 @@ echo "build_navv4.sh: unicorn execution test (interaction + EDIT contract incl.
+ run_heavy "test_navv4_edit.py" "$PY" -B test_navv4_edit.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
+ echo "build_navv4.sh: persistence suite (S1-S5 + defect B S6/S7/S8)"
+ "$PY" -B test_navv4_store.py
++echo "build_navv4.sh: quiet trigger (navv9: silent load + AF/AE summon)"
++"$PY" -B test_navv4_quiet.py
+ echo "build_navv4.sh: pages + accent + six-page + CJK contract (P1-P6)"
+ run_heavy "test_navv4_pages.py" "$PY" -B test_navv4_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
+ run_heavy "test_navv5_pages.py" "$PY" -B test_navv5_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+index 316e7aa..905c5b2 100644
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -193,6 +193,8 @@ echo "build_navv4.sh: persistence suite (S1-S5 + defect B S6/S7/S8)"
+ "$PY" -B test_navv4_store.py
+ echo "build_navv4.sh: rail order (LUT first, both-end clamp, per-page row memory)"
+ "$PY" -B test_navv4_order.py
++echo "build_navv4.sh: quiet trigger (navv9: silent load + AF/AE summon)"
++"$PY" -B test_navv4_quiet.py
+ echo "build_navv4.sh: pages + accent + twelve-page + CJK contract (P1-P6)"
+ run_heavy "test_navv4_pages.py" "$PY" -B test_navv4_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
+ echo "build_navv4.sh: navv5 pages 6..11 (Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About)"
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index 5f83b1e..252d936 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -105,12 +105,15 @@ SCR_REC = SCR_LCD + 0x2C
+ DATA_READS = [PLANE_TAB, SCR_LCD, SCR_REC] + PLANE_FIELDS
+ 
+ CARD_STRINGS = [b"a:\\NOVAHOLD.CFG", b"a:\\NOVAHOLD.LOG", b"a:\\HOOKDRAW.CFG"]
+-VERDICT_STRINGS = [b"NOVANAV", b"HOOKED-THEN-RELEASED", b"PROBEONLY", b"REFUSE"]
++VERDICT_STRINGS = [b"NOVANAV", b"HOOKED-THEN-RELEASED", b"PROBEONLY", b"REFUSE", b"QUIET-READY"]
+ 
+ # --- the interaction layer (novanav): its CFG key names, its log tokens, its interface symbols ---
+ KEY_WORD = 0x062191A8          # the measured key-scan word (2026-12-07, eight hardware dumps)
+ KEY_CFG_STRINGS = [b"KEYADDR", b"KEY_UP", b"KEY_DOWN", b"KEY_SET", b"KEY_BACK", b"KEY_AFAE", b"SEL",
+-                   b"VAL0", b"VAL1", b"VAL2", b"VAL3"]          # the last four: navanav EDIT
++                   b"VAL0", b"VAL1", b"VAL2", b"VAL3",           # the last four: navanav EDIT
++                   b"QUIET",                                    # navv9: silent load + AF/AE summon
++                   b"AFLHOLD",                                  # navv10: the hold threshold (ms)
++                   b"MAGENTA"]                                  # navv10: the compose diagnostic
+ # m_* are the MASKS: "back=" already means the back BUFFER on the rec= line, so the masks are
+ # prefixed -- a log reader must never confuse the two.
+ NAV_LOG_STRINGS = [b"keyaddr=0x", b"keybad=", b"keys=", b"sel=", b"fullsel=", b"keyreads=",
+@@ -118,7 +121,12 @@ NAV_LOG_STRINGS = [b"keyaddr=0x", b"keybad=", b"keys=", b"sel=", b"fullsel=", b"
+                    b"m_afae=0x",
+                    # navv8 activate: the value index, how many activations were applied, and the
+                    # unsaved-change state the header LED shows
+-                   b"val=", b"edits=", b"dirty=", b"fullval="]
++                   b"val=", b"edits=", b"dirty=", b"fullval=",
++                   # navv9: the trigger -- 1 = silent load, 2 = QUIET asked but ignored
++                   b"quiet=",
++                   # navv10: which screen record matched (LCD vs TV), the longest AFL hold seen,
++                   # and the boot breadcrumb
++                   b"scr=0x", b"when=boot"]
+ NAV_SYMBOLS = ["ui_draw_row", "ui_row_box", "ui_set_selected_row", "ui_nav_sel", "ui_row_count",
+                "ui_selected_row", "ui_row_neighbor"]
+ # navv8 (Luminol confirm model): the value interface, the live counters and the four values
+@@ -928,9 +936,10 @@ def main() -> int:
+              "port/gx9/navv4/nav_pages_v4.c", "port/gx9/navv4/nav_pages_v4.h"]
+     ck(sorted(v4files) == sorted(want4),
+        "v4-edits.patch touches exactly the five navv4 sources", ",".join(sorted(v4files)))
+-    # navv8 (2026-12-13): the activate model + L2 row groups replaced the modal EDIT, and
+-    # make_v4_patch.py recounted the hunks -- 44/18/4/8/3.
+-    for name, base, nh in (("navanav.c", V3 / "navanav.c", 44),
++    # navv8 (2026-12-13): the activate model + L2 row groups replaced the modal EDIT.
++    # navv9/navv10 (QUIET trigger, settle 1000, AFLHOLD, probe counters, MAGENTA, boot
++    # breadcrumb + early key-hook neutralise): make_v4_patch.py recount: 45/18/4/8/3.
++    for name, base, nh in (("navanav.c", V3 / "navanav.c", 45),
+                            ("ui.c", V3 / "ui.c", 18),
+                            ("ui.h", V3 / "ui.h", 4),
+                            ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 8),
+@@ -1141,7 +1150,7 @@ def main() -> int:
+     for sym in ("keyhook_install", "keyhook_release", "keyhook_armed", "keyhook_wrap",
+                 "nav_keyhook_event"):
+         ck(sym in syms, f"symbol {sym} is linked")
+-    for tok in (b"persist=", b"keyhook=", b"kh_n=", b"reopen=", b"reopenf="):
++    for tok in (b"persist=", b"keyhook=", b"kh_n=", b"reopen=", b"reopenf=", b"khmax="):
+         ck(tok in raw, f"N12 log token present: {tok.decode()}")
+     ck("0x041B5C12u" in kh_src and "0xFE48F7FFu" in kh_src,
+        "keyhook.c pins the key-scan call site and its original word")
+@@ -1157,6 +1166,37 @@ def main() -> int:
+     ck("st.kh_press |= kw & ~st.kh_prev;" in gate_src and "press |= st.kh_press;" in gate_src,
+        "the key scan latches 0->1 edges that the swap hook consumes")
+ 
++    # ---- navv9: the trigger (QUIET silent load + AF/AE summon) --------------
++    ck('"QUIET"' in gate_src, "CFG key QUIET is parsed")
++    ck("#define DEF_SETTLE_MS 1000u" in gate_src,
++       "SETTLE default is 1000 ms (the WAIT poll and PIXGUARD are the real readiness gate)")
++    ck("quiet = (cfg.quiet && cfg.persist && cfg.hook && !st.reopening) ? 1u : 0u;" in gate_src,
++       "QUIET is opt-in, needs PERSIST (its summon path is the key hook), and never hijacks a re-summon")
++    ck(gate_src.index("if (!quiet) {") < gate_src.index("dly_tsk(cfg.settle_ms)"),
++       "the display takeover (settle sleep included) sits inside the !quiet wrap")
++    ck(gate_src.index("if (quiet) {") > gate_src.index("keyhook_install()"),
++       "QUIET returns only after the resident key hook is armed")
++    ck(gate_src.index("return (int)V_QUIET;") <
++       gate_src.rindex("st.h_exp = compose(r.front, r.stride);"),
++       "QUIET returns before the entry-tail compose (no display takeover at boot)")
++    # navv10: the summon threshold is tunable and the PROBE-2 chain counters are wired (they were
++    # declared and printed but never incremented for eight "cannot summon" rounds).
++    ck('"AFLHOLD"' in gate_src and "cfg.aflhold" in gate_src,
++       "CFG key AFLHOLD is parsed and the hold threshold is cfg-driven")
++    ck("st.kh_seen0++" in gate_src and "st.kh_hits++" in gate_src and "st.kh_rc = nav_reopen();" in gate_src
++       and "st.kh_holdmax" in gate_src,
++       "the key-hook probe counters are wired (arm / hits / rc / holdmax)")
++    ck('"MAGENTA"' in gate_src and "cfg.magenta" in gate_src and "C_MAGENTA" in gate_src,
++       "the MAGENTA compose diagnostic is CFG-gated (solid fill instead of the menu)")
++    ck("st.scr = r.scr" in gate_src,
++       "the matched screen record (LCD vs TV) is latched for the log")
++    ck('p_file_write(LOG_PATH, "NOVA-GX9 when=boot\\n", 19u)' in gate_src,
++       "entry writes a boot breadcrumb before any check (a silent boot is then diagnosable)")
++    ck(gate_src.index("if (keyhook_armed()) keyhook_release();") < gate_src.index("init_mem();"),
++       "the stale key hook is neutralised before init_mem (no garbage jumps from entry onward)")
++    ck(gate_src.index("nav_lut_apply_retarget();") < gate_src.index("init_mem();"),
++       "the resident LUT apply trampoline is retargeted before init_mem (same stale-literal hazard)")
++
+     # ---- 20. rail + groups (2026-12-13) ----------------------------------
+     # The rail, the group and the entry page are DATA plus one expression, so a source-level check is
+     # the right oracle: it fails the moment somebody reorders PAGES[]/L1_ORDER, changes the group's
+diff --git a/port/gx9/navv4/nav_lut.h b/port/gx9/navv4/nav_lut.h
+index df0c92b..d779a96 100644
+--- a/port/gx9/navv4/nav_lut.h
++++ b/port/gx9/navv4/nav_lut.h
+@@ -165,6 +165,8 @@ unsigned nav_lut_av_shadow(int i); /* 0x86359738 + i*4 (unit 0/1 signature shado
+  * kind=0 section from the hook (Flight 2B).  0 = armed; -1..-4 = site/relay/patch failure;
+  * -5 = write mode but no usable NOVALUTS.BIN / table. */
+ int nav_lut_apply_install(int write);
++/* navv10: retarget a resident apply trampoline to this build's hook (entry's first call). */
++void nav_lut_apply_retarget(void);
+ void nav_lut_apply_release(void);
+ void nav_lut_apply_probe(unsigned char *sec, unsigned lr); /* called from nav_lut_apply_tramp.S */
+ unsigned nav_lut_apply_calls(void);
+diff --git a/port/gx9/navv4/nav_lut_img.c b/port/gx9/navv4/nav_lut_img.c
+index 7ad99b3..3901a51 100644
+--- a/port/gx9/navv4/nav_lut_img.c
++++ b/port/gx9/navv4/nav_lut_img.c
+@@ -862,6 +862,19 @@ int nav_lut_apply_install(int write)
+     return 0;
+ }
+ 
++/* navv10: retarget a RESIDENT apply trampoline to THIS build's hook and nothing else.  A build
++ * change moves nav_lut_apply_hook inside the image while the previous flight's relay literal
++ * (RAM survives power-off) still points at the old offset -- every image apply then jumps into
++ * the middle of the new image.  entry() calls this first thing, before any file I/O widens the
++ * window; nav_lut_apply_install()'s adopt path still does the full arm later. */
++void nav_lut_apply_retarget(void)
++{
++    u32 word;
++    if (!bw_encode(APPLY_SITE, APPLY_RELAY_SITE, &word)) return;
++    if (p_peek32(APPLY_SITE) != word) return;      /* not armed with our b.w: leave it alone */
++    (void)apply_relay_write((u32)nav_lut_apply_hook);
++}
++
+ void nav_lut_apply_release(void)
+ {
+     /* Never write the site unless THIS build put the b.w there.  The guard must not be
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 40c6ce6..3873684 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -53,6 +53,18 @@
+  * WHAT AN ACTIVATION COSTS (measured by the test, reported in the log):
+  *   one value step recomposes the bands the row crosses and presents exactly one rectangle (row:
+  *   the list column).  It never touches the other rows, the top bar, the hint row or the rails.
++ *
++ * navv9 (2026-12-13) -- the TRIGGER.  QUIET=1 loads silently: the payload validates, loads the
++ * store and the image side, arms the resident key hook, and leaves the display alone (no settle
++ * sleep, no scan-out wait, no swap hook, no compose, no fuse).  The menu is summoned by the same
++ * >=600 ms AF/AE hold as the post-close re-open (nav_keyhook_event -> nav_reopen).  QUIET needs
++ * PERSIST=1 and defaults to 0, so the shipped auto-popup stays the default behaviour.
++ * DEF_SETTLE_MS also dropped 3000 -> 1000: the WAIT poll and PIXGUARD are the real readiness
++ * gate, the sleep is only a pad (SETTLE= in the card CFG overrides it).
++ *
++ * navv10 (2026-12-13): the summon threshold is now AFLHOLD= ms (default 500, was a fixed 600
++ * that most "half-second" presses missed), and the PROBE-2 key-hook counters are finally wired
++ * (kh0/khkw/khaf/khhit/khrc/khmax) -- they had been declared and printed but never incremented.
+  */
+ /* novanav.c -- NOVAHOLD's frozen page, made INTERACTIVE: one key word per suppressed exchange,
+  * decoded through card-configurable bit masks, moves the selection and repaints exactly the two
+@@ -173,7 +185,12 @@ static void (* const dc_clean_inv)(void *, u32) = (void (*)(void *, u32))FW_DCAC
+                                                      * read it, and running them against THIS
+                                                      * binary is the KEYADDR=0 regression gate. */
+ 
+-#define DEF_SETTLE_MS 3000u
++/* navv9: 3000 -> 1000 ms (user: speed the load up).  The sleep is only a pad before the REAL
++ * readiness gate -- the WAIT loop polls the scan-out record and PIXGUARD re-checks the front
++ * buffer -- so 1 s keeps the race cover and loses the dead time.  SETTLE= in the card CFG
++ * overrides this (and the card pack spells SETTLE explicitly, so a card edit is what changes
++ * an in-the-field camera). */
++#define DEF_SETTLE_MS 1000u
+ #define DEF_FRAMES    300u                          /* suppressed exchanges before release */
+ #define DEF_HOLD_MS   15000u                        /* ... or this many ms, whichever first */
+ /* The panel's visible plane is 864x480 while NOVA's page is 720x480: measured on hardware
+@@ -278,6 +295,7 @@ extern int ui_value_set_page(int page, int row, int v);
+ #define V_REFUSE    0u
+ #define V_HOOKED    1u
+ #define V_PROBEONLY 2u
++#define V_QUIET     3u                 /* navv9: loaded silently, waiting for the AF/AE summon */
+ 
+ /* why codes: 0x1x = the frame/record we were given, 0x2x = the mechanism we were going to install.
+  * 0x11-0x15 and 0x21-0x28 are DISPHOLD's (same meaning); 0x16 is NOVAUI's pixel guard. */
+@@ -380,6 +398,9 @@ typedef struct {
+      * lives in prev_stale.  prev_open = the previous flight was still open when the camera went
+      * off -- the menu-open power-off that used to come up with a white live view. */
+     u32 stale, prev_stale, prev_open;
++    /* navv9: 1 = this flight loaded silently (QUIET, waiting for the summon), 2 = QUIET was
++     * asked but ignored (no PERSIST key hook to summon with).  Logged as quiet=. */
++    u32 quiet;
+     /* navv4 AWAY: away=1 while the hook is installed but hidden (see MAX_HOLD_MS's note).
+      * t_away = when AWAY began (the AWAYMAX clock), awayf = exchanges spent in AWAY,
+      * away_n = how many times we entered AWAY, awake = how many times a key brought us back,
+@@ -401,10 +422,14 @@ typedef struct {
+      * does not come back" with no number to look at, so count exactly where the chain
+      * stops:  kh_seen0 = kw==0 observed (the arm condition), kh_kw = last non-zero word
+      * seen while done, kh_af = KEY_AFAE was down, kh_hits = holds that reached
+-     * KH_HOLD_MS, kh_rc = last nav_reopen() result. */
+-    u32 kh_seen0, kh_kw, kh_af, kh_hits, kh_rc;
++     * KH_HOLD_MS, kh_rc = last nav_reopen() result.
++     * navv10: the counters are wired at last (they had been declared and printed but never
++     * incremented -- which is why eight "it just does not come back" rounds stayed invisible),
++     * and kh_holdmax records the longest hold attempt in ms: "the press was too short" vs
++     * "the press was long enough but the chain broke" is now one number. */
++    u32 kh_seen0, kh_kw, kh_af, kh_hits, kh_rc, kh_holdmax;
+     u32 patched, orig, stub_len;
+-    u32 rec, surf, idx, stride, w, h, front, back;
++    u32 rec, scr, surf, idx, stride, w, h, front, back;
+     /* PROBE-1 (2026-12-12): what the graphics plane (sel=6 -> table slot 0) points at
+      * AFTER the first compose, whether that equals the buffer we painted, and how many
+      * later exchanges saw it move away.  Read-only.  This is the question the restart
+@@ -466,6 +491,17 @@ typedef struct {
+     /* N12: PERSIST=1 installs the resident key hook at 0x041B5C12 and keeps it after the menu
+      * closes, so a long hold of KEY_AFAE re-opens the page.  Default 0: not one byte written. */
+     u32 persist;
++    /* navv9 QUIET=1: load silently -- no display takeover at boot, no auto-popup; the menu is
++     * summoned by the same >=600 ms AF/AE hold as the post-close re-open (needs PERSIST=1;
++     * without a resident key hook there would be nothing to summon with, so QUIET is ignored
++     * then and logged quiet=2).  Default 0: the shipped auto-popup behaviour, unchanged. */
++    u32 quiet;
++    /* navv10: AFLHOLD= the AF/AE long-press threshold in ms (200..5000, default 500). */
++    u32 aflhold;
++    /* navv10 diagnostics: MAGENTA=1 composes a solid magenta page instead of the menu -- if the
++     * summon (or the boot compose) cannot make MAGENTA appear, the pixels are not reaching the
++     * panel at all and the bug is below the UI. */
++    u32 magenta;
+     /* navv15: pre-install safety gates, ALL DEFAULT 1.  FUSE=1 writes/reads the 64 B
+      * a:\GX9BOOT.RUN counter and refuses after 3 armed-but-not-ready flights; SAFE=1
+      * refuses when a:\GX9SAFE.TXT exists; IDGATE=1 asserts the firmware version word,
+@@ -741,7 +777,8 @@ static u32 compose_band(u32 base, u32 stride, u32 band)
+ {
+     u32 y0 = band * BAND_H, span;
+     g_band(band_buf, (int)y0, BAND_H);
+-    scene();
++    if (cfg.magenta) g_fill(0, (int)y0, SCR_W, BAND_H, C_MAGENTA);   /* navv10 diagnostic */
++    else scene();
+     st.hb[band] = g_band_hash();              /* NOVA's own per-band FNV */
+     if (band == 0) { st.h_band = st.hb[0]; hash_band0(); }
+     g_present((u32 *)base, 0, (int)stride, 0);
+@@ -903,6 +940,9 @@ static void nav_persist(void)
+     if (st.lutstr_dirty) {
+         if (nav_lut_strength_save(nav_lut_strength()) == 0) st.lutstr_dirty = 0u;
+     }
++    /* navv10: the save-status LED must not stay amber after a successful save (it was only
++     * refreshed on the next activation, so a re-summon showed a stale "unsaved"). */
++    ui_set_dirty(nav_store_pending() || st.lutstr_dirty ? 1 : 0);
+ }
+ 
+ /* 2026-12-12: the LUT page's two rows describe the image side, not the static page seed.  The page
+@@ -1259,7 +1299,7 @@ u32 hook_swap(u32 surface, u32 *idxp)
+         return 0u;                                          /* let the firmware swap normally */
+     }
+     if (st.frames == 1u) {                                  /* first call: latch identity */
+-        st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
++        st.rec = r.rec; st.scr = r.scr; st.surf = r.surf; st.w = r.w; st.h = r.h;
+     }
+     /* navv4 AWAY: coming back from the hidden state, the front buffer holds whatever the firmware
+      * drew while we were away, so the page has to be composed again before the freeze resumes. */
+@@ -1301,6 +1341,7 @@ u32 hook_swap(u32 surface, u32 *idxp)
+      * flip.) */
+     if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+     st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
++    st.scr = r.scr;                         /* navv10: which screen record matched (LCD vs TV) */
+     /* PROBE-1: once we have painted, watch the plane source on every exchange.  A move
+      * away from our buffer is exactly what would blank the screen while intact= stays
+      * perfect.  Read-only (one p_peek32), counted, and the first offender is kept. */
+@@ -1559,7 +1600,9 @@ static u32 install(void)
+  * those are the three things that are NOT safe from the key task, so PERSIST v1 supports
+  * SWALLOW only and the N12 card keeps OSDOFF/UIHOOK/LUT off.
+  * ========================================================================= */
+-#define KH_HOLD_MS 600u
++/* navv10: the hold threshold is CFG-tunable (AFLHOLD= ms, 200..5000).  600 was one notch too
++ * long for a "half-second" press -- most attempts fell short and the summon looked dead. */
++#define DEF_AFLHOLD_MS 500u
+ 
+ static u32 nav_reopen(void)
+ {
+@@ -1633,18 +1676,24 @@ void nav_keyhook_event(u32 ks)
+     if (!st.done) return;                   /* menu open: the swap hook consumes kh_press */
+ 
+     if (kw == 0u) {                         /* full release: the next hold is a fresh press */
++        if (!st.kh_armed) st.kh_seen0++;    /* PROBE-2: the arm condition happened */
+         st.kh_armed = 1u;
+         st.kh_hold = 0u;
+         return;
+     }
++    st.kh_kw = kw;                          /* PROBE-2: last non-zero word seen while done */
+     if (!st.kh_armed) return;
+     if (cfg.key_afae && (kw & cfg.key_afae)) {
+-        if (!st.kh_hold) st.kh_t = p_ticks();
++        u32 held;
++        if (!st.kh_hold) { st.kh_t = p_ticks(); st.kh_af++; }   /* PROBE-2: a hold attempt */
+         st.kh_hold++;
+-        if ((p_ticks() - st.kh_t) >= KH_HOLD_MS) {
++        held = p_ticks() - st.kh_t;
++        if (held > st.kh_holdmax) st.kh_holdmax = held;   /* PROBE-2: the longest attempt seen */
++        if (held >= cfg.aflhold) {                        /* navv10: AFLHOLD= (default 500 ms) */
+             st.kh_hold = 0u;
+             st.kh_armed = 0u;
+-            (void)nav_reopen();
++            st.kh_hits++;                                 /* PROBE-2: the threshold was reached */
++            st.kh_rc = nav_reopen();                      /* PROBE-2: and what it returned */
+         }
+     } else {
+         st.kh_hold = 0u;
+@@ -1652,7 +1701,7 @@ void nav_keyhook_event(u32 ks)
+ }
+ 
+ /* ===========================================================================
+- * logging (two truncate-writes max: one from entry, one from the release;
++ * logging (three truncate-writes max: the boot breadcrumb, one from entry, one from the release;
+  * PAYLOAD-RULES 8 -- each write replaces the old content)
+  * ========================================================================= */
+ typedef struct { char *p; u32 n; } sbuf;
+@@ -1691,6 +1740,7 @@ static void log_emit(u32 final)
+     sb_s(&s, " verdict=");
+     if (st.verdict == V_HOOKED) { sb_s(&s, st.done ? "HOOKED-THEN-RELEASED" : "HOOKED"); }
+     else if (st.verdict == V_PROBEONLY) { sb_s(&s, "PROBEONLY"); }
++    else if (st.verdict == V_QUIET) { sb_s(&s, "QUIET-READY"); }   /* navv9: waiting for the hold */
+     else { sb_s(&s, "REFUSE"); }
+     sb_s(&s, " why=0x"); sb_x8(&s, st.why);
+     sb_s(&s, " pix="); sb_d(&s, st.pix_tries);
+@@ -1721,6 +1771,7 @@ static void log_emit(u32 final)
+     sb_s(&s, " prevopen="); sb_d(&s, st.prev_open);     /* ... and the previous flight was open at power-off */
+ 
+     sb_s(&s, "\nrec=0x"); sb_x8(&s, st.rec);
++    sb_s(&s, " scr=0x"); sb_x8(&s, st.scr);   /* navv10: RO_SCR_LCD or RO_SCR_TV (the EVF path) */
+     sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
+     sb_s(&s, " idx="); sb_d(&s, st.idx);
+     sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
+@@ -1818,6 +1869,7 @@ static void log_emit(u32 final)
+     /* N12 resident key hook: persist= what the card asked for, keyhook= install code (0 = armed,
+      * 0xFF = not asked), kh_n= keyhook_wrap calls, reopen/reopenf= re-opens after a close. */
+     sb_s(&s, " persist="); sb_d(&s, cfg.persist);
++    sb_s(&s, " quiet="); sb_d(&s, st.quiet);           /* navv9: 1 = silent load, 2 = ignored */
+     sb_s(&s, " keyhook="); sb_d(&s, st.keyhook);
+     sb_s(&s, " kh_n="); sb_d(&s, keyhook_calls());
+     sb_s(&s, " kh0="); sb_d(&s, st.kh_seen0);
+@@ -1825,6 +1877,7 @@ static void log_emit(u32 final)
+     sb_s(&s, " khaf="); sb_d(&s, st.kh_af);
+     sb_s(&s, " khhit="); sb_d(&s, st.kh_hits);
+     sb_s(&s, " khrc="); sb_d(&s, st.kh_rc);
++    sb_s(&s, " khmax="); sb_d(&s, st.kh_holdmax);   /* navv10: longest hold attempt, ms */
+     sb_s(&s, " reopen="); sb_d(&s, st.reopen_n);
+     sb_s(&s, " reopenf="); sb_d(&s, st.reopenf);
+     sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+@@ -2125,6 +2178,9 @@ static void cfg_default(void)
+     cfg.uihook = 0u;                 /* navv6 N1: the UI-task hook is opt-in */
+     cfg.uitest = 0u;                 /* navv6 N1: the no-op job probe is opt-in, too */
+     cfg.persist = 0u;                /* N12: the resident key hook is opt-in (battery-cleared) */
++    cfg.quiet = 0u;                  /* navv9: the auto-popup behaviour is the default */
++    cfg.aflhold = DEF_AFLHOLD_MS;    /* navv10: the AF/AE summon threshold */
++    cfg.magenta = 0u;                /* navv10: the solid-magenta diagnostic is opt-in */
+     cfg.fuse = 1u;                   /* navv15: crash fuse on by default (card write) */
+     cfg.logperiod = 0u;              /* 2026-12-12: no card write from the swap hook by default */
+     cfg.pixguard = 1u; cfg.pixretry = PG_RETRY_MAX;    /* navv4: first-compose readiness gate */
+@@ -2226,6 +2282,16 @@ static int cfg_parse(int n)
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.uitest)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "PERSIST")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.persist)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "QUIET")) != 0) {
++            /* navv9: silent load + AF/AE summon.  Parsed after PERSIST (prefix match: no other
++             * key starts with QUIET). */
++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.quiet)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "AFLHOLD")) != 0) {
++            /* navv10: the AF/AE long-press threshold in ms.  Prefix-safe (no key starts AFL). */
++            if (cfg_num(cfgbuf, i, k, 200u, 5000u, &cfg.aflhold)) { cfg.keys++; got = 1; }
++        } else if ((k = key_match(cfgbuf, i, "MAGENTA")) != 0) {
++            /* navv10: the solid-magenta compose diagnostic. */
++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.magenta)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "FUSE")) != 0) {
+             if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fuse)) { cfg.keys++; got = 1; }
+         } else if ((k = key_match(cfgbuf, i, "LOGPERIOD")) != 0) {
+@@ -2446,9 +2512,26 @@ static void init_mem(void)
+ __attribute__((section(".text.entry"), used))
+ int entry(u32 status)
+ {
+-    u32 why, iw, pix;
++    u32 why, iw, pix, quiet;
+     u32 prev_stale, prev_open;     /* 2026-12-13: what the PREVIOUS flight left in RAM (read before init_mem) */
+     rec_t r;
++    /* navv10 BOOT BREADCRUMB -- the very first thing entry does, before any check.
++     * A boot that shows no menu and no log is otherwise undiagnosable ("did the loader even
++     * jump here?"), so this one truncate-write makes the three outcomes readable from the card:
++     *   only "when=boot"   -> entry ran and died before the entry log;
++     *   the older content  -> the loader never jumped to us;
++     *   a full entry log   -> entry completed and the failure is elsewhere.
++     * PAYLOAD-RULES 8's budget grows to three truncate-writes: boot / entry / final. */
++    (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot\n", 19u);
++    /* navv10: neutralise the stale resident key hook IMMEDIATELY.  A build change moves
++     * keyhook_wrap inside the image, and the previous flight's relay literal (RAM survives
++     * power-off) then makes every key scan jump into the middle of this image -- garbage
++     * execution until someone repairs it.  Restore the site first, before init_mem() and before
++     * any file I/O widens the window; the shared tail reinstalls a fresh hook (PERSIST) later.
++     * The LUTKEEP apply trampoline has the same stale-literal hazard and gets the same treatment
++     * (retarget only -- the hook itself stays armed). */
++    if (keyhook_armed()) keyhook_release();
++    nav_lut_apply_retarget();
+     /* navv6 PAYLOAD SELF-CHECK -- before init_mem() touches one byte of .data/.bss.
+      *
+      * kit/payload_seal.py appends a 40-byte GX9S trailer after the GXLD image.  The
+@@ -2554,6 +2637,18 @@ int entry(u32 status)
+      * on Interface.  SEL= then names a row of the page the payload opens on. */
+     (void)ui_set_page((cfg.page0 && cfg.page0 <= MAX_PAGE) ? (int)cfg.page0 : NAV_LUT_PAGE_IDX);
+     if (cfg.sel0 && cfg.sel0 < (u32)ui_row_count()) (void)ui_set_selected_row((int)cfg.sel0);
++    /* navv9 QUIET: silent load -- the payload validates, loads the store, arms the image side and
++     * the resident key hook, then waits.  No display takeover at boot: no settle sleep, no
++     * scan-out wait, no probe, no fuse, no swap hook, no compose.  The menu comes up through the
++     * SAME summon as after a normal close: a >=600 ms AF/AE hold (nav_keyhook_event ->
++     * nav_reopen).  QUIET needs PERSIST=1 -- without the resident key hook there would be nothing
++     * left to summon with, so a QUIET card without PERSIST is ignored (logged quiet=2).
++     * The FUSE is not armed on this path: its "success is the first menu frame" contract cannot
++     * be written from the key-task summon path (no card I/O there), and the summon's install() is
++     * the same fuse-less path as today's re-summon. */
++    quiet = (cfg.quiet && cfg.persist && cfg.hook && !st.reopening) ? 1u : 0u;
++    if (cfg.quiet && !quiet) st.quiet = 2u;             /* asked but unusable -- logged quiet=2 */
++    if (!quiet) {
+     /* SETTLE is for the FIRST flight, where the display layer may still be initialising.  A
+      * re-summon (nav_reopen from the key task) must not sleep here: the display is already up,
+      * and an 8 s dly_tsk inside the key task is what made the camera look dead after Fn2. */
+@@ -2636,6 +2731,7 @@ int entry(u32 status)
+      * SWALLOW site so a card that asks for both gets the whole-publisher mute first (the
+      * stronger one) and the filter is inert behind it.  Idempotent: a second call adopts. */
+     if (cfg.keyfilter) st.kfst = keyfilter_install(cfg.mutemask);
++    }   /* navv9: end of the display takeover -- a QUIET flight skipped all of it */
+ 
+     /* navv6 N1 UIHOOK: replace the UI task's bl msg_recv(0xC1,sp,-1) at 0x03F6D5B4 with a bl to
+      * nv_ui_recv, so queued jobs run in the firmware's UI task (p_ui_call).  Same fail-open
+@@ -2696,6 +2792,20 @@ int entry(u32 status)
+     st.keyhook = cfg.persist ? keyhook_install() : 0xFFu;
+     st.kh_armed = 0u;
+ 
++    /* navv9 QUIET: the silent load is done -- image side and key hook armed, the display never
++     * touched.  Wait for the AF/AE hold; nav_keyhook_event() drives nav_reopen() from here. */
++    if (quiet) {
++        st.osdreq = cfg.osdoff;        /* asked, never armed on this path (osdst=0xFF below) */
++        st.kswreq = cfg.kswallow;
++        st.osdst = 0xFFu;              /* the same "not armed here" record as a re-summon */
++        st.t0 = p_ticks();
++        st.done = 1u;                  /* "menu closed": the key hook listens for the hold */
++        st.quiet = 1u;
++        st.verdict = V_QUIET;
++        log_entry();
++        return (int)V_QUIET;
++    }
++
+     /* 4) the record may have changed while we settled/probed/armed: re-read it now that the
+      *    exchange is frozen, so the buffer we paint is the buffer being scanned. */
+     if (!st.done) {
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index c9f18bf..cfe15df 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -28,7 +28,7 @@
+   *      values).  KEY_PREV / KEY_NEXT are CFG bit masks that flip the page; both default to 0
+   *      because the GX9's LEFT/RIGHT masks have NOT been measured (only UP/DOWN/SET/MENU and Fn2
+   *      have), and a mask guessed into the key word would fire on whichever key happened to share
+-@@ -19,21 +19,40 @@
++@@ -19,21 +19,52 @@
+   *      A flip is a WHOLE page (title, rows, card), so it recomposes -- never a two-row repaint.
+   *   B. ACCENT.  The Accent colour row now selects one of pages.c:254-255's four accents (ui.c),
+   *      so the row really recolours the page instead of only changing the word it shows.
+@@ -77,10 +77,22 @@
+ + * WHAT AN ACTIVATION COSTS (measured by the test, reported in the log):
+ + *   one value step recomposes the bands the row crosses and presents exactly one rectangle (row:
+ + *   the list column).  It never touches the other rows, the top bar, the hint row or the rails.
+++ *
+++ * navv9 (2026-12-13) -- the TRIGGER.  QUIET=1 loads silently: the payload validates, loads the
+++ * store and the image side, arms the resident key hook, and leaves the display alone (no settle
+++ * sleep, no scan-out wait, no swap hook, no compose, no fuse).  The menu is summoned by the same
+++ * >=600 ms AF/AE hold as the post-close re-open (nav_keyhook_event -> nav_reopen).  QUIET needs
+++ * PERSIST=1 and defaults to 0, so the shipped auto-popup stays the default behaviour.
+++ * DEF_SETTLE_MS also dropped 3000 -> 1000: the WAIT poll and PIXGUARD are the real readiness
+++ * gate, the sleep is only a pad (SETTLE= in the card CFG overrides it).
+++ *
+++ * navv10 (2026-12-13): the summon threshold is now AFLHOLD= ms (default 500, was a fixed 600
+++ * that most "half-second" presses missed), and the PROBE-2 key-hook counters are finally wired
+++ * (kh0/khkw/khaf/khhit/khrc/khmax) -- they had been declared and printed but never incremented.
+   */
+  /* novanav.c -- NOVAHOLD's frozen page, made INTERACTIVE: one key word per suppressed exchange,
+   * decoded through card-configurable bit masks, moves the selection and repaints exactly the two
+-@@ -113,7 +132,24 @@
++@@ -113,7 +144,24 @@
+  #include "gfx.h"                 /* upstream renderer API (repo/developer/src/gfx.h)  */
+  #include "sites.h"               /* every firmware address + its evidence, copied      */
+  #include "ui.h"
+@@ -106,7 +118,21 @@
+  
+  /* clean+invalidate, ARM mode (even address): only to drop stale cache lines before READING a
+   * buffer the GPU may have rewritten (the INTACT probe). Never in the paint path. */
+-@@ -149,13 +185,27 @@
++@@ -137,7 +185,12 @@
++                                                      * read it, and running them against THIS
++                                                      * binary is the KEYADDR=0 regression gate. */
++ 
++-#define DEF_SETTLE_MS 3000u
+++/* navv9: 3000 -> 1000 ms (user: speed the load up).  The sleep is only a pad before the REAL
+++ * readiness gate -- the WAIT loop polls the scan-out record and PIXGUARD re-checks the front
+++ * buffer -- so 1 s keeps the race cover and loses the dead time.  SETTLE= in the card CFG
+++ * overrides this (and the card pack spells SETTLE explicitly, so a card edit is what changes
+++ * an in-the-field camera). */
+++#define DEF_SETTLE_MS 1000u
++ #define DEF_FRAMES    300u                          /* suppressed exchanges before release */
++ #define DEF_HOLD_MS   15000u                        /* ... or this many ms, whichever first */
++ /* The panel's visible plane is 864x480 while NOVA's page is 720x480: measured on hardware
++@@ -149,13 +202,27 @@
+                                * 864x480 plane 1:1 with no scaling -- the magenta frame at buffer x=864
+                                * sits exactly on the screen edge, and filling 0..863 did NOT shrink
+                                * anything (flight 4's shrink was a camera state, not the fill). */
+@@ -135,7 +161,7 @@
+  #define MAX_RERENDER  6000u
+  #define PROBE_N       60u
+  
+-@@ -170,22 +220,32 @@
++@@ -170,22 +237,32 @@
+  #define MAX_KEYADDR   0xFFFFFFFFu
+  #define MAX_SEL       15u
+  
+@@ -183,7 +209,7 @@
+  
+  /* ---- the measured key word (2026-12-07, eight hardware dumps) ----
+   * 0x062191A8 is the first word of the firmware's key-scan structure.  It read 0 in five idle dumps;
+-@@ -208,7 +268,10 @@
++@@ -208,13 +285,17 @@
+  #define DEF_KEY_AFAE  0x00000400u
+  
+  #define SAMPLES       2048u
+@@ -195,7 +221,14 @@
+  
+  #define C_MAGENTA RGB(0xFF, 0x00, 0xFF)
+  
+-@@ -224,6 +287,11 @@
++ #define V_REFUSE    0u
++ #define V_HOOKED    1u
++ #define V_PROBEONLY 2u
+++#define V_QUIET     3u                 /* navv9: loaded silently, waiting for the AF/AE summon */
++ 
++ /* why codes: 0x1x = the frame/record we were given, 0x2x = the mechanism we were going to install.
++  * 0x11-0x15 and 0x21-0x28 are DISPHOLD's (same meaning); 0x16 is NOVAUI's pixel guard. */
++@@ -224,6 +305,11 @@
+  #define WHY_PAIR    0x14u     /* the pair is not the measured {0x09DB0800,0x09A2C800}   */
+  #define WHY_RANGE   0x15u     /* outside the RAM window / would touch 0x40000000       */
+  #define WHY_PIX     0x16u     /* the front buffer does not look like pixels (guard)     */
+@@ -207,7 +240,7 @@
+  #define WHY_FUNNEL  0x21u     /* the funnel, its literal or its neighbour changed      */
+  #define WHY_SLOT    0x22u     /* the loader slot or the 104 B stub padding is not ours */
+  #define WHY_SITE    0x23u     /* the hook site's own bytes changed                     */
+-@@ -232,6 +300,13 @@
++@@ -232,6 +318,13 @@
+  #define WHY_READBK  0x26u     /* stub read-back mismatch                               */
+  #define WHY_VERIFY  0x27u     /* site read-back mismatch (original restored)           */
+  #define WHY_THUMB   0x28u     /* a firmware entry would be called even (ARM state)     */
+@@ -221,7 +254,7 @@
+  
+  extern const u8 stub_h_blob[], stub_h_blob_end[];
+  #define STUB_H_HOOK_OFF   0x24u
+-@@ -254,6 +329,11 @@
++@@ -254,6 +347,11 @@
+      u32 intact_n, intact_ok;     /* frozen frame still ours on the sample grid   */
+      u32 repairs;                 /* damaged samples re-composed instead of logged */
+      u32 cleaned;                 /* previous flight's stub cleaned off the padding */
+@@ -233,7 +266,7 @@
+      u32 waited;                  /* ms spent polling for the scan-out record */
+      u32 idxflip;                 /* times the record's front index differed from the latched one */
+      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
+-@@ -268,12 +348,71 @@
++@@ -268,12 +366,78 @@
+      /* navv3: the page model.  A page flip and a list-window scroll both change EVERY row, so both
+       * recompose and are counted apart from the two-row repaint -- the log has to be able to say
+       * which of the three paths a key press took. */
+@@ -270,6 +303,9 @@
+ +     * lives in prev_stale.  prev_open = the previous flight was still open when the camera went
+ +     * off -- the menu-open power-off that used to come up with a white live view. */
+ +    u32 stale, prev_stale, prev_open;
+++    /* navv9: 1 = this flight loaded silently (QUIET, waiting for the summon), 2 = QUIET was
+++     * asked but ignored (no PERSIST key hook to summon with).  Logged as quiet=. */
+++    u32 quiet;
+ +    /* navv4 AWAY: away=1 while the hook is installed but hidden (see MAX_HOLD_MS's note).
+ +     * t_away = when AWAY began (the AWAYMAX clock), awayf = exchanges spent in AWAY,
+ +     * away_n = how many times we entered AWAY, awake = how many times a key brought us back,
+@@ -291,10 +327,15 @@
+ +     * does not come back" with no number to look at, so count exactly where the chain
+ +     * stops:  kh_seen0 = kw==0 observed (the arm condition), kh_kw = last non-zero word
+ +     * seen while done, kh_af = KEY_AFAE was down, kh_hits = holds that reached
+-+     * KH_HOLD_MS, kh_rc = last nav_reopen() result. */
+-+    u32 kh_seen0, kh_kw, kh_af, kh_hits, kh_rc;
+++     * KH_HOLD_MS, kh_rc = last nav_reopen() result.
+++     * navv10: the counters are wired at last (they had been declared and printed but never
+++     * incremented -- which is why eight "it just does not come back" rounds stayed invisible),
+++     * and kh_holdmax records the longest hold attempt in ms: "the press was too short" vs
+++     * "the press was long enough but the chain broke" is now one number. */
+++    u32 kh_seen0, kh_kw, kh_af, kh_hits, kh_rc, kh_holdmax;
+      u32 patched, orig, stub_len;
+-     u32 rec, surf, idx, stride, w, h, front, back;
++-    u32 rec, surf, idx, stride, w, h, front, back;
+++    u32 rec, scr, surf, idx, stride, w, h, front, back;
+ +    /* PROBE-1 (2026-12-12): what the graphics plane (sel=6 -> table slot 0) points at
+ +     * AFTER the first compose, whether that equals the buffer we painted, and how many
+ +     * later exchanges saw it move away.  Read-only.  This is the question the restart
+@@ -306,7 +347,7 @@
+      u32 h_exp, composed, h_band;
+      u32 why, verdict;
+  } hstate;
+-@@ -287,12 +426,84 @@
++@@ -287,12 +451,95 @@
+      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
+       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
+      u32 key_prev, key_next, page0;
+@@ -350,6 +391,17 @@
+ +    /* N12: PERSIST=1 installs the resident key hook at 0x041B5C12 and keeps it after the menu
+ +     * closes, so a long hold of KEY_AFAE re-opens the page.  Default 0: not one byte written. */
+ +    u32 persist;
+++    /* navv9 QUIET=1: load silently -- no display takeover at boot, no auto-popup; the menu is
+++     * summoned by the same >=600 ms AF/AE hold as the post-close re-open (needs PERSIST=1;
+++     * without a resident key hook there would be nothing to summon with, so QUIET is ignored
+++     * then and logged quiet=2).  Default 0: the shipped auto-popup behaviour, unchanged. */
+++    u32 quiet;
+++    /* navv10: AFLHOLD= the AF/AE long-press threshold in ms (200..5000, default 500). */
+++    u32 aflhold;
+++    /* navv10 diagnostics: MAGENTA=1 composes a solid magenta page instead of the menu -- if the
+++     * summon (or the boot compose) cannot make MAGENTA appear, the pixels are not reaching the
+++     * panel at all and the bug is below the UI. */
+++    u32 magenta;
+ +    /* navv15: pre-install safety gates, ALL DEFAULT 1.  FUSE=1 writes/reads the 64 B
+ +     * a:\GX9BOOT.RUN counter and refuses after 3 armed-but-not-ready flights; SAFE=1
+ +     * refuses when a:\GX9SAFE.TXT exists; IDGATE=1 asserts the firmware version word,
+@@ -392,7 +444,7 @@
+  
+  /* read-only probe of the resolved display sites (NOVAUI's list; all reads) */
+  typedef struct { const char *name; u32 addr; } site;
+-@@ -314,6 +525,8 @@
++@@ -314,6 +561,8 @@
+   * ========================================================================= */
+  static void mem_copy(u8 *d, const u8 *s, u32 n) { u32 i; for (i = 0; i < n; i++) d[i] = s[i]; }
+  static u32 ro_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
+@@ -401,7 +453,7 @@
+  
+  static int enc_bw(u32 at, u32 to, u8 out[4])
+  {
+-@@ -353,6 +566,8 @@
++@@ -353,6 +602,8 @@
+   * surface record (reports/surface-hunt.md 2.1) -- READ ONLY
+   * ========================================================================= */
+  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
+@@ -410,7 +462,7 @@
+  
+  static u32 rec_load(u32 scr, rec_t *r)
+  {
+-@@ -384,6 +599,22 @@
++@@ -384,6 +635,22 @@
+      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
+      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
+      r->back  = (r->idx == 1u) ? pb : pa;
+@@ -433,7 +485,7 @@
+      return 0;
+  }
+  
+-@@ -399,12 +630,20 @@
++@@ -399,12 +666,20 @@
+  
+  /* 2048-sample guard on the buffer we are about to repaint: OSD word 0xRRGGBBAA, alpha in
+   * {0,0xFF} for >= 90 %, not blank, not one constant. Same guard NOVAUI used on the camera. */
+@@ -454,7 +506,7 @@
+      first = p_peek32(base);
+      for (i = 0; i < SAMPLES; i++) {
+          u32 v = p_peek32(base + i * step);
+-@@ -414,9 +653,15 @@
++@@ -414,9 +689,15 @@
+          if (v == 0xFFFFFFFFu) ones++;
+          if (v == first) uniform++;
+      }
+@@ -473,7 +525,7 @@
+      return 0;
+  }
+  
+-@@ -479,6 +724,19 @@
++@@ -479,25 +760,31 @@
+  /* Compose and present ONE band, then remember what its bytes look like.  Band-level repair exists
+   * because the damage we measured on hardware (intact=28/29) is small: re-composing the whole page
+   * costs ~10x more than re-composing the band that was touched, so we can afford to sample more often. */
+@@ -493,7 +545,10 @@
+  static u32 compose_band(u32 base, u32 stride, u32 band)
+  {
+      u32 y0 = band * BAND_H, span;
+-@@ -487,17 +745,9 @@
++     g_band(band_buf, (int)y0, BAND_H);
++-    scene();
+++    if (cfg.magenta) g_fill(0, (int)y0, SCR_W, BAND_H, C_MAGENTA);   /* navv10 diagnostic */
+++    else scene();
+      st.hb[band] = g_band_hash();              /* NOVA's own per-band FNV */
+      if (band == 0) { st.h_band = st.hb[0]; hash_band0(); }
+      g_present((u32 *)base, 0, (int)stride, 0);
+@@ -512,7 +567,7 @@
+      st.hb_osd[band] = hash_fb_band(base, stride, band);
+      return st.hb_osd[band];
+  }
+-@@ -536,7 +786,7 @@
++@@ -536,7 +823,7 @@
+      /* one clean over the rows we touched: the same "flush everything I wrote" contract as
+       * compose_band(), starting at a row boundary so the span stays 32 B aligned. */
+      span = (u32)(y1 - y0 - 1) * stride + (u32)x1 * BYTES_PX;
+@@ -521,7 +576,7 @@
+  }
+  
+  /* Repaint rows `ra` and `rb` and nothing else.  Each band that the two rows cross is composed
+-@@ -570,17 +820,16 @@
++@@ -570,17 +857,16 @@
+      }
+  }
+  
+@@ -546,7 +601,7 @@
+      scrolled = ui_set_selected_row(nw);
+      if (!st.composed) return;
+      if (scrolled) {
+-@@ -591,134 +840,131 @@
++@@ -591,134 +877,134 @@
+      }
+  }
+  
+@@ -696,6 +751,9 @@
+ +    if (st.lutstr_dirty) {
+ +        if (nav_lut_strength_save(nav_lut_strength()) == 0) st.lutstr_dirty = 0u;
+ +    }
+++    /* navv10: the save-status LED must not stay amber after a successful save (it was only
+++     * refreshed on the next activation, so a re-summon showed a stale "unsaved"). */
+++    ui_set_dirty(nav_store_pending() || st.lutstr_dirty ? 1 : 0);
+ +}
+ +
+ +/* 2026-12-12: the LUT page's two rows describe the image side, not the static page seed.  The page
+@@ -773,7 +831,7 @@
+      return 0u;
+  }
+  
+-@@ -738,6 +984,8 @@
++@@ -738,6 +1024,8 @@
+          return;
+      }
+      st.keyword = p_peek32(cfg.keyaddr);
+@@ -782,7 +840,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -745,6 +993,8 @@
++@@ -745,6 +1033,8 @@
+   * ========================================================================= */
+  static void log_entry(void);
+  static void log_final(void);
+@@ -791,7 +849,7 @@
+  
+  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
+   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
+-@@ -757,21 +1007,37 @@
++@@ -757,21 +1047,37 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -834,7 +892,7 @@
+  }
+  
+  static void unhook(void)
+-@@ -780,11 +1046,168 @@
++@@ -780,11 +1086,168 @@
+      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
+      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
+      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
+@@ -1005,7 +1063,7 @@
+  }
+  
+  /* returns 1 = suppress the exchange, 0 = let the funnel run.
+-@@ -795,7 +1218,40 @@
++@@ -795,7 +1258,40 @@
+  {
+      rec_t r;
+      u32 why;
+@@ -1046,10 +1104,12 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -804,6 +1260,39 @@
++@@ -803,7 +1299,40 @@
++         return 0u;                                          /* let the firmware swap normally */
+      }
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+-         st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
++-        st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+++        st.rec = r.rec; st.scr = r.scr; st.surf = r.surf; st.w = r.w; st.h = r.h;
+ +    }
+ +    /* navv4 AWAY: coming back from the hidden state, the front buffer holds whatever the firmware
+ +     * drew while we were away, so the page has to be composed again before the freeze resumes. */
+@@ -1086,12 +1146,13 @@
+      }
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
+-@@ -812,11 +1301,32 @@
++@@ -812,11 +1341,33 @@
+       * flip.) */
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+ -
+ -    /* release: budget exhausted -> restore the funnel and let THIS exchange happen for real */
+++    st.scr = r.scr;                         /* navv10: which screen record matched (LCD vs TV) */
+ +    /* PROBE-1: once we have painted, watch the plane source on every exchange.  A move
+ +     * away from our buffer is exactly what would blank the screen while intact= stays
+ +     * perfect.  Read-only (one p_peek32), counted, and the first offender is kept. */
+@@ -1122,7 +1183,7 @@
+          log_final();
+          return 0u;
+      }
+-@@ -827,18 +1337,33 @@
++@@ -827,18 +1378,33 @@
+       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
+      if (cfg.keyaddr) {
+          u32 kw = p_peek32(cfg.keyaddr);
+@@ -1162,7 +1223,7 @@
+          }
+      }
+  
+-@@ -876,6 +1401,12 @@
++@@ -876,6 +1442,12 @@
+      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
+      st.eglw++;
+      st.suppressed++;
+@@ -1175,7 +1236,7 @@
+      return 1u;
+  }
+  
+-@@ -940,7 +1471,7 @@
++@@ -940,7 +1512,7 @@
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+      u32 hook_val = THUMB(hook_swap);
+      u8 bw[4];
+@@ -1184,7 +1245,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,34 +1509,146 @@
++@@ -978,30 +1550,39 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -1234,10 +1295,11 @@
+          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
+          return WHY_VERIFY;
+      }
+-     return 0;
+-+}
+-+
+-+/* ===========================================================================
++@@ -1009,7 +1590,118 @@
++ }
++ 
++ /* ===========================================================================
++- * logging (two truncate-writes max: one from entry, one from the release;
+ + * N12: resident key hook -- re-open after a normal close
+ + *
+ + * The wrapper keyhook.c installs at 0x041B5C12 runs the firmware's key_scan and then calls
+@@ -1248,7 +1310,9 @@
+ + * those are the three things that are NOT safe from the key task, so PERSIST v1 supports
+ + * SWALLOW only and the N12 card keeps OSDOFF/UIHOOK/LUT off.
+ + * ========================================================================= */
+-+#define KH_HOLD_MS 600u
+++/* navv10: the hold threshold is CFG-tunable (AFLHOLD= ms, 200..5000).  600 was one notch too
+++ * long for a "half-second" press -- most attempts fell short and the summon looked dead. */
+++#define DEF_AFLHOLD_MS 500u
+ +
+ +static u32 nav_reopen(void)
+ +{
+@@ -1322,26 +1386,36 @@
+ +    if (!st.done) return;                   /* menu open: the swap hook consumes kh_press */
+ +
+ +    if (kw == 0u) {                         /* full release: the next hold is a fresh press */
+++        if (!st.kh_armed) st.kh_seen0++;    /* PROBE-2: the arm condition happened */
+ +        st.kh_armed = 1u;
+ +        st.kh_hold = 0u;
+ +        return;
+ +    }
+++    st.kh_kw = kw;                          /* PROBE-2: last non-zero word seen while done */
+ +    if (!st.kh_armed) return;
+ +    if (cfg.key_afae && (kw & cfg.key_afae)) {
+-+        if (!st.kh_hold) st.kh_t = p_ticks();
+++        u32 held;
+++        if (!st.kh_hold) { st.kh_t = p_ticks(); st.kh_af++; }   /* PROBE-2: a hold attempt */
+ +        st.kh_hold++;
+-+        if ((p_ticks() - st.kh_t) >= KH_HOLD_MS) {
+++        held = p_ticks() - st.kh_t;
+++        if (held > st.kh_holdmax) st.kh_holdmax = held;   /* PROBE-2: the longest attempt seen */
+++        if (held >= cfg.aflhold) {                        /* navv10: AFLHOLD= (default 500 ms) */
+ +            st.kh_hold = 0u;
+ +            st.kh_armed = 0u;
+-+            (void)nav_reopen();
+++            st.kh_hits++;                                 /* PROBE-2: the threshold was reached */
+++            st.kh_rc = nav_reopen();                      /* PROBE-2: and what it returned */
+ +        }
+ +    } else {
+ +        st.kh_hold = 0u;
+ +    }
+- }
+- 
+- /* ===========================================================================
+-@@ -1030,26 +1673,52 @@
+++}
+++
+++/* ===========================================================================
+++ * logging (three truncate-writes max: the boot breadcrumb, one from entry, one from the release;
++  * PAYLOAD-RULES 8 -- each write replaces the old content)
++  * ========================================================================= */
++ typedef struct { char *p; u32 n; } sbuf;
++@@ -1030,28 +1722,56 @@
+  
+  static void log_emit(u32 final)
+  {
+@@ -1367,6 +1441,7 @@
+      sb_s(&s, " verdict=");
+      if (st.verdict == V_HOOKED) { sb_s(&s, st.done ? "HOOKED-THEN-RELEASED" : "HOOKED"); }
+      else if (st.verdict == V_PROBEONLY) { sb_s(&s, "PROBEONLY"); }
+++    else if (st.verdict == V_QUIET) { sb_s(&s, "QUIET-READY"); }   /* navv9: waiting for the hold */
+      else { sb_s(&s, "REFUSE"); }
+      sb_s(&s, " why=0x"); sb_x8(&s, st.why);
+ +    sb_s(&s, " pix="); sb_d(&s, st.pix_tries);
+@@ -1397,8 +1472,11 @@
+ +    sb_s(&s, " prevopen="); sb_d(&s, st.prev_open);     /* ... and the previous flight was open at power-off */
+  
+      sb_s(&s, "\nrec=0x"); sb_x8(&s, st.rec);
+++    sb_s(&s, " scr=0x"); sb_x8(&s, st.scr);   /* navv10: RO_SCR_LCD or RO_SCR_TV (the EVF path) */
+      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
+-@@ -1060,7 +1729,14 @@
++     sb_s(&s, " idx="); sb_d(&s, st.idx);
++     sb_s(&s, " idxflips="); sb_d(&s, st.idxflip);
++@@ -1060,7 +1780,14 @@
+      sb_s(&s, " stride="); sb_d(&s, st.stride);
+      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
+      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
+@@ -1413,7 +1491,7 @@
+  
+      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
+      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
+-@@ -1075,6 +1751,14 @@
++@@ -1075,6 +1802,14 @@
+      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
+      sb_s(&s, " waited="); sb_d(&s, st.waited);
+      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
+@@ -1428,7 +1506,7 @@
+      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
+  
+      sb_s(&s, "\nui="); sb_s(&s, ui_title());
+-@@ -1100,17 +1784,210 @@
++@@ -1100,17 +1835,212 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -1466,6 +1544,7 @@
+ +    /* N12 resident key hook: persist= what the card asked for, keyhook= install code (0 = armed,
+ +     * 0xFF = not asked), kh_n= keyhook_wrap calls, reopen/reopenf= re-opens after a close. */
+ +    sb_s(&s, " persist="); sb_d(&s, cfg.persist);
+++    sb_s(&s, " quiet="); sb_d(&s, st.quiet);           /* navv9: 1 = silent load, 2 = ignored */
+ +    sb_s(&s, " keyhook="); sb_d(&s, st.keyhook);
+ +    sb_s(&s, " kh_n="); sb_d(&s, keyhook_calls());
+ +    sb_s(&s, " kh0="); sb_d(&s, st.kh_seen0);
+@@ -1473,6 +1552,7 @@
+ +    sb_s(&s, " khaf="); sb_d(&s, st.kh_af);
+ +    sb_s(&s, " khhit="); sb_d(&s, st.kh_hits);
+ +    sb_s(&s, " khrc="); sb_d(&s, st.kh_rc);
+++    sb_s(&s, " khmax="); sb_d(&s, st.kh_holdmax);   /* navv10: longest hold attempt, ms */
+ +    sb_s(&s, " reopen="); sb_d(&s, st.reopen_n);
+ +    sb_s(&s, " reopenf="); sb_d(&s, st.reopenf);
+ +    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+@@ -1644,7 +1724,7 @@
+      sb_s(&s, " m_up=0x"); sb_x8(&s, cfg.key_up);
+      sb_s(&s, " m_down=0x"); sb_x8(&s, cfg.key_down);
+      sb_s(&s, " m_set=0x"); sb_x8(&s, cfg.key_set);
+-@@ -1177,7 +2054,18 @@
++@@ -1177,7 +2107,18 @@
+          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
+          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
+          if (d < 0) break;
+@@ -1664,7 +1744,7 @@
+          any = 1; i++;
+      }
+      *ok = (int)any;
+-@@ -1201,9 +2089,48 @@
++@@ -1201,9 +2142,51 @@
+       * here is a no-op because ui.c already starts on these indices. */
+      cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
+      /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
+@@ -1706,6 +1786,9 @@
+ +    cfg.uihook = 0u;                 /* navv6 N1: the UI-task hook is opt-in */
+ +    cfg.uitest = 0u;                 /* navv6 N1: the no-op job probe is opt-in, too */
+ +    cfg.persist = 0u;                /* N12: the resident key hook is opt-in (battery-cleared) */
+++    cfg.quiet = 0u;                  /* navv9: the auto-popup behaviour is the default */
+++    cfg.aflhold = DEF_AFLHOLD_MS;    /* navv10: the AF/AE summon threshold */
+++    cfg.magenta = 0u;                /* navv10: the solid-magenta diagnostic is opt-in */
+ +    cfg.fuse = 1u;                   /* navv15: crash fuse on by default (card write) */
+ +    cfg.logperiod = 0u;              /* 2026-12-12: no card write from the swap hook by default */
+ +    cfg.pixguard = 1u; cfg.pixretry = PG_RETRY_MAX;    /* navv4: first-compose readiness gate */
+@@ -1715,7 +1798,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +2204,62 @@
++@@ -1277,6 +2260,72 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -1741,6 +1824,16 @@
+ +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.uitest)) { cfg.keys++; got = 1; }
+ +        } else if ((k = key_match(cfgbuf, i, "PERSIST")) != 0) {
+ +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.persist)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "QUIET")) != 0) {
+++            /* navv9: silent load + AF/AE summon.  Parsed after PERSIST (prefix match: no other
+++             * key starts with QUIET). */
+++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.quiet)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "AFLHOLD")) != 0) {
+++            /* navv10: the AF/AE long-press threshold in ms.  Prefix-safe (no key starts AFL). */
+++            if (cfg_num(cfgbuf, i, k, 200u, 5000u, &cfg.aflhold)) { cfg.keys++; got = 1; }
+++        } else if ((k = key_match(cfgbuf, i, "MAGENTA")) != 0) {
+++            /* navv10: the solid-magenta compose diagnostic. */
+++            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.magenta)) { cfg.keys++; got = 1; }
+ +        } else if ((k = key_match(cfgbuf, i, "FUSE")) != 0) {
+ +            if (cfg_num(cfgbuf, i, k, 0u, 1u, &cfg.fuse)) { cfg.keys++; got = 1; }
+ +        } else if ((k = key_match(cfgbuf, i, "LOGPERIOD")) != 0) {
+@@ -1778,7 +1871,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1294,14 +2277,151 @@
++@@ -1294,14 +2343,151 @@
+      return got;
+  }
+  
+@@ -1932,16 +2025,35 @@
+  }
+  
+  /* ===========================================================================
+-@@ -1327,39 +2447,117 @@
++@@ -1326,40 +2512,147 @@
++ __attribute__((section(".text.entry"), used))
+  int entry(u32 status)
+  {
+-     u32 why, iw, pix;
++-    u32 why, iw, pix;
+++    u32 why, iw, pix, quiet;
+ +    u32 prev_stale, prev_open;     /* 2026-12-13: what the PREVIOUS flight left in RAM (read before init_mem) */
+      rec_t r;
+ -    (void)status;
+ -    init_mem();
+ -    ui_init();                                               /* navv3 A: build page 0 before any value */
+ -    nav_edit_row = -1;                                       /* -1 = no row locked (init_mem zeroes it) */
+++    /* navv10 BOOT BREADCRUMB -- the very first thing entry does, before any check.
+++     * A boot that shows no menu and no log is otherwise undiagnosable ("did the loader even
+++     * jump here?"), so this one truncate-write makes the three outcomes readable from the card:
+++     *   only "when=boot"   -> entry ran and died before the entry log;
+++     *   the older content  -> the loader never jumped to us;
+++     *   a full entry log   -> entry completed and the failure is elsewhere.
+++     * PAYLOAD-RULES 8's budget grows to three truncate-writes: boot / entry / final. */
+++    (void)p_file_write(LOG_PATH, "NOVA-GX9 when=boot\n", 19u);
+++    /* navv10: neutralise the stale resident key hook IMMEDIATELY.  A build change moves
+++     * keyhook_wrap inside the image, and the previous flight's relay literal (RAM survives
+++     * power-off) then makes every key scan jump into the middle of this image -- garbage
+++     * execution until someone repairs it.  Restore the site first, before init_mem() and before
+++     * any file I/O widens the window; the shared tail reinstalls a fresh hook (PERSIST) later.
+++     * The LUTKEEP apply trampoline has the same stale-literal hazard and gets the same treatment
+++     * (retarget only -- the hook itself stays armed). */
+++    if (keyhook_armed()) keyhook_release();
+++    nav_lut_apply_retarget();
+ +    /* navv6 PAYLOAD SELF-CHECK -- before init_mem() touches one byte of .data/.bss.
+ +     *
+ +     * kit/payload_seal.py appends a 40-byte GX9S trailer after the GXLD image.  The
+@@ -2058,6 +2170,18 @@
+ +    (void)ui_set_page((cfg.page0 && cfg.page0 <= MAX_PAGE) ? (int)cfg.page0 : NAV_LUT_PAGE_IDX);
+      if (cfg.sel0 && cfg.sel0 < (u32)ui_row_count()) (void)ui_set_selected_row((int)cfg.sel0);
+ -    dly_tsk(cfg.settle_ms);                                  /* let the firmware bring UI/scan-out up */
+++    /* navv9 QUIET: silent load -- the payload validates, loads the store, arms the image side and
+++     * the resident key hook, then waits.  No display takeover at boot: no settle sleep, no
+++     * scan-out wait, no probe, no fuse, no swap hook, no compose.  The menu comes up through the
+++     * SAME summon as after a normal close: a >=600 ms AF/AE hold (nav_keyhook_event ->
+++     * nav_reopen).  QUIET needs PERSIST=1 -- without the resident key hook there would be nothing
+++     * left to summon with, so a QUIET card without PERSIST is ignored (logged quiet=2).
+++     * The FUSE is not armed on this path: its "success is the first menu frame" contract cannot
+++     * be written from the key-task summon path (no card I/O there), and the summon's install() is
+++     * the same fuse-less path as today's re-summon. */
+++    quiet = (cfg.quiet && cfg.persist && cfg.hook && !st.reopening) ? 1u : 0u;
+++    if (cfg.quiet && !quiet) st.quiet = 2u;             /* asked but unusable -- logged quiet=2 */
+++    if (!quiet) {
+ +    /* SETTLE is for the FIRST flight, where the display layer may still be initialising.  A
+ +     * re-summon (nav_reopen from the key task) must not sleep here: the display is already up,
+ +     * and an 8 s dly_tsk inside the key task is what made the camera look dead after Fn2. */
+@@ -2065,7 +2189,7 @@
+  
+      /* The payload runs from the card-mount callback, which is not ordered against display init, so
+       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
+-@@ -1392,6 +2590,16 @@
++@@ -1392,6 +2685,16 @@
+       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
+       *    another task may already be in hook_swap; with t0 == 0 that call would read
+       *    `ticks - 0 >= HOLD` and release immediately. */
+@@ -2082,7 +2206,7 @@
+      st.t0 = p_ticks();
+      iw = install();
+      if (iw) {
+-@@ -1403,13 +2611,103 @@
++@@ -1403,13 +2706,118 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -2111,6 +2235,7 @@
+ +     * SWALLOW site so a card that asks for both gets the whole-publisher mute first (the
+ +     * stronger one) and the filter is inert behind it.  Idempotent: a second call adopts. */
+ +    if (cfg.keyfilter) st.kfst = keyfilter_install(cfg.mutemask);
+++    }   /* navv9: end of the display takeover -- a QUIET flight skipped all of it */
+ +
+ +    /* navv6 N1 UIHOOK: replace the UI task's bl msg_recv(0xC1,sp,-1) at 0x03F6D5B4 with a bl to
+ +     * nv_ui_recv, so queued jobs run in the firmware's UI task (p_ui_call).  Same fail-open
+@@ -2170,6 +2295,20 @@
+ +    st.khreq = cfg.persist;
+ +    st.keyhook = cfg.persist ? keyhook_install() : 0xFFu;
+ +    st.kh_armed = 0u;
+++
+++    /* navv9 QUIET: the silent load is done -- image side and key hook armed, the display never
+++     * touched.  Wait for the AF/AE hold; nav_keyhook_event() drives nav_reopen() from here. */
+++    if (quiet) {
+++        st.osdreq = cfg.osdoff;        /* asked, never armed on this path (osdst=0xFF below) */
+++        st.kswreq = cfg.kswallow;
+++        st.osdst = 0xFFu;              /* the same "not armed here" record as a re-summon */
+++        st.t0 = p_ticks();
+++        st.done = 1u;                  /* "menu closed": the key hook listens for the hold */
+++        st.quiet = 1u;
+++        st.verdict = V_QUIET;
+++        log_entry();
+++        return (int)V_QUIET;
+++    }
+ +
+      /* 4) the record may have changed while we settled/probed/armed: re-read it now that the
+       *    exchange is frozen, so the buffer we paint is the buffer being scanned. */
+@@ -2188,7 +2327,7 @@
+              st.why = why;
+              st.verdict = V_REFUSE;
+              log_entry();
+-@@ -1418,19 +2716,45 @@
++@@ -1418,19 +2826,45 @@
+          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
+          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+  
+diff --git a/port/gx9/navv4/test_navv4_quiet.py b/port/gx9/navv4/test_navv4_quiet.py
+new file mode 100644
+index 0000000..392dddd
+--- /dev/null
++++ b/port/gx9/navv4/test_navv4_quiet.py
+@@ -0,0 +1,187 @@
++#!/usr/bin/env python3
++"""test_navv4_quiet.py -- the navv9 trigger: QUIET=1 loads silently (no display takeover at
++boot) and the menu is summoned by the same >=600 ms AF/AE hold as the post-close re-open.
++
++Why this file exists
++--------------------
++The pre-navv9 contract was "the menu auto-pops at boot (after SETTLE) and only THEN can AF/AE
++re-summon it".  QUIET reverses the first half: boot validates, loads the store and the image
++side, arms the resident key hook and waits -- the display is never touched until the hold.
++This suite pins both halves of that, driven by the same measured key masks and RAM reads.
++
++    Q1 silent load   -> verdict=QUIET-READY, composed=0, the funnel is untouched and the
++                         framebuffer is byte-identical to the firmware's own frame
++    Q2 summon        -> nav_keyhook_event sees a >=AFLHOLD AF/AE hold -> nav_reopen() installs the
++                         swap hook and the next exchange composes the menu
++    Q3 needs PERSIST -> QUIET=1 without PERSIST is ignored: the menu auto-pops (quiet=2 in the log)
++    Q4 settle pad    -> an absent SETTLE= sleeps DEF_SETTLE_MS (1000 ms) of virtual clock, not
++                         the old 3000 (the WAIT poll + PIXGUARD are the real readiness gate)
++    Q5 AFLHOLD knob  -> the threshold honours the CFG: 250 summons at 250 ms, 1000 ignores 250 ms,
++                         and the default (500) summons at 550
++
++usage: python port/gx9/navv4/test_navv4_quiet.py [-v]
++       (needs out/navv4.bin + out/navanav.readelf.txt, i.e. one build)
++"""
++from __future__ import annotations
++
++import struct
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]
++sys.dont_write_bytecode = True
++sys.path.insert(0, str(HERE.parent / "novanav"))          # the proven skeleton (read-only import)
++import test_novanav_keys as T                             # noqa: E402
++
++H = T.H
++VERBOSE = "-v" in sys.argv
++FAILED: list[str] = []
++CHECKS = 0
++
++_LOCAL = HERE / "out" / "navv4.bin"
++PAYLOAD_PATH = _LOCAL if _LOCAL.exists() else ROOT / "out" / "GX9LDR_NAVV4.BIN"
++PAYLOAD = PAYLOAD_PATH.read_bytes()
++
++KH_HOLD_MS = 600                     # navv10: the threshold is AFLHOLD= (default 500); the tests
++                                     # hold a little longer than the threshold they ask for
++
++# keyhook.c / idgate.h: the key-scan site and its relay.  The harness's firmware window is
++# zero-filled, and IDGATE refuses a PERSIST flight whose key site is not the known original
++# (why=0x35) -- so the test plants the real words, exactly as the camera's ROM holds them.
++KH_SITE = 0x041B5C12
++KH_SITE_W0 = 0xFE48F7FF              # ff f7 48 fe = bl 0x041B58A6 (key scan)
++KH_SITE_W2 = 0xF1013150              # 50 31 01 f1
++KH_RELAY = 0x04758030
++
++
++def plant_key_sites(m):
++    m.uc.mem_write(KH_SITE, struct.pack("<II", KH_SITE_W0, KH_SITE_W2))
++    m.uc.mem_write(KH_RELAY, b"\xff" * 12)          # fresh-install shape: three FF words
++
++
++def ck(ok, what, detail=""):
++    global CHECKS
++    CHECKS += 1
++    if not ok:
++        print(f"  [FAIL] {what}  {detail}")
++        FAILED.append(what)
++    elif VERBOSE:
++        print(f"  [PASS] {what}  {detail}")
++    return ok
++
++
++def run(cfg):
++    m = T.machine(PAYLOAD, cfg)
++    plant_key_sites(m)
++    T.write_key(m, 0)
++    m.entry()
++    return m
++
++
++def log(m):
++    return m.log()
++
++
++def summon(m, hold_ms=KH_HOLD_MS):
++    """the resident key hook's view of an AF/AE hold: idle (arm), press, time, press."""
++    ks = T.KEYBLK
++    fn = T.SYMS["nav_keyhook_event"][0] | 1
++    m._go(fn, ks)                                    # kw == 0: arm the next hold
++    T.write_key(m, 0x400)                            # AF/AE (KEY_AFAE default 0x400) held
++    m._go(fn, ks)                                    # hold starts, kh_t = now
++    m.clock += hold_ms
++    m._go(fn, ks)                                    # >= AFLHOLD -> nav_reopen()
++
++
++def q1_silent_load():
++    print("Q1: QUIET=1 + PERSIST=1 -> loaded silently, display untouched")
++    m = run(T.keyed_cfg(PERSIST=1, QUIET=1, KEY_AFAE="0x400", FRAMES=300, HOLD=60000))
++    lg = log(m)
++    ck(b"verdict=QUIET-READY" in lg, "the entry log says QUIET-READY", lg[:120].decode("latin1", "replace"))
++    ck(b"quiet=1" in lg, "quiet=1 is in the log", "")
++    ck(b"composed=0" in lg, "nothing was composed at boot", "")
++    ck(m.site() == H.FUNNEL_ORIG,
++       "the swap funnel is untouched at boot (no display takeover)", hex(m.site()))
++    ck(m.fb_after() == m.snap_fb, "the framebuffer is byte-identical to the firmware's frame")
++    ck(m.error in (None, ""), "no fault during the silent load", str(m.error))
++
++
++def q2_summon():
++    print("Q2: a >=600 ms AF/AE hold summons the menu (the post-close summon path)")
++    m = run(T.keyed_cfg(PERSIST=1, QUIET=1, KEY_AFAE="0x400", FRAMES=300, HOLD=60000))
++    ck(m.site() == H.FUNNEL_ORIG, "boot left the funnel alone", hex(m.site()))
++    summon(m)
++    ck(m.site() != H.FUNNEL_ORIG,
++       "the hold installed the swap hook (nav_reopen ran)", hex(m.site()))
++    ck(m.error in (None, ""), "no fault during the summon", str(m.error))
++    m.wrapper()
++    ck(m.fb_after() != m.snap_fb, "the next exchange composed the menu")
++    ck(m.error in (None, ""), "no fault while composing", str(m.error))
++
++
++def q3_needs_persist():
++    print("Q3: QUIET=1 without PERSIST is ignored -- the menu auto-pops (quiet=2)")
++    m = run(T.keyed_cfg(PERSIST=0, QUIET=1, FRAMES=300, HOLD=60000))
++    lg = log(m)
++    ck(b"quiet=2" in lg, "quiet=2 is in the log (asked but unusable)", lg[:120].decode("latin1", "replace"))
++    ck(b"verdict=HOOKED" in lg, "the ordinary auto-popup path ran", "")
++    ck(m.fb_after() != m.snap_fb, "the menu was composed at boot, as shipped")
++
++
++def q4_settle_pad():
++    print("Q4: no SETTLE= in the CFG sleeps DEF_SETTLE_MS (1000 ms), not the old 3000")
++    # cfgtxt() always spells SETTLE, so hand-write a CFG without it: the default must apply.
++    cfg = b"HOOK=1\nFRAMES=40\nHOLD=0\nPROBE=0\nDRAW=1\nINTACT=1\nRERENDER=0\n"
++    m = T.machine(PAYLOAD, cfg)
++    T.write_key(m, 0)
++    m.entry()
++    ck(1000 <= m.clock < 3000,
++       "the settle pad is 1000 ms of virtual clock (dly_tsk advances m.clock)", str(m.clock))
++    ck(m.error in (None, ""), "no fault", str(m.error))
++
++
++def q5_aflhold_knob():
++    print("Q5: AFLHOLD= tunes the summon threshold (250 fires at 250 ms, 1000 ignores 250 ms)")
++    m = run(T.keyed_cfg(PERSIST=1, QUIET=1, AFLHOLD=250, KEY_AFAE="0x400", FRAMES=300, HOLD=60000))
++    summon(m, hold_ms=250)
++    ck(m.site() != H.FUNNEL_ORIG, "AFLHOLD=250: a 250 ms hold summons", hex(m.site()))
++
++    m2 = run(T.keyed_cfg(PERSIST=1, QUIET=1, AFLHOLD=1000, KEY_AFAE="0x400", FRAMES=300, HOLD=60000))
++    summon(m2, hold_ms=250)
++    ck(m2.site() == H.FUNNEL_ORIG, "AFLHOLD=1000: a 250 ms hold does NOT summon", hex(m2.site()))
++
++    m3 = run(T.keyed_cfg(PERSIST=1, QUIET=1, KEY_AFAE="0x400", FRAMES=300, HOLD=60000))
++    summon(m3, hold_ms=550)
++    ck(m3.site() != H.FUNNEL_ORIG, "default 500: a 550 ms hold summons", hex(m3.site()))
++
++
++def main() -> int:
++    readelf = HERE / "out" / "navanav.readelf.txt"
++    if not readelf.exists():
++        raise SystemExit(f"missing {readelf} -- run sh port/gx9/navv4/build_navv4.sh first")
++    T.SYMS = T.load_syms(readelf)
++    for need in ("nav_keyhook_event", "ui_page"):
++        if need not in T.SYMS:
++            raise SystemExit(f"symbol {need} missing from {readelf}")
++    print(f"payload {len(PAYLOAD):,} B  ({PAYLOAD_PATH})\n")
++    q1_silent_load()
++    q2_summon()
++    q3_needs_persist()
++    q4_settle_pad()
++    q5_aflhold_knob()
++    print()
++    print(f"{CHECKS} checks, {len(FAILED)} failed")
++    if FAILED:
++        print(f"FAIL ({len(FAILED)} failure(s))")
++        for f in FAILED:
++            print(f"  - {f}")
++        return 1
++    print("PASS -- QUIET loads silently with the display untouched, the AF/AE hold summons the "
++          "menu through the ordinary re-open path, QUIET without PERSIST is ignored, the settle "
++          "pad is 1000 ms, and AFLHOLD tunes the hold threshold")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())

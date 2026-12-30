@@ -1,0 +1,396 @@
+From f19ea05d7780a4c6909ab0e68f3f13c7f36704d6 Mon Sep 17 00:00:00 2001
+From: FuchaZ <fuchaz@qq.com>
+Date: Wed, 9 Dec 2026 02:27:11 +0800
+Subject: [PATCH 4/4] p1: add the p_code_patch port (cp_patch) + camset round-6
+ table
+
+- code_patch.c/h: upstream fw.c:63-72 port; 33 host assertions pass, ARM zero warnings, no undefined symbols
+- entry renamed cp_patch because plat_gx9.c owns the empty p_code_patch stub (left untouched)
+- not wired into install yet: P-1 still needs the tramp/touch_after/slot patch and the program-page writability check
+- nav_camset: Focus/Quality setters confirmed callable (b-chain/tail call end in bx lr); 3 rows medium-high, all verified=0
+- build scripts compile/link code_patch.o; gc-sections drops it while unused
+---
+ port/gx9/navv4/build_navv4.sh |   5 +-
+ port/gx9/navv4/code_patch.c   | 174 ++++++++++++++++++++++++++++++++++
+ port/gx9/navv4/code_patch.h   |  79 +++++++++++++++
+ port/gx9/navv4/nav_camset.c   |  18 ++--
+ port/gx9/navv4/nav_camset.h   |  17 ++--
+ 5 files changed, 275 insertions(+), 18 deletions(-)
+ create mode 100644 port/gx9/navv4/code_patch.c
+ create mode 100644 port/gx9/navv4/code_patch.h
+
+diff --git a/port/gx9/navv4/build_navv4.sh b/port/gx9/navv4/build_navv4.sh
+index 7797913..05a6d76 100644
+--- a/port/gx9/navv4/build_navv4.sh
++++ b/port/gx9/navv4/build_navv4.sh
+@@ -97,11 +97,12 @@ clang $CF -fstack-usage -c nav_pages_v4.c -o "$OUT/nav_pages_v4.o"
+ clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
+ clang $CF -fstack-usage -c osd_off.c -o "$OUT/osd_off.o"
+ clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
++clang $CF -fstack-usage -c code_patch.c -o "$OUT/code_patch.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
+ 
+ echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/code_patch.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+ llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
+ "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
+ import struct, sys
+@@ -117,7 +118,7 @@ print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
+ EOF
+ echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
+ echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/code_patch.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+ llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
+ "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
+ import struct, sys
+diff --git a/port/gx9/navv4/code_patch.c b/port/gx9/navv4/code_patch.c
+new file mode 100644
+index 0000000..09804fc
+--- /dev/null
++++ b/port/gx9/navv4/code_patch.c
+@@ -0,0 +1,174 @@
++/* code_patch.c -- navv4: the GX9 implementation of NOVA's `p_code_patch`.
++ *
++ * Line-by-line correspondence to repo/developer/src/fw.c:63-72:
++ *
++ *   fw.c:63  void p_code_patch(u32 addr, const u8 *b, u32 n)
++ *   fw.c:65      nj_note(addr, b, n, 1);              journal first  -> NOT PORTED (no unhook.c), see NEW-1
++ *   fw.c:66      u32 irq = irq_lock();                               -> irq_lock 0x04326468
++ *   fw.c:67      if (n==4 && !(addr&3)) nv_store32(...)              -> one volatile u32 store (see NEW-2)
++ *   fw.c:68      else if (n==4 && !(addr&1)) { two halfwords }       -> identical
++ *   fw.c:69      else for (i) byte store                              -> identical
++ *   fw.c:70      irq_restore(irq);                                   -> irq_restore 0x041B1C30
++ *   fw.c:71      dcache_clean((void*)(addr & ~0x3fu), 0x80);
++ *                nv_icache_all();                                   -> dcache_clean 0x0432688C +
++ *                                                                      icache_invalidate_all 0x043269A0
++ *   NEW-3        read back and report                                (upstream has no read-back)
++ *
++ * The three NEW items, stated rather than hidden:
++ *
++ *   NEW-1  JOURNAL NOT PORTED.  fw.c:65 calls nj_note() so a warm restart can replay the original
++ *          bytes.  That lives in repo/developer/src/unhook.c, which navv4 has no port of, so there
++ *          is nothing to call.  `p_code_patch` therefore applies the patch and relies on the
++ *          caller to keep the original bytes (every navv4 site already does: navanav keeps
++ *          st.orig / FUNNEL's 4 bytes, osd_off keeps ORIG[4]).  If unhook.c is ever ported, the
++ *          hook goes exactly where the marker sits.
++ *
++ *   NEW-2  nv_store32 IS NOT NEEDED.  tramp.S `nv_store32` is literally
++ *              str r1, [r0]
++ *              bx  lr
++ *          i.e. one unaligned-capable 32-bit store.  A `*(volatile u32 *)addr = w` compiles to the
++ *          same single store, so the payload needs no assembler helper for it.  (tramp.S was
++ *          listed as 4 REFUSE in plat_gx9.h for the *other* halves -- nv_icache_all is NEW-3.)
++ *
++ *   NEW-3  ICACHE IS PER-CORE ON GX9.  Upstream fw.c:60-62 says the firmware's own flush
++ *          (GX80 0x434250 -> GX9 0x043269A0) only covers the calling core, which is exactly why
++ *          upstream wrote its own all-core `nv_icache_all` (tramp.S: `mcr p15,0,r0,c7,c1,0` =
++ *          ICIALLUIS).  GX9 has no such entry mapped, and the image contains ZERO c7,c1 ops
++ *          (verified by scanning every 4-aligned word), while GX9's OWN loader stub at
++ *          0x03E9F000 does its code load with dcache_clean + 0x043269A0, i.e. per-core only.
++ *
++ *          So this file offers both, with the per-core one as the default (matching what the
++ *          firmware itself does) and the all-core one behind CODE_PATCH_ALL_CORE_ICACHE for a
++ *          machine test.  See the report for why this is the one thing that needs hardware.
++ *
++ * The irq_lock finding (worth knowing when reading this): GX9's irq_lock is NOT just "disable
++ * interrupts".  0x04326468 reads MPIDR (mrc p15,0,r2,c0,c0,5), takes (core & 3), and then spins
++ * on a global word with ldrex/strex before returning the caller's APSR in r0.  So the critical
++ * section is mutually exclusive ACROSS CORES, which is stronger than upstream's per-core
++ * irq_lock -- but it says nothing about the other cores' instruction caches, hence NEW-3.
++ */
++
++#include "code_patch.h"
++
++/* ---- the firmware environment (host build supplies these) --------------------- */
++#ifdef CODE_PATCH_HOST
++/* declared and defined by the test file */
++extern void cp_dcache_clean(void *addr, cp_u32 len);
++extern void cp_icache_all(void);
++extern cp_u32 cp_irq_lock(void);
++extern void cp_irq_restore(cp_u32 st);
++#else
++#define cp_dcache_clean dcache_clean
++#define cp_icache_all   icache_invalidate_all
++#define cp_irq_lock     irq_lock
++#define cp_irq_restore  irq_restore
++#endif
++
++/* All-core ICIALLUIS / BPIALLIS.  NEW-3: no GX9 entry is mapped for this, so it is written
++ * here.  Off by default: the firmware's own code-load path (0x03E9F000) does not use it, and
++ * GX9's image contains no c7,c1 operation at all.  Enable only after a machine test shows the
++ * per-core flush is insufficient. */
++#ifndef CODE_PATCH_ALL_CORE_ICACHE
++#define CODE_PATCH_ALL_CORE_ICACHE 0
++#endif
++
++static cp_u32 cp_applied, cp_failed;
++static int cp_last;
++
++cp_u32 code_patch_count(void) { return cp_applied; }
++cp_u32 code_patch_fails(void) { return cp_failed; }
++int    code_patch_last(void)  { return cp_last; }
++
++#if CODE_PATCH_ALL_CORE_ICACHE && !defined(CODE_PATCH_HOST)
++/* ICIALLUIS + BPIALLIS: inner-shareable, all cores.  Guarded by the switch above so the default
++ * build has no inline asm at all. */
++static void cp_icache_every_core(void)
++{
++    cp_u32 z = 0;
++    __asm__ volatile(
++        "mcr p15, 0, %0, c7, c1, 0\n\t"   /* ICIALLUIS */
++        "mcr p15, 0, %0, c7, c1, 6\n\t"   /* BPIALLIS  */
++        "dsb\n\t"
++        "isb\n\t"
++        : : "r"(z) : "memory");
++}
++#define cp_icache_all_effective cp_icache_every_core
++#else
++#define cp_icache_all_effective cp_icache_all
++#endif
++
++/* ---- the primitive ---------------------------------------------------------- */
++/* Reasons a write is refused before anything is touched.  Kept narrow on purpose: the caller
++ * owns the "is this site still the firmware I analysed" question (navanav / osd_off both check
++ * their own 4 bytes first). */
++static int cp_precheck(cp_u32 addr, const cp_u8 *b, cp_u32 n)
++{
++    if (!b || n == 0u || n > 4u) return CP_EBADARG;
++    /* fw.c:67/68 only take the aligned paths when n==4; fw.c:69's byte loop accepts ANY address.
++     * So alignment is only required for the 4-byte forms -- demanding it for n<4 would refuse
++     * patches upstream happily performs. */
++    if (n == 4u && (addr & 1u) != 0u) return CP_EBADALIGN;
++    /* the window every GX9 code site lives in: program (0x03E80000..0x047F0000) and postboot1
++     * (0x047F0000..).  Same idea as fw.c:57's 0x01000000..0x08000000 guard. */
++    if (addr < 0x01000000u || addr >= 0x08000000u) return CP_EBADADDR;
++    return CP_OK;
++}
++
++int code_patch_verified(cp_u32 addr, const cp_u8 *bytes, cp_u32 n)
++{
++    cp_u32 irq;
++    cp_u32 i;
++    int rc = cp_precheck(addr, bytes, n);
++    if (rc != CP_OK) { cp_last = rc; cp_failed++; return rc; }
++
++    /* fw.c:65 nj_note(addr, b, n, 1)  <-- NEW-1: no unhook.c in navv4, caller keeps the original */
++
++    irq = cp_irq_lock();                           /* fw.c:66 */
++    if (n == 4u && (addr & 3u) == 0u) {
++        /* fw.c:67 -- one 32-bit store (the nv_store32 equivalent, NEW-2) */
++        *(volatile cp_u32 *)CP_PTR(addr) = (cp_u32)bytes[0] | ((cp_u32)bytes[1] << 8)
++                                 | ((cp_u32)bytes[2] << 16) | ((cp_u32)bytes[3] << 24);
++    } else if (n == 4u && (addr & 1u) == 0u) {
++        /* fw.c:68 -- two halfword stores, high first; no unaligned access is ever emitted */
++        ((volatile cp_u16 *)CP_PTR(addr))[1] = (cp_u16)((cp_u16)bytes[2] | ((cp_u16)bytes[3] << 8));
++        ((volatile cp_u16 *)CP_PTR(addr))[0] = (cp_u16)((cp_u16)bytes[0] | ((cp_u16)bytes[1] << 8));
++    } else {
++        /* fw.c:69 -- byte stores */
++        for (i = 0; i < n; i++) ((volatile cp_u8 *)CP_PTR(addr))[i] = bytes[i];
++    }
++    cp_irq_restore(irq);                           /* fw.c:70 */
++
++    /* fw.c:71 -- clean the 64-byte line(s) covering the patch, then drop the instruction cache.
++     * 0x80 from a 64-byte-aligned base covers any 4-byte patch inside one or two lines. */
++    cp_dcache_clean(CP_PTR(addr & ~0x3fu), 0x80u);
++    cp_icache_all_effective();
++
++    /* NEW-3: read back.  Upstream does not do this; without it a patch into a read-only or
++     * wrong page reports success and the hook silently never fires. */
++    for (i = 0; i < n; i++) {
++        if (*(volatile cp_u8 *)CP_PTR(addr + i) != bytes[i]) {
++            cp_last = CP_EREADBACK;
++            cp_failed++;
++            return CP_EREADBACK;
++        }
++    }
++
++    cp_applied++;
++    cp_last = CP_OK;
++    return CP_OK;
++}
++
++int code_patch_word(cp_u32 addr, cp_u32 word)
++{
++    cp_u8 b[4];
++    b[0] = (cp_u8)word;
++    b[1] = (cp_u8)(word >> 8);
++    b[2] = (cp_u8)(word >> 16);
++    b[3] = (cp_u8)(word >> 24);
++    return code_patch_verified(addr, b, 4u);
++}
++
++void cp_patch(cp_u32 addr, const cp_u8 *bytes, cp_u32 n)
++{
++    (void)code_patch_verified(addr, bytes, n);     /* plat.h signature: void, status via diag */
++}
+diff --git a/port/gx9/navv4/code_patch.h b/port/gx9/navv4/code_patch.h
+new file mode 100644
+index 0000000..f378e3f
+--- /dev/null
++++ b/port/gx9/navv4/code_patch.h
+@@ -0,0 +1,79 @@
++/* code_patch.h -- navv4: the GX9 implementation of the NOVA `p_code_patch` primitive.
++ *
++ * Why this file exists
++ * --------------------
++ * plat_gx9.h lists `p_code_patch` under "NOT PORTED (left undefined on purpose)" because
++ * upstream NOVA's version (repo/developer/src/fw.c:63-72) needs two assembler helpers
++ * (tramp.S `nv_store32` / `nv_icache_all`) that have no GX9 counterpart yet.  Every code hook
++ * in this project therefore had to inline its own copy: navanav.c does it with
++ * mem_copy + p_poke8 + dcache_clean + icache_invalidate_all, osd_off.c with p_poke8 +
++ * dcache_clean + icache_invalidate_all.  Those work, but they are three copies of the same
++ * idea and none of them reads the site back.
++ *
++ * This file is that one copy, ported line by line from fw.c:63-72, with the read-back the
++ * upstream version does not have (see the NEW markers below).
++ *
++ * ABI
++ * ---
++ *   void p_code_patch(u32 addr, const u8 *bytes, u32 n)
++ *       exactly the plat.h signature, so any existing fw.c-style caller links unchanged.
++ *   int  code_patch_verified(u32 addr, const u8 *bytes, u32 n)
++ *       the same work plus a read-back; returns 0 on success, CP_E* (negative) on failure.
++ *   int  code_patch_word(u32 addr, u32 word)
++ *       the 4-byte aligned special case the P-1 work actually needs.
++ *
++ * Environment
++ * -----------
++ * Compiled against the real GX9 firmware entries when built for the payload
++ * (port/gx9/sdk/gx9.h via plat_gx9.h):
++ *   dcache_clean            0x0432688C   (ARM mode, even address)
++ *   icache_invalidate_all   0x043269A0   (ARM mode, even address)
++ *   irq_lock / irq_restore  0x04326468 / 0x041B1C30
++ * Define CODE_PATCH_HOST to build it on the host (the tests do) -- the four environment
++ * functions then come from the test file instead of the firmware.
++ */
++
++#ifndef NOVA_CODE_PATCH_H
++#define NOVA_CODE_PATCH_H
++
++#ifndef CODE_PATCH_HOST
++#include "plat_gx9.h"
++#endif
++
++typedef unsigned int   cp_u32;
++typedef unsigned short cp_u16;
++typedef unsigned char  cp_u8;
++
++/* How a firmware address becomes a real pointer.  On the target they are the same thing; on a
++ * 64-bit host build the test supplies a mapping into its own buffer (a bare cast would truncate
++ * to an invalid pointer).  Kept in the header so both the implementation and the test agree. */
++#ifdef CODE_PATCH_HOST
++extern void *cp_host_ptr(cp_u32 addr);
++#define CP_PTR(a) cp_host_ptr((cp_u32)(a))
++#else
++#define CP_PTR(a) ((void *)(a))
++#endif
++
++/* status codes: 0 = ok, everything else is a distinct failure */
++#define CP_OK            0
++#define CP_EBADARG     (-1)   /* null pointer / n not in 1..4                            */
++#define CP_EBADALIGN   (-2)   /* addr not at least halfword aligned (Thumb code is)     */
++#define CP_EBADADDR    (-3)   /* addr outside the firmware RAM window                   */
++#define CP_EREADBACK   (-4)   /* the bytes did not read back == what we wrote           */
++#define CP_EIRQ        (-5)   /* irq_lock did not report a sane previous state          */
++
++/* the plat.h signature (void, no read-back) */
++void cp_patch(cp_u32 addr, const cp_u8 *bytes, cp_u32 n);
++
++/* the same work, with a read-back and a status */
++int code_patch_verified(cp_u32 addr, const cp_u8 *bytes, cp_u32 n);
++
++/* the 4-byte aligned fast path (what P-1 installs) */
++int code_patch_word(cp_u32 addr, cp_u32 word);
++
++/* diagnostics: how many patches were applied / failed, and the last status */
++cp_u32 code_patch_count(void);
++cp_u32 code_patch_fails(void);
++int    code_patch_last(void);
++
++#endif /* NOVA_CODE_PATCH_H */
+diff --git a/port/gx9/navv4/nav_camset.c b/port/gx9/navv4/nav_camset.c
+index 2d6533b..c3cd230 100644
+--- a/port/gx9/navv4/nav_camset.c
++++ b/port/gx9/navv4/nav_camset.c
+@@ -1,10 +1,12 @@
+ /* nav_camset.c -- see nav_camset.h.
+  *
+- * Candidate table from out-dispatch-camset.md (2026-12-09):
+- *   - block base/length: the 7 default immediates of 0x0401DB86 match GX9U 7/7
+- *   - 12 camera rows: 3 located writers, 3 guesses, 5 unlocated
+- *   - setters are not uniform: Metering takes the value in r1, Focus/Quality in r0;
+- *     case bodies have no push, so they cannot be bl'd without their entry.
++ * Table from out-dispatch-camset.md (rounds 4-6, 2026-12-09):
++ *   - block base/length: 7 default immediates of 0x0401DB86 match GX9U 7/7
++ *   - 12 camera rows: 3 callable setters (all medium-high), 1 native (Bracketing),
++ *     4 guesses, 4 unlocated.  The only remaining static gap is the working copy
++ *     0x0612A410, which has not been scanned for those 4 rows.
++ *   - Metering takes the value in r1, Focus/Quality in r0; all need value -> raw
++ *     and a read-back check (case bodies do not return a meaningful value).
+  * Nothing here is verified: nav_cs_write() refuses every row.
+  */
+ #include "nav_camset.h"
+@@ -15,7 +17,7 @@ typedef struct {
+     unsigned int  off;          /* relative to NAV_CS_BLOCK */
+     unsigned int  setter;       /* firmware writer (0 = none located) */
+     unsigned char value_reg;    /* 0 = r0, 1 = r1 */
+-    unsigned char entry_body;   /* 1 = case body, not directly callable */
++    unsigned char entry_body;   /* 1 = case body (callable, but no return value) */
+     unsigned char width;        /* 1 = byte, 2 = halfword */
+     unsigned short min, max;
+     unsigned char verified;
+@@ -24,9 +26,9 @@ typedef struct {
+ static const nav_cs_field FIELDS[] = {
+     /* page 2 Exposure, row 1 Metering Mode: 0x04016008, value in r1, strh */
+     { 2, 1, 0x070u, 0x04016008u, 1, 0, 2, 0, 2, 0 },
+-    /* page 3 Focus, row 0 Focus Mode: case body, value in r0 */
++    /* page 3 Focus, row 0 Focus Mode: value in r0; b-chain ends in bx lr */
+     { 3, 0, 0x1D0u, 0x040265CCu, 0, 1, 1, 0, 3, 0 },
+-    /* page 1 Image Quality, row 1 Picture Quality: case body, value in r0 */
++    /* page 1 Image Quality, row 1 Picture Quality: value in r0; tail-calls bx lr */
+     { 1, 1, 0x067u, 0x04026C78u, 0, 1, 1, 0, 6, 0 },
+ };
+ 
+diff --git a/port/gx9/navv4/nav_camset.h b/port/gx9/navv4/nav_camset.h
+index 293cb90..afe9f19 100644
+--- a/port/gx9/navv4/nav_camset.h
++++ b/port/gx9/navv4/nav_camset.h
+@@ -3,15 +3,16 @@
+  * STATUS: SKELETON, not wired into navanav.c.  GX9 has no GX80-style central level-2
+  * handler / G_BLOCK / page_table: the setting block is 0x03EAF000 (0x664 B) and the
+  * writers are scattered setters (25 call sites / 30 records), most in the 0x2xx
+- * image/record area.  Of navv4's 12 camera rows only 3 have a located writer:
+- *   Metering Mode   0x04016008  (callable function, new value in r1, halfword)
+- *   Focus Mode      0x040265CC  (case body, new value in r0, no push -> needs an entry)
+- *   Picture Quality 0x04026C78  (case body, new value in r0, same)
+- * Every field below is verified = 0: nav_cs_write() refuses to write until a real-hardware
+- * single-field diff confirms the offset and the raw encoding.
++ * image/record area.  Of navv4's 12 camera rows, three have a callable setter:
++ *   Metering Mode   0x04016008  (new value in r1, halfword)
++ *   Focus Mode      0x040265CC  (new value in r0; the b-chain ends in bx lr)
++ *   Picture Quality 0x04026C78  (new value in r0; tail-calls 0x41AFE5E -> bx lr)
++ * Bracketing needs the native editor (NM_C_NATIVE), the other rows are guesses or
++ * unlocated.  Every field below is verified = 0: nav_cs_write() refuses to write until a
++ * real-hardware single-field diff confirms offset + raw encoding.
+  *
+  * Contract: read the block word, range-check, (once verified) write it back and re-read.
+- * Never touches flash/EEPROM directly.
++ * The setter calls are documented in nav_camset.c, not performed here yet.
+  */
+ #ifndef NAV_CAMSET_H
+ #define NAV_CAMSET_H
+@@ -22,7 +23,7 @@
+ #define NAV_CS_ERR_RANGE -3
+ #define NAV_CS_ERR_IO    -4
+ 
+-/* the live setting block (eep_ow_a + 0x0F000; see out-dispatch-camset.md sections 12-26) */
++/* the live setting block (eep_ow_a + 0x0F000; out-dispatch-camset.md sections 12-30) */
+ #define NAV_CS_BLOCK     0x03EAF000u
+ #define NAV_CS_BLOCK_LEN 0x664u
+ 
+-- 
+2.54.0.windows.1
+

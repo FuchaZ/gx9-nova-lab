@@ -1,0 +1,262 @@
+From 1b601a98f4ab4464c376fb184f91ec9451e8525e Mon Sep 17 00:00:00 2001
+From: FuchaZ <fuchaz@qq.com>
+Date: Wed, 9 Dec 2026 10:07:27 +0800
+Subject: [PATCH 2/3] fix: touch site signature -- the bl-bearing word is not
+ an identity
+
+0x43 (KSW_WHY_TOUCH_SIG) was a signature DESIGN defect, not a different firmware:
+KSW_TOUCH_SIG3 = 0xF0064604 embeds the first halfword of bl 0x041F8A94 -> 0x041FF84A.
+A Thumb-2 BL keeps imm10 in that halfword and the callee sat 590 bytes below its 0x7000
+bucket, so a rebuild that moves the 8-byte accessor breaks the match while the
+constructor stays byte-identical.
+
+- accept the touch site on the parts a rebuild cannot move: entry + neighbour word +
+  an in-window scan for the identity word 0x0102EBA9 (sub.w r1,sb,r2)
+- SIG3 is logged (kswtsig bit2) but no longer decides; fail-closed unchanged
+- add a read-only 32-byte probe (capture_tsig, failure path only, zero stores) and wire
+  kswtsig/kswtsig_stable/kswt0..7 into the card log
+- gates: keyswallow 29/29, verify_touch_sig V1..V5b, whole build PASS, 210,940 B cf9cecf8
+---
+ port/gx9/navv4/check_navv4.py |  3 ++
+ port/gx9/navv4/keyswallow.c   | 79 ++++++++++++++++++++++++++++++++++-
+ port/gx9/navv4/keyswallow.h   | 22 ++++++++++
+ port/gx9/navv4/navanav.c      |  9 ++++
+ port/gx9/navv4/v4-edits.patch | 21 +++++++---
+ 5 files changed, 126 insertions(+), 8 deletions(-)
+
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index ee0b0ae..f12e496 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -639,6 +639,9 @@ def main() -> int:
+     # one v[8] write the applier's own leaf performs (we never store to the shadow directly).
+     allowed |= {OSD_APPLIER, OSD_BUILDER, OSD_SHADOW}
+     allowed |= {0x0406C278, 0x0406C6D6}          # lock 13, already PROBE_SITES names
++    # SWALLOW touch probe: the 32 bytes around the site are read from the word-aligned base the
++    # compiler folds out of (KSW_TOUCH_SITE - 16 + 3) & ~3.  Read only, failure path only.
++    allowed |= {0x041F8A7C}
+     # navv4 SWALLOW: the two patched firmware entry words, the publisher tail signature, and the
+     # record/mask/latch the module reads.  They are runtime RAM copies of program code, the same
+     # class as OSD_APPLIER -- never flash writes.
+diff --git a/port/gx9/navv4/keyswallow.c b/port/gx9/navv4/keyswallow.c
+index e0d746a..b68ebc6 100644
+--- a/port/gx9/navv4/keyswallow.c
++++ b/port/gx9/navv4/keyswallow.c
+@@ -61,6 +61,63 @@ static u32 poke_and_check(u32 site, u32 word)
+     return 0u;
+ }
+ 
++/* ---- READ-ONLY touch-site probe and its STABLE signature --------------------
++ *
++ * Why the old check failed on the camera (status 0x43): KSW_TOUCH_SIG3 = 0xF0064604 is
++ *     [04 46]   mov r4, r0
++ *     [06 f0]   the FIRST HALFWORD of `bl 0x041FF84A`
++ * and a Thumb-2 BL keeps imm10 in that halfword.  In the analysed image the call site is
++ * 0x041F8A94 and off = 0x6DB2, so imm10 = (off >> 12) & 0x3FF = 6 and h1 = 0xF006: matching.
++ * off sits at 0x6DB2 inside the 0x6000 window, so moving the callee by only +590 bytes flips
++ * imm10 to 7, h1 to 0xF007 and the signature stops matching -- even though the constructor
++ * itself is byte-identical.  The callee is an 8-byte global accessor
++ * (0x041FF84A: ldr r0,[pc,#0xc] / ldr r0,[r0,#4] / bx lr), exactly what a rebuild relocates.
++ * So the bl-bearing word must NOT decide whether we patch.
++ *
++ * The decision now rests on three parts a rebuild does not move:
++ *   entry     0x4FF7E92D  push.w {r0,r1,r2,r4-r8,sb,sl,fp,lr}  (the register list)
++ *   +4        0x46162500  movs r5,#0 ; mov r6,r2
++ *   identity  0xA9EB0201  sub.w r1, sb, r2  -- searched over the first 0x40 bytes, because the
++ *                                           analysed copy sits at +0x1A and a rebuild may shift it
++ * All three are branch-free and contain no PC-relative load.  KSW_TOUCH_SIG3 is still READ, but
++ * only for the log (kswtsig bit2), never for the decision.
++ */
++#define KSW_TOUCH_ID_A 0x0102EBA9u      /* sub.w r1, sb, r2 (bytes a9 eb 02 01) */
++
++static u32 touch_site_ok(void)
++{
++    u32 a, w;
++    if (!in_window(KSW_TOUCH_SITE)) return 0u;
++    if (p_peek32(KSW_TOUCH_SITE) != KSW_TOUCH_ORIG) return 0u;
++    if (p_peek32(KSW_TOUCH_SITE + 4u) != KSW_TOUCH_SIG2) return 0u;
++    for (a = 0; a < 0x40u; a += 2u) {          /* halfword steps: a 32-bit insn may straddle */
++        w = (u32)p_peek16(KSW_TOUCH_SITE + a) | ((u32)p_peek16(KSW_TOUCH_SITE + a + 2u) << 16);
++        if (w == KSW_TOUCH_ID_A) return 1u;
++    }
++    return 0u;
++}
++
++static u32 t_sig[KSW_TSIG_WORDS];
++static u32 t_sig_why;
++
++/* Capture 32 bytes around the site for the card log.  READ ONLY: the site is never written here,
++ * and this runs on the signature-failure path only.  The base is rounded up to a word boundary
++ * because p_peek32 is a word load and an unaligned one would fault on this core. */
++static void capture_tsig(void)
++{
++    u32 i;
++    u32 base = (KSW_TOUCH_SITE - 16u + 3u) & ~3u;          /* 0x041F8A7C */
++    t_sig_why = 0u;
++    if (p_peek32(KSW_TOUCH_SITE) != KSW_TOUCH_ORIG) t_sig_why |= 1u;
++    if (p_peek32(KSW_TOUCH_SITE + 4u) != KSW_TOUCH_SIG2) t_sig_why |= 2u;
++    if (p_peek32(KSW_TOUCH_SITE + 8u) != KSW_TOUCH_SIG3) t_sig_why |= 4u;
++    if (!in_window(base)) {
++        for (i = 0; i < KSW_TSIG_WORDS; i++) t_sig[i] = 0xFFFFFFFFu;
++        return;
++    }
++    for (i = 0; i < KSW_TSIG_WORDS; i++) t_sig[i] = p_peek32(base + i * 4u);
++}
++
+ /* "the firmware has nothing left to publish" -- READ ONLY.
+  * This mirrors the decision 0x041B4F22 makes for the key task (any nonzero code word at +4/+8/+0xc
+  * of the record = something to publish) plus the mask itself.  It is a copy of the predicate, not a
+@@ -109,8 +166,9 @@ unsigned keyswallow_install(unsigned what)
+     if (what & KSW_TOUCH) {
+         if (p_peek32(KSW_TOUCH_SITE) == KSW_TOUCH_PATCH) {
+             g.bits |= KSW_TOUCH;                 /* already ours */
+-        } else if (!site_ok(KSW_TOUCH_SITE, KSW_TOUCH_ORIG, KSW_TOUCH_SIG2)
+-            || p_peek32(KSW_TOUCH_SITE + 8u) != KSW_TOUCH_SIG3) {
++        } else if (!touch_site_ok()) {
++            /* stable signature failed: capture the real bytes for the card log, write nothing */
++            capture_tsig();
+             if (st == KSW_OK) st = KSW_WHY_TOUCH_SIG;
+         } else if (!poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_PATCH)) {
+             (void)poke_and_check(KSW_TOUCH_SITE, KSW_TOUCH_ORIG);
+@@ -192,3 +250,20 @@ unsigned keyswallow_latch(void)
+     if (!g.bits) return g.latch;            /* not armed: never touch the address */
+     return in_window(KSW_KEY_LATCH) ? p_peek32(KSW_KEY_LATCH) : g.latch;
+ }
++
++/* the probe's verdict: which of the three checked words disagreed (bit0/w0, bit1/+4, bit2/+8).
++ * Read-only and log-only; 0 also means "no capture happened". */
++unsigned keyswallow_tsig_why(void)
++{
++    return t_sig_why;
++}
++
++unsigned keyswallow_tsig(unsigned i)
++{
++    return (i < KSW_TSIG_WORDS) ? t_sig[i] : 0u;
++}
++
++unsigned keyswallow_tsig_stable(void)
++{
++    return 1u;                              /* this build decides on the stable parts only */
++}
+diff --git a/port/gx9/navv4/keyswallow.h b/port/gx9/navv4/keyswallow.h
+index 2680f58..5d83faf 100644
+--- a/port/gx9/navv4/keyswallow.h
++++ b/port/gx9/navv4/keyswallow.h
+@@ -183,4 +183,26 @@ unsigned keyswallow_mask(void);
+  * success arm ran: with the publisher muted this must read 0, never a stuck "event pending". */
+ unsigned keyswallow_latch(void);
+ 
++/* ---------------------------------------------------------------------------
++ * READ-ONLY probe of the touch site (added for the 0x43 diagnosis)
++ * ---------------------------------------------------------------------------
++ * When SWALLOW asks for the touch bit and the stable signature does not match, install() captures
++ * the 32 bytes around 0x041F8A8A so the card log can carry the REAL firmware bytes back
++ * (kswtsig=/kswt0..7).  This is a plain read of ordinary RAM: not one byte is written to the site,
++ * and the capture happens on the failure path only (a successful match captures nothing).
++ *
++ * Why it is worth the log space: KSW_TOUCH_SIG3 embeds the first halfword of a `bl`
++ * (0x041F8A94 -> 0x041FF84A).  A Thumb-2 BL keeps imm10 in that halfword, so the callee moving by
++ * more than ~590 bytes makes the signature stop matching even though the constructor itself is
++ * byte-identical -- which is exactly what a rebuilt firmware does.  The dump tells us, on the next
++ * flight, whether the entry bytes still agree (=> only the bl moved) or the function changed.
++ */
++#define KSW_TSIG_WORDS  8u              /* 8 words = 32 bytes, 4-byte aligned, around the site */
++unsigned keyswallow_tsig_why(void);     /* bit0 = entry word bad, bit1 = +4 bad, bit2 = +8 bad  */
++unsigned keyswallow_tsig(unsigned i);   /* i = 0..7 -> the captured words (0 when never captured) */
++/* 1: the touch decision uses the STABLE parts (entry + neighbour + an in-window identity scan)
++ * instead of the bl-bearing word.  0 is never returned by this build (kept so the log can show a
++ * future build that reverts to the fragile check). */
++unsigned keyswallow_tsig_stable(void);
++
+ #endif /* KEYSWALLOW_H */
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 1f8773c..b6620d0 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -1194,6 +1194,15 @@ static void log_emit(u32 final)
+     sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+     sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
+     sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
++    /* SWALLOW touch probe (read only): kswtsig= which of the three identity words failed
++     * (bit0 = entry, bit1 = +4, bit2 = +8), kswtst= 1 when the decision uses the stable parts,
++     * kswt0..7 = the 32 bytes around 0x041F8A8A as captured on the failure path.  On a matching
++     * site nothing is captured and every kswtN reads 0. */
++    sb_s(&s, " kswtsig="); sb_d(&s, keyswallow_tsig_why());
++    sb_s(&s, " kswtst="); sb_d(&s, keyswallow_tsig_stable());
++    for (i = 0; i < KSW_TSIG_WORDS; i++) {
++        sb_s(&s, " kswt"); sb_d(&s, i); sb_s(&s, "=0x"); sb_x8(&s, keyswallow_tsig(i));
++    }
+     sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+     sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+     sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index 7387271..bb793f4 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -219,7 +219,7 @@
+                      nav_persist();
+                      unhook();
+                      log_final();
+-@@ -1100,7 +1169,31 @@
++@@ -1100,7 +1169,40 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -248,10 +248,19 @@
+ +    sb_s(&s, " kswq="); sb_d(&s, keyswallow_quiet());
+ +    sb_s(&s, " kswm=0x"); sb_x8(&s, keyswallow_mask());
+ +    sb_s(&s, " kswl=0x"); sb_x8(&s, keyswallow_latch());
+++    /* SWALLOW touch probe (read only): kswtsig= which of the three identity words failed
+++     * (bit0 = entry, bit1 = +4, bit2 = +8), kswtst= 1 when the decision uses the stable parts,
+++     * kswt0..7 = the 32 bytes around 0x041F8A8A as captured on the failure path.  On a matching
+++     * site nothing is captured and every kswtN reads 0. */
+++    sb_s(&s, " kswtsig="); sb_d(&s, keyswallow_tsig_why());
+++    sb_s(&s, " kswtst="); sb_d(&s, keyswallow_tsig_stable());
+++    for (i = 0; i < KSW_TSIG_WORDS; i++) {
+++        sb_s(&s, " kswt"); sb_d(&s, i); sb_s(&s, "=0x"); sb_x8(&s, keyswallow_tsig(i));
+++    }
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1204,6 +1297,13 @@
++@@ -1204,6 +1306,13 @@
+       * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+       * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+      cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+@@ -265,7 +274,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +1377,10 @@
++@@ -1277,6 +1386,10 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -276,7 +285,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1342,16 +1446,21 @@
++@@ -1342,16 +1455,21 @@
+      if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+      if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+      if (cfg.val3 < (u32)ui_value_count(3)) ui_value_set(3, (int)cfg.val3);
+@@ -302,7 +311,7 @@
+      }
+      /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+       * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-@@ -1403,11 +1512,35 @@
++@@ -1403,11 +1521,35 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -338,7 +347,7 @@
+              unhook();                                         /* fail closed: give the site back */
+              wipe_stub();
+              st.why = why;
+-@@ -1422,6 +1555,8 @@
++@@ -1422,6 +1564,8 @@
+          if (cfg.draw) {
+              pix = front_looks_like_pixels(r.front, r.stride);
+              if (pix) {

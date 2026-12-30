@@ -1,0 +1,2027 @@
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+index 041d0f4..0e7392c 100644
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -190,6 +190,8 @@ echo "build_navv4.sh: unicorn execution test (interaction + EDIT contract incl.
+ run_heavy "test_navv4_edit.py" "$PY" -B test_navv4_edit.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
+ echo "build_navv4.sh: persistence suite (S1-S5 + defect B S6/S7/S8)"
+ "$PY" -B test_navv4_store.py
++echo "build_navv4.sh: rail order (LUT first, both-end clamp, per-page row memory)"
++"$PY" -B test_navv4_order.py
+ echo "build_navv4.sh: pages + accent + twelve-page + CJK contract (P1-P6)"
+ run_heavy "test_navv4_pages.py" "$PY" -B test_navv4_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
+ echo "build_navv4.sh: navv5 pages 6..11 (Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About)"
+@@ -232,7 +234,7 @@ SHA=$("$PY" -B -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb'
+   echo "stub_bytes=$(wc -c < "$OUT/stubh.bin" | tr -d ' ') at 0x03E9F098 (104 B padding of the loader slot)"
+   echo "_end=0x$END"
+   echo "sizes=$(tail -1 "$OUT/navanav.size.txt")"
+-  echo "pages=11: Interface(4) / Image Quality(1) / Video(8) / Overlays(2) / Looks(6) / Tone tuner(6) / Colour mixer(8) / Hue per colour(8) / Tools(2) / About(1) / LUT(2) = 48 rows, 402 values (the LUT page row 0 takes its values from the card pack at run time)"
++  echo "pages=11 (LUT first, 2026-12-13): LUT(2) / Interface(4) / Image Quality(1) / Video(8) / Overlays(2) / Looks(6) / Tone tuner(6) / Colour mixer(8) / Hue per colour(8) / Tools(2) / About(1) = 48 rows, 402 values (the LUT page row 0 takes its values from the card pack at run time)"
+   echo "new_pages=Video (pages.c:270 pg_video, rows pages.c:186-196, values pages.c:174-179,221) / Overlays (pages.c:273 pg_over, rows pages.c:202-204, values pages.c:198-200)"
+   echo "new_pages_navv5=Looks (pages.c:269, rows pages.c:154-172) / Tone tuner (pages.c:118, rows pages.c:110-116) / Colour mixer (pages.c:137, rows pages.c:135) / Hue per colour (pages.c:134, rows pages.c:133) / Tools (pages.c:275, rows pages.c:256-257) / About (pages.c:276, row pages.c:265)"
+   echo "defect_A=KEY_PREV/KEY_NEXT are decoded but nav_page_step() returns early in EDIT (pageblocked=); the same masks flip in NAV"
+@@ -240,7 +242,7 @@ SHA=$("$PY" -B -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb'
+   echo "osdoff=CFG OSDOFF=0/1 (default 0); 1 patches the visibility applier via the 28 B stub at 0x03E9F0C8 and clears v[8] on LCD only (0x05EE5DE4+0x1CC bit0), never v[7]/v[1..3]/v[9]; capture+replay at arm, replay+restore at release"
+   echo "osd_stub_bytes=$(wc -c < "$OUT/stubv.bin" | tr -d ' ') at 0x03E9F0C8 (after the 48 B swap stub; 104 B slot total)"
+   echo "page_keys=KEY_PREV/KEY_NEXT are CFG bit masks, default 0 = OFF (the GX9 left/right masks are not measured); PAGE= opens on a page"
+-  echo "accent=pages.c:254-255 acc[] {Lumix yellow, Leica red, Teal, Mono}; the Accent colour row (page 0 row 3) selects it"
++  echo "accent=pages.c:254-255 acc[] {Lumix yellow, Leica red, Teal, Mono}; the Accent colour row (Interface page row 3) selects it"
+   echo "framebuffer=the surface record's front, and ONLY the measured pair {0x09DB0800,0x09A2C800}"
+   echo "config=a:\\\\NOVAHOLD.CFG (fallback a:\\\\HOOKDRAW.CFG) -- the novahold card contract, unchanged"
+   echo "store=a:\\\\NOVAUI.CFG (LANG_IDX / MENU_STYLE / S9_GUIDE / ACCENT; foreign keys preserved)"
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index 3d2a069..9d084ba 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -911,12 +911,13 @@ def main() -> int:
+              "port/gx9/navv4/nav_pages_v4.c", "port/gx9/navv4/nav_pages_v4.h"]
+     ck(sorted(v4files) == sorted(want4),
+        "v4-edits.patch touches exactly the five navv4 sources", ",".join(sorted(v4files)))
+-    # 49 = the original 45 navv4 hunks + the 2026-12-12 key-latch & LUT-strength hunks + the
+-    #      leftover-recovery / READY-placement / LOGPERIOD / number-overflow hunks.
+-    for name, base, nh in (("navanav.c", V3 / "navanav.c", 49),
+-                           ("ui.c", V3 / "ui.c", 15),
+-                           ("ui.h", V3 / "ui.h", 2),
+-                           ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 8),
++    # 47 = the original 45 navv4 hunks + the 2026-12-12 key-latch & LUT-strength hunks + the
++    #      leftover-recovery / READY-placement / LOGPERIOD / number-overflow hunks, with the
++    #      2026-12-13 LUT-first reordering merging two neighbouring hunks.
++    for name, base, nh in (("navanav.c", V3 / "navanav.c", 47),
++                           ("ui.c", V3 / "ui.c", 17),
++                           ("ui.h", V3 / "ui.h", 3),
++                           ("nav_pages_v4.c", HERE.parent / "navlib" / "nav_pages.c", 7),
+                            ("nav_pages_v4.h", HERE.parent / "navlib" / "nav_pages.h", 3)):
+         provenance(name, base, V4P, nh, HERE / name, target="port/gx9/navv4/" + name)
+ 
+@@ -1137,6 +1138,34 @@ def main() -> int:
+     ck("st.kh_press |= kw & ~st.kh_prev;" in gate_src and "press |= st.kh_press;" in gate_src,
+        "the key scan latches 0->1 edges that the swap hook consumes")
+ 
++    # ---- 20. LUT page first (2026-12-13) ---------------------------------
++    # The rail and the entry page are DATA and one expression, so a source-level check is the right
++    # oracle: it fails the moment somebody reorders PAGES[] or renumbers the two pinned constants.
++    group("20. LUT page first: the rail opens on it, Interface keeps the settings")
++    pages_src = (HERE / "nav_pages_v4.c").read_text(encoding="utf-8")
++    pm = re.search(r"static const nav_page_t PAGES\[\] = \{(.*?)\n\};", pages_src, re.S)
++    ck(pm is not None, "PAGES[] is a literal table in nav_pages_v4.c")
++    if pm:
++        titles = re.findall(r'(?m)^\s*\{\s*"([^"]+)"', pm.group(1))
++        ck(titles and titles[0] == "LUT", "PAGES[0] is LUT", titles[0] if titles else "?")
++        ck(titles[:3] == ["LUT", "Interface", "Image Quality"],
++           "the rail order starts LUT / Interface / Image Quality", str(titles[:3]))
++        ck(len(titles) == 11, "the model still has 11 pages", str(len(titles)))
++    im = re.search(r"static const nav_page_info INFO\[\] = \{(.*?)\n\};", pages_src, re.S)
++    ck(im is not None and im.group(1).lstrip().startswith('{ "LUT", 2 }'),
++       "INFO[0] is LUT with its two rows")
++    nph_src = (HERE / "nav_pages_v4.h").read_text(encoding="utf-8")
++    ck("#define NAV_LUT_PAGE  0" in nph_src, "nav_pages_v4.h: NAV_LUT_PAGE is 0")
++    ck("#define NAV_LUT_PAGE_IDX 0" in gate_src, "navanav.c: NAV_LUT_PAGE_IDX is 0")
++    ck("#define NAV_IFACE_PAGE   1" in gate_src, "navanav.c: NAV_IFACE_PAGE is 1")
++    ck("#define IFACE_PAGE 1" in ui_src, "ui.c: IFACE_PAGE is 1 (the store's four rows)")
++    ck("ui_page_index() == NAV_IFACE_PAGE" in gate_src,
++       "the store commit is pinned to the Interface page, not to a bare 0")
++    ck("(cfg.page0 && cfg.page0 <= MAX_PAGE) ? (int)cfg.page0 : NAV_LUT_PAGE_IDX" in gate_src,
++       "PAGE= absent means the menu opens on the LUT page")
++    ck("ui_page_index() <= 0" in gate_src and "ui_page_index() >= ui_page_count() - 1" in gate_src,
++       "the page rail clamps at both ends instead of wrapping 11 pages")
++
+     bss = syms.get("__bss_end", {}).get("value", 0) - syms.get("__bss_start", {}).get("value", 0)
+     print(f"\n[info] size={len(raw)} B  _end=0x{end:X}  bss={bss} B  "
+           f"margin_to_slot_end={SLOT_END - end} B")
+diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
+index 8cc8a12..63aa04e 100644
+--- a/port/gx9/navv4/nav_pages_v4.c
++++ b/port/gx9/navv4/nav_pages_v4.c
+@@ -7,6 +7,12 @@
+  * navv5: pages 6..11 (Looks, Tone tuner, Colour mixer, Hue per colour, Tools, About) are APPENDED
+  * after page 5 -- pages 0..5 keep their position, title, rows, values and help, byte for byte.
+  *
++ * navv6 (2026-12-13): the LUT page is moved to the FRONT.  It is the feature this payload exists
++ * for, so it is the first entry of the L1 rail and the page the menu opens on.  Every older page
++ * keeps its content and its relative order; the indices shift by +1 (the LUT page takes 0, the
++ * Interface page moves to 1, Image Quality to 2, ... About to 10).  ui.c/navanav.c name the two
++ * moved pages through NAV_IFACE_PAGE / NAV_LUT_PAGE_IDX, never through a bare 0.
++ *
+  * DATA ONLY: no firmware call, no camera setting, no payload.  Every string below is a copy of an
+  * upstream English string; the comment on each table says where it is.  The strings must stay
+  * byte-identical to upstream because the language pack translates them by FNV hash (i18n.c:30),
+@@ -25,7 +31,7 @@
+ #include "nav_lut.h"      /* navv6 LUT page: the names come from a:\NOVALUTS.BIN */
+ 
+ /* A help string longer than NAV_HELP_CAP is treated as "no help".  Default 256 keeps the upstream
+- * paragraphs (longest one here is 146 bytes, page 0's Language row).  Build with -DNAV_HELP_CAP=40 to hold every string of
++ * paragraphs (longest one here is 146 bytes, the Interface page's Language row).  Build with -DNAV_HELP_CAP=40 to hold every string of
+  * the module inside the 40-byte row budget: the long helps then simply return 0. */
+ #ifndef NAV_HELP_CAP
+ #define NAV_HELP_CAP 256
+@@ -140,8 +146,8 @@ static const char *const V_SAFE[] = { "Off", "90% (action)", "80% (title)" };
+  * 1. Every label and every help string is a byte-for-byte copy of an upstream pages.c item: the
+  *    language pack looks a string up by the FNV-1a hash of its English bytes (i18n.c:30), so a
+  *    reworded copy silently falls back to English.
+- * 2. Upstream's IT_TOGGLE is carried as pages.c:221's ONOFF2 list, the convention page 0 already
+- *    uses for "S9 menu guide line".
++ * 2. Upstream's IT_TOGGLE is carried as pages.c:221's ONOFF2 list, the convention the Interface
++ *    page already uses for "S9 menu guide line".
+  *
+  * THE NEW KIND OF ROW: upstream's IT_INT is a STEPPER, not a list -- the item carries min/max/step
+  * and menu.c:121/128 prints the number and clamps it.  This model has no stepper (a nav_row is a
+@@ -215,7 +221,9 @@ typedef struct {
+     const char *const *v;
+ } nav_row;
+ 
+-/* page 0: pages.c:226-242, one-for-one with port/gx9/novanav/ui.c:72-90.
++/* page 1 (navv6): pages.c:226-242, one-for-one with port/gx9/novanav/ui.c:72-90.  The LUT page
++ * took index 0 when it moved to the front; this page keeps its content, its order and its status as
++ * the owner of the four persistent settings.
+  * cur = the real defaults of ui.c:60 (v_lang = 1, v_style = 0, v_guide = 1, v_accent = 0). */
+ static const nav_row R_IFACE[] = {
+     /* pages.c:227 */
+@@ -386,7 +394,7 @@ static const nav_row R_ABOUT[] = {
+ };
+ 
+ 
+-/* ================================================================== navv6 page 11: LUT */
++/* ================================================================== navv6 page 0: LUT */
+ /* The row's value list cannot be a static array: the names live in a:\NOVALUTS.BIN and the card
+  * is read at run time.  lut_values() therefore fills a pointer table once (Off first, then the
+  * records in file order) and returns it; nav_page_row_choices()/nav_page_row_value() below hand
+@@ -426,8 +434,10 @@ static const char *const *lut_values(int *n)
+     return lut_v;
+ }
+ 
+-/* page 11: NOVA's own LUT row.  The label and the help are this menu's own wording -- there is no
+- * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one. */
++/* page 0: NOVA's own LUT row.  The label and the help are this menu's own wording -- there is no
++ * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one.
++ * Moved to the front by navv6 (2026-12-13): it is the first page of the rail and the page the menu
++ * opens on; the Interface page is page 1 (NAV_IFACE_PAGE in ui.c / navanav.c). */
+ static const char *const V_STRENGTH[] = { "0%", "25%", "50%", "75%", "100%" };
+ static const nav_row R_LUT[] = {
+     { "Live LUT",
+@@ -442,6 +452,9 @@ static const nav_row R_LUT[] = {
+ typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
+ 
+ static const nav_page_t PAGES[] = {
++    /* navv6 (2026-12-13): NOVA's LUT page, moved to the front -- it is the feature this build
++     * exists for, so the menu opens on it and it is the first entry of the L1 rail. */
++    { "LUT", NA(R_LUT), R_LUT },
+     /* pages.c:274  pg_disp = {"Interface", ...} */
+     { "Interface", NA(R_IFACE), R_IFACE },
+     /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+@@ -462,16 +475,14 @@ static const nav_page_t PAGES[] = {
+     { "Tools", NA(R_TOOLS), R_TOOLS },
+     /* navv5: pages.c:276  pg_about = {"About", ...} */
+     { "About", NA(R_ABOUT), R_ABOUT },
+-    /* navv6: NOVA's LUT page (11th content page, index 10) */
+-    { "LUT", NA(R_LUT), R_LUT },
+ };
+ 
+ /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+ static const nav_page_info INFO[] = {
+-    { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
++    { "LUT", 2 }, { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
+     /* navv5 pages, GX9-trimmed: Looks 8->6 (the two Photo Style toggles are native GX9) */
+     { "Looks", 6 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+-    { "Tools", 2 }, { "About", 1 }, { "LUT", 1 },
++    { "Tools", 2 }, { "About", 1 },
+ };
+ 
+ #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+diff --git a/port/gx9/navv4/nav_pages_v4.h b/port/gx9/navv4/nav_pages_v4.h
+index 9b9d354..56c778c 100644
+--- a/port/gx9/navv4/nav_pages_v4.h
++++ b/port/gx9/navv4/nav_pages_v4.h
+@@ -2,11 +2,12 @@
+  * label, an ordered list of values, a current value and (where upstream has one) a help text.
+  *
+  * DATA ONLY.  Nothing here calls the firmware, touches a camera setting, writes a payload or
+- * replaces novanav/novahold: this file is a pure description of menu content.  Page 0 is the
+- * Interface page that already runs on the GX9 (port/gx9/novanav/ui.c); pages 1..3 are navv3's
+- * Image Quality, Exposure and Focus; navv4 adds page 4 Video and page 5 Overlays; navv5 appends
+- * pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About from
+- * repo/developer/src/pages.c (see nav_pages_v4.c for the file:line of every string).
++ * replaces novanav/novahold: this file is a pure description of menu content.  navv6 (2026-12-13)
++ * puts the LUT page first (page 0, the page the menu opens on); page 1 is the Interface page that
++ * already runs on the GX9 (port/gx9/novanav/ui.c); page 2 is Image Quality; pages 3..4 are navv4's
++ * Video and Overlays; navv5 adds pages 5..10 Looks / Tone tuner / Colour mixer / Hue per colour /
++ * Tools / About from repo/developer/src/pages.c (see nav_pages_v4.c for the file:line of every
++ * string).
+  *
+  * Where the strings come from (all paths under repo/developer/src/, read-only copy of upstream):
+  *   page model        pages.c:269-294   (the `page` table of NOVA's own tabs)
+@@ -30,13 +31,14 @@
+  * Exposure and Focus pages were dropped, as were the camera rows the GX9 already has.
+  * ui.c sizes its per-page selection and value tables with this, so it must be the real page count. */
+ #define NAV_MAX_PAGES 11
+-/* navv6: the LUT page is the last content page.  Exported so navanav.c can name it when it commits
+- * the row's value into nav_store's LUT_IDX without hard-coding the index in two places. */
+-#define NAV_LUT_PAGE  10
++/* navv6: the LUT page is page 0 (front of the rail; the menu opens on it).  Exported so navanav.c
++ * can name it when it commits the row's value into nav_store's LUT_IDX without hard-coding the
++ * index in two places. */
++#define NAV_LUT_PAGE  0
+ 
+ typedef struct { const char *title; int rows; } nav_page_info;
+ 
+-int nav_page_count(void);                       /* 12: page 0 = Interface, then 11 content pages   */
++int nav_page_count(void);                       /* 11: page 0 = LUT, then 10 content pages        */
+ const char *nav_page_title(int page);
+ int nav_page_rows(int page);
+ const char *nav_page_row_label(int page, int row);
+@@ -49,8 +51,9 @@ const char *nav_page_row_help(int page, int row);   /* 0 when upstream has no En
+  * list without calling nav_page_title()/nav_page_rows() twice per page */
+ const nav_page_info *nav_page_get(int page);
+ /* index of the value the row currently shows, 0..nav_page_row_choices()-1, -1 when out of range.
+- * Page 0 holds the real defaults (port/gx9/novanav/ui.c:60); the content pages hold 0 (first
+- * value) until the camera-state read is wired -- see reports/nav-pages.md "integration". */
++ * The Interface page (page 1 since navv6) holds the real defaults (port/gx9/novanav/ui.c:60); the
++ * other content pages hold 0 (first value) until the camera-state read is wired -- see
++ * reports/nav-pages.md "integration". */
+ int nav_page_row_current(int page, int row);
+ const char *nav_page_row_current_value(int page, int row);      /* 0 when out of range */
+ int nav_page_value_index(int page, int row, const char *value); /* -1 when not in the list */
+diff --git a/port/gx9/navv4/nav_store_v4.h b/port/gx9/navv4/nav_store_v4.h
+index d8a924c..d610fdd 100644
+--- a/port/gx9/navv4/nav_store_v4.h
++++ b/port/gx9/navv4/nav_store_v4.h
+@@ -13,11 +13,13 @@
+  *                the Language row to "Auto (camera)".  navv4 adopts the page's current values as
+  *                the store BASELINE at load time: g_val == g_saved, so "nothing changed" still means
+  *                dirty==0 and an untouched card is still not written.
+- *     2. COMMIT  A SET confirm on page 0 is an explicit "persist this row" action.  It records the
+- *                value and, when the card had no file at load, arms ONE forced save so that
+- *                "SET -> SET without moving" still writes a file whose LANG_IDX/MENU_STYLE/S9_GUIDE/
+- *                ACCENT equal the values the page displayed (page 0 has four rows).  On a card that already had a
+- *                file, an unchanged confirm is not a write (dirty stays 0), exactly like v3.
++ *     2. COMMIT  A SET confirm on the Interface page is an explicit "persist this row" action.  It
++ *                records the value and, when the card had no file at load, arms ONE forced save so
++ *                that "SET -> SET without moving" still writes a file whose LANG_IDX/MENU_STYLE/
++ *                S9_GUIDE/ACCENT equal the values the page displayed (the Interface page has four
++ *                rows; navv6 moved it to page 1 when the LUT page took index 0).  On a card that
++ *                already had a file, an unchanged confirm is not a write (dirty stays 0), exactly
++ *                like v3.
+  *
+  *   nav_store_pending() is "dirty OR the one forced save"; nav_persist() uses it, and the build's
+  *   tests assert both halves: empty card + no edit => no file, empty card + SET/SET => file with the
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 6d5e2c2..30b1881 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -244,8 +244,11 @@ static int nav_edit_orig;                    /* the value at SET, restored by BA
+ static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+ #define MAX_PAGE      10u                    /* navv6: nav_page_count() is 11, i.e. 0..10            */
+ /* navv6: the LUT page's index.  navanav.c deliberately does not include nav_pages_v4.h (it talks to
+- * the model through ui.c only), so the index is named here; check_navv4.py asserts it matches. */
+-#define NAV_LUT_PAGE_IDX 10
++ * the model through ui.c only), so the index is named here; check_navv4.py asserts it matches.
++ * 2026-12-13: the LUT page is FIRST, so the menu opens on it and the Interface page -- which owns
++ * the four persistent settings (Language / Menu style / S9 guide / Accent) -- moved to page 1. */
++#define NAV_LUT_PAGE_IDX 0
++#define NAV_IFACE_PAGE   1
+ /* 2026-12-12: hold-to-repeat, EDIT only.  NAV keeps one move per press (the operator asked for
+  * "long press on UP/DOWN changes the value quickly, but the selected row moves only once"). */
+ #define REP_DELAY_MS 400u
+@@ -858,12 +861,14 @@ static void nav_move(int delta)
+  * gate lives HERE, at the one call site both page keys share, so every caller is covered; a press
+  * that hits it is counted in pageblocked= (the log shows the key was seen and deliberately ignored).
+  * A flip replaces title, rows and card at once, so it is a full recompose -- the two-row path cannot
+- * express it.  ui_page_next()/prev() wrap, and both return 0 when the page did not change (a
+- * one-page model never repaints). */
++ * express it.  The rail CLAMPS at its two ends (2026-12-13): UP on the first page and DOWN on the
++ * last write nothing, so a press never wraps the operator to the far end of an 11-page rail. */
+ static void nav_page_step(int delta)
+ {
+     int changed;
+     if (nav_mode == MODE_EDIT) { st.pageblocked++; return; }
++    if (delta < 0 && ui_page_index() <= 0) return;
++    if (delta > 0 && ui_page_index() >= ui_page_count() - 1) return;
+     changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+     if (!changed) return;
+     st.pagesw++;
+@@ -957,12 +962,13 @@ static void nav_lut_ui_sync(void)
+ 
+ static void nav_confirm_edit(void)
+ {
+-    /* navv3 A: only page 0's four rows are the persistent settings (nav_store owns LANG_IDX /
+-     * MENU_STYLE / S9_GUIDE / ACCENT).  Pages 1..5 are content rows; writing row 2 of Image Quality
+-     * into S9_GUIDE would silently corrupt a setting, so a confirm there is memory-only.
++    /* navv3 A: only the Interface page's four rows are the persistent settings (nav_store owns
++     * LANG_IDX / MENU_STYLE / S9_GUIDE / ACCENT).  Every other page's rows are content; writing
++     * row 2 of Image Quality into S9_GUIDE would silently corrupt a setting, so a confirm there is
++     * memory-only.  navv6: the Interface page is page 1 now (the LUT page took 0).
+      * navv4 defect B: nav_store_commit() also arms the one forced save on a file-less card, so
+      * confirming the row the operator is looking at writes exactly what the page shows. */
+-    if (ui_page_index() == 0 && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
++    if (ui_page_index() == NAV_IFACE_PAGE && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
+         nav_store_commit((unsigned)nav_edit_row, (unsigned)ui_value_get(nav_edit_row));
+     /* navv6: the LUT page's single row is a persistent setting too, but its key is not the row
+      * index -- it lives in the LUT module (nav_lut_set clamps to the pack's real count and writes
+@@ -2193,8 +2199,9 @@ static void cfg_default(void)
+      * here is a no-op because ui.c already starts on these indices. */
+     cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
+     /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
+-     * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+-     * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
++     * so both are OFF (0) by default -- with the default card the payload never leaves the page it
++     * opened on.  PAGE= is the start page (the full-page oracle knob for the tests; 0 = LUT, which
++     * is also the default, 1 = Interface, the navv2 picture). */
+     cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+     /* navv4: the camera OSD plane is only switched off when the operator asks for it.  OSDOFF=0
+      * installs no visibility hook and writes not one byte of the OSD path -- v3's picture, bit for
+@@ -2585,17 +2592,20 @@ int entry(u32 status)
+     fuse_reset();
+     ui_reset();      /* drop every ui.c static first: RAM survives the soft power-off, and a stale
+                       * PG/ui_page composed as a blank page (2026-12-11 white screen) */
+-    ui_init();                                               /* navv3 A: build page 0 before any value */
++    ui_init();                                               /* navv3 A: build the page model        */
+     /* 2026-12-11 white-screen bug: the GX9 soft power-off does NOT clear RAM, so every static in
+      * this image -- and in ui.c -- survives into the next flight.  ui_init() returns immediately
+-     * once ui_ready is set, so ui_page still held the last flight's page (11 = LUT) and nav_mode
++     * once ui_ready is set, so ui_page still held the last flight's page and nav_mode
+      * could still be MODE_EDIT; composing that painted a blank page over the LCD while the
+      * camera's own OSD stayed on top ("white screen, OSD fine").  Reset the lot here. */
+     nav_mode = MODE_NAV;
+     nav_focus = FOCUS_L1;                                    /* Luminol: open on the page rail */
+     ui_set_focus(FOCUS_L1);
+     ui_set_edit(-1);
+-    (void)ui_set_page(0);
++    /* navv6: the four persistent rows live on the Interface page, which is page 1 since the LUT
++     * page (0) moved to the front.  Land there first so VALn / the store speak about those rows;
++     * the entry page is chosen further down, after PAGE= is known. */
++    (void)ui_set_page(NAV_IFACE_PAGE);
+     pix_guard_reset();          /* g.ok is static too: without this the guard skipped its check */
+     nav_edit_row = -1;                                       /* -1 = no row locked (init_mem zeroes it) */
+     st.magic = 0x4E564E56u;                                  /* "NVNV" (novahold: "NVHD") */
+@@ -2627,8 +2637,9 @@ int entry(u32 status)
+     }
+     key_setup();                                             /* validate + latch; 0 = no load ever */
+     /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
+-     * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are PAGE 0's
+-     * rows by definition (nav_store owns them), so they are applied before PAGE= can switch away. */
++     * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are the
++     * Interface page's rows by definition (nav_store owns them), so they are applied before PAGE=
++     * can switch away. */
+     if (cfg.val0 < (u32)ui_value_count(0)) ui_value_set(0, (int)cfg.val0);
+     if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+     if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+@@ -2650,10 +2661,11 @@ int entry(u32 status)
+             nav_store_adopt(iw, (unsigned)ui_value_get((int)iw));
+     }
+     /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+-     * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-     * settings no matter which page the operator lands on.  SEL= then names a row of the page the
+-     * payload opens on. */
+-    if (cfg.page0 && cfg.page0 <= MAX_PAGE) (void)ui_set_page((int)cfg.page0);
++     * and VALn) and it runs AFTER the Interface page's values, because those four rows are the
++     * persistent settings no matter which page the operator lands on.  navv6: the default entry
++     * page is the LUT page (0, the front of the rail); PAGE=0 is that same default, PAGE=1 opens
++     * on Interface.  SEL= then names a row of the page the payload opens on. */
++    (void)ui_set_page((cfg.page0 && cfg.page0 <= MAX_PAGE) ? (int)cfg.page0 : NAV_LUT_PAGE_IDX);
+     if (cfg.sel0 && cfg.sel0 < (u32)ui_row_count()) (void)ui_set_selected_row((int)cfg.sel0);
+     /* SETTLE is for the FIRST flight, where the display layer may still be initialising.  A
+      * re-summon (nav_reopen from the key task) must not sleep here: the display is already up,
+diff --git a/port/gx9/navv4/test_navv4_order.py b/port/gx9/navv4/test_navv4_order.py
+new file mode 100644
+index 0000000..f07a33c
+--- /dev/null
++++ b/port/gx9/navv4/test_navv4_order.py
+@@ -0,0 +1,192 @@
++#!/usr/bin/env python3
++"""test_navv4_order.py -- the navv6 rail contract (2026-12-13): LUT opens the menu, the rail clamps
++at both ends, and each page keeps its own row.
++
++Why this file exists
++--------------------
++The store suite navigates to the Interface page and the static checks pin the source order, but
++neither runs the payload: a `ui_set_page()` that skipped the LUT page on entry, or a page step that
++wrapped from LUT to About, would pass both.  This suite drives the real image in the unicorn with
++the measured key masks and reads `ui_page` straight out of RAM.
++
++    O1 entry       -> ui_page = 0 (LUT), row 0
++    O2 top clamp   -> UP on page 0 writes nothing (does NOT wrap to About)
++    O3 step        -> DOWN goes 0 -> 1 (Interface), UP comes back to 0
++    O4 bottom clamp-> ten DOWNs reach page 10 (About), an eleventh writes nothing
++    O5 page memory -> Interface keeps its selected row across LUT <-> Interface
++    O6 LUT rows    -> the LUT page really has two rows and they are its own (row 1 != row 0 seed)
++
++usage: python port/gx9/navv4/test_navv4_order.py [-v]
++       (needs out/navv4.bin + out/navanav.readelf.txt, i.e. one build)
++"""
++from __future__ import annotations
++
++import struct
++import sys
++from pathlib import Path
++
++HERE = Path(__file__).resolve().parent
++ROOT = HERE.parents[2]
++sys.dont_write_bytecode = True
++sys.path.insert(0, str(HERE.parent / "novanav"))          # the proven skeleton (read-only import)
++import test_novanav_keys as T                             # noqa: E402
++
++VERBOSE = "-v" in sys.argv
++FAILED: list[str] = []
++CHECKS = 0
++
++_LOCAL = HERE / "out" / "navv4.bin"
++PAYLOAD_PATH = _LOCAL if _LOCAL.exists() else ROOT / "out" / "GX9LDR_NAVV4.BIN"
++PAYLOAD = PAYLOAD_PATH.read_bytes()
++
++
++def ck(ok, what, detail=""):
++    global CHECKS
++    CHECKS += 1
++    if not ok:
++        print(f"  [FAIL] {what}  {detail}")
++        FAILED.append(what)
++    elif VERBOSE:
++        print(f"  [PASS] {what}  {detail}")
++    return ok
++
++
++def press(m, mask):
++    """one physical press: release the word (no edge), then set the mask (the 0->1 edge)."""
++    T.write_key(m, 0)
++    m.wrapper()
++    T.write_key(m, mask)
++    m.wrapper()
++
++
++# The GX9's left/right masks are not measured, so the payload leaves KEY_PREV/KEY_NEXT at 0.  This
++# suite names two FREE bits (0x20/0x40; the measured masks use 0x08/0x10/0x80/0x400/0x1000) and
++# configures them per flight, which is exactly how a card would.
++M_LEFT, M_RIGHT = 0x40, 0x20
++
++
++def page_of(m):
++    return struct.unpack("<I", m.rd(T.SYMS["ui_page"][0], 4))[0]
++
++
++def sel_of(m):
++    return struct.unpack("<I", m.rd(T.SYMS["ui_nav_sel"][0], 4))[0]
++
++
++def run(script, frames=400, **cfg):
++    m = T.machine(PAYLOAD, T.keyed_cfg(FRAMES=frames, HOLD=60000, **cfg))
++    T.write_key(m, 0)
++    m.entry()
++    for step in script:
++        step(m)
++    return m
++
++
++def o1_entry():
++    print("O1: the menu opens on the LUT page, first row")
++    m = run(())
++    ck(page_of(m) == 0, "entry page is 0 (LUT)", str(page_of(m)))
++    ck(sel_of(m) == 0, "entry row is 0", str(sel_of(m)))
++
++
++def o2_top_clamp():
++    print("O2: UP on the first page is a no-op (the rail does not wrap)")
++
++    def up2(mm):
++        press(mm, T.M_UP)
++        press(mm, T.M_UP)
++
++    m = run((up2,))
++    ck(page_of(m) == 0, "two UPs from LUT stay on LUT (no wrap to About)", str(page_of(m)))
++
++
++def o3_step():
++    print("O3: DOWN steps LUT -> Interface; UP comes back")
++    m = run((lambda mm: press(mm, T.M_DOWN),))
++    ck(page_of(m) == 1, "DOWN from LUT lands on page 1 (Interface)", str(page_of(m)))
++
++    def down_up(mm):
++        press(mm, T.M_DOWN)
++        press(mm, T.M_UP)
++
++    m2 = run((down_up,))
++    ck(page_of(m2) == 0, "DOWN then UP returns to LUT", str(page_of(m2)))
++
++
++def o4_bottom_clamp():
++    print("O4: ten DOWNs reach the last page; an eleventh writes nothing")
++
++    def down10(mm):
++        for _ in range(10):
++            press(mm, T.M_DOWN)
++
++    def down11(mm):
++        for _ in range(11):
++            press(mm, T.M_DOWN)
++
++    m = run((down10,))
++    ck(page_of(m) == 10, "ten DOWNs land on page 10 (About)", str(page_of(m)))
++    m2 = run((down11,), frames=500)
++    ck(page_of(m2) == 10, "an eleventh DOWN stays on page 10 (clamp)", str(page_of(m2)))
++
++
++def o5_page_memory():
++    print("O5: each page keeps its own selected row")
++
++    def script(mm):
++        press(mm, T.M_DOWN)   # LUT -> Interface
++        press(mm, T.M_SET)    # L1 -> L2
++        press(mm, T.M_DOWN)   # row 0 -> 1 (Menu style)
++        press(mm, M_LEFT)     # L2 -> L1
++        press(mm, T.M_UP)     # Interface -> LUT
++        press(mm, T.M_DOWN)   # LUT -> Interface
++
++    m = run((script,), KEY_PREV="0x40", KEY_NEXT="0x20")
++    ck(page_of(m) == 1 and sel_of(m) == 1,
++       "Interface comes back with row 1 still selected", f"page={page_of(m)} sel={sel_of(m)}")
++
++
++def o6_lut_rows():
++    print("O6: the LUT page has its own two rows (strength is not row 0's seed)")
++
++    def edit_strength(mm):
++        press(mm, T.M_SET)    # L1 -> L2
++        press(mm, T.M_SET)    # L2 -> list
++        press(mm, T.M_DOWN)   # row 0 -> 1 (LUT strength)
++        press(mm, T.M_SET)    # EDIT on row 1
++
++    m = run((edit_strength,))
++    ck(page_of(m) == 0 and sel_of(m) == 1,
++       "the LUT page selects row 1 without leaving page 0", f"page={page_of(m)} sel={sel_of(m)}")
++    ck(m.error in (None, ""), "no fault while editing the LUT page", str(m.error))
++
++
++def main() -> int:
++    readelf = HERE / "out" / "navanav.readelf.txt"
++    if not readelf.exists():
++        raise SystemExit(f"missing {readelf} -- run sh port/gx9/navv4/build_navv4.sh first")
++    T.SYMS = T.load_syms(readelf)
++    for need in ("ui_page", "ui_nav_sel"):
++        if need not in T.SYMS:
++            raise SystemExit(f"symbol {need} missing from {readelf}")
++    print(f"payload {len(PAYLOAD):,} B  ({PAYLOAD_PATH})\n")
++    o1_entry()
++    o2_top_clamp()
++    o3_step()
++    o4_bottom_clamp()
++    o5_page_memory()
++    o6_lut_rows()
++    print()
++    print(f"{CHECKS} checks, {len(FAILED)} failed")
++    if FAILED:
++        print(f"FAIL ({len(FAILED)} failure(s))")
++        for f in FAILED:
++            print(f"  - {f}")
++        return 1
++    print("PASS -- LUT is first and the entry page, the rail clamps at both ends, and every page "
++          "keeps its own selected row")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/port/gx9/navv4/test_navv4_store.py b/port/gx9/navv4/test_navv4_store.py
+index 990921d..72e5c08 100644
+--- a/port/gx9/navv4/test_navv4_store.py
++++ b/port/gx9/navv4/test_navv4_store.py
+@@ -99,14 +99,21 @@ def run(cfg, plant=None, script=(), idle=0):
+     return m
+ 
+ 
++def page_interface(m):
++    """navv6 (2026-12-13): the menu opens on the LUT page (0); the four persistent rows are the
++    Interface page, which is page 1 now.  One DOWN in L1 steps LUT -> Interface."""
++    press(m, T.M_DOWN)
++
++
+ def focus_list(m):
+-    """2026-12-13 Luminol focus: open on L1; SET moves L1 -> L2 -> list."""
++    """2026-12-13 Luminol focus: L1 -> L2 -> list, on the Interface page (the store's four rows)."""
++    page_interface(m)      # L1 page step: LUT -> Interface
+     press(m, T.M_SET)      # L1 page rail -> L2 row rail
+     press(m, T.M_SET)      # L2 -> the right list
+ 
+ 
+ def edit_row0(m):
+-    focus_list(m)          # 2026-12-13: L1 -> L2 -> list
++    focus_list(m)          # 2026-12-13: L1 -> L2 -> list on Interface
+     press(m, T.M_DOWN)     # NAV: row 0 -> 1 (Menu style; Language has one entry now)
+     press(m, T.M_SET)      # enter EDIT on row 1
+     press(m, T.M_DOWN)     # NOVA -> Lumix S9
+diff --git a/port/gx9/navv4/ui.c b/port/gx9/navv4/ui.c
+index 024ab97..3e3cad7 100644
+--- a/port/gx9/navv4/ui.c
++++ b/port/gx9/navv4/ui.c
+@@ -6,12 +6,14 @@
+  *   plus two changes, both driven by data:
+  *
+  *   1. THE PAGE MODEL IS navv4/nav_pages_v4.c (navlib/nav_pages.c + pages 4 Video and 5 Overlays).
+- *      Page 0 is the Interface page that already runs on the GX9; pages 1..3 are Image Quality
+- *      (5 rows) / Exposure (4) / Focus (4); navv4 adds Video (8 rows) and Overlays (3).  Every
+- *      label, value list, value and help text is fetched through nav_page_*() at page-build time, so
+- *      nav_pages_v4.c is the single source of the menu's content -- ui.c keeps no copy of it.
+- *      Page 0's icons are the one field the data model does not carry: pages.c:227-233 defines them,
+- *      so they are the four constants below, indexed by row.
++ *      navv6 (2026-12-13) puts the LUT page first (page 0, the page the menu opens on), so the
++ *      Interface page is now page 1: it is the page that already runs on the GX9, and it still
++ *      owns the four persistent settings.  Page 2 is Image Quality, page 3 Video, page 4 Overlays,
++ *      then Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About (pages 5..10).
++ *      Every label, value list, value and help text is fetched through nav_page_*() at page-build
++ *      time, so nav_pages_v4.c is the single source of the menu's content -- ui.c keeps no copy of
++ *      it.  The Interface page's icons are the one field the data model does not carry:
++ *      pages.c:227-233 defines them, so they are the four constants below, indexed by row.
+  *
+  *   2. THE ACCENT IS A SETTING (navv3 B).  Up to navv2 U_ACCENT was one written-down colour and the
+  *      "Accent colour" row only changed the word it displayed.  Now the row picks one of the four
+@@ -77,14 +79,15 @@ static const u32 ACC_RGB[4] = {
+     RGB(40, 200, 190),      /* 2 Teal         */
+     RGB(236, 236, 240),     /* 3 Mono         */
+ };
+-#define ACCENT_ROW 3            /* page 0 row 3 = "Accent colour" (pages.c:233) */
++#define ACCENT_ROW 3            /* Interface page row 3 = "Accent colour" (pages.c:233) */
++#define IFACE_PAGE 1            /* navv6: the Interface page is page 1; page 0 is LUT */
+ 
+ /* ---- Luminol-style layout: the full 864x480 panel (gfx_wide.c compiles the renderer at 864) ---- */
+ #define UI_W      864
+ #define HDR_H     60
+ #define L1_W      180          /* expanded page rail; the list focus collapses it to 40 px */
+ #define L1_COLLAPSED 40
+-#define L2_W      160
++#define L2_W      200          /* row rail: wide enough for the longest Chinese row label      */
+ #define LIST_PAD  10
+ #define LIST_Y    70
+ #define ROW_H     52
+@@ -100,28 +103,30 @@ static int ui_edit_row = -1;             /* 2026-12-11: -1 = NAV, >=0 = EDIT on
+ #define SEL ui_nav_sel
+ 
+ /* ---- the page-model state (navv3 A, navv4: 6 pages) ---------------------------------------------
+- * PAGE 0's four values are the same non-static ints navv2 exposed: navanav's EDIT mode writes them,
+- * nav_store persists them, check_navv4.py reads their .data defaults.  The other pages get their
+- * own slots, seeded from nav_page_row_current() so the model, not this file, owns the start value.
+- * ui_page is a word in .bss on purpose: the test reads the LIVE page straight out of RAM. */
++ * THE INTERFACE PAGE's four values are the same non-static ints navv2 exposed: navanav's EDIT mode
++ * writes them, nav_store persists them, check_navv4.py reads their .data defaults.  The other pages
++ * get their own slots, seeded from nav_page_row_current() so the model, not this file, owns the
++ * start value.  ui_page is a word in .bss on purpose: the test reads the LIVE page straight out of
++ * RAM. */
+ #define UI_MAX_ROWS    8                /* page 4 Video is the longest page: 8 rows (navv4)  */
+ #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+ 
+-int ui_page;                             /* .bss: 0 = Interface */
++int ui_page;                             /* .bss: 0 = LUT (navv6), 1 = Interface            */
+ static int ui_first;                     /* .bss: first row of the visible window (scroll)   */
+ static int ui_l1_first;                  /* .bss: first page of the L1 rail's 7-row window  */
+ static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the selection was */
+ static int ui_val_other[NAV_MAX_PAGES][UI_MAX_ROWS];
+ static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+ 
+-int v_lang = 0, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0: Chinese is the only entry */
++int v_lang = 0, v_style = 0, v_guide = 1, v_accent = 0;   /* Interface page: Chinese, NOVA, ON */
+ 
+ static item ui_items[UI_MAX_ROWS];                       /* .bss: the current page, built      */
+ static const char *ui_choices[UI_MAX_ROWS][UI_MAX_CHOICES];
+ static page PG;                                          /* .bss: title/items/n of the page    */
+ 
+-/* page 0's row icons: pages.c:227-233.  nav_pages.c is data only, so the one page whose icons
+- * upstream defines keeps them here; the camera pages (1..3) have no upstream icon and draw none. */
++/* the Interface page's row icons: pages.c:227-233.  nav_pages.c is data only, so the one page whose
++ * icons upstream defines keeps them here; every other page (the LUT page included) has no upstream
++ * icon and draws none. */
+ static const i16 IFACE_ICON[4] = { IC_APPS, IC_APPS, IC_INFO, IC_PALETTE };
+ 
+ /* ===========================================================================
+@@ -129,7 +134,7 @@ static const i16 IFACE_ICON[4] = { IC_APPS, IC_APPS, IC_INFO, IC_PALETTE };
+  * ========================================================================= */
+ static int *value_slot(int p, int r)
+ {
+-    if (p == 0) {                                   /* the four navv2 values, unchanged */
++    if (p == IFACE_PAGE) {                          /* the four navv2 values, unchanged */
+         if (r == 0) return &v_lang;
+         if (r == 1) return &v_style;
+         if (r == 2) return &v_guide;
+@@ -167,7 +172,7 @@ static void page_build(void)
+         ui_items[r].label = nav_page_row_label(ui_page, r);
+         ui_items[r].type = IT_CHOICE;
+         ui_items[r].flags = 0;
+-        ui_items[r].icon = (ui_page == 0 && r < 4) ? IFACE_ICON[r] : (i16)-1;
++        ui_items[r].icon = (ui_page == IFACE_PAGE && r < 4) ? IFACE_ICON[r] : (i16)-1;
+         ui_items[r].val = value_slot(ui_page, r);
+         ui_items[r].choices = ui_choices[r];
+         ui_items[r].nch = nch;
+@@ -268,14 +273,15 @@ int ui_page_prev(void)
+     return ui_set_page(p);
+ }
+ 
+-/* The accent in force.  Page 0 there reads the Accent colour row -- literally ui_value_get(3), the
+- * call navv3 B asks for.  On pages 1..5 row 3 is a content row, so the lookup stays pinned to the
+- * page that owns the setting; otherwise JPEG quality would recolour the menu. */
++/* The accent in force.  On the Interface page the row itself is read -- literally
++ * ui_value_get(3), the call navv3 B asks for.  On every other page (the LUT page included) row 3
++ * is a content row, so the lookup stays pinned to the page that owns the setting; otherwise JPEG
++ * quality would recolour the menu. */
+ int ui_accent_index(void)
+ {
+     int v;
+     ensure();
+-    v = (ui_page == 0) ? ui_value_get(ACCENT_ROW) : v_accent;
++    v = (ui_page == IFACE_PAGE) ? ui_value_get(ACCENT_ROW) : v_accent;
+     if (v < 0 || v > 3) v = 0;
+     return v;
+ }
+@@ -364,10 +370,14 @@ static int lum_listw(void) { return UI_W - LIST_PAD - 4 - LIST_PAD - lum_listx()
+ 
+ static void lum_header(void)
+ {
+-    int cx = UI_W - 30, cy = HDR_H / 2;
++    int cx = UI_W - 30, cy = HDR_H / 2, x;
+     g_fill(0, 0, UI_W, HDR_H, U_BG);
+     g_textb(&F_LG, 18, 42, "//", accent(), 0);
+-    g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
++    x = 52 + g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
++    /* navv6: the live page title sits in the header, so orientation survives the list focus -- that
++     * is when L1 collapses to 40 px bars and the rail can no longer show which page is open. */
++    g_fill(x + 18, 20, 1, 24, U_LINE);
++    g_textb_fit(&F_ROW, x + 34, 40, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
+     g_rrect(cx - 8, cy - 8, 16, 16, 8, U_ROW_SEL);
+     g_rrect(cx - 5, cy - 5, 10, 10, 5, U_OK);
+     g_fill(0, HDR_H - 1, UI_W, 1, U_LINE);
+@@ -407,6 +417,18 @@ static void lum_l1(void)
+             g_textb_fit(&F_LG, 34, y + ROW_H / 2 + 8, t, U_DIM, 0, l1w - 44);
+         }
+     }
++    /* navv6: the rail scrolls too (11 pages, 7 visible).  A thin track on its right edge tells the
++     * operator there are pages above or below the window -- the list has had one since the Luminol
++     * UI, and a page rail that silently clips looks like it ends at "Tone tuner". */
++    if (ui_focus_zone != 2 && n > VIS_ROWS) {
++        int inner = VIS_ROWS * ROW_H - 4;
++        int th = lum_div(inner * VIS_ROWS, n);
++        int ty;
++        if (th < 28) th = 28;
++        ty = LIST_Y + 2 + lum_div((inner - th) * ui_l1_first, n - VIS_ROWS);
++        g_fill(l1w - 6, LIST_Y, 3, VIS_ROWS * ROW_H, U_TRACK);
++        g_fill(l1w - 6, ty, 3, th, U_THUMB);
++    }
+ }
+ 
+ static void lum_l2(void)
+@@ -518,7 +540,8 @@ void ui_draw_page(void)
+  * PAGE 0 used to keep the navv1 list byte for byte, because novahold's acceptance suites compare
+  * this sum against an independent oracle (tw=).  2026-12-12: the Language row has ONE entry
+  * ("Chinese"), so the two language items below follow that list; the oracle carries the same
+- * change.  Pages 1..5 compute their sum from the model itself. */
++ * change.  navv6 puts the LUT page at index 0, so the Interface page (IFACE_PAGE) is the one that
++ * keeps the pinned navv1 sum; every other page computes it from the model. */
+ typedef struct { const font *f; const char *s; } twitem;
+ static const twitem TW[] = {
+     { &F_LG,  "Interface" },
+@@ -556,7 +579,7 @@ static unsigned page_width_sum(void)
+     static const char *const L[5] = { "Select", "Change", "Set", "Back", "Peek" };
+     unsigned n = 0;
+     int i, k;
+-    n += (unsigned)g_text_w(&F_LG, PG.title);
++    n += (unsigned)g_text_w(&F_ROW, PG.title);     /* the header draws the live title in F_ROW */
+     n += (unsigned)g_text_w(&F_XS, "NOVA");
+     n += (unsigned)g_text_w(&F_MDB, PAGE_CLOCK);
+     for (i = 0; i < PG.n; i++) {
+@@ -585,7 +608,7 @@ unsigned ui_text_width_sum(void)
+ {
+     unsigned n = 0;
+     ensure();
+-    if (ui_page != 0) return page_width_sum();
++    if (ui_page != IFACE_PAGE) return page_width_sum();
+     for (int i = 0; i < NTW; i++) n += (unsigned)g_text_w(TW[i].f, TW[i].s);
+     return n;
+ }
+diff --git a/port/gx9/navv4/ui.h b/port/gx9/navv4/ui.h
+index 46516b0..4722566 100644
+--- a/port/gx9/navv4/ui.h
++++ b/port/gx9/navv4/ui.h
+@@ -2,22 +2,23 @@
+  * renderer (repo/developer/src/gfx.c + assets.c).
+  *
+  * This is the "menu page" closure of NOVA's UI: the real `page`/`item` structs of
+- * repo/developer/src/menu.h filled from the data model in port/gx9/navlib/nav_pages.c (page 0 =
+- * the Interface page the GX9 already runs, then Image Quality / Exposure / Focus), drawn with the
+- * public gfx.h API.  It does NOT include menu.c / disp.c / hud.c / i18n.c.
++ * repo/developer/src/menu.h filled from the data model in port/gx9/navv4/nav_pages_v4.c (navv6:
++ * page 0 = the LUT page and the page the menu opens on, page 1 = the Interface page the GX9 already
++ * runs, then Image Quality / Video / Overlays / Looks / Tone tuner / Colour mixer / Hue per colour /
++ * Tools / About), drawn with the public gfx.h API.  It does NOT include menu.c / disp.c / hud.c /
++ * i18n.c.
+  *
+  * Where everything comes from (paths under repo/developer/src/):
+  *   page model  menu.h:6-15
+- *   content     port/gx9/navlib/nav_pages.c (cites pages.c:226-242,274 and natmenu_table.inc)
+- *   layout      menu.c:28-40,895-983
++ *   content     port/gx9/navv4/nav_pages_v4.c (cites pages.c:226-242,274 and natmenu_table.inc)
++ *   layout      menu.c:28-40,895-983; the Luminol three-column layout is navv4/ui.c's own
+  *   colours     menu.c:17-18, accents pages.c:254-255
+  *   fonts       assets.c (Barlow OFL + Material Symbols Apache-2.0, 4-bit RLE)
+  *   text        gfx.c:157-226
+  *
+- * The page owns the whole 720x480 raster (opaque background), so it can be presented over any
+- * live-view buffer; g_present() converts it to the camera's 0xRRGGBBAA word.  The right 144 px of
+- * the 864-wide panel are deliberately not touched by the page (firmware content stays there; the
+- * payload fills that strip with the page background, see navanav.c).
++ * The page owns the whole 864x480 panel (the renderer is compiled at SCR_W=864 by gfx_wide.c, the
++ * band buffer is 864x48 in navanav.c), so it is presented as one opaque surface over live view;
++ * g_present() converts it to the camera's 0xRRGGBBAA word.
+  */
+ #pragma once
+ 
+@@ -42,8 +43,8 @@ int ui_focus(void);
+ 
+ /* Sum of the advance widths of every string the page draws (gfx.c:g_text_w), used by the unicorn
+  * test as a per-string / per-glyph measurement oracle. Independent of the band loop.
+- * Page 0 sums the navv1 list unchanged (novahold's suites pin that number); pages 1..5 sum their
+- * own model. */
++ * The Interface page sums the navv1 list unchanged (novahold's suites pin that number); every other
++ * page sums its own model. */
+ unsigned ui_text_width_sum(void);
+ 
+ /* Which row is highlighted (0-based), the row count and the page title, for the log line. */
+@@ -51,27 +52,29 @@ int ui_selected_row(void);
+ int ui_row_count(void);
+ const char *ui_title(void);
+ 
+-/* ---- navv3 A / navv4: the page model (navv4/nav_pages_v4.c) -----------------------------------
+- * Six pages, 28 rows, 121 values (navlib/nav_pages.c's four plus pages 4 Video and 5 Overlays).
+- * ui_init() builds page 0 once (entry calls it before anything reads a value);
++/* ---- navv3 A / navv4 / navv6: the page model (navv4/nav_pages_v4.c) ---------------------------
++ * Eleven pages, 48 rows, 402 values.  navv6 (2026-12-13) puts the LUT page first (index 0, the page
++ * the menu opens on); the Interface page is index 1.
++ * ui_init() builds the first page once (entry calls it before anything reads a value);
+  * ui_set_page()/ui_page_next()/ui_page_prev() REPLACE title, rows and card at once, so the caller
+  * must recompose the page (a page flip is not a row repaint).  The selection is kept per page.
+- * ui_page_index() returns the LIVE page (0..5). */
++ * ui_page_index() returns the LIVE page (0..10). */
+ /* navv4: forget every static (ui_ready/ui_page/SEL/PG) so the next ui_init() really rebuilds.
+  * Required at entry(): the camera's soft power-off keeps RAM, and a stale PG composed as a
+  * blank page (2026-12-11 white screen). */
+ void ui_reset(void);
+ 
+ void ui_init(void);
+-int ui_page_count(void);                    /* 6: nav_pages_v4.c (Interface, ..., Video, Overlays) */
++int ui_page_count(void);                    /* 11: LUT, Interface, ..., Tools, About            */
+ int ui_page_index(void);                    /* current page, 0..ui_page_count()-1 */
+ int ui_set_page(int p);                     /* 1 = the page changed (caller recomposes) */
+-int ui_page_next(void);                     /* wraps: the last page's next is page 0 */
++int ui_page_next(void);                     /* wraps; the CALLER (nav_page_step) clamps the rail */
+ int ui_page_prev(void);
+ 
+-/* The accent colour in force, as pages.c:254-255 defines the four of them.  On page 0 it is the
+- * value of the Accent colour row (ui_value_get(3)); on pages 1..5 that row is a content row, so the
+- * setting stays pinned to the page that owns it and the menu keeps its colour across pages. */
++/* The accent colour in force, as pages.c:254-255 defines the four of them.  On the Interface page it
++ * is the value of the Accent colour row (ui_value_get(3)); on every other page that row is a content
++ * row, so the setting stays pinned to the page that owns it and the menu keeps its colour across
++ * pages. */
+ int ui_accent_index(void);                  /* 0..3, the value in force */
+ 
+ /* ---- novanav: row-level drawing (the interaction layer repaints two rows, never the page) ----
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index 9508972..3ebf252 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -104,7 +104,7 @@
+  #define MAX_RERENDER  6000u
+  #define PROBE_N       60u
+  
+-@@ -181,11 +232,27 @@
++@@ -181,11 +232,30 @@
+  #define MODE_EDIT     1
+  int nav_mode;                                /* 0 = NAV, 1 = EDIT                                  */
+  int nav_edit_row;                            /* the row SET locked; -1 outside EDIT                */
+@@ -121,8 +121,11 @@
+ -#define MAX_PAGE      3u                     /* navv3: nav_page_count() is 4, i.e. 0..3             */
+ +#define MAX_PAGE      10u                    /* navv6: nav_page_count() is 11, i.e. 0..10            */
+ +/* navv6: the LUT page's index.  navanav.c deliberately does not include nav_pages_v4.h (it talks to
+-+ * the model through ui.c only), so the index is named here; check_navv4.py asserts it matches. */
+-+#define NAV_LUT_PAGE_IDX 10
+++ * the model through ui.c only), so the index is named here; check_navv4.py asserts it matches.
+++ * 2026-12-13: the LUT page is FIRST, so the menu opens on it and the Interface page -- which owns
+++ * the four persistent settings (Language / Menu style / S9 guide / Accent) -- moved to page 1. */
+++#define NAV_LUT_PAGE_IDX 0
+++#define NAV_IFACE_PAGE   1
+ +/* 2026-12-12: hold-to-repeat, EDIT only.  NAV keeps one move per press (the operator asked for
+ + * "long press on UP/DOWN changes the value quickly, but the selected row moves only once"). */
+ +#define REP_DELAY_MS 400u
+@@ -133,7 +136,7 @@
+  
+  /* ---- the measured key word (2026-12-07, eight hardware dumps) ----
+   * 0x062191A8 is the first word of the firmware's key-scan structure.  It read 0 in five idle dumps;
+-@@ -208,7 +275,10 @@
++@@ -208,7 +278,10 @@
+  #define DEF_KEY_AFAE  0x00000400u
+  
+  #define SAMPLES       2048u
+@@ -145,7 +148,7 @@
+  
+  #define C_MAGENTA RGB(0xFF, 0x00, 0xFF)
+  
+-@@ -224,6 +294,11 @@
++@@ -224,6 +297,11 @@
+  #define WHY_PAIR    0x14u     /* the pair is not the measured {0x09DB0800,0x09A2C800}   */
+  #define WHY_RANGE   0x15u     /* outside the RAM window / would touch 0x40000000       */
+  #define WHY_PIX     0x16u     /* the front buffer does not look like pixels (guard)     */
+@@ -157,7 +160,7 @@
+  #define WHY_FUNNEL  0x21u     /* the funnel, its literal or its neighbour changed      */
+  #define WHY_SLOT    0x22u     /* the loader slot or the 104 B stub padding is not ours */
+  #define WHY_SITE    0x23u     /* the hook site's own bytes changed                     */
+-@@ -233,6 +308,13 @@
++@@ -233,6 +311,13 @@
+  #define WHY_VERIFY  0x27u     /* site read-back mismatch (original restored)           */
+  #define WHY_THUMB   0x28u     /* a firmware entry would be called even (ARM state)     */
+  
+@@ -171,7 +174,7 @@
+  extern const u8 stub_h_blob[], stub_h_blob_end[];
+  #define STUB_H_HOOK_OFF   0x24u
+  #define STUB_H_SITE_OFF   0x28u
+-@@ -254,6 +336,11 @@
++@@ -254,6 +339,11 @@
+      u32 intact_n, intact_ok;     /* frozen frame still ours on the sample grid   */
+      u32 repairs;                 /* damaged samples re-composed instead of logged */
+      u32 cleaned;                 /* previous flight's stub cleaned off the padding */
+@@ -183,7 +186,7 @@
+      u32 waited;                  /* ms spent polling for the scan-out record */
+      u32 idxflip;                 /* times the record's front index differed from the latched one */
+      u32 hb[BANDS];               /* g_band_hash of each composed band (log)       */
+-@@ -271,9 +358,72 @@
++@@ -271,9 +361,72 @@
+      u32 pagesw;                  /* page flips (KEY_PREV / KEY_NEXT)                              */
+      u32 scrolls;                 /* selection moves that scrolled the visible window              */
+      u32 fullpage;                /* page of the last FULL page composition (log: fullpage=)       */
+@@ -256,7 +259,7 @@
+      u32 h_exp, composed, h_band;
+      u32 why, verdict;
+  } hstate;
+-@@ -287,12 +437,84 @@
++@@ -287,12 +440,84 @@
+      /* navv3: the page keys (0 = off, because the GX9's left/right masks are not measured) and the
+       * page the payload opens on (the full-page oracle knob PAGE=, like SEL= and VALn) */
+      u32 key_prev, key_next, page0;
+@@ -342,7 +345,7 @@
+  
+  /* read-only probe of the resolved display sites (NOVAUI's list; all reads) */
+  typedef struct { const char *name; u32 addr; } site;
+-@@ -314,6 +536,8 @@
++@@ -314,6 +539,8 @@
+   * ========================================================================= */
+  static void mem_copy(u8 *d, const u8 *s, u32 n) { u32 i; for (i = 0; i < n; i++) d[i] = s[i]; }
+  static u32 ro_u32(const u8 *p) { return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24); }
+@@ -351,7 +354,7 @@
+  
+  static int enc_bw(u32 at, u32 to, u8 out[4])
+  {
+-@@ -354,6 +578,8 @@
++@@ -354,6 +581,8 @@
+   * ========================================================================= */
+  typedef struct { u32 scr, rec, surf, w, h, stride, idx, front, back, why; } rec_t;
+  
+@@ -360,7 +363,7 @@
+  static u32 rec_load(u32 scr, rec_t *r)
+  {
+      u32 s, a, b, pa, pb, span;
+-@@ -384,6 +610,22 @@
++@@ -384,6 +613,22 @@
+      if (pa + span >= 0x40000000u || pb + span >= 0x40000000u) return (r->why = WHY_RANGE);
+      r->front = (r->idx == 1u) ? pa : pb;      /* disp.c:114 front_of()          */
+      r->back  = (r->idx == 1u) ? pb : pa;
+@@ -383,7 +386,7 @@
+      return 0;
+  }
+  
+-@@ -399,12 +641,20 @@
++@@ -399,12 +644,20 @@
+  
+  /* 2048-sample guard on the buffer we are about to repaint: OSD word 0xRRGGBBAA, alpha in
+   * {0,0xFF} for >= 90 %, not blank, not one constant. Same guard NOVAUI used on the camera. */
+@@ -404,7 +407,7 @@
+      first = p_peek32(base);
+      for (i = 0; i < SAMPLES; i++) {
+          u32 v = p_peek32(base + i * step);
+-@@ -414,9 +664,15 @@
++@@ -414,9 +667,15 @@
+          if (v == 0xFFFFFFFFu) ones++;
+          if (v == first) uniform++;
+      }
+@@ -423,7 +426,7 @@
+      return 0;
+  }
+  
+-@@ -479,6 +735,19 @@
++@@ -479,6 +738,19 @@
+  /* Compose and present ONE band, then remember what its bytes look like.  Band-level repair exists
+   * because the damage we measured on hardware (intact=28/29) is small: re-composing the whole page
+   * costs ~10x more than re-composing the band that was touched, so we can afford to sample more often. */
+@@ -443,7 +446,7 @@
+  static u32 compose_band(u32 base, u32 stride, u32 band)
+  {
+      u32 y0 = band * BAND_H, span;
+-@@ -487,17 +756,9 @@
++@@ -487,17 +759,9 @@
+      st.hb[band] = g_band_hash();              /* NOVA's own per-band FNV */
+      if (band == 0) { st.h_band = st.hb[0]; hash_band0(); }
+      g_present((u32 *)base, 0, (int)stride, 0);
+@@ -462,7 +465,7 @@
+      st.hb_osd[band] = hash_fb_band(base, stride, band);
+      return st.hb_osd[band];
+  }
+-@@ -536,7 +797,7 @@
++@@ -536,7 +800,7 @@
+      /* one clean over the rows we touched: the same "flush everything I wrote" contract as
+       * compose_band(), starting at a row boundary so the span stays 32 B aligned. */
+      span = (u32)(y1 - y0 - 1) * stride + (u32)x1 * BYTES_PX;
+@@ -471,7 +474,7 @@
+  }
+  
+  /* Repaint rows `ra` and `rb` and nothing else.  Each band that the two rows cross is composed
+-@@ -591,13 +852,19 @@
++@@ -591,13 +855,21 @@
+      }
+  }
+  
+@@ -485,18 +488,20 @@
+ + * gate lives HERE, at the one call site both page keys share, so every caller is covered; a press
+ + * that hits it is counted in pageblocked= (the log shows the key was seen and deliberately ignored).
+ + * A flip replaces title, rows and card at once, so it is a full recompose -- the two-row path cannot
+-+ * express it.  ui_page_next()/prev() wrap, and both return 0 when the page did not change (a
+-+ * one-page model never repaints). */
+++ * express it.  The rail CLAMPS at its two ends (2026-12-13): UP on the first page and DOWN on the
+++ * last write nothing, so a press never wraps the operator to the far end of an 11-page rail. */
+  static void nav_page_step(int delta)
+  {
+ -    int changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+ +    int changed;
+ +    if (nav_mode == MODE_EDIT) { st.pageblocked++; return; }
+++    if (delta < 0 && ui_page_index() <= 0) return;
+++    if (delta > 0 && ui_page_index() >= ui_page_count() - 1) return;
+ +    changed = (delta < 0) ? ui_page_prev() : ui_page_next();
+      if (!changed) return;
+      st.pagesw++;
+      if (st.composed) st.h_exp = compose(st.front, st.stride);
+-@@ -654,26 +921,64 @@
++@@ -654,26 +926,65 @@
+  static void nav_enter_edit(void)
+  {
+      if (nav_mode == MODE_EDIT) return;
+@@ -539,15 +544,18 @@
+  
+  static void nav_confirm_edit(void)
+  {
+-     /* navv3 A: only page 0's four rows are the persistent settings (nav_store owns LANG_IDX /
++-    /* navv3 A: only page 0's four rows are the persistent settings (nav_store owns LANG_IDX /
+ -     * MENU_STYLE / S9_GUIDE / ACCENT).  Pages 1..3 are camera rows; writing row 2 of Image Quality
+ -     * into S9_GUIDE would silently corrupt a setting, so a confirm there is memory-only. */
+-+     * MENU_STYLE / S9_GUIDE / ACCENT).  Pages 1..5 are content rows; writing row 2 of Image Quality
+-+     * into S9_GUIDE would silently corrupt a setting, so a confirm there is memory-only.
++-    if (ui_page_index() == 0 && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
++-        nav_store_set((unsigned)nav_edit_row, (unsigned)ui_value_get(nav_edit_row));
+++    /* navv3 A: only the Interface page's four rows are the persistent settings (nav_store owns
+++     * LANG_IDX / MENU_STYLE / S9_GUIDE / ACCENT).  Every other page's rows are content; writing
+++     * row 2 of Image Quality into S9_GUIDE would silently corrupt a setting, so a confirm there is
+++     * memory-only.  navv6: the Interface page is page 1 now (the LUT page took 0).
+ +     * navv4 defect B: nav_store_commit() also arms the one forced save on a file-less card, so
+ +     * confirming the row the operator is looking at writes exactly what the page shows. */
+-     if (ui_page_index() == 0 && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
+--        nav_store_set((unsigned)nav_edit_row, (unsigned)ui_value_get(nav_edit_row));
+++    if (ui_page_index() == NAV_IFACE_PAGE && nav_edit_row >= 0 && (u32)nav_edit_row < NAV_STORE_N)
+ +        nav_store_commit((unsigned)nav_edit_row, (unsigned)ui_value_get(nav_edit_row));
+ +    /* navv6: the LUT page's single row is a persistent setting too, but its key is not the row
+ +     * index -- it lives in the LUT module (nav_lut_set clamps to the pack's real count and writes
+@@ -567,7 +575,7 @@
+      nav_mode = MODE_NAV;
+      nav_edit_row = -1;
+  }
+-@@ -683,26 +988,66 @@
++@@ -683,26 +994,66 @@
+      int r = nav_edit_row;
+      if (nav_mode != MODE_EDIT) return;
+      nav_mode = MODE_NAV;
+@@ -639,7 +647,7 @@
+  static u32 nav_key(u32 press)
+  {
+      if (cfg.key_back && (press & cfg.key_back)) {
+-@@ -710,13 +1055,15 @@
++@@ -710,13 +1061,15 @@
+          if (nav_mode == MODE_EDIT) { nav_cancel_edit(); return 0u; }
+          return 1u;
+      }
+@@ -658,7 +666,7 @@
+      }
+      if (cfg.key_afae && (press & cfg.key_afae)) { st.keyev++; }   /* AF/AE: counted, unused */
+      return 0u;
+-@@ -738,6 +1085,8 @@
++@@ -738,6 +1091,8 @@
+          return;
+      }
+      st.keyword = p_peek32(cfg.keyaddr);
+@@ -667,7 +675,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -745,6 +1094,8 @@
++@@ -745,6 +1100,8 @@
+   * ========================================================================= */
+  static void log_entry(void);
+  static void log_final(void);
+@@ -676,7 +684,7 @@
+  
+  /* give the borrowed padding back exactly as we found it: after a failure that happened AFTER the
+   * stub was copied in, a second run without a power cycle must see 0xFF again (install asserts it). */
+-@@ -757,21 +1108,37 @@
++@@ -757,21 +1114,37 @@
+  {
+      const u8 *blob = stub_h_blob;
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+@@ -719,7 +727,7 @@
+  }
+  
+  static void unhook(void)
+-@@ -780,11 +1147,168 @@
++@@ -780,11 +1153,168 @@
+      orig[0] = (u8)(st.orig); orig[1] = (u8)(st.orig >> 8);
+      orig[2] = (u8)(st.orig >> 16); orig[3] = (u8)(st.orig >> 24);
+      if (st.patched && p_peek32(FUNNEL) == st.patched) {     /* only undo our own patch */
+@@ -890,7 +898,7 @@
+  }
+  
+  /* returns 1 = suppress the exchange, 0 = let the funnel run.
+-@@ -795,7 +1319,40 @@
++@@ -795,7 +1325,40 @@
+  {
+      rec_t r;
+      u32 why;
+@@ -931,7 +939,7 @@
+      why = rec_find(surface, &r);
+      if (why || !idxp) {
+          st.skipped++;
+-@@ -805,6 +1362,39 @@
++@@ -805,6 +1368,39 @@
+      if (st.frames == 1u) {                                  /* first call: latch identity */
+          st.rec = r.rec; st.surf = r.surf; st.w = r.w; st.h = r.h;
+      }
+@@ -971,7 +979,7 @@
+      /* The whole point of freezing is that this index never moves: the firmware believes it swapped,
+       * but *idxp is written back with the same value.  Count any deviation instead of silently
+       * overwriting it -- that makes "did the freeze hold?" a number in the card log rather than an
+-@@ -812,11 +1402,32 @@
++@@ -812,11 +1408,32 @@
+       * flip.) */
+      if (st.frames > 1u && r.idx != st.idx) st.idxflip++;
+      st.idx = r.idx; st.stride = r.stride; st.front = r.front; st.back = r.back;
+@@ -1006,7 +1014,7 @@
+          log_final();
+          return 0u;
+      }
+-@@ -827,19 +1438,35 @@
++@@ -827,19 +1444,35 @@
+       * and releasing a key is not an event.  A change with no masked bit costs one compare. */
+      if (cfg.keyaddr) {
+          u32 kw = p_peek32(cfg.keyaddr);
+@@ -1048,7 +1056,7 @@
+      }
+  
+      /* is the frozen frame still ours? (8 cache-line drops + 64 reads, every 8th exchange) */
+-@@ -876,6 +1503,12 @@
++@@ -876,6 +1509,12 @@
+      ((u32 (*)(void))(EGL_WAIT_CLIENT | 1u))();                /* drain the GPU queue (Thumb bit, rule 9) */
+      st.eglw++;
+      st.suppressed++;
+@@ -1061,7 +1069,7 @@
+      return 1u;
+  }
+  
+-@@ -940,7 +1573,7 @@
++@@ -940,7 +1579,7 @@
+      u32 blen = (u32)(stub_h_blob_end - stub_h_blob);
+      u32 hook_val = THUMB(hook_swap);
+      u8 bw[4];
+@@ -1070,7 +1078,7 @@
+      u32 i;
+      st.stub_len = blen;
+      if (!(hook_val & 1u)) return WHY_THUMB;                     /* PAYLOAD-RULES 9 */
+-@@ -978,30 +1611,39 @@
++@@ -978,30 +1617,39 @@
+      tmp[STUB_H_HOOK_OFF + 1u] = (u8)(hook_val >> 8);
+      tmp[STUB_H_HOOK_OFF + 2u] = (u8)(hook_val >> 16);
+      tmp[STUB_H_HOOK_OFF + 3u] = (u8)(hook_val >> 24);
+@@ -1120,7 +1128,7 @@
+          wipe_stub();                       /* the site is back; the inert stub must not block a retry */
+          return WHY_VERIFY;
+      }
+-@@ -1009,6 +1651,109 @@
++@@ -1009,6 +1657,109 @@
+  }
+  
+  /* ===========================================================================
+@@ -1230,7 +1238,7 @@
+   * logging (two truncate-writes max: one from entry, one from the release;
+   * PAYLOAD-RULES 8 -- each write replaces the old content)
+   * ========================================================================= */
+-@@ -1030,26 +1775,52 @@
++@@ -1030,26 +1781,52 @@
+  
+  static void log_emit(u32 final)
+  {
+@@ -1286,7 +1294,7 @@
+  
+      sb_s(&s, "\nrec=0x"); sb_x8(&s, st.rec);
+      sb_s(&s, " surf=0x"); sb_x8(&s, st.surf);
+-@@ -1060,7 +1831,14 @@
++@@ -1060,7 +1837,14 @@
+      sb_s(&s, " stride="); sb_d(&s, st.stride);
+      sb_s(&s, " front=0x"); sb_x8(&s, st.front);
+      sb_s(&s, " back=0x"); sb_x8(&s, st.back);
+@@ -1301,7 +1309,7 @@
+  
+      sb_s(&s, "\nframes="); sb_d(&s, st.frames);
+      sb_s(&s, " suppressed="); sb_d(&s, st.suppressed);
+-@@ -1075,6 +1853,14 @@
++@@ -1075,6 +1859,14 @@
+      sb_s(&s, " panelw="); sb_d(&s, cfg.panel_w);
+      sb_s(&s, " waited="); sb_d(&s, st.waited);
+      sb_s(&s, " held_ms="); sb_d(&s, (st.t0 ? (p_ticks() - st.t0) : 0u));
+@@ -1316,7 +1324,7 @@
+      sb_s(&s, " band0=0x"); sb_x8(&s, st.h_band);
+  
+      sb_s(&s, "\nui="); sb_s(&s, ui_title());
+-@@ -1100,7 +1886,202 @@
++@@ -1100,7 +1892,202 @@
+      sb_s(&s, " pages="); sb_d(&s, (u32)ui_page_count());
+      sb_s(&s, " fullpage="); sb_d(&s, st.fullpage);
+      sb_s(&s, " pagesw="); sb_d(&s, st.pagesw);
+@@ -1519,7 +1527,7 @@
+      sb_s(&s, " keyreads="); sb_d(&s, st.keyreads);
+      sb_s(&s, " redraws="); sb_d(&s, st.redraws);
+      sb_s(&s, " navbands="); sb_d(&s, st.navbands);
+-@@ -1177,7 +2158,18 @@
++@@ -1177,7 +2164,18 @@
+          else if (hex && c >= 'a' && c <= 'f') d = c - 'a' + 10;
+          else if (hex && c >= 'A' && c <= 'F') d = c - 'A' + 10;
+          if (d < 0) break;
+@@ -1539,9 +1547,15 @@
+          any = 1; i++;
+      }
+      *ok = (int)any;
+-@@ -1204,6 +2196,44 @@
+-      * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
+-      * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
++@@ -1201,9 +2199,48 @@
++      * here is a no-op because ui.c already starts on these indices. */
++     cfg.val0 = 1u; cfg.val1 = 0u; cfg.val2 = 1u; cfg.val3 = 0u;
++     /* navv3 A: a page flip costs one mask bit each, and the GX9's LEFT/RIGHT bits are not measured,
++-     * so both are OFF (0) by default -- the default payload never leaves page 0.  PAGE= is the start
++-     * page (the full-page oracle knob for the tests; 0 = Interface, the navv2 picture). */
+++     * so both are OFF (0) by default -- with the default card the payload never leaves the page it
+++     * opened on.  PAGE= is the start page (the full-page oracle knob for the tests; 0 = LUT, which
+++     * is also the default, 1 = Interface, the navv2 picture). */
+      cfg.key_prev = 0u; cfg.key_next = 0u; cfg.page0 = 0u;
+ +    /* navv4: the camera OSD plane is only switched off when the operator asks for it.  OSDOFF=0
+ +     * installs no visibility hook and writes not one byte of the OSD path -- v3's picture, bit for
+@@ -1584,7 +1598,7 @@
+  }
+  
+  static u32 cfg_num(const char *buf, u32 i, u32 k, u32 lo, u32 hi, u32 *out)
+-@@ -1277,6 +2307,62 @@
++@@ -1277,6 +2314,62 @@
+              if (cfg_num(cfgbuf, i, k, 0u, 0xFFFFFFFFu, &cfg.key_next)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "PAGE")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_PAGE, &cfg.page0)) { cfg.keys++; got = 1; }
+@@ -1647,7 +1661,7 @@
+          } else if ((k = key_match(cfgbuf, i, "SEL")) != 0) {
+              if (cfg_num(cfgbuf, i, k, 0u, MAX_SEL, &cfg.sel0)) { cfg.keys++; got = 1; }
+          } else if ((k = key_match(cfgbuf, i, "VAL0")) != 0) {
+-@@ -1294,14 +2380,151 @@
++@@ -1294,14 +2387,151 @@
+      return got;
+  }
+  
+@@ -1801,7 +1815,7 @@
+  }
+  
+  /* ===========================================================================
+-@@ -1327,13 +2550,81 @@
++@@ -1327,39 +2557,120 @@
+  int entry(u32 status)
+  {
+      u32 why, iw, pix;
+@@ -1809,6 +1823,7 @@
+      rec_t r;
+ -    (void)status;
+ -    init_mem();
++-    ui_init();                                               /* navv3 A: build page 0 before any value */
+ +    /* navv6 PAYLOAD SELF-CHECK -- before init_mem() touches one byte of .data/.bss.
+ +     *
+ +     * kit/payload_seal.py appends a 40-byte GX9S trailer after the GXLD image.  The
+@@ -1842,17 +1857,20 @@
+ +    fuse_reset();
+ +    ui_reset();      /* drop every ui.c static first: RAM survives the soft power-off, and a stale
+ +                      * PG/ui_page composed as a blank page (2026-12-11 white screen) */
+-     ui_init();                                               /* navv3 A: build page 0 before any value */
+++    ui_init();                                               /* navv3 A: build the page model        */
+ +    /* 2026-12-11 white-screen bug: the GX9 soft power-off does NOT clear RAM, so every static in
+ +     * this image -- and in ui.c -- survives into the next flight.  ui_init() returns immediately
+-+     * once ui_ready is set, so ui_page still held the last flight's page (11 = LUT) and nav_mode
+++     * once ui_ready is set, so ui_page still held the last flight's page and nav_mode
+ +     * could still be MODE_EDIT; composing that painted a blank page over the LCD while the
+ +     * camera's own OSD stayed on top ("white screen, OSD fine").  Reset the lot here. */
+ +    nav_mode = MODE_NAV;
+ +    nav_focus = FOCUS_L1;                                    /* Luminol: open on the page rail */
+ +    ui_set_focus(FOCUS_L1);
+ +    ui_set_edit(-1);
+-+    (void)ui_set_page(0);
+++    /* navv6: the four persistent rows live on the Interface page, which is page 1 since the LUT
+++     * page (0) moved to the front.  Land there first so VALn / the store speak about those rows;
+++     * the entry page is chosen further down, after PAGE= is known. */
+++    (void)ui_set_page(NAV_IFACE_PAGE);
+ +    pix_guard_reset();          /* g.ok is static too: without this the guard skipped its check */
+      nav_edit_row = -1;                                       /* -1 = no row locked (init_mem zeroes it) */
+      st.magic = 0x4E564E56u;                                  /* "NVNV" (novahold: "NVHD") */
+@@ -1884,8 +1902,12 @@
+ +    }
+      key_setup();                                             /* validate + latch; 0 = no load ever */
+      /* navanav: the start values (VAL0..VAL3).  Range-checked against each row's list, so a CFG that
+-      * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are PAGE 0's
+-@@ -1342,16 +2633,21 @@
++-     * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are PAGE 0's
++-     * rows by definition (nav_store owns them), so they are applied before PAGE= can switch away. */
+++     * says VAL0=99 leaves the default in place instead of faking an index.  navv3: these are the
+++     * Interface page's rows by definition (nav_store owns them), so they are applied before PAGE=
+++     * can switch away. */
++     if (cfg.val0 < (u32)ui_value_count(0)) ui_value_set(0, (int)cfg.val0);
+      if (cfg.val1 < (u32)ui_value_count(1)) ui_value_set(1, (int)cfg.val1);
+      if (cfg.val2 < (u32)ui_value_count(2)) ui_value_set(2, (int)cfg.val2);
+      if (cfg.val3 < (u32)ui_value_count(3)) ui_value_set(3, (int)cfg.val3);
+@@ -1910,10 +1932,15 @@
+ +            nav_store_adopt(iw, (unsigned)ui_value_get((int)iw));
+      }
+      /* navv3 A: PAGE= opens on another page.  It is the full-page oracle knob of the tests (like SEL=
+-      * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
+-@@ -1359,7 +2655,10 @@
+-      * payload opens on. */
+-     if (cfg.page0 && cfg.page0 <= MAX_PAGE) (void)ui_set_page((int)cfg.page0);
++-     * and VALn) and it runs AFTER page 0's values, because those four rows are the persistent
++-     * settings no matter which page the operator lands on.  SEL= then names a row of the page the
++-     * payload opens on. */
++-    if (cfg.page0 && cfg.page0 <= MAX_PAGE) (void)ui_set_page((int)cfg.page0);
+++     * and VALn) and it runs AFTER the Interface page's values, because those four rows are the
+++     * persistent settings no matter which page the operator lands on.  navv6: the default entry
+++     * page is the LUT page (0, the front of the rail); PAGE=0 is that same default, PAGE=1 opens
+++     * on Interface.  SEL= then names a row of the page the payload opens on. */
+++    (void)ui_set_page((cfg.page0 && cfg.page0 <= MAX_PAGE) ? (int)cfg.page0 : NAV_LUT_PAGE_IDX);
+      if (cfg.sel0 && cfg.sel0 < (u32)ui_row_count()) (void)ui_set_selected_row((int)cfg.sel0);
+ -    dly_tsk(cfg.settle_ms);                                  /* let the firmware bring UI/scan-out up */
+ +    /* SETTLE is for the FIRST flight, where the display layer may still be initialising.  A
+@@ -1923,7 +1950,7 @@
+  
+      /* The payload runs from the card-mount callback, which is not ordered against display init, so
+       * the scan-out record may not exist yet when the settle expires.  Poll for it instead of
+-@@ -1392,6 +2691,16 @@
++@@ -1392,6 +2703,16 @@
+       *    t0 is taken BEFORE the patch: between the funnel's last store and the next line,
+       *    another task may already be in hook_swap; with t0 == 0 that call would read
+       *    `ticks - 0 >= HOLD` and release immediately. */
+@@ -1940,7 +1967,7 @@
+      st.t0 = p_ticks();
+      iw = install();
+      if (iw) {
+-@@ -1403,13 +2712,103 @@
++@@ -1403,13 +2724,103 @@
+      st.rr = cfg.rerender;
+      st.verdict = V_HOOKED;                                    /* any concurrent release log is right */
+  
+@@ -2046,7 +2073,7 @@
+              st.why = why;
+              st.verdict = V_REFUSE;
+              log_entry();
+-@@ -1418,19 +2817,45 @@
++@@ -1418,19 +2829,45 @@
+          st.rec = r.rec; st.surf = r.surf; st.idx = r.idx; st.stride = r.stride;
+          st.w = r.w; st.h = r.h; st.front = r.front; st.back = r.back;
+  
+@@ -2100,7 +2127,7 @@
+  
+ --- port/gx9/navv3/ui.c
+ +++ port/gx9/navv4/ui.c
+-@@ -1,14 +1,15 @@
++@@ -1,16 +1,19 @@
+ -/* ui.c -- the NOVA menu page, driven by the navlib page model (4 pages), with a live accent colour.
+ +/* ui.c -- the NOVA menu page, driven by the navv4 page model (6 pages), with a live accent colour.
+   *
+@@ -2111,16 +2138,23 @@
+   *
+ - *   1. THE PAGE MODEL IS navlib/nav_pages.c (navv3 A).  Page 0 is the Interface page that already
+ - *      runs on the GX9; pages 1..3 are Image Quality (5 rows) / Exposure (4) / Focus (4).  Every
+-+ *   1. THE PAGE MODEL IS navv4/nav_pages_v4.c (navlib/nav_pages.c + pages 4 Video and 5 Overlays).
+-+ *      Page 0 is the Interface page that already runs on the GX9; pages 1..3 are Image Quality
+-+ *      (5 rows) / Exposure (4) / Focus (4); navv4 adds Video (8 rows) and Overlays (3).  Every
+-  *      label, value list, value and help text is fetched through nav_page_*() at page-build time, so
++- *      label, value list, value and help text is fetched through nav_page_*() at page-build time, so
+ - *      nav_pages.c is the single source of the menu's content -- ui.c keeps no copy of it.
+-+ *      nav_pages_v4.c is the single source of the menu's content -- ui.c keeps no copy of it.
+-  *      Page 0's icons are the one field the data model does not carry: pages.c:227-233 defines them,
+-  *      so they are the four constants below, indexed by row.
++- *      Page 0's icons are the one field the data model does not carry: pages.c:227-233 defines them,
++- *      so they are the four constants below, indexed by row.
+++ *   1. THE PAGE MODEL IS navv4/nav_pages_v4.c (navlib/nav_pages.c + pages 4 Video and 5 Overlays).
+++ *      navv6 (2026-12-13) puts the LUT page first (page 0, the page the menu opens on), so the
+++ *      Interface page is now page 1: it is the page that already runs on the GX9, and it still
+++ *      owns the four persistent settings.  Page 2 is Image Quality, page 3 Video, page 4 Overlays,
+++ *      then Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About (pages 5..10).
+++ *      Every label, value list, value and help text is fetched through nav_page_*() at page-build
+++ *      time, so nav_pages_v4.c is the single source of the menu's content -- ui.c keeps no copy of
+++ *      it.  The Interface page's icons are the one field the data model does not carry:
+++ *      pages.c:227-233 defines them, so they are the four constants below, indexed by row.
+   *
+-@@ -22,8 +23,9 @@
++  *   2. THE ACCENT IS A SETTING (navv3 B).  Up to navv2 U_ACCENT was one written-down colour and the
++  *      "Accent colour" row only changed the word it displayed.  Now the row picks one of the four
++@@ -22,8 +25,9 @@
+   *
+   * WHERE EVERY NUMBER COMES FROM (paths under repo/developer/src/)
+   *   page model   menu.h:8-24 (`item`, `page`), used exactly as pages.c:69-78/269-277 does
+@@ -2132,7 +2166,7 @@
+   *   layout       menu.c:28-40 (P_X 12, P_W 468, LIST_Y TOP_HIT+2 = 86, ROW_H 86, PV_X 492,
+   *                PV_Y LIST_Y, PV_W 216, PV_H list_bot 438 - LIST_Y = 352), menu.c:917-965 (rows),
+   *                menu.c:921-948 (preview card), ui.c:99-110 (hint row)
+-@@ -42,24 +44,33 @@
++@@ -42,73 +46,87 @@
+   */
+  #include "menu.h"
+  #include "i18n.h"           /* tr(): upstream ui_wrap() translates before wrapping (ui.c:165) */
+@@ -2177,9 +2211,12 @@
+  static const u32 ACC_RGB[4] = {
+      RGB(255, 196, 0),       /* 0 Lumix yellow */
+      RGB(226, 36, 44),       /* 1 Leica red    */
+-@@ -68,40 +79,42 @@
++     RGB(40, 200, 190),      /* 2 Teal         */
++     RGB(236, 236, 240),     /* 3 Mono         */
+  };
+- #define ACCENT_ROW 3            /* page 0 row 3 = "Accent colour" (pages.c:233) */
++-#define ACCENT_ROW 3            /* page 0 row 3 = "Accent colour" (pages.c:233) */
+++#define ACCENT_ROW 3            /* Interface page row 3 = "Accent colour" (pages.c:233) */
+++#define IFACE_PAGE 1            /* navv6: the Interface page is page 1; page 0 is LUT */
+  
+ -/* ---- layout: menu.c:28-40 ---- */
+ -#define LIST_X   12
+@@ -2197,7 +2234,7 @@
+ +#define HDR_H     60
+ +#define L1_W      180          /* expanded page rail; the list focus collapses it to 40 px */
+ +#define L1_COLLAPSED 40
+-+#define L2_W      160
+++#define L2_W      200          /* row rail: wide enough for the longest Chinese row label      */
+ +#define LIST_PAD  10
+ +#define LIST_Y    70
+ +#define ROW_H     52
+@@ -2213,17 +2250,22 @@
+  #define SEL ui_nav_sel
+  
+ -/* ---- the page-model state (navv3 A) -------------------------------------------------------------
+-+/* ---- the page-model state (navv3 A, navv4: 6 pages) ---------------------------------------------
+-  * PAGE 0's four values are the same non-static ints navv2 exposed: navanav's EDIT mode writes them,
++- * PAGE 0's four values are the same non-static ints navv2 exposed: navanav's EDIT mode writes them,
+ - * nav_store persists them, check_navanav.py reads their .data defaults.  The other pages get their
+-+ * nav_store persists them, check_navv4.py reads their .data defaults.  The other pages get their
+-  * own slots, seeded from nav_page_row_current() so the model, not this file, owns the start value.
+-  * ui_page is a word in .bss on purpose: the test reads the LIVE page straight out of RAM. */
++- * own slots, seeded from nav_page_row_current() so the model, not this file, owns the start value.
++- * ui_page is a word in .bss on purpose: the test reads the LIVE page straight out of RAM. */
+ -#define UI_MAX_ROWS    8                /* page 1 is the longest page: 5 rows (nav_pages.c) */
+++/* ---- the page-model state (navv3 A, navv4: 6 pages) ---------------------------------------------
+++ * THE INTERFACE PAGE's four values are the same non-static ints navv2 exposed: navanav's EDIT mode
+++ * writes them, nav_store persists them, check_navv4.py reads their .data defaults.  The other pages
+++ * get their own slots, seeded from nav_page_row_current() so the model, not this file, owns the
+++ * start value.  ui_page is a word in .bss on purpose: the test reads the LIVE page straight out of
+++ * RAM. */
+ +#define UI_MAX_ROWS    8                /* page 4 Video is the longest page: 8 rows (navv4)  */
+  #define UI_MAX_CHOICES 20               /* the Language row: 20 values (i18n.c:24-33)       */
+  
+- int ui_page;                             /* .bss: 0 = Interface */
++-int ui_page;                             /* .bss: 0 = Interface */
+++int ui_page;                             /* .bss: 0 = LUT (navv6), 1 = Interface            */
+  static int ui_first;                     /* .bss: first row of the visible window (scroll)   */
+ +static int ui_l1_first;                  /* .bss: first page of the L1 rail's 7-row window  */
+  static int ui_sel_mem[NAV_MAX_PAGES];    /* .bss: each page remembers where the selection was */
+@@ -2231,11 +2273,39 @@
+  static int ui_ready;                     /* .bss: page_build() has run for ui_page          */
+  
+ -int v_lang = 1, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0, pages.c:227-233 defaults */
+-+int v_lang = 0, v_style = 0, v_guide = 1, v_accent = 0;   /* page 0: Chinese is the only entry */
+++int v_lang = 0, v_style = 0, v_guide = 1, v_accent = 0;   /* Interface page: Chinese, NOVA, ON */
+  
+  static item ui_items[UI_MAX_ROWS];                       /* .bss: the current page, built      */
+  static const char *ui_choices[UI_MAX_ROWS][UI_MAX_CHOICES];
+-@@ -182,6 +195,21 @@
++ static page PG;                                          /* .bss: title/items/n of the page    */
++ 
++-/* page 0's row icons: pages.c:227-233.  nav_pages.c is data only, so the one page whose icons
++- * upstream defines keeps them here; the camera pages (1..3) have no upstream icon and draw none. */
+++/* the Interface page's row icons: pages.c:227-233.  nav_pages.c is data only, so the one page whose
+++ * icons upstream defines keeps them here; every other page (the LUT page included) has no upstream
+++ * icon and draws none. */
++ static const i16 IFACE_ICON[4] = { IC_APPS, IC_APPS, IC_INFO, IC_PALETTE };
++ 
++ /* ===========================================================================
++@@ -116,7 +134,7 @@
++  * ========================================================================= */
++ static int *value_slot(int p, int r)
++ {
++-    if (p == 0) {                                   /* the four navv2 values, unchanged */
+++    if (p == IFACE_PAGE) {                          /* the four navv2 values, unchanged */
++         if (r == 0) return &v_lang;
++         if (r == 1) return &v_style;
++         if (r == 2) return &v_guide;
++@@ -154,7 +172,7 @@
++         ui_items[r].label = nav_page_row_label(ui_page, r);
++         ui_items[r].type = IT_CHOICE;
++         ui_items[r].flags = 0;
++-        ui_items[r].icon = (ui_page == 0 && r < 4) ? IFACE_ICON[r] : (i16)-1;
+++        ui_items[r].icon = (ui_page == IFACE_PAGE && r < 4) ? IFACE_ICON[r] : (i16)-1;
++         ui_items[r].val = value_slot(ui_page, r);
++         ui_items[r].choices = ui_choices[r];
++         ui_items[r].nch = nch;
++@@ -182,6 +200,21 @@
+      if (ui_first < 0) ui_first = 0;
+  }
+  
+@@ -2257,7 +2327,7 @@
+  void ui_init(void)
+  {
+      if (ui_ready) return;
+-@@ -194,6 +222,8 @@
++@@ -194,6 +227,8 @@
+  static void ensure(void) { if (!ui_ready) ui_init(); }
+  
+  int ui_selected_row(void) { return SEL; }
+@@ -2266,16 +2336,27 @@
+  int ui_row_count(void) { ensure(); return PG.n; }
+  const char *ui_title(void) { ensure(); return PG.title; }
+  
+-@@ -239,7 +269,7 @@
++@@ -238,14 +273,15 @@
++     return ui_set_page(p);
+  }
+  
+- /* The accent in force.  Page 0 there reads the Accent colour row -- literally ui_value_get(3), the
++-/* The accent in force.  Page 0 there reads the Accent colour row -- literally ui_value_get(3), the
+ - * call navv3 B asks for.  On pages 1..3 row 3 is a camera row, so the lookup stays pinned to the
+-+ * call navv3 B asks for.  On pages 1..5 row 3 is a content row, so the lookup stays pinned to the
+-  * page that owns the setting; otherwise JPEG quality would recolour the menu. */
++- * page that owns the setting; otherwise JPEG quality would recolour the menu. */
+++/* The accent in force.  On the Interface page the row itself is read -- literally
+++ * ui_value_get(3), the call navv3 B asks for.  On every other page (the LUT page included) row 3
+++ * is a content row, so the lookup stays pinned to the page that owns the setting; otherwise JPEG
+++ * quality would recolour the menu. */
+  int ui_accent_index(void)
+  {
+-@@ -291,27 +321,17 @@
++     int v;
++     ensure();
++-    v = (ui_page == 0) ? ui_value_get(ACCENT_ROW) : v_accent;
+++    v = (ui_page == IFACE_PAGE) ? ui_value_get(ACCENT_ROW) : v_accent;
++     if (v < 0 || v > 3) v = 0;
++     return v;
++ }
++@@ -291,27 +327,17 @@
+      return lines;
+  }
+  
+@@ -2313,7 +2394,7 @@
+  static const char *value_of(const item *it)
+  {
+      if (it->type == IT_CHOICE && it->val && it->choices) {
+-@@ -321,57 +341,7 @@
++@@ -321,57 +347,7 @@
+      return "";
+  }
+  
+@@ -2372,7 +2453,7 @@
+  static int keycap_w(const char *k)
+  {
+      int arrow = (k[0] == '<' || k[0] == '^' || k[0] == '>' || k[0] == 'v') && (!k[1] || k[1] == '>' || k[1] == 'v');
+-@@ -379,22 +349,153 @@
++@@ -379,22 +355,169 @@
+      return g_textb_w(&F_XS, k, 16) + 14;
+  }
+  
+@@ -2401,10 +2482,14 @@
+ +
+ +static void lum_header(void)
+ +{
+-+    int cx = UI_W - 30, cy = HDR_H / 2;
+++    int cx = UI_W - 30, cy = HDR_H / 2, x;
+ +    g_fill(0, 0, UI_W, HDR_H, U_BG);
+ +    g_textb(&F_LG, 18, 42, "//", accent(), 0);
+-+    g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
+++    x = 52 + g_textb(&F_LG, 52, 42, "nova", U_TEXT, 0);
+++    /* navv6: the live page title sits in the header, so orientation survives the list focus -- that
+++     * is when L1 collapses to 40 px bars and the rail can no longer show which page is open. */
+++    g_fill(x + 18, 20, 1, 24, U_LINE);
+++    g_textb_fit(&F_ROW, x + 34, 40, ui_title(), U_DIM, 0, UI_W - (x + 34) - 70);
+ +    g_rrect(cx - 8, cy - 8, 16, 16, 8, U_ROW_SEL);
+ +    g_rrect(cx - 5, cy - 5, 10, 10, 5, U_OK);
+ +    g_fill(0, HDR_H - 1, UI_W, 1, U_LINE);
+@@ -2444,6 +2529,18 @@
+ +            g_textb_fit(&F_LG, 34, y + ROW_H / 2 + 8, t, U_DIM, 0, l1w - 44);
+ +        }
+ +    }
+++    /* navv6: the rail scrolls too (11 pages, 7 visible).  A thin track on its right edge tells the
+++     * operator there are pages above or below the window -- the list has had one since the Luminol
+++     * UI, and a page rail that silently clips looks like it ends at "Tone tuner". */
+++    if (ui_focus_zone != 2 && n > VIS_ROWS) {
+++        int inner = VIS_ROWS * ROW_H - 4;
+++        int th = lum_div(inner * VIS_ROWS, n);
+++        int ty;
+++        if (th < 28) th = 28;
+++        ty = LIST_Y + 2 + lum_div((inner - th) * ui_l1_first, n - VIS_ROWS);
+++        g_fill(l1w - 6, LIST_Y, 3, VIS_ROWS * ROW_H, U_TRACK);
+++        g_fill(l1w - 6, ty, 3, th, U_THUMB);
+++    }
+ +}
+ +
+ +static void lum_l2(void)
+@@ -2539,7 +2636,7 @@
+          x += gap;
+      }
+  }
+-@@ -402,20 +503,22 @@
++@@ -402,20 +525,23 @@
+  void ui_draw_page(void)
+  {
+      ensure();
+@@ -2566,11 +2663,12 @@
+ + * PAGE 0 used to keep the navv1 list byte for byte, because novahold's acceptance suites compare
+ + * this sum against an independent oracle (tw=).  2026-12-12: the Language row has ONE entry
+ + * ("Chinese"), so the two language items below follow that list; the oracle carries the same
+-+ * change.  Pages 1..5 compute their sum from the model itself. */
+++ * change.  navv6 puts the LUT page at index 0, so the Interface page (IFACE_PAGE) is the one that
+++ * keeps the pinned navv1 sum; every other page computes it from the model. */
+  typedef struct { const font *f; const char *s; } twitem;
+  static const twitem TW[] = {
+      { &F_LG,  "Interface" },
+-@@ -425,16 +528,12 @@
++@@ -425,16 +551,12 @@
+      { &F_ROW, "Menu style" },
+      { &F_ROW, "S9 menu guide line" },
+      { &F_ROW, "Accent colour" },
+@@ -2589,7 +2687,7 @@
+      { &F_SM,  "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English" },
+      { &F_XS,  "LANGUAGE" },
+      { &F_XS,  "<>" },
+-@@ -450,7 +549,7 @@
++@@ -450,14 +572,14 @@
+  };
+  #define NTW ((int)(sizeof TW / sizeof TW[0]))
+  
+@@ -2598,7 +2696,24 @@
+  static unsigned page_width_sum(void)
+  {
+      static const char *const K[5] = { "<>", "^v", "SET", "Fn2", "DISP" };
+-@@ -510,24 +609,20 @@
++     static const char *const L[5] = { "Select", "Change", "Set", "Back", "Peek" };
++     unsigned n = 0;
++     int i, k;
++-    n += (unsigned)g_text_w(&F_LG, PG.title);
+++    n += (unsigned)g_text_w(&F_ROW, PG.title);     /* the header draws the live title in F_ROW */
++     n += (unsigned)g_text_w(&F_XS, "NOVA");
++     n += (unsigned)g_text_w(&F_MDB, PAGE_CLOCK);
++     for (i = 0; i < PG.n; i++) {
++@@ -486,7 +608,7 @@
++ {
++     unsigned n = 0;
++     ensure();
++-    if (ui_page != 0) return page_width_sum();
+++    if (ui_page != IFACE_PAGE) return page_width_sum();
++     for (int i = 0; i < NTW; i++) n += (unsigned)g_text_w(TW[i].f, TW[i].s);
++     return n;
++ }
++@@ -510,24 +632,20 @@
+  
+  void ui_draw_row(int i)
+  {
+@@ -2632,7 +2747,7 @@
+  }
+  
+  /* ---- navanav EDIT: the value and preview interface the SET/EDIT mode drives --------------------
+-@@ -570,13 +665,35 @@
++@@ -570,13 +688,35 @@
+      return v;
+  }
+  
+@@ -2675,7 +2790,40 @@
+  }
+ --- port/gx9/navv3/ui.h
+ +++ port/gx9/navv4/ui.h
+-@@ -27,9 +27,22 @@
++@@ -2,22 +2,23 @@
++  * renderer (repo/developer/src/gfx.c + assets.c).
++  *
++  * This is the "menu page" closure of NOVA's UI: the real `page`/`item` structs of
++- * repo/developer/src/menu.h filled from the data model in port/gx9/navlib/nav_pages.c (page 0 =
++- * the Interface page the GX9 already runs, then Image Quality / Exposure / Focus), drawn with the
++- * public gfx.h API.  It does NOT include menu.c / disp.c / hud.c / i18n.c.
+++ * repo/developer/src/menu.h filled from the data model in port/gx9/navv4/nav_pages_v4.c (navv6:
+++ * page 0 = the LUT page and the page the menu opens on, page 1 = the Interface page the GX9 already
+++ * runs, then Image Quality / Video / Overlays / Looks / Tone tuner / Colour mixer / Hue per colour /
+++ * Tools / About), drawn with the public gfx.h API.  It does NOT include menu.c / disp.c / hud.c /
+++ * i18n.c.
++  *
++  * Where everything comes from (paths under repo/developer/src/):
++  *   page model  menu.h:6-15
++- *   content     port/gx9/navlib/nav_pages.c (cites pages.c:226-242,274 and natmenu_table.inc)
++- *   layout      menu.c:28-40,895-983
+++ *   content     port/gx9/navv4/nav_pages_v4.c (cites pages.c:226-242,274 and natmenu_table.inc)
+++ *   layout      menu.c:28-40,895-983; the Luminol three-column layout is navv4/ui.c's own
++  *   colours     menu.c:17-18, accents pages.c:254-255
++  *   fonts       assets.c (Barlow OFL + Material Symbols Apache-2.0, 4-bit RLE)
++  *   text        gfx.c:157-226
++  *
++- * The page owns the whole 720x480 raster (opaque background), so it can be presented over any
++- * live-view buffer; g_present() converts it to the camera's 0xRRGGBBAA word.  The right 144 px of
++- * the 864-wide panel are deliberately not touched by the page (firmware content stays there; the
++- * payload fills that strip with the page background, see navanav.c).
+++ * The page owns the whole 864x480 panel (the renderer is compiled at SCR_W=864 by gfx_wide.c, the
+++ * band buffer is 864x48 in navanav.c), so it is presented as one opaque surface over live view;
+++ * g_present() converts it to the camera's 0xRRGGBBAA word.
++  */
++ #pragma once
++ 
++@@ -27,10 +28,23 @@
+   * primitive to the band (g_band), exactly like menu.c's menu_draw(). */
+  void ui_draw_page(void);
+  
+@@ -2695,11 +2843,13 @@
+  /* Sum of the advance widths of every string the page draws (gfx.c:g_text_w), used by the unicorn
+   * test as a per-string / per-glyph measurement oracle. Independent of the band loop.
+ - * Page 0 sums the navv1 list unchanged (novahold's suites pin that number); pages 1..3 sum their
+-+ * Page 0 sums the navv1 list unchanged (novahold's suites pin that number); pages 1..5 sum their
+-  * own model. */
++- * own model. */
+++ * The Interface page sums the navv1 list unchanged (novahold's suites pin that number); every other
+++ * page sums its own model. */
+  unsigned ui_text_width_sum(void);
+  
+-@@ -38,20 +51,26 @@
++ /* Which row is highlighted (0-based), the row count and the page title, for the log line. */
++@@ -38,21 +52,29 @@
+  int ui_row_count(void);
+  const char *ui_title(void);
+  
+@@ -2708,12 +2858,13 @@
+ - * reads a value); ui_set_page()/ui_page_next()/ui_page_prev() REPLACE title, rows and card at once,
+ - * so the caller must recompose the page (a page flip is not a row repaint).  The selection is kept
+ - * per page.  ui_page_index() returns the LIVE page (0..3). */
+-+/* ---- navv3 A / navv4: the page model (navv4/nav_pages_v4.c) -----------------------------------
+-+ * Six pages, 28 rows, 121 values (navlib/nav_pages.c's four plus pages 4 Video and 5 Overlays).
+-+ * ui_init() builds page 0 once (entry calls it before anything reads a value);
+++/* ---- navv3 A / navv4 / navv6: the page model (navv4/nav_pages_v4.c) ---------------------------
+++ * Eleven pages, 48 rows, 402 values.  navv6 (2026-12-13) puts the LUT page first (index 0, the page
+++ * the menu opens on); the Interface page is index 1.
+++ * ui_init() builds the first page once (entry calls it before anything reads a value);
+ + * ui_set_page()/ui_page_next()/ui_page_prev() REPLACE title, rows and card at once, so the caller
+ + * must recompose the page (a page flip is not a row repaint).  The selection is kept per page.
+-+ * ui_page_index() returns the LIVE page (0..5). */
+++ * ui_page_index() returns the LIVE page (0..10). */
+ +/* navv4: forget every static (ui_ready/ui_page/SEL/PG) so the next ui_init() really rebuilds.
+ + * Required at entry(): the camera's soft power-off keeps RAM, and a stale PG composed as a
+ + * blank page (2026-12-11 white screen). */
+@@ -2721,21 +2872,26 @@
+ +
+  void ui_init(void);
+ -int ui_page_count(void);                    /* 4: nav_pages.c:170 (Interface, Image Quality, ...) */
+-+int ui_page_count(void);                    /* 6: nav_pages_v4.c (Interface, ..., Video, Overlays) */
+++int ui_page_count(void);                    /* 11: LUT, Interface, ..., Tools, About            */
+  int ui_page_index(void);                    /* current page, 0..ui_page_count()-1 */
+  int ui_set_page(int p);                     /* 1 = the page changed (caller recomposes) */
+- int ui_page_next(void);                     /* wraps: the last page's next is page 0 */
++-int ui_page_next(void);                     /* wraps: the last page's next is page 0 */
+++int ui_page_next(void);                     /* wraps; the CALLER (nav_page_step) clamps the rail */
+  int ui_page_prev(void);
+  
+- /* The accent colour in force, as pages.c:254-255 defines the four of them.  On page 0 it is the
++-/* The accent colour in force, as pages.c:254-255 defines the four of them.  On page 0 it is the
+ - * value of the Accent colour row (ui_value_get(3)); on pages 1..3 that row is a camera row, so the
+-+ * value of the Accent colour row (ui_value_get(3)); on pages 1..5 that row is a content row, so the
+-  * setting stays pinned to the page that owns it and the menu keeps its colour across pages. */
++- * setting stays pinned to the page that owns it and the menu keeps its colour across pages. */
+++/* The accent colour in force, as pages.c:254-255 defines the four of them.  On the Interface page it
+++ * is the value of the Accent colour row (ui_value_get(3)); on every other page that row is a content
+++ * row, so the setting stays pinned to the page that owns it and the menu keeps its colour across
+++ * pages. */
+  int ui_accent_index(void);                  /* 0..3, the value in force */
+  
++ /* ---- novanav: row-level drawing (the interaction layer repaints two rows, never the page) ----
+ --- port/gx9/navlib/nav_pages.c
+ +++ port/gx9/navv4/nav_pages_v4.c
+-@@ -1,4 +1,11 @@
++@@ -1,4 +1,17 @@
+ -/* nav_pages.c -- content of the NOVA-GX9 navigation menu, as data.
+ +/* nav_pages_v4.c -- content of the NOVA-GX9 navigation menu, as data.
+ + *
+@@ -2745,10 +2901,16 @@
+ + *
+ + * navv5: pages 6..11 (Looks, Tone tuner, Colour mixer, Hue per colour, Tools, About) are APPENDED
+ + * after page 5 -- pages 0..5 keep their position, title, rows, values and help, byte for byte.
+++ *
+++ * navv6 (2026-12-13): the LUT page is moved to the FRONT.  It is the feature this payload exists
+++ * for, so it is the first entry of the L1 rail and the page the menu opens on.  Every older page
+++ * keeps its content and its relative order; the indices shift by +1 (the LUT page takes 0, the
+++ * Interface page moves to 1, Image Quality to 2, ... About to 10).  ui.c/navanav.c name the two
+++ * moved pages through NAV_IFACE_PAGE / NAV_LUT_PAGE_IDX, never through a bare 0.
+   *
+   * DATA ONLY: no firmware call, no camera setting, no payload.  Every string below is a copy of an
+   * upstream English string; the comment on each table says where it is.  The strings must stay
+-@@ -14,10 +21,11 @@
++@@ -14,10 +27,11 @@
+   *                        labels of the S9-style tabs, nm_values[] = English value labels
+   * The file:line of every single string is listed in reports/nav-pages.md.
+   */
+@@ -2758,11 +2920,11 @@
+  
+  /* A help string longer than NAV_HELP_CAP is treated as "no help".  Default 256 keeps the upstream
+ - * paragraphs (longest one here is 146 bytes).  Build with -DNAV_HELP_CAP=40 to hold every string of
+-+ * paragraphs (longest one here is 146 bytes, page 0's Language row).  Build with -DNAV_HELP_CAP=40 to hold every string of
+++ * paragraphs (longest one here is 146 bytes, the Interface page's Language row).  Build with -DNAV_HELP_CAP=40 to hold every string of
+   * the module inside the 40-byte row budget: the long helps then simply return 0. */
+  #ifndef NAV_HELP_CAP
+  #define NAV_HELP_CAP 256
+-@@ -28,13 +36,11 @@
++@@ -28,13 +42,11 @@
+  /* ================================================================== value lists */
+  /* 0: the Interface page (pages.c:226-242).  Page 0 is the page the GX9 already draws. */
+  
+@@ -2781,7 +2943,7 @@
+  
+  static const char *const V_MSTYLE[] = { "NOVA", "Lumix S9" };                        /* pages.c:219 */
+  static const char *const V_ONOFF2[] = { "OFF", "ON" };                               /* pages.c:221 */
+-@@ -89,6 +95,114 @@
++@@ -89,6 +101,114 @@
+  /* natmenu_table.inc:363-365, item "Pinpoint AF Time" (M:0x107, :539) */
+  static const char *const V_PINPOINT[] = { "LONG", "MID", "SHORT" };
+  
+@@ -2830,8 +2992,8 @@
+ + * 1. Every label and every help string is a byte-for-byte copy of an upstream pages.c item: the
+ + *    language pack looks a string up by the FNV-1a hash of its English bytes (i18n.c:30), so a
+ + *    reworded copy silently falls back to English.
+-+ * 2. Upstream's IT_TOGGLE is carried as pages.c:221's ONOFF2 list, the convention page 0 already
+-+ *    uses for "S9 menu guide line".
+++ * 2. Upstream's IT_TOGGLE is carried as pages.c:221's ONOFF2 list, the convention the Interface
+++ *    page already uses for "S9 menu guide line".
+ + *
+ + * THE NEW KIND OF ROW: upstream's IT_INT is a STEPPER, not a list -- the item carries min/max/step
+ + * and menu.c:121/128 prints the number and clamps it.  This model has no stepper (a nav_row is a
+@@ -2896,7 +3058,15 @@
+  /* ================================================================== rows */
+  /* label = nm_s9_rows[] English label (or the pages.c item label); help = the pages.c help field,
+   * 0 where upstream has none -- the camera rows carry only a firmware string id (help_sid in
+-@@ -106,7 +220,7 @@
++@@ -101,12 +221,14 @@
++     const char *const *v;
++ } nav_row;
++ 
++-/* page 0: pages.c:226-242, one-for-one with port/gx9/novanav/ui.c:72-90.
+++/* page 1 (navv6): pages.c:226-242, one-for-one with port/gx9/novanav/ui.c:72-90.  The LUT page
+++ * took index 0 when it moved to the front; this page keeps its content, its order and its status as
+++ * the owner of the four persistent settings.
++  * cur = the real defaults of ui.c:60 (v_lang = 1, v_style = 0, v_guide = 1, v_accent = 0). */
+  static const nav_row R_IFACE[] = {
+      /* pages.c:227 */
+      { "Language", "Auto follows the camera's language. Translations come from NOVALANG.BIN on the card; without it NOVA stays in English",
+@@ -2905,7 +3075,7 @@
+      /* pages.c:229 */
+      { "Menu style", "Lumix S9: a short MENU press opens one S9-style menu for camera settings and NOVA; holding MENU still opens this NOVA menu",
+        NA(V_MSTYLE), 0, V_MSTYLE },
+-@@ -117,32 +231,211 @@
++@@ -117,51 +239,250 @@
+      { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
+  };
+  
+@@ -3082,7 +3252,7 @@
+ +};
+ +
+ +
+-+/* ================================================================== navv6 page 11: LUT */
+++/* ================================================================== navv6 page 0: LUT */
+ +/* The row's value list cannot be a static array: the names live in a:\NOVALUTS.BIN and the card
+ + * is read at run time.  lut_values() therefore fills a pointer table once (Off first, then the
+ + * records in file order) and returns it; nav_page_row_choices()/nav_page_row_value() below hand
+@@ -3122,8 +3292,10 @@
+ +    return lut_v;
+ +}
+ +
+-+/* page 11: NOVA's own LUT row.  The label and the help are this menu's own wording -- there is no
+-+ * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one. */
+++/* page 0: NOVA's own LUT row.  The label and the help are this menu's own wording -- there is no
+++ * upstream string to copy, because the applier (nav_lut_apply) is a NOVA feature, not a camera one.
+++ * Moved to the front by navv6 (2026-12-13): it is the first page of the rail and the page the menu
+++ * opens on; the Interface page is page 1 (NAV_IFACE_PAGE in ui.c / navanav.c). */
+ +static const char *const V_STRENGTH[] = { "0%", "25%", "50%", "75%", "100%" };
+ +static const nav_row R_LUT[] = {
+ +    { "Live LUT",
+@@ -3135,7 +3307,13 @@
+  };
+  
+  /* ================================================================== pages */
+-@@ -153,15 +446,32 @@
++ typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
++ 
++ static const nav_page_t PAGES[] = {
+++    /* navv6 (2026-12-13): NOVA's LUT page, moved to the front -- it is the feature this build
+++     * exists for, so the menu opens on it and it is the first entry of the L1 rail. */
+++    { "LUT", NA(R_LUT), R_LUT },
++     /* pages.c:274  pg_disp = {"Interface", ...} */
+      { "Interface", NA(R_IFACE), R_IFACE },
+      /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+      { "Image Quality", NA(R_IQ), R_IQ },
+@@ -3159,21 +3337,19 @@
+ +    { "Tools", NA(R_TOOLS), R_TOOLS },
+ +    /* navv5: pages.c:276  pg_about = {"About", ...} */
+ +    { "About", NA(R_ABOUT), R_ABOUT },
+-+    /* navv6: NOVA's LUT page (11th content page, index 10) */
+-+    { "LUT", NA(R_LUT), R_LUT },
+  };
+  
+  /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+  static const nav_page_info INFO[] = {
+ -    { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+-+    { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
+++    { "LUT", 2 }, { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
+ +    /* navv5 pages, GX9-trimmed: Looks 8->6 (the two Photo Style toggles are native GX9) */
+ +    { "Looks", 6 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+-+    { "Tools", 2 }, { "About", 1 }, { "LUT", 1 },
+++    { "Tools", 2 }, { "About", 1 },
+  };
+  
+  #define NPAGES ((int)(sizeof PAGES / sizeof PAGES[0]))
+-@@ -197,12 +507,18 @@
++@@ -197,12 +518,18 @@
+  int nav_page_row_choices(int page, int row)
+  {
+      const nav_row *rw = row_at(page, row);
+@@ -3194,23 +3370,25 @@
+  
+ --- port/gx9/navlib/nav_pages.h
+ +++ port/gx9/navv4/nav_pages_v4.h
+-@@ -1,10 +1,12 @@
++@@ -1,10 +1,13 @@
+ -/* nav_pages.h -- the page model of the NOVA-GX9 navigation menu: one title, N rows, each row a
+ +/* nav_pages_v4.h -- the page model of the NOVA-GX9 navigation menu: one title, N rows, each row a
+   * label, an ordered list of values, a current value and (where upstream has one) a help text.
+   *
+   * DATA ONLY.  Nothing here calls the firmware, touches a camera setting, writes a payload or
+-  * replaces novanav/novahold: this file is a pure description of menu content.  Page 0 is the
++- * replaces novanav/novahold: this file is a pure description of menu content.  Page 0 is the
+ - * Interface page that already runs on the GX9 (port/gx9/novanav/ui.c); pages 1..3 are the new
+ - * ones (Image Quality, Exposure, Focus).
+-+ * Interface page that already runs on the GX9 (port/gx9/novanav/ui.c); pages 1..3 are navv3's
+-+ * Image Quality, Exposure and Focus; navv4 adds page 4 Video and page 5 Overlays; navv5 appends
+-+ * pages 6..11 Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About from
+-+ * repo/developer/src/pages.c (see nav_pages_v4.c for the file:line of every string).
+++ * replaces novanav/novahold: this file is a pure description of menu content.  navv6 (2026-12-13)
+++ * puts the LUT page first (page 0, the page the menu opens on); page 1 is the Interface page that
+++ * already runs on the GX9 (port/gx9/novanav/ui.c); page 2 is Image Quality; pages 3..4 are navv4's
+++ * Video and Overlays; navv5 adds pages 5..10 Looks / Tone tuner / Colour mixer / Hue per colour /
+++ * Tools / About from repo/developer/src/pages.c (see nav_pages_v4.c for the file:line of every
+++ * string).
+   *
+   * Where the strings come from (all paths under repo/developer/src/, read-only copy of upstream):
+   *   page model        pages.c:269-294   (the `page` table of NOVA's own tabs)
+-@@ -23,11 +25,18 @@
++@@ -23,11 +26,19 @@
+  #ifndef NAV_PAGES_H
+  #define NAV_PAGES_H
+  
+@@ -3220,25 +3398,27 @@
+ + * Exposure and Focus pages were dropped, as were the camera rows the GX9 already has.
+ + * ui.c sizes its per-page selection and value tables with this, so it must be the real page count. */
+ +#define NAV_MAX_PAGES 11
+-+/* navv6: the LUT page is the last content page.  Exported so navanav.c can name it when it commits
+-+ * the row's value into nav_store's LUT_IDX without hard-coding the index in two places. */
+-+#define NAV_LUT_PAGE  10
+++/* navv6: the LUT page is page 0 (front of the rail; the menu opens on it).  Exported so navanav.c
+++ * can name it when it commits the row's value into nav_store's LUT_IDX without hard-coding the
+++ * index in two places. */
+++#define NAV_LUT_PAGE  0
+  
+  typedef struct { const char *title; int rows; } nav_page_info;
+  
+ -int nav_page_count(void);                       /* 4: page 0 = Interface, then the 3 new pages     */
+-+int nav_page_count(void);                       /* 12: page 0 = Interface, then 11 content pages   */
+++int nav_page_count(void);                       /* 11: page 0 = LUT, then 10 content pages        */
+  const char *nav_page_title(int page);
+  int nav_page_rows(int page);
+  const char *nav_page_row_label(int page, int row);
+-@@ -40,8 +49,8 @@
++@@ -40,8 +51,9 @@
+   * list without calling nav_page_title()/nav_page_rows() twice per page */
+  const nav_page_info *nav_page_get(int page);
+  /* index of the value the row currently shows, 0..nav_page_row_choices()-1, -1 when out of range.
+ - * Page 0 holds the real defaults (port/gx9/novanav/ui.c:60); the new pages hold 0 (first value)
+ - * until the state read is wired -- see reports/nav-pages.md "integration". */
+-+ * Page 0 holds the real defaults (port/gx9/novanav/ui.c:60); the content pages hold 0 (first
+-+ * value) until the camera-state read is wired -- see reports/nav-pages.md "integration". */
+++ * The Interface page (page 1 since navv6) holds the real defaults (port/gx9/novanav/ui.c:60); the
+++ * other content pages hold 0 (first value) until the camera-state read is wired -- see
+++ * reports/nav-pages.md "integration". */
+  int nav_page_row_current(int page, int row);
+  const char *nav_page_row_current_value(int page, int row);      /* 0 when out of range */
+  int nav_page_value_index(int page, int row, const char *value); /* -1 when not in the list */

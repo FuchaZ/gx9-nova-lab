@@ -1,0 +1,12 @@
+此文件夹是可选工具：把 .cube（3D LUT）烘焙成相机读取的 .S5L 文件。
+没有 LUT 文件可以不使用本工具。
+
+用法示例（在电脑上执行，需要 Python 3.10+）：
+  python bake_s5l_gx9.py --batch <你的 .cube 文件夹> --out-dir <SD卡盘符>:\LUTS --nova-slots --start 1 --size 17
+  python bake_s5l_gx9.py --info <某个 .S5L 文件>
+
+注意：
+  * 上限 64 个槽位（A:\LUTS\1..64.S5L），每个 .S5L 应约 22,660 B（17³）。
+  * 卡上已有 LUT 时先查看并备份，使用 --start 指向连续空闲槽，避免覆盖。
+  * 只支持 3D .cube；带 LUT_1D_SIZE 的 shaper LUT 不支持；.vlt 请先导出为 .cube。
+  * 中文标题受 NOVAUI_M 汉字库覆盖限制，未覆盖字会缺字；详见仓库 docs/operations/build.md。

@@ -1,0 +1,1162 @@
+From aa4b31d6800789c751ffa75ad9c29ac0435e57e6 Mon Sep 17 00:00:00 2001
+From: FuchaZ <fuchaz@qq.com>
+Date: Wed, 9 Dec 2026 10:02:55 +0800
+Subject: [PATCH 1/3] feat: GX9 trim -- drop the 12 pages/runs the GX9 already
+ has natively
+
+GX9 menu model 2.0 (out/gx9_allmenu.xml) carries Cinelike D/V, L.Monochrome D and
+the Exposure/Focus/guide-line items natively, so the NOVA copies were duplicate weight
+that could only change what a row shows (nav_cs_write is still a no-op).
+
+- drop pages Exposure(4) and Focus(4); Image Quality 5->1, Overlays 3->2
+- Looks: drop the two Photo Style toggles (native on GX9) 8->6
+- 12 pages / 61 rows / 473 values -> 10 pages / 46 rows / 416 values
+- NAV_MAX_PAGES 12->10, MAX_PAGE 5->3... 9 (PAGE= knob now 0..9)
+- v4-edits.patch regenerated for the three changed files (hunk counts unchanged: 18/5/3)
+- gates, page tests, edit test and the build echo follow the trimmed model
+---
+ port/gx9/navv4/build_navv4_local.sh | 225 ++++++++++++++++++++++++++++
+ port/gx9/navv4/check_navv4.py       |  11 +-
+ port/gx9/navv4/nav_pages_v4.c       |  60 +++-----
+ port/gx9/navv4/nav_pages_v4.h       |   9 +-
+ port/gx9/navv4/navanav.c            |   2 +-
+ port/gx9/navv4/test_navv4_edit.py   |   4 +-
+ port/gx9/navv4/test_navv4_pages.py  | 120 +++++++--------
+ port/gx9/navv4/test_navv5_pages.py  | 140 +++++++++--------
+ port/gx9/navv4/v4-edits.patch       | 102 +++++++++----
+ 9 files changed, 458 insertions(+), 215 deletions(-)
+ create mode 100644 port/gx9/navv4/build_navv4_local.sh
+
+diff --git a/port/gx9/navv4/build_navv4_local.sh b/port/gx9/navv4/build_navv4_local.sh
+new file mode 100644
+index 0000000..e0a63be
+--- /dev/null
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -0,0 +1,225 @@
++#!/bin/sh
++# build_navv4.sh -- one command for the GX9 navv4 payload: navv3 (interactive page + SET/EDIT + the
++# persistent settings + 4-page model + live accent) + the three navv4 changes, all documented in
++# navv4/v4-edits.patch:
++#   A. page keys are NAV-only (nav_page_step() has the mode gate v3's comment promised)
++#   B. first-load store semantics: page values are adopted as the store baseline, so an empty card
++#      writes nothing until a confirm and SET->SET writes exactly the values the page showed
++#   C. menu content: pages 4 Video (8 rows) and 5 Overlays (3) from repo/developer/src/pages.c --
++#      six pages / 28 rows / 121 values
++# Artefact: out/GX9LDR_NAVV4.BIN.
++#
++#   sh port/gx9/navv4/build_navv4.sh
++#
++# HARD CONSTRAINT: navv2/, navv3/, novahold/, novanav/, hookdraw/, repo/ and the released BINs are
++# INPUTS.  This script hashes them before it starts, re-checks them before it exits, and writes
++# out/GX9LDR_NAVV4.BIN only.
++#
++# Notes for this box: include paths stay RELATIVE (this Windows clang does not resolve -I/d/...
++# paths), every command is on ONE line (a stray CRLF would break a continuation), sources are LF.
++# PYTHONDONTWRITEBYTECODE / -B: importing port/gx9/novanav/test_novanav_keys.py must not create or
++# update a __pycache__ inside a protected directory (those are read-only inputs).
++set -eu
++
++HERE=$(cd "$(dirname "$0")" && pwd)
++GX9=$(cd "$HERE/.." && pwd)
++NOVA=$(cd "$GX9/../.." && pwd)
++. "$NOVA/tools/env.sh"
++export PYTHONIOENCODING=utf-8
++export PYTHONDONTWRITEBYTECODE=1
++PY=${PY:-python}
++SRC="$NOVA/repo/developer/src"
++FINAL="$NOVA/out/GX9LDR_NAVV4.BIN"
++GUARD_BINS="$NOVA/out/GX9LDR_NOVAHOLD_ZH.BIN $NOVA/out/GX9LDR_NOVANAV_EDIT.BIN $NOVA/out/GX9LDR_NAVV2.BIN $NOVA/out/GX9LDR_NAVV3.BIN"
++PROTECTED_DIRS="port/gx9/navv2 port/gx9/navv3 port/gx9/novahold port/gx9/novanav port/gx9/hookdraw repo"
++
++cd "$HERE"
++OUT=out
++mkdir -p "$OUT"
++
++# same protected-directory file list/mtime manifest the baseline was taken with
++# (out/protected-before.txt).  Root files owned by the lead (_todo.json / CURRENT.md /
++# verify_all.sh) are deliberately NOT in the gate: the lead updates them while this payload is
++# being built, and this script must not mistake that for its own change.
++manifest() {
++  cd "$NOVA"
++  # 只保护**源码输入**与已发布的 BIN；各载荷自己的 out/ 是构建产物，门禁里别的构建会刷新它们，
++  # 把它们算进基线会让 navv4 在整套门禁里必然失败（2026-12-08 实测）。
++  for d in $PROTECTED_DIRS; do
++    # 剪掉任何 out* 目录（out/、out_zh/ ……）与 __pycache__：它们是**构建产物**，
++    # 整套门禁会先跑别的构建把它们刷新，算进基线就会让 navv4 在 verify_all 里必然失败。
++    find "$d" \( -name 'out*' -o -name '__pycache__' \) -prune -o \
++         -type f -printf '%p\t%s\t%T@\n'
++  done | sort
++}
++
++echo "build_navv4.sh: hard constraint -- navv2/navv3/novahold/novanav/hookdraw/repo are inputs"
++GUARD_BEFORE=$(sha256sum $GUARD_BINS | awk '{print $1}' | tr '\n' ' ')
++echo "build_navv4.sh: protected BIN sha256 before = $GUARD_BEFORE"
++if [ ! -f "$OUT/protected-before.txt" ]; then
++  echo "build_navv4.sh: missing $OUT/protected-before.txt (the pre-work source manifest)" >&2
++  exit 1
++fi
++if ! manifest | cmp -s - "$OUT/protected-before.txt"; then
++  echo "build_navv4.sh: a protected source/BIN changed BEFORE this build -- refusing" >&2
++  manifest | diff -u "$OUT/protected-before.txt" - | head -20 >&2 || true
++  exit 1
++fi
++echo "build_navv4.sh: protected source tree matches the pre-work manifest"
++case "$FINAL" in
++  *NOVAHOLD*|*NOVANAV*|*NAVV2*|*NAVV3*)
++    echo "build_navv4.sh: refusing to write $FINAL (a protected artefact name)" >&2; exit 1 ;;
++esac
++
++CF="--target=armv7a-none-eabi -march=armv7a -mthumb -O1 -ffreestanding -nostdlib -fPIC -fno-builtin -fno-inline -mfloat-abi=soft -mno-unaligned-access -fno-asynchronous-unwind-tables -ffunction-sections -fdata-sections -I../sdk -I. -I../../../repo/developer/src -Wall -Wextra -Wno-unused-parameter -Wno-unused-const-variable -Wno-unused-variable -Wno-missing-field-initializers"
++
++echo "build_navv4.sh: gfx.c    (upstream renderer, unchanged) sha256=$(sha256sum "$SRC/gfx.c" | cut -d' ' -f1)"
++echo "build_navv4.sh: assets.c (upstream fonts,    unchanged) sha256=$(sha256sum "$SRC/assets.c" | cut -d' ' -f1)"
++echo "build_navv4.sh: nav_pages_v4.c base (navlib/nav_pages.c, read-only input) sha256=$(sha256sum ../navlib/nav_pages.c | cut -d' ' -f1)"
++echo "build_navv4.sh: nav_store_v4.c wraps (navlib/nav_store.c, read-only input) sha256=$(sha256sum ../navlib/nav_store.c | cut -d' ' -f1)"
++echo "build_navv4.sh: assembling the near stub (copied to 0x03E9F098 at run time)"
++clang --target=armv7a-none-eabi -march=armv7a -mthumb -c stub.S -o "$OUT/stub.o"
++llvm-objcopy -O binary --only-section=.stubh "$OUT/stub.o" "$OUT/stubh.bin"
++echo "build_navv4.sh: stub bytes = $(wc -c < "$OUT/stubh.bin" | tr -d ' ') (slot has 104)"
++echo "build_navv4.sh: assembling the visibility trampoline at 0x03E9F0C8 (OSDOFF)"
++clang --target=armv7a-none-eabi -march=armv7a -mthumb -c stubv.S -o "$OUT/stubv.o"
++ld.lld -T osd_stub.ld "$OUT/stubv.o" -o "$OUT/stubv.elf"
++llvm-objcopy -O binary --only-section=.stubv "$OUT/stubv.elf" "$OUT/stubv.bin"
++echo "build_navv4.sh: visibility stub bytes = $(wc -c < "$OUT/stubv.bin" | tr -d ' ') (slot has 104, swap stub 48)"
++echo "build_navv4.sh: compiling upstream gfx.c/assets.c + platform + i18n + page model + OSD + payload"
++clang $CF -fstack-usage -c "$SRC/gfx.c" -o "$OUT/gfx.o"
++clang $CF -fstack-usage -c "$SRC/assets.c" -o "$OUT/assets.o"
++clang $CF -fstack-usage -c plat_gx9.c -o "$OUT/plat_gx9.o"
++clang $CF -fstack-usage -c ../nova_ui/i18n_pack.c -o "$OUT/i18n_pack.o"
++clang $CF -fstack-usage -c ui.c -o "$OUT/ui.o"
++clang $CF -fstack-usage -c navanav.c -o "$OUT/navanav.o"
++clang $CF -fstack-usage -c nav_pages_v4.c -o "$OUT/nav_pages_v4.o"
++clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
++clang $CF -fstack-usage -c osd_off.c -o "$OUT/osd_off.o"
++clang $CF -fstack-usage -c keyswallow.c -o "$OUT/keyswallow.o"
++clang $CF -fstack-usage -c code_patch.c -o "$OUT/code_patch.o"
++clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blob.S -o "$OUT/blob.o"
++clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
++
++echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/code_patch.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
++"$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
++import struct, sys
++raw = open(sys.argv[1], "rb").read()
++if raw[:4] != b"GXLD":
++    sys.exit("raw image does not start with GXLD -- linker layout drifted")
++want = struct.unpack_from("<I", raw, 4)[0]
++gap = want - len(raw)
++if not 0 <= gap <= 3:
++    sys.exit("size word %d vs raw %d: .text/.data alignment changed" % (want, len(raw)))
++open(sys.argv[2], "wb").write(raw + b"\0" * gap)
++print("  image %d B + %d pad = %d B (GXLD size word)" % (len(raw), gap, want))
++EOF
++echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
++echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/code_patch.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
++"$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
++import struct, sys
++raw = open(sys.argv[1], "rb").read()
++if raw[:4] != b"GXLD":
++    sys.exit("raw image does not start with GXLD -- linker layout drifted")
++want = struct.unpack_from("<I", raw, 4)[0]
++gap = want - len(raw)
++if not 0 <= gap <= 3:
++    sys.exit("size word %d vs raw %d: .text/.data alignment changed" % (want, len(raw)))
++open(sys.argv[2], "wb").write(raw + b"\0" * gap)
++EOF
++cmp "$OUT/navv4.bin" "$OUT/navv4-b.bin"
++echo "build_navv4.sh: the two links are byte-identical ($(sha256sum "$OUT/navv4.bin" | cut -d' ' -f1))"
++
++llvm-objdump -d --triple=thumbv7a-none-eabi "$OUT/navv4.elf" > "$OUT/navanav.disasm.txt"
++llvm-readelf -s -S -l "$OUT/navv4.elf" > "$OUT/navanav.readelf.txt"
++llvm-nm "$OUT/navv4.elf" | sort > "$OUT/navanav.nm.txt"
++llvm-size "$OUT/navv4.elf" > "$OUT/navanav.size.txt"
++
++echo "build_navv4.sh: static checks (card ABI, provenance, defects, stack budget, CJK keys)"
++"$PY" -B check_navv4.py --elf "$OUT/navv4.elf" --bin "$OUT/navv4.bin" --disasm "$OUT/navanav.disasm.txt" --su "$OUT/navanav.su" --su-pages "$OUT/nav_pages_v4.su" --su-gfx "$OUT/gfx.su" --su-ui "$OUT/ui.su" --su-plat "$OUT/plat_gx9.su" --su-osd "$OUT/osd_off.su"
++
++echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
++( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
++echo "build_navv4.sh: pack $(wc -c < "$OUT/NOVALANG.BIN" | tr -d ' ') B sha256=$(sha256sum "$OUT/NOVALANG.BIN" | cut -d' ' -f1)"
++
++echo "build_navv4.sh: unicorn execution test (interaction + EDIT contract incl. defect A E13)"
++"$PY" -B test_navv4_edit.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
++echo "build_navv4.sh: persistence suite (S1-S5 + defect B S6/S7/S8)"
++"$PY" -B test_navv4_store.py
++echo "build_navv4.sh: pages + accent + twelve-page + CJK contract (P1-P6)"
++"$PY" -B test_navv4_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
++echo "build_navv4.sh: navv5 pages 6..11 (Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About)"
++"$PY" -B test_navv5_pages.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt" --pack "$OUT/NOVALANG.BIN"
++
++echo "build_navv4.sh: OSDOFF contract against the real builder/applier (O0-O4)"
++if [ -f "$NOVA/out/ramdump/A1-liveview.BIN" ] && [ -f "$NOVA/out/loader_gx9.bin" ]; then
++  "$PY" -B test_navv4_osdoff.py --bin "$OUT/navv4.bin" --readelf "$OUT/navanav.readelf.txt"
++else
++  echo "  SKIP OSDOFF: out/ramdump/A1-liveview.BIN or out/loader_gx9.bin missing (never published)"
++fi
++
++echo "build_navv4.sh: regression -- novahold's own acceptance suites, KEYADDR=0, THIS binary"
++"$PY" -B ../novanav/test_novanav_regression.py --bin "$OUT/navv4.bin"
++
++cp "$OUT/navv4.bin" "$FINAL"
++END=$(grep -E ' [TtBbDd] _end$' "$OUT/navanav.nm.txt" | cut -d' ' -f1)
++SHA=$("$PY" -B -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$FINAL")
++{
++  echo "payload=NOVA-GX9 NAVV4 -- navv3 + defect A + defect B + pages 4 Video / 5 Overlays"
++  echo "provenance=port/gx9/navv4/navanav.c|ui.c|ui.h = port/gx9/navv3/ + v4-edits.patch; nav_pages_v4.c|h = port/gx9/navlib/nav_pages.c|h + v4-edits.patch; nav_store_v4.c includes port/gx9/navlib/nav_store.c verbatim"
++  echo "file=$FINAL"
++  echo "size=$(wc -c < "$FINAL" | tr -d ' ')"
++  echo "sha256=$SHA"
++  echo "gfx_c_sha256=$(sha256sum "$SRC/gfx.c" | cut -d' ' -f1)"
++  echo "assets_c_sha256=$(sha256sum "$SRC/assets.c" | cut -d' ' -f1)"
++  echo "nav_pages_c_sha256=$(sha256sum ../navlib/nav_pages.c | cut -d' ' -f1)"
++  echo "nav_store_c_sha256=$(sha256sum ../navlib/nav_store.c | cut -d' ' -f1)"
++  echo "entry=0x00A13009 (GXLD +8, Thumb)"
++  echo "hook_site=0x0480A442 (swap funnel; 40 4a 70 b5 unique in postboot1)"
++  echo "stub_bytes=$(wc -c < "$OUT/stubh.bin" | tr -d ' ') at 0x03E9F098 (104 B padding of the loader slot)"
++  echo "_end=0x$END"
++  echo "sizes=$(tail -1 "$OUT/navanav.size.txt")"
++  echo "pages=10 (GX9 trim 2026-12-09): Interface(4) / Image Quality(1) / Video(8) / Overlays(2) / Looks(6) / Tone tuner(6) / Colour mixer(8) / Hue per colour(8) / Tools(2) / About(1) = 46 rows, 416 values"
++  echo "new_pages=Video (pages.c:270 pg_video, rows pages.c:186-196, values pages.c:174-179,221) / Overlays (pages.c:273 pg_over, rows pages.c:202-204, values pages.c:198-200)"
++  echo "new_pages_navv5=Looks (pages.c:269, rows pages.c:154-172) / Tone tuner (pages.c:118, rows pages.c:110-116) / Colour mixer (pages.c:137, rows pages.c:135) / Hue per colour (pages.c:134, rows pages.c:133) / Tools (pages.c:275, rows pages.c:256-257) / About (pages.c:276, row pages.c:265)"
++  echo "defect_A=KEY_PREV/KEY_NEXT are decoded but nav_page_step() returns early in EDIT (pageblocked=); the same masks flip in NAV"
++  echo "defect_B=on a card without NOVAUI.CFG the page values are adopted as the store baseline (not dirty); SET confirm commits them, so SET->SET writes LANG_IDX=1 and an accent-only edit never writes the old 0"
++  echo "osdoff=CFG OSDOFF=0/1 (default 0); 1 patches the visibility applier via the 28 B stub at 0x03E9F0C8 and clears v[8] on LCD only (0x05EE5DE4+0x1CC bit0), never v[7]/v[1..3]/v[9]; capture+replay at arm, replay+restore at release"
++  echo "osd_stub_bytes=$(wc -c < "$OUT/stubv.bin" | tr -d ' ') at 0x03E9F0C8 (after the 48 B swap stub; 104 B slot total)"
++  echo "page_keys=KEY_PREV/KEY_NEXT are CFG bit masks, default 0 = OFF (the GX9 left/right masks are not measured); PAGE= opens on a page"
++  echo "accent=pages.c:254-255 acc[] {Lumix yellow, Leica red, Teal, Mono}; the Accent colour row (page 0 row 3) selects it"
++  echo "framebuffer=the surface record's front, and ONLY the measured pair {0x09DB0800,0x09A2C800}"
++  echo "config=a:\\\\NOVAHOLD.CFG (fallback a:\\\\HOOKDRAW.CFG) -- the novahold card contract, unchanged"
++  echo "store=a:\\\\NOVAUI.CFG (LANG_IDX / MENU_STYLE / S9_GUIDE / ACCENT; foreign keys preserved)"
++  echo "log=a:\\\\NOVAHOLD.LOG (novahold's name on purpose: its suites read it for the regression)"
++  echo "keys=KEYADDR=0x062191A8 KEY_UP=8 KEY_DOWN=10 KEY_SET=1000 KEY_BACK=80 KEY_AFAE=400 (measured 2026-12-07) KEY_PREV=0 KEY_NEXT=0"
++  echo "mode=NAV default; SET enters EDIT (row locked, UP/DOWN cycle its value); SET confirms; BACK cancels; BACK in NAV exits; page keys are ignored in EDIT"
++  echo "render=page flip = recompose; list-window scroll = recompose; selection move = two rows; value step = row + card"
++  echo "language=port/gx9/cjk/lang/zh.txt carries the new titles/labels (appended, 13 entries for navv4 + 31 for navv5; pack out/NOVALANG.BIN $(wc -c < "$OUT/NOVALANG.BIN" | tr -d ' ') B)"
++  echo "regression=novahold's three suites pass with KEYADDR=0; navv3's K1-K10/E0-E12 run unchanged (E13 added); P1 still equals navv2"
++  echo "built=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
++} > "$OUT/build-info.txt"
++
++echo "build_navv4.sh: hard constraint re-check (protected BINs + source manifest)"
++GUARD_AFTER=$(sha256sum $GUARD_BINS | awk '{print $1}' | tr '\n' ' ')
++if [ "$GUARD_BEFORE" != "$GUARD_AFTER" ]; then
++  echo "build_navv4.sh: a protected BIN changed during this build -- refusing" >&2
++  exit 1
++fi
++if ! manifest | cmp -s - "$OUT/protected-before.txt"; then
++  echo "build_navv4.sh: a protected source file changed during this build -- refusing" >&2
++  manifest | diff -u "$OUT/protected-before.txt" - | head -20 >&2 || true
++  exit 1
++fi
++echo "build_navv4.sh: protected BIN sha256 unchanged ($GUARD_AFTER)"
++echo "build_navv4.sh: protected source manifest unchanged"
++
++echo
++echo "build_navv4.sh: PASS"
++echo "  artefact : $FINAL ($(wc -c < "$FINAL" | tr -d ' ') B, sha256 $SHA)"
++echo "  evidence : $OUT/build-info.txt $OUT/navanav.disasm.txt $OUT/navanav.readelf.txt"
++echo "  next     : card root a:\\\\GX9LDR.BIN + a:\\\\NOVAHOLD.CFG + a:\\\\NOVALANG.BIN (navv4 pack)"
+diff --git a/port/gx9/navv4/check_navv4.py b/port/gx9/navv4/check_navv4.py
+index 8abbd52..ee0b0ae 100644
+--- a/port/gx9/navv4/check_navv4.py
++++ b/port/gx9/navv4/check_navv4.py
+@@ -141,14 +141,14 @@ PAGE_LOG_STRINGS = [b"page=", b"pages=", b"pagesw=", b"pageblocked=", b"fullpage
+                     b"m_prev=0x", b"m_next=0x"]
+ # pages 1..5: titles (nav_pages_v4.c) and row labels.  Every one of them lives in nav_pages_v4.c
+ # only, so finding them in the image proves the model is linked, not copied.
+-PAGE_STRINGS_V3 = [b"Image Quality", b"Aspect Ratio", b"Picture Quality", b"i.Dynamic Range",
+-                   b"Long Shtr NR", b"Texture (video / live)",
+-                   b"Exposure Mode", b"Metering Mode", b"Shutter Type", b"Bracketing",
+-                   b"Focus Mode", b"AF/AE Lock", b"Focus/Shutter Priority", b"Pinpoint AF Setting"]
++# GX9 trim (2026-12-09): the camera rows the GX9 already has (Aspect/Picture Quality/i.Dynamic/
++# Long Shtr NR, the whole Exposure and Focus pages) are no longer in the model, so they cannot be
++# in the image either.  Image Quality's Texture row and the page title remain.
++PAGE_STRINGS_V3 = [b"Image Quality", b"Texture (video / live)"]
+ PAGE_STRINGS_V4 = [b"Video", b"Overlays",
+                    b"Remove 29:59 limit", b"Hidden quality", b"4K bitrate (experimental)",
+                    b"Open gate", b"4K 24p", b"Ultraviolet", b"Synchro Scan",
+-                   b"Auto level control off", b"Frame guide", b"Outside the frame", b"Safe area"]
++                   b"Auto level control off", b"Outside the frame", b"Safe area"]
+ # the CJK keys that must carry a translation for the new pages (the exact en.txt lines)
+ CJK_KEYS_V4 = [b"Video", b"Overlays", b"Remove 29:59 limit", b"Hidden quality",
+                b"4K bitrate (experimental)", b"Open gate", b"4K 24p", b"Ultraviolet",
+@@ -159,7 +159,6 @@ CJK_KEYS_V4 = [b"Video", b"Overlays", b"Remove 29:59 limit", b"Hidden quality",
+ # The last four entries are VALUE strings of the IT_INT rows carried as step lists, and the About
+ # row's literal -- they prove the steppers and the one About text are linked, not just documented.
+ PAGE_STRINGS_V5 = [b"Looks", b"Tone tuner", b"Colour mixer", b"Hue per colour", b"Tools", b"About",
+-                   b"Cinelike D / V in Photo Style", b"L.Monochrome D in Photo Style",
+                    b"Strength", b"Film WB", b"WB warmth", b"WB tint", b"Look colour",
+                    b"Apply instantly", b"Contrast", b"Shadows", b"Highlights", b"Midtones",
+                    b"Black level", b"White level", b"Reds", b"Oranges / skin", b"Yellows",
+diff --git a/port/gx9/navv4/nav_pages_v4.c b/port/gx9/navv4/nav_pages_v4.c
+index 4f17cca..86ece54 100644
+--- a/port/gx9/navv4/nav_pages_v4.c
++++ b/port/gx9/navv4/nav_pages_v4.c
+@@ -232,33 +232,23 @@ static const nav_row R_IFACE[] = {
+     { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
+ };
+ 
+-/* page 1: the camera's Image Quality rows + NOVA's noise/texture row.  cur = 0 (first value) for
+- * every row: the camera keeps the real value, this model does not read it yet. */
++/* page 1: NOVA's noise/texture row only.  GX9 trim (2026-12-09): the four camera rows that used
++ * to be here -- Aspect Ratio, Picture Quality, i.Dynamic Range, Long Shtr NR -- are all in the
++ * camera's own Photo > Image Quality menu, and this model only changes what a row shows (no
++ * camera-state writer), so on a GX9 they were pure duplicate weight.  The rows and their value
++ * tables stay in git history (and in patches/gx9-nova-menu/) if a GX80 build ever wants them. */
+ static const nav_row R_IQ[] = {
+-    { "Aspect Ratio", 0, NA(V_ASPECT), 0, V_ASPECT },        /* natmenu_table.inc:580 */
+-    { "Picture Quality", 0, NA(V_QUALITY), 0, V_QUALITY },   /* natmenu_table.inc:581 */
+-    { "i.Dynamic Range", 0, NA(V_IDYN), 0, V_IDYN },         /* natmenu_table.inc:585 */
+-    { "Long Shtr NR", 0, NA(V_LSNR), 0, V_LSNR },            /* natmenu_table.inc:587 */
+     { "Texture (video / live)",                            /* pages.c:169 */
+       "Not film grain: less noise reduction, more detail, so the sensor's own noise shows (stronger at high ISO). Subtle on the LCD: judge it on the file",
+       NA(V_TEXTURE), 0, V_TEXTURE },
+ };
+ 
+-/* page 2 */
+-static const nav_row R_EXPO[] = {
+-    { "Exposure Mode", 0, NA(V_EXPMODE), 0, V_EXPMODE },     /* natmenu_table.inc:616 */
+-    { "Metering Mode", 0, NA(V_METERING), 0, V_METERING },   /* natmenu_table.inc:579 */
+-    { "Shutter Type", 0, NA(V_SHUTTER), 0, V_SHUTTER },      /* natmenu_table.inc:602 */
+-    { "Bracketing", 0, NA(V_BRACKET), 0, V_BRACKET },        /* natmenu_table.inc:600 */
+-};
++/* page 2 (was Exposure; GX9 trim 2026-12-09): Exposure Mode, Metering Mode, Shutter Type and
++ * Bracketing are all native GX9 camera-menu items; the NOVA copies changed display only, so the
++ * whole page is dropped on a GX9.  The row table is in git history / patches/gx9-nova-menu/. */
+ 
+-/* page 3 */
+-static const nav_row R_FOCUS[] = {
+-    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
+-    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
+-    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
+-    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+-};
++/* page 3 (was Focus; GX9 trim 2026-12-09): Focus Mode, AF/AE Lock, Focus/Shutter Priority and
++ * Pinpoint AF Setting are native GX9 camera-menu items, same reasoning as page 2. */
+ 
+ /* page 4: NOVA's Video tab (pages.c:270), rows in upstream order.  Touches no camera state: this
+  * model is the menu, not the feature -- selecting a value only changes what the row shows until a
+@@ -274,9 +264,10 @@ static const nav_row R_VIDEO[] = {
+     { "Auto level control off", 0, NA(V_ONOFF2), 0, V_ONOFF2 },    /* pages.c:196 (toggle; values :221) */
+ };
+ 
+-/* page 5: NOVA's Overlays tab (pages.c:273), rows in upstream order. */
++/* page 3: NOVA's Overlays tab (pages.c:273), rows in upstream order.  GX9 trim (2026-12-09):
++ * Frame guide is dropped -- the GX9's own menu already has the guide-line item, so the NOVA copy
++ * was duplicate weight.  The two video-monitoring aids that the GX9 does not have stay. */
+ static const nav_row R_OVER[] = {
+-    { "Frame guide", 0, NA(V_GUIDES), 0, V_GUIDES },               /* pages.c:202; values pages.c:198 */
+     { "Outside the frame", 0, NA(V_DIM), 0, V_DIM },               /* pages.c:203; values pages.c:199 */
+     { "Safe area", 0, NA(V_SAFE), 0, V_SAFE },                     /* pages.c:204; values pages.c:200 */
+ };
+@@ -291,15 +282,13 @@ static const nav_row R_OVER[] = {
+  *                    scan names of the film LUT collection at run time (inf_variant, pages.c:143),
+  *                    so there is no upstream string to copy.  It is the ninth carriable row and
+  *                    does not fit UI_MAX_ROWS = 8 (ui.c:97) either.
+- * The 8 that remain are upstream's order: :154, :155, :159, :161, :162, :163, :171, :172. */
++ * GX9 trim (2026-12-09): :154 and :155 are native GX9 Photo Style values, so they are not
++ * carried at all.  The 6 rows that remain are upstream's order: :159, :161, :162, :163, :171, :172. */
+ static const nav_row R_LOOKS[] = {
+-    /* pages.c:154 (toggle) */
+-    { "Cinelike D / V in Photo Style",
+-      "The firmware's hidden styles 8 and 9 in the camera's own menu", NA(V_ONOFF2), 0, V_ONOFF2 },
+-    /* pages.c:155 (toggle) */
+-    { "L.Monochrome D in Photo Style",
+-      "The camera's L.Monochrome gets Panasonic's L.Monochrome D curve; its name stays L.Monochrome",
+-      NA(V_ONOFF2), 0, V_ONOFF2 },
++    /* GX9 trim (2026-12-09): the two Photo Style toggles that used to open this page --
++     * "Cinelike D / V in Photo Style" (pages.c:154) and "L.Monochrome D in Photo Style"
++     * (pages.c:155) -- are native GX9 Photo Style values already (GX9 menu model 2.0 exports
++     * menu_item_id_ph_sty_cinelike_d / _v / lm_d), so the NOVA unlocks were duplicate weight. */
+     /* pages.c:159 (IT_INT 0..100 step 10 "%") */
+     { "Strength",
+       "Film: blends its 3D LUT toward neutral (0) / full film (100). Other looks: camera curve to look",
+@@ -405,10 +394,6 @@ static const nav_page_t PAGES[] = {
+     { "Interface", NA(R_IFACE), R_IFACE },
+     /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
+     { "Image Quality", NA(R_IQ), R_IQ },
+-    /* pages.c:271  pg_expo = {"Exposure", ...} */
+-    { "Exposure", NA(R_EXPO), R_EXPO },
+-    /* pages.c:272  pg_focus = {"Focus", ...} */
+-    { "Focus", NA(R_FOCUS), R_FOCUS },
+     /* navv4: pages.c:270  pg_video = {"Video", ...} */
+     { "Video", NA(R_VIDEO), R_VIDEO },
+     /* navv4: pages.c:273  pg_over = {"Overlays", ...} */
+@@ -429,10 +414,9 @@ static const nav_page_t PAGES[] = {
+ 
+ /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+ static const nav_page_info INFO[] = {
+-    { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+-    { "Video", 8 }, { "Overlays", 3 },
+-    /* navv5: the six pages above keep their index; these six are appended */
+-    { "Looks", 8 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
++    { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
++    /* navv5 pages, GX9-trimmed: Looks 8->6 (the two Photo Style toggles are native GX9) */
++    { "Looks", 6 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+     { "Tools", 2 }, { "About", 1 },
+ };
+ 
+diff --git a/port/gx9/navv4/nav_pages_v4.h b/port/gx9/navv4/nav_pages_v4.h
+index c5785b9..6d68567 100644
+--- a/port/gx9/navv4/nav_pages_v4.h
++++ b/port/gx9/navv4/nav_pages_v4.h
+@@ -25,10 +25,11 @@
+ #ifndef NAV_PAGES_H
+ #define NAV_PAGES_H
+ 
+-/* navv4: Interface / Image Quality / Exposure / Focus / Video / Overlays.
+- * navv5: + Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 12.  ui.c sizes its
+- * per-page selection and value tables with this, so it must be the real page count. */
+-#define NAV_MAX_PAGES 12
++/* navv5 GX9-trimmed (2026-12-09): Interface / Image Quality / Video / Overlays /
++ * Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 10.  The GX9-native
++ * Exposure and Focus pages were dropped, as were the camera rows the GX9 already has.
++ * ui.c sizes its per-page selection and value tables with this, so it must be the real page count. */
++#define NAV_MAX_PAGES 10
+ 
+ typedef struct { const char *title; int rows; } nav_page_info;
+ 
+diff --git a/port/gx9/navv4/navanav.c b/port/gx9/navv4/navanav.c
+index 7c6a63f..1f8773c 100644
+--- a/port/gx9/navv4/navanav.c
++++ b/port/gx9/navv4/navanav.c
+@@ -207,7 +207,7 @@ int nav_edits;                               /* UP/DOWN steps in EDIT that chang
+ int nav_fullval;                             /* value index of the last FULL page composition      */
+ static int nav_edit_orig;                    /* the value at SET, restored by BACK (cancel)          */
+ static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+-#define MAX_PAGE      5u                     /* navv4: nav_page_count() is 6, i.e. 0..5             */
++#define MAX_PAGE      9u                     /* GX9 trim: nav_page_count() is 10, i.e. 0..9          */
+ 
+ /* ---- the measured key word (2026-12-07, eight hardware dumps) ----
+  * 0x062191A8 is the first word of the firmware's key-scan structure.  It read 0 in five idle dumps;
+diff --git a/port/gx9/navv4/test_navv4_edit.py b/port/gx9/navv4/test_navv4_edit.py
+index d7a5191..48dcdd4 100644
+--- a/port/gx9/navv4/test_navv4_edit.py
++++ b/port/gx9/navv4/test_navv4_edit.py
+@@ -628,8 +628,8 @@ def e13_page_keys_only_in_nav(payload: bytes) -> None:
+     ck(kv(log, "pageblocked") == "2", "final log pageblocked=2 (both EDIT presses were seen and blocked)",
+        str(kv(log, "pageblocked")))
+     ck(kv(log, "pagesw") == "1", "final log pagesw=1 (only the NAV flip counted)", str(kv(log, "pagesw")))
+-    ck(kv(log, "page") == "1" and kv(log, "pages") == "12",
+-       "final log page=1 pages=12 (the model is 12 pages since navv5)",
++    ck(kv(log, "page") == "1" and kv(log, "pages") == "10",
++       "final log page=1 pages=10 (the GX9-trimmed model)",
+        f"{kv(log, 'page')}/{kv(log, 'pages')}")
+     ck(kv(log, "m_prev") == "0x00000040" and kv(log, "m_next") == "0x00000020",
+        "final log names the configured masks", f"{kv(log, 'm_prev')}/{kv(log, 'm_next')}")
+diff --git a/port/gx9/navv4/test_navv4_pages.py b/port/gx9/navv4/test_navv4_pages.py
+index 2ad7141..9f5238d 100644
+--- a/port/gx9/navv4/test_navv4_pages.py
++++ b/port/gx9/navv4/test_navv4_pages.py
+@@ -1,6 +1,6 @@
+ #!/usr/bin/env python3
+ """test_navv4_pages.py -- the navv4 contract of out/GX9LDR_NAVV4.BIN under unicorn: the page model
+-(navv3's four + navv4 Video/Overlays + navv5's six, twelve pages in all) and the accent colour that
++(navv3's four + navv4 Video/Overlays + navv5's six, trimmed to ten pages on the GX9) and the accent colour that
+ really colours the page.
+ 
+ navv4 provenance: this is navv3's test_navv3_pages.py extended to six pages and retargeted at navv4.
+@@ -14,8 +14,8 @@ measured, not assumed.
+   P2  KEY_NEXT=<mask> flips to page 1: ui_page reads 1 from RAM, the frame is byte-identical to the
+       payload's own full-page composition of page 1 (CFG PAGE=1), compose ran exactly once more,
+       the two-row repaint never ran, the top bar / list / card all changed, and the release log
+-      says page=1 pages=12 ui=Image Quality rows=5 fullpage=1 pagesw=1.
+-  P3  TWELVE pages forward and back.  Pages 0..5 each land on their PAGE=n oracle (unchanged);
++      says page=1 pages=10 ui=Image Quality rows=1 fullpage=1 pagesw=1.
++  P3  TEN pages forward and back.  Pages 0..3 each land on their PAGE=n oracle (trimmed);
+       pages 6..11 are navv5's Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About,
+       and each must equal the frame a SEPARATE flight drew for that page (the payload's PAGE= knob
+       stops at 5 -- navanav.c MAX_PAGE -- so a page >= 6 is reachable by flipping only).  NEXT on
+@@ -27,7 +27,7 @@ measured, not assumed.
+       inside row(3) or the preview card; the 3x60 px accent rail is a solid old-colour rectangle
+       before and a solid new-colour rectangle after; the other three accents are three more
+       distinct pictures; the accent applies to pages 1..5 as well.
+-  P5  pages 1..11 use the card language pack: the pack carries a translation for all twelve page
++  P5  pages 1..9 use the card language pack: the pack carries a translation for every page
+       titles and all 61 row labels (FNV of nav_pages_v4.c's exact upstream English strings) AND a
+       glyph for every code point of every translation in every font those strings are drawn with
+       (F_LG titles, F_ROW list labels, F_XS captions) -- i.e. the '?' fallback cannot happen -- and
+@@ -83,30 +83,26 @@ CARD = {"x": (492, 492 + 216), "y": (86, 86 + 352)}
+ # --- Video / Overlays (pages.c:185-204,270,273).  The static checker asserts every one of these
+ # --- strings is in the payload image (it can only come from nav_pages_v4.c), so this table cannot
+ # --- drift from the model silently. ---
+-PAGE_TITLES = {0: "Interface", 1: "Image Quality", 2: "Exposure", 3: "Focus",
+-               4: "Video", 5: "Overlays",
+-               # navv5 (pages.c:269,118,137,134,275,276), appended after page 5
+-               6: "Looks", 7: "Tone tuner", 8: "Colour mixer", 9: "Hue per colour",
+-               10: "Tools", 11: "About"}
++PAGE_TITLES = {0: "Interface", 1: "Image Quality", 2: "Video", 3: "Overlays",
++               # navv5 (pages.c:269,118,137,134,275,276), GX9-trimmed (2026-12-09)
++               4: "Looks", 5: "Tone tuner", 6: "Colour mixer", 7: "Hue per colour",
++               8: "Tools", 9: "About"}
+ PAGE_LABELS = {
+     0: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
+-    1: ["Aspect Ratio", "Picture Quality", "i.Dynamic Range", "Long Shtr NR", "Texture (video / live)"],
+-    2: ["Exposure Mode", "Metering Mode", "Shutter Type", "Bracketing"],
+-    3: ["Focus Mode", "AF/AE Lock", "Focus/Shutter Priority", "Pinpoint AF Setting"],
+-    4: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
++    1: ["Texture (video / live)"],
++    2: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
+         "4K 24p", "Ultraviolet", "Synchro Scan", "Auto level control off"],
+-    5: ["Frame guide", "Outside the frame", "Safe area"],
+-    6: ["Cinelike D / V in Photo Style", "L.Monochrome D in Photo Style", "Strength", "Film WB",
+-        "WB warmth", "WB tint", "Look colour", "Apply instantly"],
+-    7: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
+-    8: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+-    9: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+-    10: ["USB webcam", "Webcam: camera HUD (experimental)"],
+-    11: ["Firmware"],
++    3: ["Outside the frame", "Safe area"],
++    4: ["Strength", "Film WB", "WB warmth", "WB tint", "Look colour", "Apply instantly"],
++    5: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
++    6: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    7: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    8: ["USB webcam", "Webcam: camera HUD (experimental)"],
++    9: ["Firmware"],
+ }
+-PAGE_ROWS = {0: 4, 1: 5, 2: 4, 3: 4, 4: 8, 5: 3, 6: 8, 7: 6, 8: 8, 9: 8, 10: 2, 11: 1}
+-NPAGES = 12
+-FIRST_V5 = 6                    # pages 6..11: no PAGE= oracle (the knob stops at 5), flip only
++PAGE_ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1}
++NPAGES = 10
++FIRST_V5 = 4                    # pages 4..9: no PAGE= oracle (the knob stops at 3), flip only
+ 
+ # --- pages.c:254-255 acc[] through g_present's OSD conversion ((c<<8)|a): 0xRRGGBBAA ---
+ ACC_OSD = [(0xFF, 0xC4, 0x00), (0xE2, 0x24, 0x2C), (0x28, 0xC8, 0xBE), (0xEC, 0xEC, 0xF0)]
+@@ -263,14 +259,14 @@ def p1_is_navv2(payload: bytes, navv2: bytes) -> None:
+     e.entry()
+     f.entry()
+     ck(frame(e) == frame(f), "KEYADDR=0: the static page is byte-identical to navv2's")
+-    ck(kv(e.log(), "page") == "0" and kv(e.log(), "pages") == "12",
+-       "even with keys off the log names the page model (page=0 pages=12)",
++    ck(kv(e.log(), "page") == "0" and kv(e.log(), "pages") == "10",
++       "even with keys off the log names the page model (page=0 pages=10)",
+        f"{kv(e.log(), 'page')}/{kv(e.log(), 'pages')}")
+ 
+ 
+ # --------------------------------------------------------------------------- P2
+ def p2_next_flips(payload: bytes) -> None:
+-    print("P2: KEY_NEXT -> page 1 (Image Quality, 5 rows), by a whole-page recompose")
++    print("P2: KEY_NEXT -> page 1 (Image Quality, 1 row), by a whole-page recompose")
+     cfg = T.cfgtxt(FRAMES=120, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
+     m = machine(cfg)
+     T.write_key(m, 0)
+@@ -303,10 +299,10 @@ def p2_next_flips(payload: bytes) -> None:
+     ck(m.egl == 1 and m.site() == H.FUNNEL_ORIG, "the hold was released through the normal path",
+        f"egl={m.egl}")
+     ck(kv(log, "page") == "1", "final log page=1", str(kv(log, "page")))
+-    ck(kv(log, "pages") == "12", "final log pages=12", str(kv(log, "pages")))
+-    ck(b"ui=Image Quality rows=5" in log, "final log says ui=Image Quality rows=5",
++    ck(kv(log, "pages") == "10", "final log pages=10", str(kv(log, "pages")))
++    ck(b"ui=Image Quality rows=1" in log, "final log says ui=Image Quality rows=1",
+        log[:120].decode("latin-1", "replace"))
+-    ck(kv(log, "rows") == "5", "final log rows=5 (the page has five rows)", str(kv(log, "rows")))
++    ck(kv(log, "rows") == "1", "final log rows=1 (the page has one row)", str(kv(log, "rows")))
+     ck(kv(log, "fullpage") == "1", "final log fullpage=1 (the band hashes describe page 1)",
+        str(kv(log, "fullpage")))
+     ck(kv(log, "pagesw") == "1", "final log pagesw=1", str(kv(log, "pagesw")))
+@@ -328,7 +324,7 @@ def p2_next_flips(payload: bytes) -> None:
+ 
+ # --------------------------------------------------------------------------- P3
+ def p3_round_trip(payload: bytes) -> None:
+-    print("P3: TWELVE pages forward/back -- pages 0..5 are their oracle, pages 6..11 are a separate "
++    print("P3: TEN pages forward/back -- pages 0..3 are their oracle, pages 4..9 are a separate "
+           "flight's frame, and page 0 comes back unchanged")
+     cfg = T.cfgtxt(FRAMES=800, KEY_PREV="0x%X" % M_PREV, KEY_NEXT="0x%X" % M_NEXT)
+     m = machine(cfg)
+@@ -338,8 +334,8 @@ def p3_round_trip(payload: bytes) -> None:
+     f0 = frame(m)
+     ck(f0 == oracle(0), "starts on the PAGE=0 oracle")
+ 
+-    # --- navv5: the six new pages have no PAGE=n oracle -- the payload's PAGE= knob is bounded by
+-    # --- navanav.c's MAX_PAGE (0..5) and this layer does not own that file, so a page >= 6 exists
++    # --- navv5: the new pages have no PAGE=n oracle -- the payload's PAGE= knob is bounded by
++    # --- navanav.c's MAX_PAGE (0..3 on the trimmed model) and this layer does not own that file, so a page >= 4 exists
+     # --- only inside a hold.  The independent oracle is a SEPARATE flight that flips to the page
+     # --- from a fresh hold and releases: the release log names the live page, its title and its row
+     # --- count (i.e. the page really was built), and the frame is what the main run must reproduce.
+@@ -368,7 +364,7 @@ def p3_round_trip(payload: bytes) -> None:
+         ck(kv(log2, "fullpage") == str(p), f"page {p}: fullpage={p}", str(kv(log2, "fullpage")))
+         reached[p] = f2
+ 
+-    for p in (1, 2, 3, 4, 5):
++    for p in (1, 2, 3):
+         press(m, M_NEXT)
+         ck(page_of(m) == p, f"NEXT -> page {p}", str(page_of(m)))
+         ck(frame(m) == oracle(p), f"page {p} == the PAGE={p} oracle ({PAGE_TITLES[p]})")
+@@ -384,10 +380,10 @@ def p3_round_trip(payload: bytes) -> None:
+     press(m, M_PREV)
+     ck(page_of(m) == NPAGES - 1 and frame(m) == reached[NPAGES - 1],
+        f"PREV on page 0 wraps to page {NPAGES - 1}")
+-    for p in range(NPAGES - 2, 5, -1):
++    for p in range(NPAGES - 2, 3, -1):
+         press(m, M_PREV)
+         ck(page_of(m) == p and frame(m) == reached[p], f"PREV -> page {p} == the flight's frame")
+-    for p in (5, 4, 3, 2, 1, 0):
++    for p in (3, 2, 1, 0):
+         press(m, M_PREV)
+         ck(page_of(m) == p and frame(m) == oracle(p), f"PREV -> page {p}")
+     ck(frame(m) == f0, f"after {2 * NPAGES} flips the frame is still the first one, byte for byte")
+@@ -412,26 +408,26 @@ def p3_round_trip(payload: bytes) -> None:
+     ck(frame(m2) == oracle(0, sel=1),
+        "and the flip's recompose draws the WHOLE sel=1 page, card included, byte for byte")
+ 
+-    # page 1 has five rows and the window shows four: the fifth row must scroll, and a scrolled
+-    # window is a recompose (every row changes screen position), not two rectangles
+-    m3 = machine(cfg + ("PAGE=1\nSEL=3\n").encode())
++    # page 1 has one row now (GX9 trim); pages 2 and 6/7 have more rows than the window.  The
++    # scroll path is still exercised below through page 2 (Video, 8 rows).
++    m3 = machine(cfg + ("PAGE=2\nSEL=3\n").encode())
+     T.write_key(m3, 0)
+     ncomp, _ = T.count_calls(m3, "compose")
+     nrow, _ = T.count_calls(m3, "nav_redraw_rows")
+     m3.entry()
+-    ck(m3.error is None, "page 1 (sel 3) entry finished without fault", m3.error or "")
+-    ck(frame(m3) == oracle(1, sel=3), "page 1 sel=3 == the oracle (rows 0..3 visible)")
++    ck(m3.error is None, "page 2 (sel 3) entry finished without fault", m3.error or "")
++    ck(frame(m3) == oracle(2, sel=3), "page 2 sel=3 == the oracle (rows 0..3 visible)")
+     c0, r0 = ncomp[0], nrow[0]
+     press(m3, T.M_DOWN)                                    # sel 3 -> 4: the window scrolls
+-    ck(T.sel_of(m3) == 4, "page 1: sel 3 -> 4", str(T.sel_of(m3)))
++    ck(T.sel_of(m3) == 4, "page 2: sel 3 -> 4", str(T.sel_of(m3)))
+     ck(ncomp[0] == c0 + 1, "the scrolled window recomposed the page", f"{ncomp[0]} vs {c0}")
+     ck(nrow[0] == r0, "the two-row path was not used for a scroll", f"{nrow[0]} vs {r0}")
+-    ck(frame(m3) == oracle(1, sel=4), "row 4 (the fifth row) is drawn: frame == the SEL=4 oracle")
++    ck(frame(m3) == oracle(2, sel=4), "row 4 (the fifth row) is drawn: frame == the SEL=4 oracle")
+     press(m3, T.M_BACK)                                    # BACK in NAV releases
+     log = m3.log()
+     ck(kv(log, "scrolls") == "1", "final log scrolls=1", str(kv(log, "scrolls")))
+-    ck(kv(log, "sel") == "4" and kv(log, "fullsel") == "4" and kv(log, "fullpage") == "1",
+-       "sel=4 and fullsel=4 (the scroll's own compose), fullpage=1",
++    ck(kv(log, "sel") == "4" and kv(log, "fullsel") == "4" and kv(log, "fullpage") == "2",
++       "sel=4 and fullsel=4 (the scroll's own compose), fullpage=2",
+        f"{kv(log, 'sel')}/{kv(log, 'fullsel')}/{kv(log, 'fullpage')}")
+ 
+ 
+@@ -595,12 +591,12 @@ def p5_chinese_pages(payload: bytes) -> None:
+         ck(kv(lzh, "page") == str(p) and kv(lzh, "pages") == str(NPAGES),
+            f"page {p}: the log still names the page model", f"{kv(lzh, 'page')}")
+ 
+-    # (c) page 1's fifth row (only visible after a scroll) is translated too
+-    fen, _ = grab(1, 4, False)
+-    fzh, _ = grab(1, 4, True)
++    # (c) page 2's fifth row (only visible after a scroll) is translated too
++    fen, _ = grab(2, 4, False)
++    fzh, _ = grab(2, 4, True)
+     y0 = LIST_Y + 3 * ROW_H                                 # slot 3 shows row 4 after the scroll
+     n = changed_in(fen, fzh, 28, 470, y0 + 20, y0 + 60)
+-    ck(n > 10, "page 1 row 4 (Texture) label band redrawn once scrolled into view", str(n))
++    ck(n > 10, "page 2 row 4 (4K 24p) label band redrawn once scrolled into view", str(n))
+ 
+     # (d) page 0 keeps working exactly as before with the pack on the card
+     fen, _ = grab(0, 0, False)
+@@ -613,8 +609,8 @@ def p5_chinese_pages(payload: bytes) -> None:
+ 
+ # --------------------------------------------------------------------------- P6
+ def p6_new_pages(payload: bytes) -> None:
+-    print("P6: navv4 pages 4 Video (8 rows) / 5 Overlays (3) -- reachable, bounded, their own "
+-          "pictures; the last page of the model (11, navv5 About) wraps to 0")
++    print("P6: pages 4 Looks (6 rows) / 5 Tone tuner (6) -- reachable, bounded, their own "
++          "pictures; the last page of the model (9, navv5 About) wraps to 0")
+     # (a) the payload's own PAGE= knob reaches both pages, and reports upstream title/rows
+     for p in (4, 5):
+         m = machine(T.cfgtxt(FRAMES=2, PAGE=p))
+@@ -622,8 +618,8 @@ def p6_new_pages(payload: bytes) -> None:
+         m.entry()
+         ck(m.error is None, f"PAGE={p}: entry finished without fault", m.error or "")
+         ck(page_of(m) == p, f"PAGE={p}: ui_page reads {p} from RAM", str(page_of(m)))
+-        ck(kv(m.log(), "ui") == PAGE_TITLES[p], f"PAGE={p}: ui={PAGE_TITLES[p]}",
+-           repr(kv(m.log(), "ui")))
++        ck(("ui=" + PAGE_TITLES[p]).encode() in m.log(),
++           f"PAGE={p}: ui={PAGE_TITLES[p]}", repr(kv(m.log(), "ui")))
+         ck(kv(m.log(), "rows") == str(PAGE_ROWS[p]),
+            f"PAGE={p}: rows={PAGE_ROWS[p]} (the model's real row count)",
+            str(kv(m.log(), "rows")))
+@@ -650,8 +646,8 @@ def p6_new_pages(payload: bytes) -> None:
+         ck(frame(m) == oracle(p), f"page {p} == its own full-page oracle")
+         frames[p] = frame(m)
+     ck(frames[3] != frames[4] and frames[4] != frames[5],
+-       "Video and Overlays draw different pictures from page 3 and from each other")
+-    for p in range(FIRST_V5, NPAGES):
++       "Looks and Tone tuner draw different pictures from page 3 and from each other")
++    for p in range(FIRST_V5 + 2, NPAGES):
+         press(m, M_NEXT)
+         flips += 1
+         ck(m.error is None, f"NEXT to page {p}: no fault", m.error or "")
+@@ -672,13 +668,13 @@ def p6_new_pages(payload: bytes) -> None:
+ 
+     # (c) the 8-row page clamps at its last row and the 3-row page at its last row: a move past the
+     # end is a no-op (no repaint, no fault), so the model is never indexed past nav_page_rows()
+-    m4 = machine(T.cfgtxt(FRAMES=20, PAGE=4, SEL=7))
++    m4 = machine(T.cfgtxt(FRAMES=20, PAGE=2, SEL=7))
+     T.write_key(m4, 0)
+     m4.entry()
+-    ck(m4.error is None, "page 4 SEL=7: entry finished without fault", m4.error or "")
+-    ck(T.sel_of(m4) == 7, "page 4 SEL=7: the last row is selectable", str(T.sel_of(m4)))
++    ck(m4.error is None, "page 2 SEL=7: entry finished without fault", m4.error or "")
++    ck(T.sel_of(m4) == 7, "page 2 SEL=7: the last row is selectable", str(T.sel_of(m4)))
+     f7 = frame(m4)
+-    ck(f7 == oracle(4, sel=7), "page 4 row 7 == the SEL=7 oracle")
++    ck(f7 == oracle(2, sel=7), "page 2 row 7 == the SEL=7 oracle")
+     press(m4, T.M_DOWN)
+     ck(T.sel_of(m4) == 7, "DOWN on the last row is clamped (no row 8)", str(T.sel_of(m4)))
+     ck(frame(m4) == f7, "and a clamped move repaints nothing")
+@@ -696,13 +692,13 @@ def p6_new_pages(payload: bytes) -> None:
+     ck(changed_in(before_up, frame(m4), CARD["x"][0], CARD["x"][1], CARD["y"][0], CARD["y"][1]) == 0,
+        "the preview card is untouched by a selection move")
+ 
+-    m5 = machine(T.cfgtxt(FRAMES=20, PAGE=5, SEL=2))
++    m5 = machine(T.cfgtxt(FRAMES=20, PAGE=3, SEL=1))
+     T.write_key(m5, 0)
+     m5.entry()
+     f2 = frame(m5)
+     press(m5, T.M_DOWN)
+-    ck(T.sel_of(m5) == 2 and frame(m5) == f2,
+-       "page 5 (3 rows): DOWN on row 2 is clamped and repaints nothing")
++    ck(T.sel_of(m5) == 1 and frame(m5) == f2,
++       "page 3 (2 rows): DOWN on row 1 is clamped and repaints nothing")
+ 
+ 
+ # --------------------------------------------------------------------------- main
+diff --git a/port/gx9/navv4/test_navv5_pages.py b/port/gx9/navv4/test_navv5_pages.py
+index 9b5d301..09560d7 100644
+--- a/port/gx9/navv4/test_navv5_pages.py
++++ b/port/gx9/navv4/test_navv5_pages.py
+@@ -8,7 +8,8 @@ pages keep their exact assertions there, and the new pages get their own, strict
+ 
+   V1  the MODEL itself (no firmware, no unicorn): the page model is compiled for the host from
+       nav_pages_v4.c and dumped row by row, then checked against the upstream item tables --
+-        a) 12 pages, titles in order, pages 0..5 exactly as navv4 left them (28 rows / 121 values);
++        a) 10 pages (GX9 trim 2026-12-09), titles in order, pages 0..3 exactly as the trimmed
++           navv4 model left them (15 rows / 68 values);
+         b) every page of the model fits what ui.c can draw: rows <= UI_MAX_ROWS (8), values per row
+            <= UI_MAX_CHOICES (20), 0 <= cur < n, every value non-empty ASCII, every help string
+            <= NAV_HELP_CAP (256) so it cannot silently become "no help";
+@@ -70,60 +71,57 @@ NAV_HELP_CAP = 256                      # nav_pages_v4.c: NAV_HELP_CAP default
+ # this port keeps navv4's six pages where they are and appends the new ones, parents before their
+ # upstream children (Looks -> Tone tuner, Colour mixer -> Hue per colour) and Tools/About last,
+ # which is TABS order for everything after Video.
+-TITLES = ["Interface", "Image Quality", "Exposure", "Focus", "Video", "Overlays",
++TITLES = ["Interface", "Image Quality", "Video", "Overlays",
+           "Looks", "Tone tuner", "Colour mixer", "Hue per colour", "Tools", "About"]
+-ROWS = {0: 4, 1: 5, 2: 4, 3: 4, 4: 8, 5: 3, 6: 8, 7: 6, 8: 8, 9: 8, 10: 2, 11: 1}
++ROWS = {0: 4, 1: 1, 2: 8, 3: 2, 4: 6, 5: 6, 6: 8, 7: 8, 8: 2, 9: 1}
+ LABELS = {
+     0: ["Language", "Menu style", "S9 menu guide line", "Accent colour"],
+-    1: ["Aspect Ratio", "Picture Quality", "i.Dynamic Range", "Long Shtr NR", "Texture (video / live)"],
+-    2: ["Exposure Mode", "Metering Mode", "Shutter Type", "Bracketing"],
+-    3: ["Focus Mode", "AF/AE Lock", "Focus/Shutter Priority", "Pinpoint AF Setting"],
+-    4: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
++    1: ["Texture (video / live)"],
++    2: ["Remove 29:59 limit", "Hidden quality", "4K bitrate (experimental)", "Open gate",
+         "4K 24p", "Ultraviolet", "Synchro Scan", "Auto level control off"],
+-    5: ["Frame guide", "Outside the frame", "Safe area"],
+-    6: ["Cinelike D / V in Photo Style", "L.Monochrome D in Photo Style", "Strength", "Film WB",
+-        "WB warmth", "WB tint", "Look colour", "Apply instantly"],
+-    7: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
+-    8: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+-    9: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
+-    10: ["USB webcam", "Webcam: camera HUD (experimental)"],
+-    11: ["Firmware"],
++    3: ["Outside the frame", "Safe area"],
++    4: ["Strength", "Film WB", "WB warmth", "WB tint", "Look colour", "Apply instantly"],
++    5: ["Contrast", "Shadows", "Highlights", "Midtones", "Black level", "White level"],
++    6: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    7: ["Reds", "Oranges / skin", "Yellows", "Greens", "Cyans", "Blues", "Violets", "Magentas"],
++    8: ["USB webcam", "Webcam: camera HUD (experimental)"],
++    9: ["Firmware"],
+ }
+-NPAGES = 12
+-FIRST_V5 = 6
++NPAGES = 10
++FIRST_V5 = 4
+ 
+ # The IT_INT rows the model carries as step lists: (page, row) -> (min, max, upstream step, unit,
+ # the pages.c line of the item).  The model's list must be exactly min..max in a multiple of the
+ # upstream step (see nav_pages_v4.c "THE NEW KIND OF ROW"), both endpoints exact.
+ STEPPERS = {
+-    (6, 2): (0, 100, 10, "%", "pages.c:159"),
+-    (6, 4): (-12, 12, 1, "", "pages.c:162"),
+-    (6, 5): (-12, 12, 1, "", "pages.c:163"),
+-    (7, 0): (-50, 50, 5, "", "pages.c:111"),
+-    (7, 1): (-50, 50, 5, "", "pages.c:112"),
+-    (7, 2): (-50, 50, 5, "", "pages.c:113"),
+-    (7, 3): (-50, 50, 5, "", "pages.c:114"),
+-    (7, 4): (0, 30, 1, "%", "pages.c:115"),
+-    (7, 5): (0, 30, 1, "%", "pages.c:116"),
+-    (8, 0): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 1): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 2): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 3): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 4): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 5): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 6): (-100, 100, 5, "%", "pages.c:135"),
+-    (8, 7): (-100, 100, 5, "%", "pages.c:135"),
+-    (9, 0): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 1): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 2): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 3): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 4): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 5): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 6): (-24, 24, 1, "", "pages.c:133"),
+-    (9, 7): (-24, 24, 1, "", "pages.c:133"),
++    (4, 0): (0, 100, 10, "%", "pages.c:159"),
++    (4, 2): (-12, 12, 1, "", "pages.c:162"),
++    (4, 3): (-12, 12, 1, "", "pages.c:163"),
++    (5, 0): (-50, 50, 5, "", "pages.c:111"),
++    (5, 1): (-50, 50, 5, "", "pages.c:112"),
++    (5, 2): (-50, 50, 5, "", "pages.c:113"),
++    (5, 3): (-50, 50, 5, "", "pages.c:114"),
++    (5, 4): (0, 30, 1, "%", "pages.c:115"),
++    (5, 5): (0, 30, 1, "%", "pages.c:116"),
++    (6, 0): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 1): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 2): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 3): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 4): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 5): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 6): (-100, 100, 5, "%", "pages.c:135"),
++    (6, 7): (-100, 100, 5, "%", "pages.c:135"),
++    (7, 0): (-24, 24, 1, "", "pages.c:133"),
++    (7, 1): (-24, 24, 1, "", "pages.c:133"),
++    (7, 2): (-24, 24, 1, "", "pages.c:133"),
++    (7, 3): (-24, 24, 1, "", "pages.c:133"),
++    (7, 4): (-24, 24, 1, "", "pages.c:133"),
++    (7, 5): (-24, 24, 1, "", "pages.c:133"),
++    (7, 6): (-24, 24, 1, "", "pages.c:133"),
++    (7, 7): (-24, 24, 1, "", "pages.c:133"),
+ }
+ # the one-value row (pages.c:265 inf_fw) and its exact upstream literal
+-LITERALS = {(11, 0): "1.2 + loader v6"}
++LITERALS = {(9, 0): "1.2 + loader v6"}
+ 
+ # --- page geometry, from ui.c (LIST_X/LIST_Y/LIST_W/ROW_H, PV_X/PV_Y/PV_W/PV_H) ------------------
+ LIST_X, LIST_Y, LIST_W, ROW_H = 12, 86, 468, 86
+@@ -254,27 +252,27 @@ def dump_model() -> dict:
+ def v1_model(model: dict) -> None:
+     print("V1: the page model (host build of nav_pages_v4.c) against the upstream item tables")
+     pages = model["pages"]
+-    ck(len(pages) == NPAGES + 2, "nav_page_count() == 12 (and two out-of-range pages report it)",
++    ck(len(pages) == NPAGES + 2, "nav_page_count() == 10 (and two out-of-range pages report it)",
+        str(len(pages)))
+     ck([t for (_p, _n, t) in pages[:NPAGES]] == TITLES,
+-       "the 12 page titles are in the expected order", str([t for (_p, _n, t) in pages[:NPAGES]]))
++       "the 10 page titles are in the expected order", str([t for (_p, _n, t) in pages[:NPAGES]]))
+     got_rows = [n for (_p, n, _t) in pages[:NPAGES]]
+     ck(got_rows == [ROWS[p] for p in range(NPAGES)], "every page reports its row count",
+        str(got_rows))
+     ck(all(t is None and n == 0 for (_p, n, t) in pages[NPAGES:]),
+-       "pages 12/13 are out of range: no title, 0 rows (bounds-safe, not a trap)",
++       "pages 10/11 are out of range: no title, 0 rows (bounds-safe, not a trap)",
+        str(pages[NPAGES:]))
+-    ck(model["total"][:3] == (NPAGES, 61, 473),
+-       "the whole model is 12 pages / 61 rows / 473 values", str(model["total"]))
++    ck(model["total"][:3] == (NPAGES, 46, 416),
++       "the whole model is 10 pages / 46 rows / 416 values (GX9 trim)", str(model["total"]))
+ 
+     # a) pages 0..5 are navv4's, untouched
+     old = [(p, n) for (p, n, _t) in pages[:FIRST_V5]]
+-    ck(old == [(0, 4), (1, 5), (2, 4), (3, 4), (4, 8), (5, 3)],
+-       "the six navv4 pages keep their index, title and row count", str(old))
++    ck(old == [(0, 4), (1, 1), (2, 8), (3, 2)],
++       "the four trimmed navv4 pages keep their index, title and row count", str(old))
+     old_rows = sum(ROWS[p] for p in range(FIRST_V5))
+     old_vals = sum(model["rows"][(p, r)] for p in range(FIRST_V5) for r in range(ROWS[p]))
+-    ck((old_rows, old_vals) == (28, 121),
+-       "pages 0..5 still carry navv4's 28 rows / 121 values", f"{old_rows}/{old_vals}")
++    ck((old_rows, old_vals) == (15, 68),
++       "pages 0..3 carry the trimmed navv4 rows (15 rows / 68 values)", f"{old_rows}/{old_vals}")
+     for p in range(FIRST_V5):
+         ck([model["labels"][(p, r)] for r in range(ROWS[p])] == LABELS[p],
+            f"page {p} ({TITLES[p]}): every row label is the navv4 one", str(p))
+@@ -323,7 +321,7 @@ def v1_model(model: dict) -> None:
+                and (p, r) not in toggles]
+     ck(not unknown, "every navv5 value is either pages.c:221's ONOFF2 toggle pair or a stepper "
+                     "rendering (+-NN / NN%) -- the model carries no invented word", str(unknown[:4]))
+-    ck(len(toggles) == 7, f"the 7 navv5 toggles use ONOFF2 exactly (pages.c:221): {len(toggles)}",
++    ck(len(toggles) == 5, f"the 5 navv5 toggles use ONOFF2 exactly (pages.c:221): {len(toggles)}",
+        str(sorted(toggles)))
+     ck(all(model["values"][k] == ["OFF", "ON"] for k in toggles), "ONOFF2 is OFF then ON")
+ 
+@@ -349,7 +347,7 @@ def v1_model(model: dict) -> None:
+     ck(not bad, "every step-list row enumerates its upstream min..max in a multiple of the upstream "
+                 "step, endpoints exact", str(bad[:3]))
+     ck(all(ok for ok in [model["values"][k][0] == LITERALS[k] for k in LITERALS]),
+-       "page 11 row 0 carries pages.c:265's literal", str(model["values"][(11, 0)]))
++       "page 9 row 0 carries pages.c:265's literal", str(model["values"][(9, 0)]))
+ 
+     # e) the language pack can translate every one of them
+     ens = set(EN.read_text(encoding="utf-8").splitlines())
+@@ -426,7 +424,7 @@ def dyn(args) -> None:
+         return f, m.log()
+ 
+     # ---------------------------------------------------------------- V2 reachable
+-    print("V2: pages 6..11 are reachable by flipping and report their own title/rows")
++    print("V2: pages 4..9 are reachable by flipping and report their own title/rows")
+     got = {}
+     for p in range(FIRST_V5, NPAGES):
+         f, log = flight(p)
+@@ -443,30 +441,30 @@ def dyn(args) -> None:
+            str(T.kv(log, "pagesw")))
+     ck(len(set(got.values())) == len(got), "the six new pages draw six different pictures")
+     ck(all(f != got[FIRST_V5] for p, f in got.items() if p != FIRST_V5),
+-       "and none of them repeats page 6")
++       "and none of them repeats page 4")
+ 
+     # ---------------------------------------------------------------- V3 wrap
+-    print("V3: the model wraps 11 -> 0 and 0 -> 11 (never indexed past its end)")
++    print("V3: the model wraps 9 -> 0 and 0 -> 9 (never indexed past its end)")
+     m = machine(cfg_flip(80))
+     f0 = frame(m)
+     for _ in range(NPAGES - 1):
+         press(m, M_NEXT)
+-    ck(page_of(m) == NPAGES - 1, f"eleven presses land on page {NPAGES - 1}", str(page_of(m)))
+-    ck(frame(m) == got[NPAGES - 1], "page 11 in the long run == page 11 of its own flight")
++    ck(page_of(m) == NPAGES - 1, f"nine presses land on page {NPAGES - 1}", str(page_of(m)))
++    ck(frame(m) == got[NPAGES - 1], "page 9 in the long run == page 9 of its own flight")
+     press(m, M_NEXT)
+     ck(m.error is None, "the wrapping flip ran without fault", m.error or "")
+-    ck(page_of(m) == 0, "NEXT on page 11 wraps to page 0", str(page_of(m)))
++    ck(page_of(m) == 0, "NEXT on page 9 wraps to page 0", str(page_of(m)))
+     ck(frame(m) == f0, "and the frame is byte-identical to the first page 0", "")
+     press(m, M_PREV)
+     ck(page_of(m) == NPAGES - 1, f"PREV on page 0 wraps to page {NPAGES - 1}", str(page_of(m)))
+     ck(frame(m) == got[NPAGES - 1], "and lands on the same picture")
+     press(m, T.M_BACK)
+     ck(m.error is None and T.kv(m.log(), "pagesw") == str(NPAGES + 1),
+-       f"log pagesw={NPAGES + 1} (eleven flips to page 11, the wrap, and one PREV)",
++       f"log pagesw={NPAGES + 1} (nine flips to page 9, the wrap, and one PREV)",
+        str(T.kv(m.log(), "pagesw")))
+ 
+     # ---------------------------------------------------------------- V4 stable
+-    print("V4: forward 6..11 and back 11..6 draw the same six pictures")
++    print("V4: forward 4..9 and back 9..4 draw the same six pictures")
+     m = machine(cfg_flip(80))
+     for _ in range(FIRST_V5):
+         press(m, M_NEXT)
+@@ -480,11 +478,11 @@ def dyn(args) -> None:
+         ck(page_of(m) == p and frame(m) == back[p], f"backward: page {p} == the forward frame")
+ 
+     # ---------------------------------------------------------------- V5 EDIT on a new page
+-    print("V5: EDIT on page 7 (Tone tuner) row 0 -- 11 values, steps and a wrap")
++    print("V5: EDIT on page 5 (Tone tuner) row 0 -- 11 values, steps and a wrap")
+     m = machine(cfg_flip(80))
+-    for _ in range(7):
++    for _ in range(5):
+         press(m, M_NEXT)
+-    ck(page_of(m) == 7, "on page 7 (Tone tuner)", str(page_of(m)))
++    ck(page_of(m) == 5, "on page 5 (Tone tuner)", str(page_of(m)))
+     before = frame(m)
+     press(m, T.M_SET)
+     for _ in range(3):
+@@ -505,7 +503,7 @@ def dyn(args) -> None:
+     ck(T.kv(log, "mode") == "NAV", "SET confirmed back to NAV", str(T.kv(log, "mode")))
+ 
+     m = machine(cfg_flip(800))
+-    for _ in range(7):
++    for _ in range(5):
+         press(m, M_NEXT)
+     press(m, T.M_SET)
+     for _ in range(11):                          # the row has 11 values: a full turn from 0
+@@ -518,11 +516,11 @@ def dyn(args) -> None:
+        f"val={T.kv(log, 'val')} edits={T.kv(log, 'edits')}")
+ 
+     # ---------------------------------------------------------------- V6 the one-value row
+-    print("V6: page 11 (About) has a single-value row -- EDIT is inert, no repaint")
++    print("V6: page 9 (About) has a single-value row -- EDIT is inert, no repaint")
+     m = machine(cfg_flip(80))
+     for _ in range(NPAGES - 1):
+         press(m, M_NEXT)
+-    ck(page_of(m) == 11, "on page 11 (About)", str(page_of(m)))
++    ck(page_of(m) == 9, "on page 9 (About)", str(page_of(m)))
+     f = frame(m)
+     press(m, T.M_SET)
+     press(m, T.M_DOWN)
+@@ -609,11 +607,11 @@ def dyn(args) -> None:
+                f"page {p}: the logged text-width sum changed with the pack")
+ 
+     # ---------------------------------------------------------------- V8 clamp
+-    print("V8: the new 8-row pages clamp at row 7 and repaint only what moved")
++    print("V8: the 8-row pages clamp at row 7 and repaint only what moved")
+     m = machine(cfg_flip(120))
+-    for _ in range(9):
++    for _ in range(7):
+         press(m, M_NEXT)
+-    ck(page_of(m) == 9, "on page 9 (Hue per colour, 8 rows)", str(page_of(m)))
++    ck(page_of(m) == 7, "on page 7 (Hue per colour, 8 rows)", str(page_of(m)))
+     for _ in range(7):
+         press(m, T.M_DOWN)
+     ck(T.sel_of(m) == 7, "seven DOWN presses reach row 7", str(T.sel_of(m)))
+diff --git a/port/gx9/navv4/v4-edits.patch b/port/gx9/navv4/v4-edits.patch
+index 206cdc5..7387271 100644
+--- a/port/gx9/navv4/v4-edits.patch
++++ b/port/gx9/navv4/v4-edits.patch
+@@ -65,7 +65,7 @@
+  static int nav_edit_orig;                    /* the value at SET, restored by BACK (cancel)          */
+  static int nav_editbands;                    /* bands those value repaints recomposed (log)          */
+ -#define MAX_PAGE      3u                     /* navv3: nav_page_count() is 4, i.e. 0..3             */
+-+#define MAX_PAGE      5u                     /* navv4: nav_page_count() is 6, i.e. 0..5             */
+++#define MAX_PAGE      9u                     /* GX9 trim: nav_page_count() is 10, i.e. 0..9          */
+  
+  /* ---- the measured key word (2026-12-07, eight hardware dumps) ----
+   * 0x062191A8 is the first word of the firmware's key-scan structure.  It read 0 in five idle dumps;
+@@ -607,10 +607,48 @@
+  
+  /* ================================================================== rows */
+  /* label = nm_s9_rows[] English label (or the pages.c item label); help = the pages.c help field,
+-@@ -145,6 +260,143 @@
+-     { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
++@@ -117,32 +232,158 @@
++     { "Accent colour", 0, NA(V_THEMES), 0, V_THEMES },
+  };
+  
++-/* page 1: the camera's Image Quality rows + NOVA's noise/texture row.  cur = 0 (first value) for
++- * every row: the camera keeps the real value, this model does not read it yet. */
+++/* page 1: NOVA's noise/texture row only.  GX9 trim (2026-12-09): the four camera rows that used
+++ * to be here -- Aspect Ratio, Picture Quality, i.Dynamic Range, Long Shtr NR -- are all in the
+++ * camera's own Photo > Image Quality menu, and this model only changes what a row shows (no
+++ * camera-state writer), so on a GX9 they were pure duplicate weight.  The rows and their value
+++ * tables stay in git history (and in patches/gx9-nova-menu/) if a GX80 build ever wants them. */
++ static const nav_row R_IQ[] = {
++-    { "Aspect Ratio", 0, NA(V_ASPECT), 0, V_ASPECT },        /* natmenu_table.inc:580 */
++-    { "Picture Quality", 0, NA(V_QUALITY), 0, V_QUALITY },   /* natmenu_table.inc:581 */
++-    { "i.Dynamic Range", 0, NA(V_IDYN), 0, V_IDYN },         /* natmenu_table.inc:585 */
++-    { "Long Shtr NR", 0, NA(V_LSNR), 0, V_LSNR },            /* natmenu_table.inc:587 */
++     { "Texture (video / live)",                            /* pages.c:169 */
++       "Not film grain: less noise reduction, more detail, so the sensor's own noise shows (stronger at high ISO). Subtle on the LCD: judge it on the file",
++       NA(V_TEXTURE), 0, V_TEXTURE },
++ };
++ 
++-/* page 2 */
++-static const nav_row R_EXPO[] = {
++-    { "Exposure Mode", 0, NA(V_EXPMODE), 0, V_EXPMODE },     /* natmenu_table.inc:616 */
++-    { "Metering Mode", 0, NA(V_METERING), 0, V_METERING },   /* natmenu_table.inc:579 */
++-    { "Shutter Type", 0, NA(V_SHUTTER), 0, V_SHUTTER },      /* natmenu_table.inc:602 */
++-    { "Bracketing", 0, NA(V_BRACKET), 0, V_BRACKET },        /* natmenu_table.inc:600 */
++-};
++-
++-/* page 3 */
++-static const nav_row R_FOCUS[] = {
++-    { "Focus Mode", 0, NA(V_FOCUSMODE), 0, V_FOCUSMODE },          /* natmenu_table.inc:594 */
++-    { "AF/AE Lock", 0, NA(V_AFELOCK), 0, V_AFELOCK },              /* natmenu_table.inc:648 */
++-    { "Focus/Shutter Priority", 0, NA(V_FSPRIO), 0, V_FSPRIO },    /* natmenu_table.inc:647 */
++-    { "Pinpoint AF Setting", 0, NA(V_PINPOINT), 0, V_PINPOINT },   /* natmenu_table.inc:654 */
+++/* page 2 (was Exposure; GX9 trim 2026-12-09): Exposure Mode, Metering Mode, Shutter Type and
+++ * Bracketing are all native GX9 camera-menu items; the NOVA copies changed display only, so the
+++ * whole page is dropped on a GX9.  The row table is in git history / patches/gx9-nova-menu/. */
+++
+++/* page 3 (was Focus; GX9 trim 2026-12-09): Focus Mode, AF/AE Lock, Focus/Shutter Priority and
+++ * Pinpoint AF Setting are native GX9 camera-menu items, same reasoning as page 2. */
+++
+ +/* page 4: NOVA's Video tab (pages.c:270), rows in upstream order.  Touches no camera state: this
+ + * model is the menu, not the feature -- selecting a value only changes what the row shows until a
+ + * camera-state writer is wired (same rule as pages 1..3). */
+@@ -625,9 +663,10 @@
+ +    { "Auto level control off", 0, NA(V_ONOFF2), 0, V_ONOFF2 },    /* pages.c:196 (toggle; values :221) */
+ +};
+ +
+-+/* page 5: NOVA's Overlays tab (pages.c:273), rows in upstream order. */
+++/* page 3: NOVA's Overlays tab (pages.c:273), rows in upstream order.  GX9 trim (2026-12-09):
+++ * Frame guide is dropped -- the GX9's own menu already has the guide-line item, so the NOVA copy
+++ * was duplicate weight.  The two video-monitoring aids that the GX9 does not have stay. */
+ +static const nav_row R_OVER[] = {
+-+    { "Frame guide", 0, NA(V_GUIDES), 0, V_GUIDES },               /* pages.c:202; values pages.c:198 */
+ +    { "Outside the frame", 0, NA(V_DIM), 0, V_DIM },               /* pages.c:203; values pages.c:199 */
+ +    { "Safe area", 0, NA(V_SAFE), 0, V_SAFE },                     /* pages.c:204; values pages.c:200 */
+ +};
+@@ -642,15 +681,13 @@
+ + *                    scan names of the film LUT collection at run time (inf_variant, pages.c:143),
+ + *                    so there is no upstream string to copy.  It is the ninth carriable row and
+ + *                    does not fit UI_MAX_ROWS = 8 (ui.c:97) either.
+-+ * The 8 that remain are upstream's order: :154, :155, :159, :161, :162, :163, :171, :172. */
+++ * GX9 trim (2026-12-09): :154 and :155 are native GX9 Photo Style values, so they are not
+++ * carried at all.  The 6 rows that remain are upstream's order: :159, :161, :162, :163, :171, :172. */
+ +static const nav_row R_LOOKS[] = {
+-+    /* pages.c:154 (toggle) */
+-+    { "Cinelike D / V in Photo Style",
+-+      "The firmware's hidden styles 8 and 9 in the camera's own menu", NA(V_ONOFF2), 0, V_ONOFF2 },
+-+    /* pages.c:155 (toggle) */
+-+    { "L.Monochrome D in Photo Style",
+-+      "The camera's L.Monochrome gets Panasonic's L.Monochrome D curve; its name stays L.Monochrome",
+-+      NA(V_ONOFF2), 0, V_ONOFF2 },
+++    /* GX9 trim (2026-12-09): the two Photo Style toggles that used to open this page --
+++     * "Cinelike D / V in Photo Style" (pages.c:154) and "L.Monochrome D in Photo Style"
+++     * (pages.c:155) -- are native GX9 Photo Style values already (GX9 menu model 2.0 exports
+++     * menu_item_id_ph_sty_cinelike_d / _v / lm_d), so the NOVA unlocks were duplicate weight. */
+ +    /* pages.c:159 (IT_INT 0..100 step 10 "%") */
+ +    { "Strength",
+ +      "Film: blends its 3D LUT toward neutral (0) / full film (100). Other looks: camera curve to look",
+@@ -746,15 +783,17 @@
+ + * single entry. */
+ +static const nav_row R_ABOUT[] = {
+ +    { "Firmware", 0, 1, 0, V_FIRMWARE },     /* pages.c:266; value = pages.c:262 inf_fw() */
+-+};
+-+
+- /* ================================================================== pages */
+- typedef struct { const char *title; int n; const nav_row *rows; } nav_page_t;
++ };
+  
+-@@ -157,11 +409,31 @@
+-     { "Exposure", NA(R_EXPO), R_EXPO },
+-     /* pages.c:272  pg_focus = {"Focus", ...} */
+-     { "Focus", NA(R_FOCUS), R_FOCUS },
++ /* ================================================================== pages */
++@@ -153,15 +394,30 @@
++     { "Interface", NA(R_IFACE), R_IFACE },
++     /* natmenu_table.inc:738 {"Image Quality", 0, 16}: the camera's Photo > Image Quality sub-tab */
++     { "Image Quality", NA(R_IQ), R_IQ },
++-    /* pages.c:271  pg_expo = {"Exposure", ...} */
++-    { "Exposure", NA(R_EXPO), R_EXPO },
++-    /* pages.c:272  pg_focus = {"Focus", ...} */
++-    { "Focus", NA(R_FOCUS), R_FOCUS },
+ +    /* navv4: pages.c:270  pg_video = {"Video", ...} */
+ +    { "Video", NA(R_VIDEO), R_VIDEO },
+ +    /* navv4: pages.c:273  pg_over = {"Overlays", ...} */
+@@ -775,10 +814,10 @@
+  
+  /* same order as PAGES[]; test_nav_pages.c checks that rows match */
+  static const nav_page_info INFO[] = {
+-     { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+-+    { "Video", 8 }, { "Overlays", 3 },
+-+    /* navv5: the six pages above keep their index; these six are appended */
+-+    { "Looks", 8 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
++-    { "Interface", 4 }, { "Image Quality", 5 }, { "Exposure", 4 }, { "Focus", 4 },
+++    { "Interface", 4 }, { "Image Quality", 1 }, { "Video", 8 }, { "Overlays", 2 },
+++    /* navv5 pages, GX9-trimmed: Looks 8->6 (the two Photo Style toggles are native GX9) */
+++    { "Looks", 6 }, { "Tone tuner", 6 }, { "Colour mixer", 8 }, { "Hue per colour", 8 },
+ +    { "Tools", 2 }, { "About", 1 },
+  };
+  
+@@ -801,15 +840,16 @@
+   *
+   * Where the strings come from (all paths under repo/developer/src/, read-only copy of upstream):
+   *   page model        pages.c:269-294   (the `page` table of NOVA's own tabs)
+-@@ -23,11 +25,14 @@
++@@ -23,11 +25,15 @@
+  #ifndef NAV_PAGES_H
+  #define NAV_PAGES_H
+  
+ -#define NAV_MAX_PAGES 4
+-+/* navv4: Interface / Image Quality / Exposure / Focus / Video / Overlays.
+-+ * navv5: + Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 12.  ui.c sizes its
+-+ * per-page selection and value tables with this, so it must be the real page count. */
+-+#define NAV_MAX_PAGES 12
+++/* navv5 GX9-trimmed (2026-12-09): Interface / Image Quality / Video / Overlays /
+++ * Looks / Tone tuner / Colour mixer / Hue per colour / Tools / About = 10.  The GX9-native
+++ * Exposure and Focus pages were dropped, as were the camera rows the GX9 already has.
+++ * ui.c sizes its per-page selection and value tables with this, so it must be the real page count. */
+++#define NAV_MAX_PAGES 10
+  
+  typedef struct { const char *title; int rows; } nav_page_info;
+  
+@@ -818,7 +858,7 @@
+  const char *nav_page_title(int page);
+  int nav_page_rows(int page);
+  const char *nav_page_row_label(int page, int row);
+-@@ -40,8 +45,8 @@
++@@ -40,8 +46,8 @@
+   * list without calling nav_page_title()/nav_page_rows() twice per page */
+  const nav_page_info *nav_page_get(int page);
+  /* index of the value the row currently shows, 0..nav_page_row_choices()-1, -1 when out of range.

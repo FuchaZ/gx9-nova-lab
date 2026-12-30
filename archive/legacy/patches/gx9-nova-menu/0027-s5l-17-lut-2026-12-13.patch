@@ -1,0 +1,580 @@
+--- a/port/gx9/navv4/nav_lut.c
++++ b/port/gx9/navv4/nav_lut.c
+@@ -22,6 +22,7 @@
+  */
+ #include "nav_lut.h"
+ #include "nav_lut_cube.h"
++#include "nav_lut_s5l.h"
+ #if !defined(NAV_LUT_HOST)
+ #include "../navlib/nav_store.h"   /* NAV_STORE_LUT: the selection survives a power cycle */
+ #endif
+@@ -86,14 +87,17 @@
+ #define LUT_GRP_OFF   20u
+ #define LUT_TAB_OFF   24u
+ #define LUT_GROUP_CARD 11u          /* feat.c: LUT_GROUP_CARD */
+-/* 2026-12-13: S5-alignment step 1 -- up to four runtime .cube files on the card, converted to the
+- * same 9^3 table by nav_lut_cube.c.  15 pack records + 4 cubes + "Off" = the page's 20-value limit. */
++/* 2026-12-13: up to four runtime slots on the card.  Each slot prefers a:\LUT00.S5L .. LUT03.S5L
++ * (64 B header + 17^3 Direct-YCbCr table, 22,660 B) and falls back to the older a:\LUT00.cub.
++ * The S5L 17^3 nodes contain the GX9 9^3 nodes exactly, so the reader takes a 729-entry subset;
++ * 15 pack records + 4 slots + "Off" = the page's 20-value limit. */
+ #define NAV_LUT_CUBES  4
+-#define LUT_CUBE_MAGIC 0x80000000u  /* lut_tab_rec tag for a cube slot (pack records are < 4096) */
+-
+-/* one static table buffer: nav_lut_table() is not reentrant by design (documented in the header's
+- * "no heap" rule) and the image side calls it from one place. */
++
++/* One 2187-byte buffer per runtime slot: an A -> B -> A switch must not re-read/re-parse A.
++ * (The pack path keeps its own single-record cache in lut_tab below.) */
+ static unsigned char lut_tab[NAV_LUT_TABLE];
++static unsigned char lut_slot_tab[NAV_LUT_CUBES][NAV_LUT_TABLE];
++static unsigned char lut_slot_valid[NAV_LUT_CUBES];
+ static char  lut_name[NAV_LUT_MAX][NAV_LUT_NAME + 1u];   /* +1 for the NUL we add ourselves */
+ /* 2026-12-12: the FILE record index each visible name came from.  lut_load() skips records that
+  * are not NAV_LUT_GROUP_CARD or carry an empty name, so the name list is COMPACTED while
+@@ -165,26 +169,45 @@
+     p_fclose();
+ }
+ 
+-/* 2026-12-13: up to four runtime .cube files, a:\LUT00.cub .. a:\LUT03.CUB.  Only the presence is
+- * checked here; the table is parsed on first use (nav_lut_table -> nav_cube_to_9x9x9) and cached in
+- * lut_tab.  A missing cube is simply not a row; the pack records stay first. */
++static void lut_slot_default_name(int slot)
++{
++    lut_name[lut_n][0] = 'L';
++    lut_name[lut_n][1] = 'U';
++    lut_name[lut_n][2] = 'T';
++    lut_name[lut_n][3] = (char)('0' + slot / 10);
++    lut_name[lut_n][4] = (char)('0' + slot % 10);
++    lut_name[lut_n][5] = 0;
++}
++
++/* 2026-12-13: four runtime slots, a:\LUT00.S5L .. LUT03.S5L first, then the older .cub names.
++ * Only presence and the S5L title are read here; the table is parsed on first use and cached per
++ * slot.  A missing slot is simply not a row; the pack records stay first. */
+ static void lut_scan_cubes(void)
+ {
+-    char path[] = "a:\\LUT00.cub";
++    char spath[] = "a:\\LUT00.S5L";
++    char cpath[] = "a:\\LUT00.cub";
+     int slot;
+ 
+     for (slot = 0; slot < NAV_LUT_CUBES && lut_n < NAV_LUT_MAX; slot++) {
+-        path[6] = (char)('0' + slot / 10);
+-        path[7] = (char)('0' + slot % 10);
+-        if (p_fopen(path)) continue;
++        spath[6] = (char)('0' + slot / 10);
++        spath[7] = (char)('0' + slot % 10);
++        cpath[6] = (char)('0' + slot / 10);
++        cpath[7] = (char)('0' + slot % 10);
++        if (!p_fopen(spath)) {
++            p_fclose();
++            lut_name[lut_n][0] = 0;
++            if (nav_s5l_title(spath, lut_name[lut_n], NAV_LUT_NAME + 1u) != NAV_S5L_OK
++                || lut_name[lut_n][0] == 0)
++                lut_slot_default_name(slot);
++            lut_src[lut_n] = (u8)(5 + slot);            /* 5..8 = S5L slot */
++            lut_rec[lut_n] = (u16)slot;
++            lut_n++;
++            continue;
++        }
++        if (p_fopen(cpath)) continue;
+         p_fclose();
+-        lut_name[lut_n][0] = 'L';
+-        lut_name[lut_n][1] = 'U';
+-        lut_name[lut_n][2] = 'T';
+-        lut_name[lut_n][3] = (char)('0' + slot / 10);
+-        lut_name[lut_n][4] = (char)('0' + slot % 10);
+-        lut_name[lut_n][5] = 0;
+-        lut_src[lut_n] = (u8)(slot + 1);
++        lut_slot_default_name(slot);
++        lut_src[lut_n] = (u8)(1 + slot);                /* 1..4 = .cube slot */
+         lut_rec[lut_n] = (u16)slot;
+         lut_n++;
+     }
+@@ -201,6 +224,7 @@
+     lut_loaded = 1;
+     lut_n = 0;
+     lut_tab_valid = 0;                 /* the card may have been replaced: never serve a stale table */
++    for (i = 0; i < NAV_LUT_CUBES; i++) lut_slot_valid[i] = 0;
+     for (i = 0; i < NAV_LUT_MAX; i++) lut_src[i] = 0;
+     lut_load_pack();
+     if (lut_ld_err != 0u) lut_n = 0;   /* pack fail-closed; the cube scan below is independent */
+@@ -220,7 +244,7 @@
+     lut_tab_valid = 0;
+     lut_retry_done = 0;
+     lut_sel_retries = 0;
+-    lut_load();
++    lut_load();                        /* lut_load() also clears every per-slot cache bit */
+ }
+ 
+ int nav_lut_count(void)
+@@ -289,23 +313,36 @@
+ 
+     if (!lut_loaded) lut_load();
+     if (i < 0 || i >= lut_n) { lut_last_err = 6u; return 0; }
+-    /* 2026-12-13: a runtime .cube row: parse it into lut_tab on first use, then serve the cache. */
++    /* 2026-12-13: a runtime slot (S5L preferred, .cube fallback).  Parse on first use, then
++     * serve that slot's own cache: A -> B -> A is a pointer return, not another 20 KB read
++     * (or 1 MB cube parse). */
+     if (lut_src[i]) {
+-        u32 tag = LUT_CUBE_MAGIC | (u32)lut_rec[i];
+-        char path[] = "a:\\LUT00.cub";
++        char cpath[] = "a:\\LUT00.cub";
+         int slot = (int)lut_rec[i];
+         int rc;
+-        if (lut_tab_valid && lut_tab_rec == tag) return lut_tab;
+-        path[6] = (char)('0' + slot / 10);
+-        path[7] = (char)('0' + slot % 10);
+-        rc = nav_cube_to_9x9x9(path, lut_tab);
++        if (slot < 0 || slot >= NAV_LUT_CUBES) { lut_last_err = 6u; return 0; }
++        if (lut_slot_valid[slot]) return lut_slot_tab[slot];
++        cpath[6] = (char)('0' + slot / 10);
++        cpath[7] = (char)('0' + slot % 10);
++        if (lut_src[i] >= 5u) {
++            char spath[] = "a:\\LUT00.S5L";
++            spath[6] = (char)('0' + slot / 10);
++            spath[7] = (char)('0' + slot % 10);
++            rc = nav_s5l_to_9x9x9(spath, lut_slot_tab[slot]);
++            if (rc == NAV_S5L_OK) {
++                lut_slot_valid[slot] = 1;
++                lut_last_err = 0u;
++                return lut_slot_tab[slot];
++            }
++            lut_last_err = 8u;             /* S5L header/CRC/read failed */
++            return 0;
++        }
++        rc = nav_cube_to_9x9x9(cpath, lut_slot_tab[slot]);
+         if (rc == NAV_CUBE_OK) {
+-            lut_tab_rec = tag;
+-            lut_tab_valid = 1;
++            lut_slot_valid[slot] = 1;
+             lut_last_err = 0u;
+-            return lut_tab;
+-        }
+-        lut_tab_valid = 0;
++            return lut_slot_tab[slot];
++        }
+         lut_last_err = 7u;                 /* .cube parse failed */
+         return 0;
+     }
+--- a/port/gx9/navv4/nav_lut.h
++++ b/port/gx9/navv4/nav_lut.h
+@@ -31,8 +31,9 @@
+ /* 729*3-byte table of record i, 0 when out of range or not loaded. */
+ const unsigned char *nav_lut_table(int i);
+ /* 2026-12-12: why the LAST nav_lut_table() call failed (0 = ok, 1..6 = open/header/seek/short
+- * read/no such record, 7 = a runtime .cube parse failed).  Log-only: one transient failure used to
+- * disable the LUT for a whole flight and the card log could not say why. */
++ * read/no such record, 7 = a runtime .cube parse failed, 8 = an S5L header/CRC/read failed).
++ * Log-only: one transient failure used to disable the LUT for a whole flight and the card log
++ * could not say why. */
+ unsigned nav_lut_table_err(void);
+ /* 2026-12-12: why the last pack LOAD ended with zero records (0 ok, 1 open, 2 short header,
+  * 3 magic, 4 header inconsistent, 5 record seek, 6 record read).  Log-only. */
+--- /dev/null
++++ b/port/gx9/navv4/nav_lut_s5l.c
+@@ -0,0 +1,161 @@
++/* nav_lut_s5l.c -- read an S5L1 container and produce the GX9 9x9x9 YCbCr table.
++ *
++ * See nav_lut_s5l.h for the layout.  No libc, no heap: one static body buffer (the largest
++ * S5L is 146,756 B) and the caller's 2,187-byte output.  Fail-closed on magic/version/flags/
++ * CRC/short read.  The 17^3 table is the normal input; 33^3 is accepted because its nodes
++ * (0,8,16,...,255) also contain the GX9 nodes (0,32,...,224,255).
++ */
++#include "nav_lut_s5l.h"
++
++#if defined(NAV_LUT_HOST)
++typedef unsigned char u8;
++typedef unsigned short u16;
++typedef unsigned int u32;
++#if defined(NAV_LUT_HOST_FS)
++extern int host_fopen(const char *p);
++extern int host_fread(void *d, unsigned n);
++extern void host_fclose(void);
++#define p_fopen  host_fopen
++#define p_fread  host_fread
++#define p_fclose host_fclose
++#else
++static int h_fopen(const char *p) { (void)p; return -1; }
++static int h_fread(void *d, unsigned n) { (void)d; (void)n; return -1; }
++static void h_fclose(void) { }
++#define p_fopen  h_fopen
++#define p_fread  h_fread
++#define p_fclose h_fclose
++#endif
++#elif defined(NAV_LUT_PLAT_GX9)
++#include "plat_gx9.h"
++#else
++#include "plat.h"
++#endif
++
++#define S5L_MAGIC        0x314C3553u   /* "S5L1" */
++#define S5L_VERSION      1u
++#define S5L_FLAG_BEEF9   0x01u
++#define S5L_FLAG_YCBCR17 0x02u
++#define S5L_FLAG_YCBCR33 0x04u
++#define S5L_HDR          64u
++#define S5L_BEEF         2944u
++#define S5L17_TOTAL      22660u
++#define S5L33_TOTAL      146756u
++#define S5L33_BODY       (S5L33_TOTAL - S5L_HDR)
++
++static u8 s_s5l_body[S5L33_BODY];
++
++static u32 rd32(const u8 *p)
++{
++    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
++}
++
++/* IEEE 802.3 CRC32 (zlib-compatible), 16-entry nibble table: the card body is up to 143 KiB
++ * and a bitwise loop would spend visible time in the menu task. */
++static const u32 s_crc_nib[16] = {
++    0x00000000u, 0x1DB71064u, 0x3B6E20C8u, 0x26D930ACu,
++    0x76DC4190u, 0x6B6B51F4u, 0x4DB26158u, 0x5005713Cu,
++    0xEDB88320u, 0xF00F9344u, 0xD6D6A3E8u, 0xCB61B38Cu,
++    0x9B64C2B0u, 0x86D3D2D4u, 0xA00AE278u, 0xBDBDF21Cu
++};
++
++static u32 crc32_body(const u8 *p, u32 n)
++{
++    u32 c = 0xFFFFFFFFu, i;
++    for (i = 0; i < n; i++) {
++        c ^= (u32)p[i];
++        c = (c >> 4) ^ s_crc_nib[c & 0x0Fu];
++        c = (c >> 4) ^ s_crc_nib[c & 0x0Fu];
++    }
++    return ~c;
++}
++
++static int read_header(const char *path, u8 *h)
++{
++    int got;
++    if (p_fopen(path)) return NAV_S5L_E_OPEN;
++    got = p_fread(h, S5L_HDR);
++    p_fclose();
++    if (got != (int)S5L_HDR) return NAV_S5L_E_READ;
++    if (rd32(h) != S5L_MAGIC) return NAV_S5L_E_MAGIC;
++    if (rd32(h + 4u) != S5L_VERSION) return NAV_S5L_E_VERSION;
++    return NAV_S5L_OK;
++}
++
++int nav_s5l_title(const char *path, char *out, unsigned cap)
++{
++    u8 h[S5L_HDR];
++    unsigned i;
++    int rc;
++
++    if (!out || cap == 0u) return NAV_S5L_E_ARG;
++    out[0] = 0;
++    rc = read_header(path, h);
++    if (rc) return rc;
++    for (i = 0; i < 24u && i + 1u < cap; i++) {
++        char c = (char)h[0x10u + i];
++        if (!c) break;
++        out[i] = c;
++    }
++    out[i] = 0;
++    return NAV_S5L_OK;
++}
++
++int nav_s5l_to_9x9x9(const char *path, unsigned char *out)
++{
++    u8 h[S5L_HDR];
++    u32 flags, crc;
++    unsigned total, body, n, step, iy, icb, icr, o;
++    int got, rc;
++
++    if (!out) return NAV_S5L_E_ARG;
++    rc = read_header(path, h);
++    if (rc) return rc;
++    flags = rd32(h + 8u);
++    crc   = rd32(h + 12u);
++    if (!(flags & S5L_FLAG_BEEF9)) return NAV_S5L_E_FLAGS;
++    if (flags & S5L_FLAG_YCBCR17) {
++        total = S5L17_TOTAL; n = 17u; step = 2u;
++    } else if (flags & S5L_FLAG_YCBCR33) {
++        total = S5L33_TOTAL; n = 33u; step = 4u;
++    } else {
++        return NAV_S5L_E_FLAGS;
++    }
++    body = total - S5L_HDR;
++
++    if (p_fopen(path)) return NAV_S5L_E_OPEN;
++    got = p_fread(h, S5L_HDR);                 /* re-position after read_header closed */
++    if (got != (int)S5L_HDR) { p_fclose(); return NAV_S5L_E_READ; }
++    {
++        unsigned got_total = 0u;
++        while (got_total < body) {
++            int k = p_fread(s_s5l_body + got_total, body - got_total);
++            if (k <= 0) { p_fclose(); return NAV_S5L_E_READ; }
++            got_total += (unsigned)k;
++        }
++    }
++    p_fclose();
++    if (crc32_body(s_s5l_body, body) != crc) return NAV_S5L_E_CRC;
++
++    {
++        const u8 *tab = s_s5l_body + S5L_BEEF;
++        o = 0u;
++        for (iy = 0; iy < 9u; iy++) {
++            unsigned yi = (iy == 8u) ? (n - 1u) : iy * step;
++            for (icb = 0; icb < 9u; icb++) {
++                unsigned cbi = (icb == 8u) ? (n - 1u) : icb * step;
++                for (icr = 0; icr < 9u; icr++) {
++                    unsigned cri = (icr == 8u) ? (n - 1u) : icr * step;
++                    u32 e = rd32(tab + (((cri * n) + cbi) * n + yi) * 4u);
++                    unsigned c;
++                    for (c = 0u; c < 3u; c++) {
++                        unsigned v = (e >> (8u * c)) & 0xFFu;
++                        unsigned q = (v + 2u) >> 2;
++                        out[o++] = (unsigned char)(q > 63u ? 63u : q);
++                    }
++                }
++            }
++        }
++    }
++    return NAV_S5L_OK;
++}
+--- /dev/null
++++ b/port/gx9/navv4/nav_lut_s5l.h
+@@ -0,0 +1,39 @@
++/* nav_lut_s5l.h -- S5L1 container reader for the GX9 9x9x9 YCbCr table.
++ *
++ * The S5L1 layout (Little endian):
++ *   0x000  64 B header : magic "S5L1", version 1, flags (bit0 BEEF9, bit1 YCBCR17, bit2 YCBCR33),
++ *                        CRC32 of the body, title[24], reserved[23] + photo_style at +0x3F
++ *   0x040  2,944 B     : 0xBEEF 9^3 RGB block (not used by GX9)
++ *   0xBC0  19,652 B    : Direct-YCbCr 17^3  table  (Y | Cb<<8 | Cr<<16)
++ *          or 143,748 B: Direct-YCbCr 33^3 table
++ *
++ * GX9's hardware table is 9^3 at Y/Cb/Cr = 0,32,64,...,224,255.  Those points are a subset
++ * of the S5L grid (17^3 at 0,16,...,255; 33^3 at 0,8,...,255), so this reader takes the 729
++ * entries directly (no interpolation) and quantises the 8-bit values to the 6-bit table.
++ */
++#ifndef NAV_LUT_S5L_H
++#define NAV_LUT_S5L_H
++
++#define NAV_S5L_TABLE 2187u
++
++enum {
++    NAV_S5L_OK        = 0,
++    NAV_S5L_E_OPEN    = -1,
++    NAV_S5L_E_READ    = -2,
++    NAV_S5L_E_MAGIC   = -3,
++    NAV_S5L_E_VERSION = -4,
++    NAV_S5L_E_FLAGS   = -5,
++    NAV_S5L_E_CRC     = -6,
++    NAV_S5L_E_ARG     = -7
++};
++
++/* Parse the S5L at `path` into the 9^3 YCbCr table (NAV_S5L_TABLE bytes, index
++ * (iy*9+icb)*9+icr).  Returns NAV_S5L_OK or a NAV_S5L_E_* code.  Not reentrant: one static
++ * body buffer (the largest S5L is ~143 KiB). */
++int nav_s5l_to_9x9x9(const char *path, unsigned char *out);
++
++/* Copy the S5L title (header +0x10, up to 23 bytes) into `out` (NUL terminated, cap bytes).
++ * Returns NAV_S5L_OK when the header is a valid S5L1; an empty title is not an error. */
++int nav_s5l_title(const char *path, char *out, unsigned cap);
++
++#endif /* NAV_LUT_S5L_H */
+--- a/port/gx9/navv4/build_navv4_local.sh
++++ b/port/gx9/navv4/build_navv4_local.sh
+@@ -111,6 +111,7 @@
+ clang $CF -fstack-usage -c nav_store_v4.c -o "$OUT/nav_store_v4.o"
+ clang $CF -fstack-usage -c nav_lut.c -o "$OUT/nav_lut.o"
+ clang $CF -fstack-usage -c nav_lut_cube.c -o "$OUT/nav_lut_cube.o"
++clang $CF -fstack-usage -c nav_lut_s5l.c -o "$OUT/nav_lut_s5l.o"
+ clang $CF -fstack-usage -c nav_lut_img.c -o "$OUT/nav_lut_img.o"
+ clang $CF -fstack-usage -c lut3d_exp/lut3d_lite.c -o "$OUT/lut3d_lite.o"
+ clang $CF -fstack-usage -c lut3d_exp/lut_hook.c -o "$OUT/lut_hook.o"
+@@ -129,7 +130,7 @@
+ clang --target=armv7a-none-eabi -march=armv7a -mthumb -c blobv.S -o "$OUT/blobv.o"
+ 
+ echo "build_navv4.sh: linking at 0x00A13000 (INCLUDE ../nova_payload_gx9.ld)"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4.elf"
+ llvm-objcopy -O binary "$OUT/navv4.elf" "$OUT/navv4.raw.bin"
+ "$PY" -B - "$OUT/navv4.raw.bin" "$OUT/navv4.bin" <<'EOF'
+ import struct, sys
+@@ -145,7 +146,7 @@
+ EOF
+ echo "build_navv4.sh: image $(wc -c < "$OUT/navv4.bin" | tr -d ' ') B"
+ echo "build_navv4.sh: determinism -- a SECOND independent link of the same objects"
+-ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
++ld.lld -T navanav.ld --entry=entry --no-undefined --gc-sections "$OUT/navanav.o" "$OUT/nav_pages_v4.o" "$OUT/nav_store_v4.o" "$OUT/nav_lut.o" "$OUT/nav_lut_cube.o" "$OUT/nav_lut_s5l.o" "$OUT/nav_lut_img.o" "$OUT/lut3d_lite.o" "$OUT/lut_hook.o" "$OUT/nav_lut_tramp.o" "$OUT/nav_lut_lookup_tramp.o" "$OUT/nav_lut_apply_tramp.o" "$OUT/smp_cache.o" "$OUT/osd_off.o" "$OUT/keyswallow.o" "$OUT/keyfilter.o" "$OUT/keyfilter_asm.o" "$OUT/pix_guard.o" "$OUT/keyhook.o" "$OUT/code_patch.o" "$OUT/fuse.o" "$OUT/idgate.o" "$OUT/payload_verify.o" "$OUT/ui.o" "$OUT/i18n_pack.o" "$OUT/plat_gx9.o" "$OUT/native_gx9.o" "$OUT/gfx.o" "$OUT/assets.o" "$OUT/blob.o" "$OUT/blobv.o" -o "$OUT/navv4-b.elf"
+ llvm-objcopy -O binary "$OUT/navv4-b.elf" "$OUT/navv4-b.raw.bin"
+ "$PY" -B - "$OUT/navv4-b.raw.bin" "$OUT/navv4-b.bin" <<'EOF'
+ import struct, sys
+@@ -172,7 +173,7 @@
+ echo "build_navv4.sh: LUT pack host test (parser / record mapping / cache / selection / strength)"
+ LUT_TEST="$OUT/test_nav_lut_pack"
+ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) LUT_TEST="$LUT_TEST.exe" ;; esac
+-clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c nav_lut_cube.c -o "$LUT_TEST"
++clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_pack.c nav_lut.c nav_lut_cube.c nav_lut_s5l.c -o "$LUT_TEST"
+ "$LUT_TEST"
+ 
+ echo "build_navv4.sh: .cube parser host test (identity N^3, constant, error codes)"
+@@ -180,6 +181,12 @@
+ case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) CUBE_TEST="$CUBE_TEST.exe" ;; esac
+ clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_cube.c nav_lut_cube.c -o "$CUBE_TEST"
+ "$CUBE_TEST"
++
++echo "build_navv4.sh: S5L 17^3/33^3 -> GX9 9^3 host test (subset, title, CRC, short file)"
++S5L_TEST="$OUT/test_nav_lut_s5l"
++case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) S5L_TEST="$S5L_TEST.exe" ;; esac
++clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_s5l.c nav_lut_s5l.c -o "$S5L_TEST"
++"$S5L_TEST"
+ 
+ echo "build_navv4.sh: language pack from port/gx9/cjk/lang (the new pages' Chinese titles/labels)"
+ ( cd "$GX9/cjk" && "$PY" -B mklang.py "../navv4/out/NOVALANG.BIN" )
+--- /dev/null
++++ b/port/gx9/navv4/test_nav_lut_s5l.c
+@@ -0,0 +1,147 @@
++/* test_nav_lut_s5l.c -- host test for the S5L1 -> GX9 9^3 reader.
++ *
++ * Build/run:
++ *   clang -O1 -DNAV_LUT_HOST -DNAV_LUT_HOST_FS -I. test_nav_lut_s5l.c nav_lut_s5l.c -o test_nav_lut_s5l
++ *   ./test_nav_lut_s5l
++ *
++ * The synthetic S5L carries the identity Direct-YCbCr grid: node (y,cb,cr) = the grid code, so
++ * the expected GX9 table is min(k*32,255) per axis, quantised with (v+2)>>2 and clamped to 63.
++ */
++#include <stdio.h>
++#include <string.h>
++#include "nav_lut_s5l.h"
++
++typedef unsigned char u8;
++typedef unsigned int u32;
++
++static u8  g_buf[147000];
++static int g_len;
++static int g_pos;
++static int g_open;
++
++int host_fopen(const char *p)
++{
++    if (strcmp(p, "a:\\LUT00.S5L") != 0) return -1;
++    g_open = 1;
++    g_pos = 0;
++    return 0;
++}
++int host_fread(void *d, unsigned n)
++{
++    unsigned avail = (unsigned)(g_len - g_pos);
++    unsigned k = (n < avail) ? n : avail;
++    if (!g_open) return -1;
++    memcpy(d, g_buf + g_pos, k);
++    g_pos += (int)k;
++    return (int)k;
++}
++void host_fclose(void) { g_open = 0; }
++
++static int g_fail;
++#define CHECK(cond, what) do { \
++    if (cond) printf("  [PASS] %s\n", what); \
++    else { printf("  [FAIL] %s (line %d)\n", what, __LINE__); g_fail = 1; } \
++} while (0)
++
++static u32 crc32_buf(const u8 *p, unsigned n)
++{
++    u32 c = 0xFFFFFFFFu;
++    unsigned i, k;
++    for (i = 0; i < n; i++) {
++        c ^= p[i];
++        for (k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
++    }
++    return ~c;
++}
++
++static void put32(u8 *p, u32 v)
++{
++    p[0] = (u8)v; p[1] = (u8)(v >> 8); p[2] = (u8)(v >> 16); p[3] = (u8)(v >> 24);
++}
++
++static void make_s5l(int n, int bad_magic, int bad_crc)
++{
++    unsigned nodes = (unsigned)n * (unsigned)n * (unsigned)n;
++    unsigned body = 2944u + nodes * 4u;
++    unsigned total = 64u + body;
++    unsigned cr, cb, y, i;
++    u8 *tab;
++    memset(g_buf, 0, sizeof g_buf);
++    put32(g_buf + 0, bad_magic ? 0x314C3554u : 0x314C3553u);
++    put32(g_buf + 4, 1u);
++    put32(g_buf + 8, 1u | (n == 17 ? 2u : 4u));
++    memcpy(g_buf + 0x10, "TEST LUT", 8);
++    g_buf[0x40] = 0xEF; g_buf[0x41] = 0xBE; g_buf[0x42] = 1; g_buf[0x43] = 0;
++    tab = g_buf + 64u + 2944u;
++    i = 0;
++    for (cr = 0; cr < (unsigned)n; cr++) {
++        unsigned cv = cr * (n == 17 ? 16u : 8u);
++        if (cv > 255u) cv = 255u;
++        for (cb = 0; cb < (unsigned)n; cb++) {
++            unsigned bv = cb * (n == 17 ? 16u : 8u);
++            if (bv > 255u) bv = 255u;
++            for (y = 0; y < (unsigned)n; y++) {
++                unsigned yv = y * (n == 17 ? 16u : 8u);
++                if (yv > 255u) yv = 255u;
++                put32(tab + i * 4u, yv | (bv << 8) | (cv << 16));
++                i++;
++            }
++        }
++    }
++    put32(g_buf + 12, bad_crc ? 0u : crc32_buf(g_buf + 64, body));
++    g_len = (int)total;
++    g_pos = 0;
++    g_open = 0;
++}
++
++static int expected_q(int k)
++{
++    int v = k * 32;
++    int q;
++    if (v > 255) v = 255;
++    q = (v + 2) >> 2;
++    return q > 63 ? 63 : q;
++}
++
++static void check_table(const char *what)
++{
++    unsigned char out[NAV_S5L_TABLE];
++    int iy, icb, icr, bad = 0;
++    int rc = nav_s5l_to_9x9x9("a:\\LUT00.S5L", out);
++    CHECK(rc == NAV_S5L_OK, what);
++    for (iy = 0; iy < 9; iy++)
++        for (icb = 0; icb < 9; icb++)
++            for (icr = 0; icr < 9; icr++) {
++                int i = (iy * 9 + icb) * 9 + icr;
++                if (out[i * 3 + 0] != expected_q(iy) ||
++                    out[i * 3 + 1] != expected_q(icb) ||
++                    out[i * 3 + 2] != expected_q(icr)) bad++;
++            }
++    CHECK(bad == 0, "every GX9 node matches the 9^3 subset");
++    if (bad) printf("    %d mismatching nodes\n", bad);
++}
++
++int main(void)
++{
++    unsigned char out[NAV_S5L_TABLE];
++    char title[24];
++
++    make_s5l(17, 0, 0);
++    CHECK(nav_s5l_title("a:\\LUT00.S5L", title, sizeof title) == NAV_S5L_OK &&
++          strcmp(title, "TEST LUT") == 0, "S5L title is read");
++    check_table("17^3 S5L parses");
++
++    make_s5l(33, 0, 0);
++    check_table("33^3 S5L parses");
++
++    make_s5l(17, 1, 0);
++    CHECK(nav_s5l_to_9x9x9("a:\\LUT00.S5L", out) == NAV_S5L_E_MAGIC, "bad magic is refused");
++    make_s5l(17, 0, 1);
++    CHECK(nav_s5l_to_9x9x9("a:\\LUT00.S5L", out) == NAV_S5L_E_CRC, "bad CRC is refused");
++    make_s5l(17, 0, 0);
++    g_len = 100;
++    CHECK(nav_s5l_to_9x9x9("a:\\LUT00.S5L", out) == NAV_S5L_E_READ, "a short file is refused");
++
++    printf("%s\n", g_fail ? "FAILED" : "ALL PASS");
++    return g_fail ? 1 : 0;
++}

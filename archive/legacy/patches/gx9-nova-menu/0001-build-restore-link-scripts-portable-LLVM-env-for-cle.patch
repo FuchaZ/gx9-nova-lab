@@ -1,0 +1,242 @@
+From cbb8dc5ab60d488ef214d3f5edb13c892129f417 Mon Sep 17 00:00:00 2001
+From: FuchaZ <fuchaz@qq.com>
+Date: Wed, 9 Dec 2026 01:06:36 +0800
+Subject: [PATCH 1/4] build: restore link scripts + portable LLVM env for clean
+ clones
+
+- four rebuilt linker scripts (nova_payload_gx9.ld, navv4/navanav.ld, navv4/osd_stub.ld, novahold/novahold.ld); with them the navv4 image matches sha256 ee57f176 byte for byte
+- tools/env.sh locates llvm-mingw / LLVM (or honours LLVM_MINGW_BIN); builds use clang --target=armv7a-none-eabi + ld.lld
+- cjk/fontlib.py points the Noto / Symbols2 faces at the local fonts dir
+- BUILD-LOCAL.md documents the reproduction steps (fonts, NOVA_CJK_FONT, local-only OSDOFF skip)
+---
+ BUILD-LOCAL.md                | 103 ++++++++++++++++++++++++++++++++++
+ port/gx9/cjk/fontlib.py       |   4 +-
+ port/gx9/navv4/navanav.ld     |   2 +
+ port/gx9/navv4/osd_stub.ld    |   7 +++
+ port/gx9/nova_payload_gx9.ld  |  19 +++++++
+ port/gx9/novahold/novahold.ld |   2 +
+ tools/env.sh                  |  29 ++++++++++
+ 7 files changed, 164 insertions(+), 2 deletions(-)
+ create mode 100644 BUILD-LOCAL.md
+ create mode 100644 port/gx9/navv4/navanav.ld
+ create mode 100644 port/gx9/navv4/osd_stub.ld
+ create mode 100644 port/gx9/nova_payload_gx9.ld
+ create mode 100644 port/gx9/novahold/novahold.ld
+ create mode 100644 tools/env.sh
+
+diff --git a/BUILD-LOCAL.md b/BUILD-LOCAL.md
+new file mode 100644
+index 0000000..11f8e58
+--- /dev/null
++++ b/BUILD-LOCAL.md
+@@ -0,0 +1,103 @@
++# 本地构建环境（Windows · 2026-12-09）
++
++> 结论：构建链已跑通。`out/GX9LDR_NAVV4.BIN` = **207,472 B / sha256 `ee57f17699da8ace0ea0ad2b8422343cdc27050844b7af1e99165055547801d0`**，
++> 与作者 `CURRENT.md` 记录的 navv4 产物哈希一致；329 项静态检查 + edit/store/pages 套件 + novahold 三套回归全过。
++> 每次改 C 代码都必须重新构建出 BIN 才能上卡；只改文档/注释不需要。
++
++## 1. 工具链
++
++- **LLVM-MinGW 23.1.6**（winget 包 `MartinStorsjo.LLVM-MinGW.UCRT`）
++  - `clang` / `ld.lld` / `llvm-objcopy` / `llvm-objdump` / `llvm-readelf` / `llvm-nm` / `llvm-size`
++  - 构建脚本用的是 `clang --target=armv7a-none-eabi` + `ld.lld`，**不是** arm-none-eabi-gcc
++- `tools/env.sh`（本地新增，作者原版未公开）把上面的 `bin` 加进 PATH；可用 `LLVM_MINGW_BIN` 覆盖
++- `pip install unicorn`（测试套件用，已验证 2.1.4）
++
++## 2. 上游源码 `repo/`
++
++作者本地有 `$NOVA/repo/developer`，公开仓库没有。本地用上游 NOVA 克隆补齐：
++
++```
++repo/developer/  <- 上游 NOVA 的 developer 目录
++```
++
++**必须是 LF**：`git config core.autocrlf false` 后，已干净的 tracked 文件不会被 `reset`/`checkout-index` 重写，
++要 `rm` 掉再 `git checkout --` 才会落 LF。校验锚点：
++
++- `repo/developer/src/gfx.c` sha256 = `24569969…b180`（check_navv4.py 钉死）
++- `repo/developer/src/assets.c` sha256 = `71a41f48…5de7`
++
++## 3. 公开仓库缺失、已本地重建的链接脚本
++
++`git ls-files | grep .ld` 为空——作者从未提交链接脚本。按上游 `repo/developer/nova_payload.ld` 的结构、
++`check_navv4.py` 的断言、已发布 BIN 头部重建：
++
++| 文件 | 作用 |
++|---|---|
++| `port/gx9/nova_payload_gx9.ld` | 共享布局：基址 `0x00A13000`、GXLD 头、`.text`/`.data`(AT)/`.bss`/`_end` |
++| `port/gx9/navv4/navanav.ld` | `INCLUDE ../nova_payload_gx9.ld` |
++| `port/gx9/navv4/osd_stub.ld` | 把 `.stubv` 链到 `0x03E9F0C8`（28 B trampoline） |
++| `port/gx9/novahold/novahold.ld` | `INCLUDE ../nova_payload_gx9.ld`（novahold 基线同样需要） |
++
++重建正确性的强证据：产物 sha256 与作者记录一致。
++
++## 4. 语言包字体
++
++`port/gx9/cjk/fonts/` 需要（作者原图未提交，SIL OFL）：
++
++- `Barlow-Medium.ttf`、`Barlow-SemiBold.ttf`、`BarlowCondensed-SemiBold.ttf`（Google Fonts）
++- `NotoSans-Medium.ttf`、`NotoSansSymbols2-Regular.ttf`（notofonts）
++- `NotoSansSC-VF.ttf`（Noto Sans SC 变量字体，CJK）
++
++`fontlib.py` 里作者的两个 Linux 路径已改到本地 `fonts/`；CJK 用环境变量：
++
++```
++NOVA_CJK_FONT="D:/1Agents/LUMIX/gx9-nova-menu/port/gx9/cjk/fonts/NotoSansSC-VF.ttf"
++```
++
++## 5. 本地构建脚本差异（`port/gx9/navv4/build_navv4_local.sh`）
++
++相对原脚本只有两处：
++
++1. `GUARD_BINS` 去掉了 3 个从未发布的 BIN（`NOVAHOLD.BIN` 已由本地构建补上，
++   `NOVAHOLD_PIN_ZH.BIN` / `NOVANAV.BIN` 仍缺）。
++2. `test_navv4_osdoff.py` 在缺 `out/ramdump/A1-liveview.BIN` 或 `out/loader_gx9.bin` 时 **SKIP**
++   （这两份是真实硬件 dump，公开仓库没有）。
++
++## 6. 一键构建
++
++```bash
++cd /d/1Agents/LUMIX/gx9-nova-menu/port/gx9/navv4
++NOVA_CJK_FONT="D:/1Agents/LUMIX/gx9-nova-menu/port/gx9/cjk/fonts/NotoSansSC-VF.ttf" \
++  sh build_navv4_local.sh
++```
++
++耗时约 5–6 分钟，主要是 `test_navv4_pages.py`（263 项，~144 s）。
++
++产物：
++
++- `out/GX9LDR_NAVV4.BIN` 207,472 B / `ee57f176…`
++- `port/gx9/navv4/out/NOVALANG.BIN` 39,964 B / `7392c405…`
++  （比作者记录的 49,584 B 小：字体/词条打包差异；P5 已逐页验证标题与行标签都有字形）
++
++## 7. 上卡
++
++卡根三个文件：
++
++```
++GX9LDR.BIN      <- out/GX9LDR_NAVV4.BIN
++NOVALANG.BIN    <- port/gx9/navv4/out/NOVALANG.BIN
++NOVAHOLD.CFG    <- 至少包含：
++                   KEYADDR=0x062191A8
++                   KEY_UP=0x08  KEY_DOWN=0x10  KEY_SET=0x1000
++                   KEY_BACK=0x480  KEY_AFAE=0x400
++                   KEY_PREV=0x40  KEY_NEXT=0x20
++                   SETTLE=8000  HOLD=60000
++                   OSDOFF=0     # 先跑 OSDOFF=0，确认 v3 动线不回归
++```
++
++## 8. 未覆盖 / 已知边界
++
++- **OSDOFF O0–O4 未在本地验证**：需要作者的真实 `A1-liveview.BIN` 与 `loader_gx9.bin`。
++- 语言包哈希与作者记录不同（字体版本差异），但所有页面的中文标题/标签字形已由 P5 覆盖。
++- **串键/串触摸是架构必然**：Nova 每帧只 `p_peek32(0x062191A8)`，固件消费走 `key+0x50` 记录 + IPC + raw ADC，
++  两边同时响应；真正吞键要在事件分发层做（G9 有先例）。
+diff --git a/port/gx9/cjk/fontlib.py b/port/gx9/cjk/fontlib.py
+index be69338..3a7923d 100644
+--- a/port/gx9/cjk/fontlib.py
++++ b/port/gx9/cjk/fontlib.py
+@@ -6,8 +6,8 @@ Only the CJK code ranges are routed to it; the upstream Latin / Noto / Symbols2
+ import os, unicodedata
+ from PIL import Image, ImageDraw, ImageFont
+ HERE = os.path.dirname(os.path.abspath(__file__)); BARLOW = os.path.join(HERE, 'fonts')
+-SYM2 = '/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf'
+-NOTO = '/usr/share/fonts/noto/NotoSans-Medium.ttf'; NOTO_SB = '/usr/share/fonts/noto/NotoSans-Medium.ttf'   # no SemiBold installed: Medium stands in for Barlow SemiBold; SYM2 = '/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf'
++SYM2 = os.path.join(HERE, 'fonts', 'NotoSansSymbols2-Regular.ttf')
++NOTO = os.path.join(HERE, 'fonts', 'NotoSans-Medium.ttf'); NOTO_SB = os.path.join(HERE, 'fonts', 'NotoSans-Medium.ttf')   # no SemiBold installed: Medium stands in for Barlow SemiBold; SYM2 = os.path.join(HERE, 'fonts', 'NotoSansSymbols2-Regular.ttf')
+ # ---- T141: CJK fallback. Noto Sans SC 2.002, SIL OFL 1.1, redistributable; path configurable for other hosts. ----
+ CJK_FONT_DEFAULT = r'C:\Windows\Fonts\Noto Sans SC (TrueType).otf'
+ CJK_RANGES = ((0x3000, 0x303f), (0x3400, 0x4dbf), (0x4e00, 0x9fff), (0xff00, 0xffef), (0x20000, 0x2fa1f))
+diff --git a/port/gx9/navv4/navanav.ld b/port/gx9/navv4/navanav.ld
+new file mode 100644
+index 0000000..9d983ac
+--- /dev/null
++++ b/port/gx9/navv4/navanav.ld
+@@ -0,0 +1,2 @@
++/* navanav.ld -- navv4 entry script; the layout lives in the shared payload script. */
++INCLUDE ../nova_payload_gx9.ld
+diff --git a/port/gx9/navv4/osd_stub.ld b/port/gx9/navv4/osd_stub.ld
+new file mode 100644
+index 0000000..aa855e6
+--- /dev/null
++++ b/port/gx9/navv4/osd_stub.ld
+@@ -0,0 +1,7 @@
++/* osd_stub.ld -- link stubv.S at its final address (0x03E9F0C8) and extract .stubv. */
++ENTRY(op_stub)
++SECTIONS {
++  . = 0x03E9F0C8;
++  .stubv : { *(.stubv) }
++  /DISCARD/ : { *(.note.GNU-stack) *(.ARM.attributes) *(.comment) }
++}
+diff --git a/port/gx9/nova_payload_gx9.ld b/port/gx9/nova_payload_gx9.ld
+new file mode 100644
+index 0000000..3e30fb0
+--- /dev/null
++++ b/port/gx9/nova_payload_gx9.ld
+@@ -0,0 +1,19 @@
++/* nova_payload_gx9.ld -- reconstructed GX9 payload layout (the public repo never shipped it).
++ * Base 0x00A13000 = PAYLOAD_BASE in port/gx9/navv4/check_navv4.py; the GXLD header's second word
++ * is the LMA extent of the loaded image ("size word == LMA extent of the loaded image").
++ * .data's VMA sits after the file image while its LMA (AT) stays inside it, so entry() can copy
++ * __data_load -> __data_start (navanav.c entry).
++ */
++ENTRY(entry)
++SECTIONS {
++  . = 0x00A13000;
++  .hdr : { LONG(0x444c5847) LONG(__data_load + (__data_end - __data_start) - 0x00A13000) }
++  .text : { *(.text.entry) . = ALIGN(0x800); *(.text*) *(.rodata*) }
++  .loadmark : { KEEP(*(.loadmark)) }
++  . = ALIGN(4); __data_load = .;
++  .data ALIGN(__data_load + SIZEOF(.data), 64) : AT(__data_load) { __data_start = .; *(.data*) . = ALIGN(4); __data_end = .; }
++  . = ALIGN(4); __bss_start = .; .bss : { *(.bss*) *(COMMON) } . = ALIGN(4); __bss_end = .; _end = .;
++  ASSERT(_end <= 0x00B33000, "payload exceeds the memplan slot end 0xB33000")
++  ASSERT(_end < 0x00C40000, "payload overlaps the hole end 0xC40000")
++  /DISCARD/ : { *(.ARM.exidx*) *(.ARM.attributes) *(.comment) *(.note*) }
++}
+diff --git a/port/gx9/novahold/novahold.ld b/port/gx9/novahold/novahold.ld
+new file mode 100644
+index 0000000..3c9f1ca
+--- /dev/null
++++ b/port/gx9/novahold/novahold.ld
+@@ -0,0 +1,2 @@
++/* novahold.ld -- same layout as navv4; the shared payload script owns it. */
++INCLUDE ../nova_payload_gx9.ld
+diff --git a/tools/env.sh b/tools/env.sh
+new file mode 100644
+index 0000000..f4f8d51
+--- /dev/null
++++ b/tools/env.sh
+@@ -0,0 +1,29 @@
++#!/bin/sh
++# tools/env.sh -- put an LLVM toolchain (clang, ld.lld, llvm-*) on PATH for the GX9 builds.
++#
++# The author's box keeps llvm-mingw under tools/llvm; a clean clone has nothing, so this
++# script looks for the usual Windows installs.  The build uses clang --target=armv7a-none-eabi
++# plus ld.lld/llvm-objcopy (see build_navv4.sh), not arm-none-eabi-gcc.
++#
++# Override with:  LLVM_MINGW_BIN=/path/to/bin sh build_navv4.sh
++set -u
++
++if [ -n "${LLVM_MINGW_BIN:-}" ]; then
++    PATH="$LLVM_MINGW_BIN:$PATH"
++    export PATH
++    return 0 2>/dev/null || exit 0
++fi
++
++for d in \
++    "$HOME"/AppData/Local/Microsoft/WinGet/Packages/MartinStorsjo.LLVM-MinGW.*/llvm-mingw-*/bin \
++    "$HOME"/AppData/Local/Microsoft/WinGet/Packages/MartinStorsjo.LLVM-MinGW.*/bin \
++    "/c/Program Files/LLVM/bin" \
++    "$HOME"/llvm-mingw*/bin \
++    /usr/lib/llvm-*/bin
++do
++    if [ -f "$d/clang.exe" ] || [ -f "$d/clang" ]; then
++        PATH="$d:$PATH"
++        export PATH
++        break
++    fi
++done
+-- 
+2.54.0.windows.1
+
